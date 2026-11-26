@@ -25,6 +25,10 @@ is used when you have one.
 - **Page:** paged or scrolling, page fit, and one or two pages. **Auto** shows two on wide screens.
 - **Text:** font, size, line and paragraph spacing, paragraph indent, justification and
   hyphenation. **Use the book's own text styles** puts the book's typography back.
+- **BookOrbit fonts:** download server or personal font families under **Settings › Fonts**,
+  where you can also enable, disable or remove them. Enabled families appear after the built-in
+  font choices. Font overrides apply to reflowable EPUBs; removing or disabling the selected
+  family falls back to the publisher's font.
 - **Contents**, with your current chapter marked.
 - **Bookmarks**, and **highlights** with colours and notes. Select text to add one.
 - Tap the edges of the page to turn it, if you like.
