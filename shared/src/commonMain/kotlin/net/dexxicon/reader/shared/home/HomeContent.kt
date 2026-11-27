@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +53,7 @@ import net.dexxicon.reader.core.data.sync.ServerSyncFailure
 import net.dexxicon.reader.core.data.sync.SyncFailureReason
 import net.dexxicon.reader.core.designsystem.component.BookContextMenu
 import net.dexxicon.reader.core.designsystem.component.EdgeFadeRow
+import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.model.ContentFormat
@@ -269,7 +269,7 @@ fun HomeContent(
                                     HomeSection.DOWNLOADED -> downloadedShelf(uiState, onOpenBook, ::downloadActions)
                                 }
                             }
-                        }
+                    }
                     }
                 }
             }
@@ -302,11 +302,13 @@ private fun LazyGridScope.downloadedShelf(
     fullWidthItem { SectionHeader(HomeSection.DOWNLOADED.title) }
     fullWidthItem {
         val listState = rememberLazyListState()
+        val slot = CoverAspects.slotOf(uiState.downloads.map { CoverAspects.shapeOf(it.coverUrl) })
         EdgeFadeRow(listState) {
             LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(uiState.downloads, key = { it.key }) { download ->
                     DownloadCard(
                         download = download,
+                        slotAspect = slot,
                         readingProgress = uiState.downloadProgress[download.key],
                         seriesIndex = uiState.downloadSeriesIndex[download.key],
                         onClick = { onOpenBook(download.serverId, download.bookId) },
@@ -349,11 +351,13 @@ private fun LazyGridScope.onDeckShelf(
     fullWidthItem { SectionHeader(title) }
     fullWidthItem {
         val listState = rememberLazyListState()
+        val slot = CoverAspects.slotOf(items.map { CoverAspects.shapeOf(it.coverUrl) })
         EdgeFadeRow(listState) {
             LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(items, key = { "${it.serverId}:${it.bookId}" }) { entry ->
                     OnDeckCard(
                         entry = entry,
+                        slotAspect = slot,
                         onClick = { onOpenBook(entry.serverId, entry.bookId) },
                         actions = actionsFor(entry),
                         wantToRead = wantToRead,
@@ -375,11 +379,13 @@ private fun LazyGridScope.continueShelf(
     fullWidthItem { SectionHeader(title) }
     fullWidthItem {
         val listState = rememberLazyListState()
+        val slot = CoverAspects.slotOf(items.map { CoverAspects.shapeOf(it.coverUrl) })
         EdgeFadeRow(listState) {
             LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(items, key = { "${it.serverId}:${it.bookId}" }) { entry ->
                     ContinueCard(
                         entry = entry,
+                        slotAspect = slot,
                         onClick = { state.continueReading(entry, onOpenReader) },
                         actions = actionsFor(entry),
                     )
@@ -396,7 +402,7 @@ private fun SectionHeader(text: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun OnDeckCard(entry: OnDeckItem, onClick: () -> Unit, actions: HomeItemActions, wantToRead: Boolean) {
+private fun OnDeckCard(entry: OnDeckItem, slotAspect: Float, onClick: () -> Unit, actions: HomeItemActions, wantToRead: Boolean) {
     var menuOpen by remember { mutableStateOf(false) }
     Box(Modifier.width(112.dp)) {
         Column(
@@ -417,6 +423,7 @@ private fun OnDeckCard(entry: OnDeckItem, onClick: () -> Unit, actions: HomeItem
                 downloaded = entry.downloadStatus == DownloadStatus.DONE,
                 format = entry.format,
                 seriesIndex = entry.seriesIndex,
+                slotAspect = slotAspect,
             )
             Text(
                 entry.title,
@@ -441,7 +448,7 @@ private fun OnDeckCard(entry: OnDeckItem, onClick: () -> Unit, actions: HomeItem
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContinueCard(entry: ContinueItem, onClick: () -> Unit, actions: HomeItemActions) {
+private fun ContinueCard(entry: ContinueItem, slotAspect: Float, onClick: () -> Unit, actions: HomeItemActions) {
     var menuOpen by remember { mutableStateOf(false) }
     val pct = (entry.percent * 100).toInt()
     Box(Modifier.width(112.dp)) {
@@ -461,6 +468,7 @@ private fun ContinueCard(entry: ContinueItem, onClick: () -> Unit, actions: Home
                 downloaded = entry.downloadStatus == DownloadStatus.DONE,
                 format = entry.format,
                 seriesIndex = entry.seriesIndex,
+                slotAspect = slotAspect,
             )
             Text(
                 entry.title,
@@ -479,6 +487,7 @@ private fun ContinueCard(entry: ContinueItem, onClick: () -> Unit, actions: Home
 @Composable
 private fun DownloadCard(
     download: Download,
+    slotAspect: Float,
     readingProgress: Float?,
     seriesIndex: Double?,
     onClick: () -> Unit,
@@ -513,6 +522,7 @@ private fun DownloadCard(
                     downloaded = done,
                     format = download.format,
                     seriesIndex = seriesIndex,
+                    slotAspect = slotAspect,
                 )
                 DownloadStatusOverlay(download)
             }
