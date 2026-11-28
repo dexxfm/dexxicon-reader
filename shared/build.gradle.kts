@@ -85,6 +85,10 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
         }
+        getByName("androidHostTest").dependencies {
+            implementation(libs.junit)
+            implementation(libs.truth)
+        }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }
