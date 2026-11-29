@@ -18,9 +18,8 @@ kotlin {
         // running JDK (25), which can't be inlined into the target-17 modules.
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
-    jvm {
-        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
-    }
+    // No jvm() target: every consumer takes the Android or iOS variant, and Logger and
+    // currentTimeMillis have no plain-JVM actuals.
     iosArm64()
     iosSimulatorArm64()
 

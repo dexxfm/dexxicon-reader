@@ -18,8 +18,8 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
     // No jvm() target: CredentialStore is genuinely Android- or iOS-specific (DataStore vs
-    // Keychain) with no meaningful plain-JVM implementation, unlike :core:common/:core:model
-    // which are pure enough to serve one.
+    // Keychain) with no meaningful plain-JVM implementation, unlike :core:model, which is
+    // pure enough to serve one.
     iosArm64()
     iosSimulatorArm64()
 
