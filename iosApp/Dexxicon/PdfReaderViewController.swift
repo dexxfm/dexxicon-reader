@@ -70,8 +70,15 @@ final class PdfReaderViewController: UIViewController {
     @MainActor
     private func openPublication() async {
         // Same AbsoluteURL requirement as EpubReaderViewController — Foundation's URL doesn't
-        // conform, HTTPURL(string:) is Readium's real constructor for a remote http(s) URL.
-        guard let httpURL = HTTPURL(string: url.absoluteString) else {
+        // conform, so Readium's own types: FileURL for a downloaded PDF (issue #357; HTTPURL
+        // rejects `file://`, so it never opened), HTTPURL for a remote one.
+        let source: (any AbsoluteURL)?
+        if url.isFileURL {
+            source = FileURL(url: url)
+        } else {
+            source = HTTPURL(string: url.absoluteString)
+        }
+        guard let sourceURL = source else {
             showError("Couldn't open this PDF.")
             return
         }
@@ -88,7 +95,7 @@ final class PdfReaderViewController: UIViewController {
             )
         )
 
-        guard case let .success(asset) = await assetRetriever.retrieve(url: httpURL) else {
+        guard case let .success(asset) = await assetRetriever.retrieve(url: sourceURL) else {
             showError("Couldn't open this PDF.")
             return
         }

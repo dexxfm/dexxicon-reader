@@ -354,7 +354,7 @@ class ReadingProgressRepository(
         val server = serverRepository.get(serverId) ?: return@withContext null
         if (!usesNative(server)) return@withContext null
         val local = localPercent ?: 0.0
-        nativeSync.pull(server, bookId, format, digestUrl)
+        nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))
             ?.takeIf { it.percent - local > 0.01 && it.percent <= 1.0 }
     }
 
@@ -374,7 +374,7 @@ class ReadingProgressRepository(
         var best: Double? = null
 
         if (usesNative(server)) {
-            nativeSync.pull(server, bookId, format, digestUrl)?.percent?.let { p ->
+            nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))?.percent?.let { p ->
                 if (p - local > 0.01 && p <= 1.0) best = p
             }
         } else if (usesKoSync(server)) {
@@ -580,6 +580,14 @@ class ReadingProgressRepository(
                 },
             )
         }.toString()
+
+    /**
+     * issue #357 — iOS's readers pass a downloaded book's own `file://` address here, which says
+     * nothing about the file on the server (BookOrbit's progress is keyed by it); the address
+     * saved when the book was opened does.
+     */
+    private suspend fun serverFileUrl(serverId: String, bookId: String, digestUrl: String?): String? =
+        digestUrl?.takeUnless { it.startsWith("file:") } ?: dao.find(key(serverId, bookId))?.digestUrl
 
     private suspend fun digestSourceFor(
         serverId: String,

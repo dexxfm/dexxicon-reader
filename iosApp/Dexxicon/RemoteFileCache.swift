@@ -36,6 +36,11 @@ enum RemoteFileCache {
     /// `u-<sha1(url)>.<extension>`. Cached by URL hash — a second open of the same book is free,
     /// nothing is re-downloaded.
     static func download(url: URL, authHeader: String?, extension ext: String) async throws -> URL {
+        // issue #357 — a downloaded book arrives as a `file://` URL: it's already here. Fetching
+        // it like a web address failed (no HTTP response), so it never opened.
+        if url.isFileURL {
+            return url
+        }
         let cached = cacheDir.appendingPathComponent("u-\(sha1(url.absoluteString)).\(ext)")
         if FileManager.default.fileExists(atPath: cached.path) {
             return cached
