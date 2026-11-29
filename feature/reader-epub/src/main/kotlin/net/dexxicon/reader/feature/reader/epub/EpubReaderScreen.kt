@@ -78,6 +78,7 @@ fun EpubReaderScreen(
             onSetNote = viewModel::setNote,
             onSetColor = viewModel::setColor,
             onDeleteHighlight = viewModel::deleteHighlight,
+            onRetryHighlightUpload = viewModel::retryHighlightUpload,
             onAddBookmark = viewModel::addBookmark,
             onDeleteBookmark = viewModel::deleteBookmark,
         )
@@ -94,10 +95,11 @@ private fun ReaderContent(
     onBack: () -> Unit,
     onLocator: (Locator) -> Unit,
     onUpdatePreferences: suspend ((net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> Unit,
-    onAddHighlight: (Locator) -> Unit,
+    onAddHighlight: (Locator, String?) -> Unit,
     onSetNote: (String, String?) -> Unit,
     onSetColor: (String, net.dexxicon.reader.core.model.HighlightColor) -> Unit,
-    onDeleteHighlight: (String) -> Unit,
+    onDeleteHighlight: (String, Boolean) -> Unit,
+    onRetryHighlightUpload: (String) -> Unit,
     onAddBookmark: (Locator) -> Unit,
     onDeleteBookmark: (String) -> Unit,
 ) {
@@ -148,7 +150,8 @@ private fun ReaderContent(
                     selectionActionModeCallback = HighlightSelectionCallback(
                         activity = activity,
                         navigator = { navHolder[0] },
-                        onHighlight = { addHighlight(it) },
+                        publication = state.publication,
+                        onHighlight = { locator, cfi -> addHighlight(locator, cfi) },
                     )
                 },
             )
@@ -266,6 +269,7 @@ private fun ReaderContent(
         onSetNote = onSetNote,
         onSetColor = onSetColor,
         onDeleteHighlight = onDeleteHighlight,
+        onRetryHighlightUpload = onRetryHighlightUpload,
         onJumpToRemoteResume = { state.remoteResumeLocator?.let { navigator?.go(it, true) } },
         onDismissRemoteResume = {},
         onUpdatePreferences = onUpdatePreferences,

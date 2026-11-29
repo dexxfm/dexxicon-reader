@@ -23,7 +23,7 @@ import net.dexxicon.reader.core.database.entity.ServerEntity
         HighlightEntity::class,
         BookmarkEntity::class,
     ],
-    version = 15,
+    version = 17,
     exportSchema = true,
 )
 @ConstructedBy(DexxiconDatabaseConstructor::class)

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -139,7 +140,8 @@ fun EpubReaderScreen(
     onGoToHighlight: (Highlight) -> Unit = {},
     onSetNote: (String, String?) -> Unit = { _, _ -> },
     onSetColor: (String, HighlightColor) -> Unit = { _, _ -> },
-    onDeleteHighlight: (String) -> Unit = {},
+    onDeleteHighlight: (String, Boolean) -> Unit = { _, _ -> },
+    onRetryHighlightUpload: (String) -> Unit = {},
     onJumpToRemoteResume: () -> Unit = {},
     onDismissRemoteResume: () -> Unit = {},
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit = {},
@@ -173,6 +175,7 @@ fun EpubReaderScreen(
             onSetNote = onSetNote,
             onSetColor = onSetColor,
             onDeleteHighlight = onDeleteHighlight,
+            onRetryHighlightUpload = onRetryHighlightUpload,
             onJumpToRemoteResume = onJumpToRemoteResume,
             onDismissRemoteResume = onDismissRemoteResume,
             onUpdatePreferences = onUpdatePreferences,
@@ -200,7 +203,8 @@ private fun ReaderContent(
     onGoToHighlight: (Highlight) -> Unit,
     onSetNote: (String, String?) -> Unit,
     onSetColor: (String, HighlightColor) -> Unit,
-    onDeleteHighlight: (String) -> Unit,
+    onDeleteHighlight: (String, Boolean) -> Unit,
+    onRetryHighlightUpload: (String) -> Unit,
     onJumpToRemoteResume: () -> Unit,
     onDismissRemoteResume: () -> Unit,
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
@@ -376,7 +380,8 @@ private fun ReaderContent(
                 highlight = active,
                 onNote = { onSetNote(active.id, it) },
                 onColor = { onSetColor(active.id, it) },
-                onDelete = { onDeleteHighlight(active.id); onActiveHighlightChange(null) },
+                onDelete = { localOnly -> onDeleteHighlight(active.id, localOnly); onActiveHighlightChange(null) },
+                onRetryUpload = { onRetryHighlightUpload(active.id) },
             )
         }
     }
@@ -485,6 +490,20 @@ private fun HighlightList(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    if (h.bookOrbitCreatePending) {
+                        Text(
+                            "BookOrbit upload needs confirmation",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (h.bookOrbitUploadUnavailable) {
+                        Text(
+                            "Saved on this device only",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
                 IconButton(onClick = { onEdit(h) }) {
                     Icon(Icons.Filled.Edit, contentDescription = "Edit highlight")
@@ -499,17 +518,41 @@ private fun HighlightEditor(
     highlight: Highlight,
     onNote: (String?) -> Unit,
     onColor: (HighlightColor) -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (Boolean) -> Unit,
+    onRetryUpload: () -> Unit,
 ) {
     var note by remember(highlight.id) { mutableStateOf(highlight.note.orEmpty()) }
+    var savedNote by remember(highlight.id) { mutableStateOf(highlight.note.orEmpty()) }
     var selectedColor by remember(highlight.id) { mutableStateOf(highlight.color) }
     val latestNote by rememberUpdatedState(note)
+    val latestSavedNote by rememberUpdatedState(savedNote)
+    var confirmRetry by remember(highlight.id) { mutableStateOf(false) }
+    var confirmDelete by remember(highlight.id) { mutableStateOf(false) }
+
+    if (confirmRetry) {
+        AlertDialog(
+            onDismissRequest = { confirmRetry = false },
+            title = { Text("Retry BookOrbit upload?") },
+            text = { Text("The previous upload may have succeeded. Check BookOrbit first; retrying can create a duplicate.") },
+            confirmButton = { TextButton(onClick = { confirmRetry = false; onRetryUpload() }) { Text("Retry") } },
+            dismissButton = { TextButton(onClick = { confirmRetry = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete local highlight?") },
+            text = { Text("The upload may have succeeded. This only deletes the local copy; check BookOrbit for a server copy.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(true) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
 
     // Persist the note when the sheet goes away (or the highlight changes) so an edit is
     // never lost just because the user dismissed without tapping "Save".
     androidx.compose.runtime.DisposableEffect(highlight.id) {
         onDispose {
-            if (latestNote != highlight.note.orEmpty()) onNote(latestNote)
+            if (latestNote != latestSavedNote) onNote(latestNote)
         }
     }
 
@@ -522,6 +565,23 @@ private fun HighlightEditor(
             .navigationBarsPadding(),
     ) {
         Text(highlight.text, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        if (highlight.bookOrbitCreatePending) {
+            Text(
+                "The BookOrbit upload could not be confirmed. Check the server before retrying.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            TextButton(onClick = { confirmRetry = true }) { Text("Retry upload") }
+        }
+        if (highlight.bookOrbitUploadUnavailable) {
+            Text(
+                "This highlight stays on this device because its exact EPUB position or source file could not be verified.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
         Row(Modifier.padding(top = 16.dp)) {
             HighlightColor.entries.forEach { c ->
                 val selected = c == selectedColor
@@ -552,11 +612,11 @@ private fun HighlightEditor(
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
         )
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onDelete) {
+            TextButton(onClick = { if (highlight.bookOrbitCreatePending) confirmDelete = true else onDelete(false) }) {
                 Icon(Icons.Filled.Delete, contentDescription = null)
                 Text("  Delete")
             }
-            TextButton(onClick = { onNote(note) }) { Text("Save note") }
+            TextButton(onClick = { savedNote = note; onNote(note) }) { Text("Save note") }
         }
     }
 }

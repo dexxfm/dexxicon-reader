@@ -51,6 +51,7 @@ data class DownloadEntity(
         error = error,
         updatedAt = updatedAt,
         durationMs = durationMs,
+        sourceUrl = sourceUrl,
     )
 
     companion object {

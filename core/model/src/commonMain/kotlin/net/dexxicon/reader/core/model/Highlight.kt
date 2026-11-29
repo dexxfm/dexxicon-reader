@@ -25,6 +25,9 @@ data class Highlight(
     val cfi: String? = null,
     /** issue #266 — the page the server says it's on (KOReader-synced highlights), if any. */
     val pageNumber: Int? = null,
+    /** A BookOrbit create request may have succeeded without a response. */
+    val bookOrbitCreatePending: Boolean = false,
+    val bookOrbitUploadUnavailable: Boolean = false,
 )
 
 enum class HighlightColor(val argb: Int, val serverHex: String) {

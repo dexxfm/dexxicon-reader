@@ -24,6 +24,8 @@ data class Download(
      *  (issue #250) has no server round-trip to pull it from otherwise, and the shared player
      *  screen refuses to show a position against an unknown (zero) duration. */
     val durationMs: Long? = null,
+    /** Acquisition URL used for this particular downloaded file. */
+    val sourceUrl: String? = null,
 ) {
     val key: String get() = "$serverId::$bookId"
     val authorLine: String get() = authors.joinToString(", ")

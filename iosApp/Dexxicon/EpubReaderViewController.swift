@@ -450,18 +450,76 @@ final class EpubReaderViewController: UIViewController {
     /// `HighlightRepository` via `epubReaderAddHighlight` — entirely native-triggered, so it
     /// never touches the shared chrome at all, mirroring Android's `HighlightSelectionCallback`.
     @objc private func highlight(_ sender: Any?) {
-        guard let navigator, let selection = navigator.currentSelection,
+        guard let navigator, let publication, let selection = navigator.currentSelection,
               let text = selection.locator.text.highlight, !text.isEmpty,
               let json = try? selection.locator.jsonString() else { return }
-        MainViewControllerKt.epubReaderAddHighlight(
-            serverId: serverId,
-            bookId: bookId,
-            locatorJson: json,
-            progression: selection.locator.locations.totalProgression ?? 0,
-            text: text,
-            chapterTitle: selection.locator.title
+        let locator = selection.locator
+        let key = UUID().uuidString
+        Task { @MainActor in
+            let saved = await navigator.evaluateJavaScript("""
+                (function() {
+                    const s = window.getSelection();
+                    if (!s || s.rangeCount !== 1 || s.isCollapsed) return false;
+                    window.__dexxiconHighlightRanges ||= {};
+                    window.__dexxiconHighlightRanges["\(key)"] = s.getRangeAt(0).cloneRange();
+                    return true;
+                })()
+                """)
+            navigator.clearSelection()
+            let cfi: String?
+            if case let .success(value) = saved, (value as? Bool) == true {
+                cfi = await captureCfi(publication: publication, navigator: navigator, locator: locator, text: text, key: key)
+                await navigator.evaluateJavaScript("delete window.__dexxiconHighlightRanges?.['\(key)']")
+            } else {
+                cfi = nil
+            }
+            if cfi == nil {
+                NSLog("[EpubReader] Could not verify the selected EPUB position; saving locally")
+            }
+            MainViewControllerKt.epubReaderAddHighlight(
+                serverId: serverId,
+                bookId: bookId,
+                locatorJson: json,
+                progression: locator.locations.totalProgression ?? 0,
+                text: text,
+                chapterTitle: locator.title,
+                cfi: cfi,
+                sourceUrl: url.absoluteString
+            )
+        }
+    }
+
+    private func captureCfi(
+        publication: Publication, navigator: EPUBNavigatorViewController, locator: Locator, text: String, key: String
+    ) async -> String? {
+        guard let container = await readEpubResource("META-INF/container.xml", publication: publication),
+              let packagePath = MainViewControllerKt.epubRootFilePath(containerXml: container),
+              let package = await readEpubResource(packagePath, publication: publication),
+              let step = MainViewControllerKt.epubSpineStep(
+                  packageXml: package, packagePath: packagePath, chapterHref: locator.href.string
+              ),
+              let chapter = await readEpubResource(locator.href.string, publication: publication) else {
+            return nil
+        }
+        let script = MainViewControllerKt.epubCfiScript(
+            chapterXml: chapter, spineStep: step.int32Value, expectedText: text, selectionKey: key
         )
-        navigator.clearSelection()
+        switch await navigator.evaluateJavaScript(script) {
+        case let .success(value): return value as? String
+        case let .failure(error):
+            NSLog("[EpubReader] EPUB selection capture failed: \(error)")
+            return nil
+        }
+    }
+
+    private func readEpubResource(_ href: String, publication: Publication) async -> String? {
+        guard let resourceURL = AnyURL(string: href), let resource = publication.get(resourceURL) else { return nil }
+        switch await resource.read() {
+        case let .success(data): return String(data: data, encoding: .utf8)
+        case let .failure(error):
+            NSLog("[EpubReader] EPUB resource read failed: \(error)")
+            return nil
+        }
     }
 
     private func showError(_ message: String) {

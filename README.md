@@ -117,8 +117,11 @@ Your audiobook library, browsable and playable without touching your phone:
   - BookOrbit / Grimmory → the server's own progress API (identical to the web reader).
   - Generic OPDS servers → the **KOReader `kosync`** protocol (per‑server sync account,
     configured in Settings).
-- **Highlights & notes** sync to the server's annotation API (BookLore full CRUD, BookOrbit
-  read‑only).
+- **Highlights & notes** sync to the server's annotation API (BookLore full CRUD; BookOrbit
+  imports annotations and syncs edits and deletions). New BookOrbit EPUB highlights upload when
+  their exact range and source file can be verified; otherwise they stay on the device. If an
+  upload's result is uncertain, check BookOrbit before retrying to avoid duplicates. Imported
+  EPUB highlights are located by chapter and text, so repeated text may not be placed exactly.
 - **EPUB bookmarks** sync both ways with the server's bookmark API (BookOrbit and Grimmory
   both full CRUD). A bookmark you made in a server's web reader shows up in the app and
   jumps to its chapter.

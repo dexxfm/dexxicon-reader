@@ -15,6 +15,9 @@ interface HighlightDao {
     @Query("SELECT * FROM highlights WHERE serverId = :serverId AND bookId = :bookId AND deleted = 0 ORDER BY progression")
     suspend fun forBook(serverId: String, bookId: String): List<HighlightEntity>
 
+    @Query("SELECT * FROM highlights WHERE serverId = :serverId AND bookId = :bookId")
+    suspend fun forBookIncludingDeleted(serverId: String, bookId: String): List<HighlightEntity>
+
     @Query("SELECT * FROM highlights WHERE id = :id")
     suspend fun find(id: String): HighlightEntity?
 

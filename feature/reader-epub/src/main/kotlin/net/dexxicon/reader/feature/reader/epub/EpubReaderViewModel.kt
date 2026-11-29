@@ -78,6 +78,7 @@ class EpubReaderViewModel @Inject constructor(
 
     private val route = savedStateHandle.toRoute<EpubReaderRoute>()
     private var digestSource: DigestSource? = null
+    private var highlightSourceUrl: String? = null
 
     val highlights: StateFlow<List<Highlight>> =
         highlightRepository.observe(route.serverId, route.bookId)
@@ -125,7 +126,8 @@ class EpubReaderViewModel @Inject constructor(
         // Prefer a downloaded copy — this is also what makes the reader work offline, so
         // don't gate it on the (network) catalog detail call.
         val localFile = downloadRepository.localFile(route.serverId, route.bookId)
-        val downloadTitle = downloadRepository.get(route.serverId, route.bookId)?.title
+        val download = downloadRepository.get(route.serverId, route.bookId)
+        val downloadTitle = download?.title
 
         val detail = (catalogRepository.detail(route.serverId, route.bookId) as? Outcome.Success)?.value
 
@@ -138,6 +140,7 @@ class EpubReaderViewModel @Inject constructor(
         // (web-reader) progress sync still has the file reference.
         val remoteHref = detail?.acquisitions?.firstOrNull { it.format == ContentFormat.EPUB }?.href
             ?: detail?.primaryAcquisition?.href
+        highlightSourceUrl = if (localFile != null) download?.sourceUrl else remoteHref
 
         val opened = if (localFile != null) {
             // DownloadRepository.localFile returns a plain path (issue #126 — java.io.File
@@ -237,7 +240,7 @@ class EpubReaderViewModel @Inject constructor(
         locatorUpdates.tryEmit(locator)
     }
 
-    fun addHighlight(locator: Locator) {
+    fun addHighlight(locator: Locator, cfi: String?) {
         val text = locator.text.highlight ?: return
         if (text.isBlank()) return
         viewModelScope.launch {
@@ -249,6 +252,8 @@ class EpubReaderViewModel @Inject constructor(
                 text = text.trim(),
                 color = HighlightColor.YELLOW,
                 chapterTitle = locator.title,
+                cfi = cfi,
+                sourceUrl = highlightSourceUrl,
             )
         }
     }
@@ -261,8 +266,12 @@ class EpubReaderViewModel @Inject constructor(
         viewModelScope.launch { highlightRepository.updateColor(id, color) }
     }
 
-    fun deleteHighlight(id: String) {
-        viewModelScope.launch { highlightRepository.delete(id) }
+    fun deleteHighlight(id: String, localOnly: Boolean) {
+        viewModelScope.launch { highlightRepository.delete(id, localOnly) }
+    }
+
+    fun retryHighlightUpload(id: String) {
+        viewModelScope.launch { highlightRepository.retryBookOrbitCreate(id) }
     }
 
     fun addBookmark(locator: Locator) {
