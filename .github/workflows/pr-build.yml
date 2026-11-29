@@ -10,7 +10,8 @@
 # Each APK is attached to the run (14 days) as dexxicon-pr<N>-<sha>.apk and linked from a comment
 # on its PR. Security: the build jobs run the PR's own code, so they get a read-only token and no
 # secrets; only the comment job can write, and it never checks out PR code. Tests run after the
-# APK is saved, so a failing test still leaves a build to try.
+# APK is saved, so a failing test still leaves a build to try. Both builds run every unit test and
+# put the counts in the run summary; a failure marks the run red and attaches the reports.
 name: PR dev build
 
 on:
@@ -141,10 +142,54 @@ jobs:
             echo "Signed with the shared CI debug key: it updates earlier PR builds, but not a debug build made on your own machine (uninstall that first)."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Every unit test in the repo, by task name, so a new module's tests are picked up on their
+      # own. --continue: one failing module doesn't stop the others. (iOS tests need macOS.)
+      # core:common is left out of jvmTest: it has no tests, and its JVM target does not compile.
       - name: Unit tests
+        id: tests
         run: >-
-          ./gradlew testDebugUnitTest :core:data:testAndroidHostTest :core:serverapi:testAndroidHostTest
-          :core:model:jvmTest --console=plain
+          ./gradlew testDebugUnitTest testAndroidHostTest jvmTest -x :core:common:jvmTest
+          --continue --console=plain
+
+      - name: Test results
+        if: always() && steps.tests.outcome != 'skipped'
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import glob
+          import xml.etree.ElementTree as ET
+
+          modules, failed = {}, []
+          for path in glob.glob("**/build/test-results/*/*.xml", recursive=True):
+              suite = ET.parse(path).getroot()
+              row = modules.setdefault(path.replace("\\", "/").split("/build/")[0], [0, 0, 0])
+              row[0] += int(suite.get("tests", 0))
+              row[1] += int(suite.get("failures", 0)) + int(suite.get("errors", 0))
+              row[2] += int(suite.get("skipped", 0))
+              for case in suite.findall("testcase"):
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      failed.append(case.get("classname", "").split(".")[-1] + ": " + case.get("name", ""))
+          total, bad, skipped = (sum(row[i] for row in modules.values()) for i in range(3))
+          print(f"### Unit tests: {total} run, {bad} failed, {skipped} skipped")
+          if not modules:
+              print("No test results: the tests didn't get as far as running.")
+          else:
+              print()
+              print("| Module | Tests | Failed | Skipped |")
+              print("|---|---|---|---|")
+              for name, row in sorted(modules.items()):
+                  print(f"| {name} | {row[0]} | {row[1]} | {row[2]} |")
+          for name in failed[:50]:
+              print(f"- failed: {name}")
+          EOF
+
+      - name: Attach the test reports
+        if: failure() && steps.tests.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-pr${{ matrix.pr }}
+          path: "**/build/reports/tests/**"
+          retention-days: 14
+          if-no-files-found: ignore
 
   # Rebuilds release/dev: main with every open, non-draft PR merged in, in PR order, force-pushed.
   # A throwaway preview branch for trying the open PRs together: no PR targets it and nothing is
@@ -276,6 +321,55 @@ jobs:
             echo
             echo "A throwaway preview of the open PRs together; rebuilt (force-pushed) each run. A build failure with nothing skipped means two PRs don't compile together."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Every unit test in the repo, by task name, so a new module's tests are picked up on their
+      # own. --continue: one failing module doesn't stop the others. (iOS tests need macOS.)
+      # core:common is left out of jvmTest: it has no tests, and its JVM target does not compile.
+      - name: Unit tests
+        id: tests
+        run: >-
+          ./gradlew testDebugUnitTest testAndroidHostTest jvmTest -x :core:common:jvmTest
+          --continue --console=plain
+
+      - name: Test results
+        if: always() && steps.tests.outcome != 'skipped'
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import glob
+          import xml.etree.ElementTree as ET
+
+          modules, failed = {}, []
+          for path in glob.glob("**/build/test-results/*/*.xml", recursive=True):
+              suite = ET.parse(path).getroot()
+              row = modules.setdefault(path.replace("\\", "/").split("/build/")[0], [0, 0, 0])
+              row[0] += int(suite.get("tests", 0))
+              row[1] += int(suite.get("failures", 0)) + int(suite.get("errors", 0))
+              row[2] += int(suite.get("skipped", 0))
+              for case in suite.findall("testcase"):
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      failed.append(case.get("classname", "").split(".")[-1] + ": " + case.get("name", ""))
+          total, bad, skipped = (sum(row[i] for row in modules.values()) for i in range(3))
+          print(f"### Unit tests: {total} run, {bad} failed, {skipped} skipped")
+          if not modules:
+              print("No test results: the tests didn't get as far as running.")
+          else:
+              print()
+              print("| Module | Tests | Failed | Skipped |")
+              print("|---|---|---|---|")
+              for name, row in sorted(modules.items()):
+                  print(f"| {name} | {row[0]} | {row[1]} | {row[2]} |")
+          for name in failed[:50]:
+              print(f"- failed: {name}")
+          EOF
+
+      - name: Attach the test reports
+        if: failure() && steps.tests.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-release-dev
+          path: "**/build/reports/tests/**"
+          retention-days: 14
+          if-no-files-found: ignore
 
   # Writes only: links each PR's APK in a comment on that PR (one comment, updated each run). It
   # never checks out PR code. On a fork's own push GitHub hands out a read-only token, so those
