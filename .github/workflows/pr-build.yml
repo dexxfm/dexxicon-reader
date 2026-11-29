@@ -6,10 +6,13 @@
 #     non-draft PR at once, one job each.
 #   - "Run workflow" with "combine" ticked rebuilds the release/dev branch (main plus every open,
 #     non-draft PR merged in) and builds one APK from it.
+#   - "Run workflow" with "publish" ticked (with "combine", or one PR number) also puts that APK on
+#     the rolling "dev" pre-release, if its tests pass:
+#     releases/download/dev/dexxicon-dev.apk
 #
 # Each APK is attached to the run (14 days) as dexxicon-pr<N>-<sha>.apk and linked from a comment
 # on its PR. Security: the build jobs run the PR's own code, so they get a read-only token and no
-# secrets; only the comment job can write, and it never checks out PR code. Tests run after the
+# secrets; the jobs that can write (merge, comment, publish) never build or run PR code. Tests run after the
 # APK is saved, so a failing test still leaves a build to try. Both builds run every unit test and
 # put the counts in the run summary; a failure marks the run red and attaches the reports.
 name: PR dev build
@@ -25,6 +28,10 @@ on:
         default: ""
       combine:
         description: "Instead, rebuild release/dev (main + every open PR) and build one APK from it"
+        type: boolean
+        default: false
+      publish:
+        description: "Publish the APK as the public 'dev' pre-release (needs combine, or one PR number)"
         type: boolean
         default: false
 
@@ -53,7 +60,13 @@ jobs:
           THIS_PR: ${{ github.event.pull_request.number }}
           THIS_SHA: ${{ github.event.pull_request.head.sha }}
           ASKED: ${{ inputs.pr }}
+          COMBINE: ${{ inputs.combine }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
+          if [ "$PUBLISH" = "true" ] && [ "$COMBINE" != "true" ] && [ -z "$ASKED" ]; then
+            echo "::error::Publishing needs one APK: tick combine, or enter a PR number."
+            exit 1
+          fi
           if [ "$EVENT" = "pull_request" ]; then
             prs="[{\"pr\":$THIS_PR,\"sha\":\"$THIS_SHA\"}]"
           elif [ -n "$ASKED" ]; then
@@ -199,7 +212,7 @@ jobs:
   integrate:
     name: Rebuild release/dev
     needs: targets
-    if: inputs.combine && needs.targets.outputs.prs != '' && needs.targets.outputs.prs != '[]'
+    if: inputs.combine
     runs-on: ubuntu-latest
     concurrency:
       group: release-dev
@@ -370,6 +383,73 @@ jobs:
           path: "**/build/reports/tests/**"
           retention-days: 14
           if-no-files-found: ignore
+
+  # Writes only: puts the finished APK on the rolling "dev" pre-release, replacing the last one.
+  # Manual only, and only when the build and its tests passed. It never checks out or runs any
+  # code: the APK is just a file to upload.
+  publish:
+    name: Publish the dev pre-release
+    needs: [targets, android, integrate, combined]
+    if: >-
+      !cancelled() && inputs.publish &&
+      (needs.combined.result == 'success' || needs.android.result == 'success')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: dev-prerelease
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dexxicon-*
+          path: apk
+          merge-multiple: true
+
+      - name: Replace the dev pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMBINE: ${{ inputs.combine }}
+          SHA: ${{ inputs.combine && needs.integrate.outputs.sha || fromJSON(needs.targets.outputs.prs)[0].sha }}
+          PR: ${{ !inputs.combine && fromJSON(needs.targets.outputs.prs)[0].pr || '' }}
+          BASE: ${{ needs.integrate.outputs.base }}
+          INCLUDED: ${{ needs.integrate.outputs.included }}
+          SKIPPED: ${{ needs.integrate.outputs.skipped }}
+          WORKFLOWS: ${{ needs.integrate.outputs.workflows }}
+        run: |
+          set -euo pipefail
+          apks=(apk/*.apk)
+          if [ "${#apks[@]}" -ne 1 ] || [ ! -f "${apks[0]}" ]; then
+            echo "::error::Expected exactly one APK, found: ${apks[*]}"
+            exit 1
+          fi
+          build=$(basename "${apks[0]}" .apk)
+          cp "${apks[0]}" dexxicon-dev.apk
+          {
+            echo "A **debug build for testing**, not a release. It's replaced each time a new one is published."
+            echo
+            echo "- Build: $build"
+            if [ "$COMBINE" = "true" ]; then
+              echo "- Source: \`release/dev\` at ${SHA:0:7} (\`main\` at $BASE)"
+              echo "- Open PRs merged in: ${INCLUDED:-none}"
+              if [ -n "$SKIPPED$WORKFLOWS" ]; then echo "- Left out: $SKIPPED $WORKFLOWS"; fi
+            else
+              echo "- Source: PR #$PR at ${SHA:0:7}"
+            fi
+            echo
+            echo "It can include changes that haven't been reviewed or merged. It installs beside the store app (\`.debug\` app id) and is signed with the CI debug key, so it updates earlier CI builds."
+          } > notes.md
+          if gh release view dev > /dev/null 2>&1; then gh release delete dev --yes; fi
+          gh api -X DELETE "repos/$GH_REPO/git/refs/tags/dev" > /dev/null 2>&1 || true
+          gh release create dev dexxicon-dev.apk --target "$SHA" --prerelease --latest=false \
+            --title "Dev build ($build)" --notes-file notes.md
+          {
+            echo "### Published the dev pre-release: $build"
+            echo
+            echo "- [Download the APK]($GITHUB_SERVER_URL/$GH_REPO/releases/download/dev/dexxicon-dev.apk)"
+            echo "- [Release page]($GITHUB_SERVER_URL/$GH_REPO/releases/tag/dev)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # Writes only: links each PR's APK in a comment on that PR (one comment, updated each run). It
   # never checks out PR code. On a fork's own push GitHub hands out a read-only token, so those

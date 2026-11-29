@@ -14,6 +14,10 @@ For version `$1`:
    renamed to `dexxicon-reader-$1.apk`. Write concise release notes from the commits since
    the previous tag.
 
+The `dev` tag and its pre-release belong to CI (`.github/workflows/pr-build.yml`, "publish"): the
+previous release is the previous `v*` tag (`git describe --tags --match 'v*' --abbrev=0`). Because
+`dev` moves, use `git fetch --tags --force`; a plain `git fetch --tags` fails once it has moved.
+
 Google Play (issue #303): when asked to put the AAB on Play, build it
 (`./gradlew :app:bundleRelease`) and upload it with `tools/play_upload.py`:
 
@@ -34,7 +38,7 @@ The script replaces every release on the track. Run `--list-tracks` first, and a
 discarding a draft that's there.
 
 iOS (issue #304), all through `E:\Claude-Mac-Scripts\mac_run.py`, never raw ssh:
-1. On the Mac: `git worktree add --detach ~/dexxicon-v<ver> v$1` from `~/dexxicon-reader`. Add
+1. On the Mac: `git worktree add --detach ~/dexxicon-v<ver> v$1` from `~/dexxicon-reader` (after `git fetch -q --tags --force origin`). Add
    `local.properties` (`sdk.dir=/Users/administrator/Library/Android/sdk`), run `xcodegen generate` in
    `iosApp/`, and copy `iosApp/Package.resolved` into
    `Dexxicon.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/`.
