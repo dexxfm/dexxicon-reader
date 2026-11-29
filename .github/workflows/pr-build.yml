@@ -157,11 +157,10 @@ jobs:
 
       # Every unit test in the repo, by task name, so a new module's tests are picked up on their
       # own. --continue: one failing module doesn't stop the others. (iOS tests need macOS.)
-      # core:common is left out of jvmTest: it has no tests, and its JVM target does not compile.
       - name: Unit tests
         id: tests
         run: >-
-          ./gradlew testDebugUnitTest testAndroidHostTest jvmTest -x :core:common:jvmTest
+          ./gradlew testDebugUnitTest testAndroidHostTest jvmTest
           --continue --console=plain
 
       - name: Test results
@@ -337,11 +336,10 @@ jobs:
 
       # Every unit test in the repo, by task name, so a new module's tests are picked up on their
       # own. --continue: one failing module doesn't stop the others. (iOS tests need macOS.)
-      # core:common is left out of jvmTest: it has no tests, and its JVM target does not compile.
       - name: Unit tests
         id: tests
         run: >-
-          ./gradlew testDebugUnitTest testAndroidHostTest jvmTest -x :core:common:jvmTest
+          ./gradlew testDebugUnitTest testAndroidHostTest jvmTest
           --continue --console=plain
 
       - name: Test results
