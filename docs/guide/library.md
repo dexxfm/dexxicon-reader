@@ -5,8 +5,8 @@ the bottom, and on tablets, unfolded foldables and iPad it stands at the side.
 
 ## Home
 
-Home opens on the book you're in the middle of, with **Resume** and **Details**. Below it are your
-shelves:
+Home opens on a card for the book you're in the middle of, with **Resume** and **Details**. Below it
+are your shelves:
 
 | Shelf | What's on it |
 |---|---|

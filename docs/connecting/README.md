@@ -37,7 +37,7 @@ switches the server type to match.
 | | BookOrbit | Grimmory | Kavita | Komga | Audiobookshelf | Calibre | OPDS |
 |---|---|---|---|---|---|---|---|
 | Ebooks and comics | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Audiobooks | Yes | Yes | No | No | Yes | No | Not tested |
+| Audiobooks | Yes | Yes | No | No | Yes | No | No |
 | Series | Yes | Yes | Yes | Yes | Yes | Yes | No |
 | Collections or shelves | Yes | Yes | Yes | Yes | Yes | No | No |
 | Position sync | Yes | Yes | Yes | Yes | Yes | Signed in | KOReader |

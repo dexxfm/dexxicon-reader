@@ -32,6 +32,7 @@ KOReader sync.
 ## Limits
 
 - Borrowing books, such as Open Library loans, isn't supported.
+- Audiobooks aren't played.
 - Books can't be downloaded for offline reading.
 - There are no reading statuses, ratings, series or collections.
 - Bookmarks and highlights stay on your device.

@@ -68,8 +68,13 @@ The distance above the system navigation bar is platform-specific
 
 ## Larger screens
 
-From 720dp, Library and book details sit side by side. Home's opening panel shows the whole cover
-beside the text from 600dp.
+From 720dp, Library and book details sit side by side.
+
+## Home's opening panel
+
+`shared/.../home/HomeHero.kt`: a card in the cover's colour, with the whole cover beside the title
+and the buttons. Where they don't fit beside it (narrow screens with large text) the buttons move
+under the cover. From 600dp wide it is a taller panel with the cover on the right.
 
 ## Mini player
 

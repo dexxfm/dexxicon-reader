@@ -6,7 +6,8 @@
   several files.
 - **New: Calibre content server** (#329), through its own API, with position sync.
 - **New design** (#395): book covers colour their screens, the menu is a floating pill, the type
-  is Figtree, and the Library puts search on top with one row of menus (#405).
+  is Figtree, the Library puts search on top with one row of menus (#405), and Home opens on a
+  card for the book you are reading (#421).
 - **New:** a full-screen cover viewer with pinch-zoom (#382) and a fullscreen button in the
   readers (#362), both by RobinD42.
 - **New:** the app asks before Back closes it on Android (#409), and now and then asks for a store
