@@ -228,7 +228,7 @@ fun SettingsScreen(
                 SettingDescription("The look, page-turn feel and playback options each format opens with.")
                 NavRow(
                     title = "Audiobooks",
-                    subtitle = "Default speed, skip silence",
+                    subtitle = if (platformSupportsSkipSilence) "Default speed, skip silence" else "Default speed, skip lengths",
                     onClick = onOpenAudiobookDefaults,
                 )
                 NavRow(

@@ -39,6 +39,9 @@ data class PlayerUiSnapshot(
      *  all stay visible/usable) rather than replacing it, unlike [PlayerScreen]'s own top-level
      *  `error` param, which is for "we don't have anything to show yet, here's why". */
     val playbackError: String? = null,
+    /** How far the skip buttons jump, for their icons and labels (issue #425). */
+    val skipBackSeconds: Int = 15,
+    val skipForwardSeconds: Int = 30,
 ) {
     val currentChapterTitle: String?
         get() = chapters.getOrNull(currentChapterIndex)?.title
