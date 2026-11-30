@@ -10,6 +10,7 @@ import net.dexxicon.reader.core.data.auth.SignInNotifier
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.network.DexxiconHttpClient
 import net.dexxicon.reader.shared.di.AndroidAppContainer
+import net.dexxicon.reader.ui.ConfirmExit
 import net.dexxicon.reader.ui.DexxiconApp
 import net.dexxicon.reader.ui.ReauthCoordinator
 import okhttp3.OkHttpClient
@@ -38,6 +39,8 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val container = remember { AndroidAppContainer.get(applicationContext, database, okHttpClient) }
+            // issue #409 — before the app's own UI, so it only gets the Back nothing else wants.
+            ConfirmExit(container, onExit = ::finish)
             DexxiconApp(
                 container = container,
                 // Phase 4 Stage I (issue #146) — mirrors iOS's ContentView.swift exactly:
