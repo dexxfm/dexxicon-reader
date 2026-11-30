@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data
 
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -98,6 +99,69 @@ internal fun mergedRow(
         ),
     ).copy(dirty = savesPosition || existing?.dirty == true)
 }
+
+/** Times this close are the same spot: servers round them. */
+private const val SAME_AUDIO_SPOT_MS = 1_000L
+
+/**
+ * [row], which has nothing unsynced, brought in line with the server's [native] progress, or
+ * null when there's nothing to take. Pure, so it's unit-tested on its own.
+ *
+ * issue #411 — an audiobook takes the server's time along with its percentage, or the player
+ * would still resume at the old one. A time that moved counts on its own: half a percent of a
+ * long book is minutes.
+ */
+internal fun adoptedRow(
+    row: ReadingProgressEntity,
+    format: ContentFormat,
+    native: NativeProgress,
+): ReadingProgressEntity? {
+    val audioMs = native.positionMs?.takeIf { format == ContentFormat.AUDIOBOOK }
+    val timeMoved = audioMs != null &&
+        audiobookLocatorMs(row.locator)?.let { abs(audioMs - it) > SAME_AUDIO_SPOT_MS } != false
+    val percentMoved = row.percent?.let { abs(native.percent - it) > 0.005 } != false
+    if (!percentMoved && !timeMoved) return null
+    // Comics and PDFs: the server's exact page, when it sent one.
+    val page = native.page?.takeIf { format == ContentFormat.COMIC || format == ContentFormat.PDF }
+    return row.copy(
+        percent = native.percent,
+        locator = when {
+            audioMs != null -> audiobookLocator(audioMs)
+            page != null -> locatorAtPage(page, native.percent, format)
+            else -> row.locator
+        },
+        updatedAt = native.updatedAtMillis ?: row.updatedAt,
+    )
+}
+
+/** The audiobook shape of a row's locator. */
+private fun audiobookLocator(positionMs: Long): String = "{\"position\":$positionMs}"
+
+/** The time (ms) in an audiobook locator; 0 is a time too (a book at its start). */
+private fun audiobookLocatorMs(locator: String?): Long? {
+    if (locator == null) return null
+    return runCatching {
+        Json.parseToJsonElement(locator).jsonObject["position"]?.jsonPrimitive?.long?.takeIf { it >= 0L }
+    }.getOrNull()
+}
+
+/**
+ * A comic/PDF locator pointing at [page]. The `href` is a placeholder — the reader
+ * re-resolves the page against the open publication's reading order, so a stale href
+ * from the previous position can't win. Kept valid so `Locator.fromJSON` accepts it.
+ */
+private fun locatorAtPage(page: Int, percent: Double, format: ContentFormat): String =
+    buildJsonObject {
+        put("href", "sync")
+        put("type", if (format == ContentFormat.PDF) "application/pdf" else "image/jpeg")
+        put(
+            "locations",
+            buildJsonObject {
+                put("position", page)
+                put("totalProgression", percent.coerceIn(0.0, 1.0))
+            },
+        )
+    }.toString()
 
 /**
  * The progress to [ReadingProgressRepository.save] for a listener [positionMs] into an audiobook
@@ -526,21 +590,7 @@ class ReadingProgressRepository(
                 if (pushed) confirmPushed(domain)
             } else {
                 val native = nativeSync.pull(server, row.bookId, format, row.digestUrl)
-                if (native != null && kotlin.math.abs(native.percent - localPercent) > 0.005) {
-                    // Adopt the server's %, and — for comics/PDF where it also sent an
-                    // exact page — move the local position so reopening resumes there.
-                    val locator = native.page
-                        ?.takeIf { format == ContentFormat.COMIC || format == ContentFormat.PDF }
-                        ?.let { locatorAtPage(it, native.percent, format) }
-                        ?: row.locator
-                    dao.upsert(
-                        row.copy(
-                            percent = native.percent,
-                            locator = locator,
-                            updatedAt = native.updatedAtMillis ?: row.updatedAt,
-                        ),
-                    )
-                }
+                native?.let { adoptedRow(row, format, it) }?.let { dao.upsert(it) }
             }
         } else if (usesKoSync(server)) {
             val source = digestSourceFor(row.serverId, row.bookId, row.digestUrl) ?: return
@@ -601,14 +651,9 @@ class ReadingProgressRepository(
     }
 
     /** Audiobook position in ms, parsed from the `{"position":<ms>}` locator. */
-    private fun positionMsOf(progress: ReadingProgress): Long? {
-        if (progress.format != ContentFormat.AUDIOBOOK) return null
-        val loc = progress.locator ?: return null
-        return runCatching {
-            // 0 is a position too: a skip back to the start has to reach the server (#398).
-            Json.parseToJsonElement(loc).jsonObject["position"]?.jsonPrimitive?.long?.takeIf { it >= 0L }
-        }.getOrNull()
-    }
+    private fun positionMsOf(progress: ReadingProgress): Long? =
+        // 0 is a position too: a skip back to the start has to reach the server (#398).
+        if (progress.format == ContentFormat.AUDIOBOOK) audiobookLocatorMs(progress.locator) else null
 
     /**
      * Comic / PDF 1-based page as a plain string, parsed from the Readium locator's
@@ -623,24 +668,6 @@ class ReadingProgressRepository(
                 ?.jsonPrimitive?.int?.takeIf { it > 0 }?.toString()
         }.getOrNull()
     }
-
-    /**
-     * A comic/PDF locator pointing at [page]. The `href` is a placeholder — the reader
-     * re-resolves the page against the open publication's reading order, so a stale href
-     * from the previous position can't win. Kept valid so `Locator.fromJSON` accepts it.
-     */
-    private fun locatorAtPage(page: Int, percent: Double, format: ContentFormat): String =
-        buildJsonObject {
-            put("href", "sync")
-            put("type", if (format == ContentFormat.PDF) "application/pdf" else "image/jpeg")
-            put(
-                "locations",
-                buildJsonObject {
-                    put("position", page)
-                    put("totalProgression", percent.coerceIn(0.0, 1.0))
-                },
-            )
-        }.toString()
 
     /**
      * issue #357 — iOS's readers pass a downloaded book's own `file://` address here, which says
