@@ -112,6 +112,8 @@ final class AudiobookPlaybackController: NSObject {
     /// issue #394 — whether this book has played from before its end: only then does reaching
     /// the end finish it.
     private var playedBeforeEnd = false
+    /// issue #414 — whether the loaded book has played, or been skipped through.
+    private var hasMoved = false
     // issue #119: CarPlay throttles how often it picks up MPNowPlayingInfoCenter updates —
     // pushing on every 1s tick (as this used to) silently exceeds that limit and leaves
     // CarPlay's Now Playing screen frozen, even though the phone's own UI/Control Center
@@ -198,6 +200,7 @@ final class AudiobookPlaybackController: NSObject {
         savePosition()
         hasResumed = false
         playedBeforeEnd = false
+        hasMoved = false
 
         observe(item)
         let newPlayer = player ?? AVPlayer()
@@ -356,8 +359,11 @@ final class AudiobookPlaybackController: NSObject {
     /// of a book before the player says it has stopped, and then never reports again.
     private func observeStops(of player: AVPlayer) {
         stopObservation = player.observe(\.timeControlStatus) { [weak self] player, _ in
-            guard player.timeControlStatus == .paused else { return }
-            DispatchQueue.main.async { self?.savePosition() }
+            let status = player.timeControlStatus
+            DispatchQueue.main.async {
+                if status == .playing { self?.notePlaying() }
+                if status == .paused { self?.savePosition() }
+            }
         }
     }
 
@@ -422,6 +428,7 @@ final class AudiobookPlaybackController: NSObject {
         seeksInFlight += 1
         seekPlayer(toMs: clamped) { [weak self] _ in self?.seeksInFlight -= 1 }
         state.positionMs = clamped
+        hasMoved = true
         savePosition()
         updateNowPlayingInfo()
     }
@@ -534,6 +541,8 @@ final class AudiobookPlaybackController: NSObject {
             playedBeforeEnd = true
         }
 
+        if player?.timeControlStatus == .playing { notePlaying() }
+
         // End-of-chapter sleep timer: fire once the current chapter's end is within a second.
         if state.sleepAtChapterEnd {
             let idx = state.currentChapterIndex
@@ -564,10 +573,17 @@ final class AudiobookPlaybackController: NSObject {
         }
     }
 
+    /// The player is playing. Before the resume point is reached it's not the listener's position.
+    private func notePlaying() {
+        if hasResumed { hasMoved = true }
+    }
+
     /// Saves where the loaded book is now, on this device and then on the server.
     private func savePosition() {
         guard
             hasResumed,
+            // issue #414 — a book that was only loaded has no position of its own to save yet.
+            hasMoved,
             let book = state.book,
             // A file that failed to load reports a position of its own, not the listener's.
             state.playbackError == nil,

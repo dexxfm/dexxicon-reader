@@ -93,9 +93,37 @@ internal fun mergedRow(
             seriesIndex = progress.seriesIndex ?: existing?.seriesIndex,
             percent = progress.percent ?: existing?.percent,
             locator = progress.locator ?: existing?.locator,
+            // issue #414 — "Remove from Continue" holds until the book moves on from there.
+            hiddenAtPercent = progress.hiddenAtPercent ?: existing?.hiddenAtPercent,
         ),
     ).copy(dirty = savesPosition || existing?.dirty == true)
 }
+
+/**
+ * The progress to [ReadingProgressRepository.save] for a listener [positionMs] into an audiobook
+ * [durationMs] long (0 when not known yet). A downloaded copy's `file://` address says nothing
+ * about the file on the server, so it doesn't replace the saved one (issue #357).
+ */
+fun listeningProgress(
+    serverId: String,
+    bookId: String,
+    positionMs: Long,
+    durationMs: Long,
+    title: String?,
+    author: String?,
+    coverUrl: String?,
+    digestUrl: String?,
+): ReadingProgress = ReadingProgress(
+    serverId = serverId,
+    bookId = bookId,
+    percent = if (durationMs > 0L) (positionMs.toDouble() / durationMs).coerceIn(0.0, 1.0) else null,
+    locator = "{\"position\":$positionMs}",
+    title = title,
+    author = author,
+    coverUrl = coverUrl,
+    format = ContentFormat.AUDIOBOOK,
+    digestUrl = digestUrl?.takeUnless { it.startsWith("file:") },
+)
 
 /**
  * Stores where each book was left off, and keeps that position **two-way** with the server.

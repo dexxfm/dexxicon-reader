@@ -62,6 +62,22 @@ fun cfiSpineIndex(cfi: String): Int? {
 }
 
 /**
+ * [OpeningPositionHold] for the paged readers behind iOS's bridges (PDF and comic, issue #415),
+ * one per open book: a page number is the whole position there.
+ */
+class OpeningPageHolds {
+    private val holds = mutableMapOf<String, OpeningPositionHold>()
+
+    /** A reader is opening this book. */
+    fun opened(serverId: String, bookId: String) {
+        holds["$serverId::$bookId"] = OpeningPositionHold()
+    }
+
+    fun shouldSave(serverId: String, bookId: String, page: Double): Boolean =
+        holds["$serverId::$bookId"]?.shouldSave("", page) != false
+}
+
+/**
  * "Don't save the position a reader merely opened at." A reader reports its position as soon as
  * it opens, and saving that report pushes it to the server too:
  *  - issue #266 — after a highlight jump, that made the highlight's spot where the book resumes;

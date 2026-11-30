@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import net.dexxicon.reader.core.data.OpeningPageHolds
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.model.Bookmark
@@ -59,6 +60,9 @@ class PdfProgressBridge(
     private val progressRepository: ReadingProgressRepository,
     private val scope: CoroutineScope,
 ) {
+    /** issue #415 — the page a reader opened at isn't saved until it changes. */
+    private val holds = OpeningPageHolds()
+
     /** The locator (as JSON) a fresh PDF navigator should open to. */
     fun initialLocatorJson(
         serverId: String,
@@ -66,6 +70,7 @@ class PdfProgressBridge(
         digestUrl: String?,
         onResolved: (String?) -> Unit,
     ) {
+        holds.opened(serverId, bookId)
         scope.launch {
             val localJson = progressRepository.get(serverId, bookId)?.locator
             val localPercent = localJson?.let(::progressionFromLocatorJson)
@@ -84,6 +89,8 @@ class PdfProgressBridge(
     /** Saves the current position — fire-and-forget, called on every (debounced, Swift-side)
      * `locationDidChange`, same cadence as Android's `locatorUpdates.debounce(1_000)`. */
     fun save(serverId: String, bookId: String, locatorJson: String, percent: Double?) {
+        val page = pageFromLocatorJson(locatorJson)?.toDouble() ?: percent ?: 0.0
+        if (!holds.shouldSave(serverId, bookId, page)) return
         scope.launch {
             progressRepository.save(
                 ReadingProgress(serverId = serverId, bookId = bookId, percent = percent, locator = locatorJson),
