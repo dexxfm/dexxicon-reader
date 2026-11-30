@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared
 
+import platform.Foundation.NSURL
+import platform.UIKit.UIApplication
 import androidx.compose.foundation.isSystemInDarkTheme
 import net.dexxicon.reader.core.datastore.AppPreferences
 import net.dexxicon.reader.core.datastore.AppTheme
@@ -88,7 +90,7 @@ private val appContainer: AppContainer by lazy {
  * fully native reader screen on its own `UINavigationController`, outside Compose entirely.
  */
 fun MainViewController(onOpenReader: OnOpenReader) = ComposeUIViewController {
-    App(appContainer, onOpenReader = onOpenReader)
+    App(appContainer, onOpenReader = onOpenReader, onRateApp = ::openAppStorePage)
 }
 
 /**
@@ -143,6 +145,19 @@ fun setMiniPlayerActions(playPause: () -> Unit, dismiss: () -> Unit, reopen: () 
  */
 fun updatePlayerState(state: PlayerUiSnapshot?) {
     appContainer.updatePlayerState(state)
+}
+
+/** issue #408 — `StoreReview` asks this when a book is closed, and shows Apple's popup if so. */
+fun takeReviewRequest(onResult: (Boolean) -> Unit) {
+    appContainer.takeReviewRequest(onResult)
+}
+
+/** This app's App Store page, opened at the review form (issue #408). */
+private const val APP_STORE_REVIEW_PAGE = "https://apps.apple.com/app/id6811600657?action=write-review"
+
+private fun openAppStorePage() {
+    val page = NSURL.URLWithString(APP_STORE_REVIEW_PAGE) ?: return
+    UIApplication.sharedApplication.openURL(page, options = emptyMap<Any?, Any>(), completionHandler = null)
 }
 
 /** issue #394 — `AudiobookPlaybackController` calls this when a book plays to its end. */

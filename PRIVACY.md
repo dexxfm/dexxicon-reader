@@ -68,6 +68,14 @@ choose to send it**. You can also send a problem report at any time from
 **Settings → Feedback → Report a problem**. Reports go to the contact address above.
 Nothing is uploaded in the background and there is no server collecting them.
 
+### Rating requests
+
+Now and then, after you've used the app for a while, it may ask you to rate it: with Apple's
+own rating popup on iPhone and iPad, and on Android with Google Play's in-app review library.
+The app only asks the system to show it. Whatever you submit goes to Apple or Google under
+their privacy policies, and the app doesn't learn whether you rated it or what you said. The
+count of books opened that decides when to ask stays on your device.
+
 ## Permissions
 
 | Permission | Why |

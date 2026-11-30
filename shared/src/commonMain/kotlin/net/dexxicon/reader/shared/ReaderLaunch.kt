@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared
 
+import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.common.Outcome
@@ -102,6 +103,8 @@ suspend fun AppContainer.openReader(
         ?: detail.primaryAcquisition
         ?: return
     bookActions.noteOpened(serverId, bookId, detail)
+    // issue #408 — towards asking for a store rating.
+    appPreferences.noteBookOpened("$serverId::$bookId", currentTimeMillis())
     // issue #349 — iOS's comic pager asks for this by book (see comicPageStreamTemplate).
     rememberPageStream(serverId, bookId, detail.pageStream)
     // issue #250: prefer a downloaded copy's local file over the remote acquisition URL —

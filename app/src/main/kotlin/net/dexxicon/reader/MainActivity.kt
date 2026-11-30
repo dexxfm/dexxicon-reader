@@ -1,5 +1,8 @@
 package net.dexxicon.reader
 
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import net.dexxicon.reader.review.askForPlayRating
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -32,8 +35,12 @@ class MainActivity : FragmentActivity() {
     @DexxiconHttpClient
     lateinit var okHttpClient: OkHttpClient
 
+    /** issue #408 — a book was opened from here, so coming back is the moment to ask. */
+    private var bookWasOpened = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        bookWasOpened = savedInstanceState?.getBoolean(STATE_BOOK_OPENED) ?: false
         handleReauthIntent(intent)
 
         setContent {
@@ -48,10 +55,26 @@ class MainActivity : FragmentActivity() {
                 // hosts already resolve everything they need themselves from serverId/bookId
                 // via their own repositories, the same way they did before :shared existed.
                 onOpenReader = { serverId, bookId, format, _, _, _, _, _ ->
+                    bookWasOpened = true
                     startActivity(ReaderActivity.intent(this, serverId, bookId, format))
                 },
             )
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!bookWasOpened) return
+        bookWasOpened = false
+        val container = AndroidAppContainer.get(applicationContext, database, okHttpClient)
+        lifecycleScope.launch {
+            if (container.takeReviewRequest()) askForPlayRating(this@MainActivity)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_BOOK_OPENED, bookWasOpened)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -66,3 +89,5 @@ class MainActivity : FragmentActivity() {
         intent.removeExtra(SignInNotifier.EXTRA_REAUTH_SERVER)
     }
 }
+
+private const val STATE_BOOK_OPENED = "bookWasOpened"

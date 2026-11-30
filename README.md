@@ -142,8 +142,9 @@ Your audiobook library, browsable and playable without touching your phone:
   Jetpack Compose +
   Material 3 on Android, Compose Multiplatform sharing that same design language on iOS;
   adaptive layouts for phones, tablets, foldables and iPad; light/dark, edge‑to‑edge.
-- No ads, no analytics, no third‑party SDKs. The app connects only to the servers you add;
-  credentials are encrypted on‑device with a hardware‑backed key. Crashes are saved locally
+- No ads, no analytics, no tracking SDKs. The app connects only to the servers you add;
+  credentials are encrypted on‑device with a hardware‑backed key. Now and then it asks you to
+  rate it, through Apple's rating popup or Google Play's in‑app review library. Crashes are saved locally
   and only emailed if you choose to, after reviewing the contents. See [PRIVACY.md](PRIVACY.md).
 
 ## Status

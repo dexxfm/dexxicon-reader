@@ -1,5 +1,8 @@
 package net.dexxicon.reader.core.datastore
 
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import net.dexxicon.reader.core.model.REVIEW_AFTER_BOOKS
+import net.dexxicon.reader.core.model.isReviewDue
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -81,7 +84,37 @@ data class AppPreferences(
 class AppPreferencesStore(context: PlatformStorageContext) {
     private val dataStore: DataStore<Preferences> = dataStoreFor(appPreferencesFilePath(context))
 
+    /**
+     * issue #408 — counts [bookKey] towards the rating request: how many different books have
+     * been opened (no more are kept than the request needs), and when the first one was.
+     */
+    suspend fun noteBookOpened(bookKey: String, now: Long) {
+        dataStore.edit {
+            val books = it[Keys.REVIEW_BOOKS].orEmpty()
+            if (books.size < REVIEW_AFTER_BOOKS) it[Keys.REVIEW_BOOKS] = books + bookKey
+            if (it[Keys.REVIEW_FIRST_OPENED_AT] == null) it[Keys.REVIEW_FIRST_OPENED_AT] = now
+        }
+    }
+
+    /** True when a rating request is due, recording that it has now been made. */
+    suspend fun takeReviewRequest(now: Long): Boolean {
+        var due = false
+        dataStore.edit {
+            due = isReviewDue(
+                booksOpened = it[Keys.REVIEW_BOOKS].orEmpty().size,
+                firstOpenedAt = it[Keys.REVIEW_FIRST_OPENED_AT] ?: 0L,
+                askedAt = it[Keys.REVIEW_ASKED_AT] ?: 0L,
+                now = now,
+            )
+            if (due) it[Keys.REVIEW_ASKED_AT] = now
+        }
+        return due
+    }
+
     private object Keys {
+        val REVIEW_BOOKS = stringSetPreferencesKey("review_books_opened")
+        val REVIEW_FIRST_OPENED_AT = longPreferencesKey("review_first_opened_at")
+        val REVIEW_ASKED_AT = longPreferencesKey("review_asked_at")
         val THEME = stringPreferencesKey("theme")
         val WIFI_ONLY = booleanPreferencesKey("downloads_wifi_only")
         val DOWNLOAD_LIMIT = longPreferencesKey("download_limit_bytes")

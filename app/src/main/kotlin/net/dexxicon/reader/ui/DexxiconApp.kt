@@ -1,5 +1,6 @@
 package net.dexxicon.reader.ui
 
+import net.dexxicon.reader.review.openPlayListing
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -128,6 +129,7 @@ fun DexxiconApp(
                     }
                 },
                 onPickSaveFolder = { saveFolderPicker.launch(null) },
+                onRateApp = { openPlayListing(context) },
             )
 
             Column(Modifier.fillMaxWidth()) {
