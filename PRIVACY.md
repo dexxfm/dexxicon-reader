@@ -1,10 +1,10 @@
 # Privacy Policy — Dexxicon Reader
 
-**Last updated: 6 September 2026**
+**Last updated: 30 November 2026**
 
-Dexxicon Reader ("the app") is an Android client for self‑hosted book and audiobook
-libraries such as BookOrbit and Grimmory / BookLore. This policy explains what data the app
-handles and where it goes.
+Dexxicon Reader ("the app") is an Android and iOS app for self‑hosted book, comic and audiobook
+libraries, such as BookOrbit, Grimmory, Kavita, Komga, Audiobookshelf, the Calibre content server
+and OPDS catalogs. This policy explains what data the app handles and where it goes.
 
 **Short version:** The app has no servers of its own and no analytics. Everything it stores
 stays on your device, except the data you explicitly send to the library servers **you**
@@ -24,10 +24,10 @@ requires a working address)*.
 ### Data you provide
 
 - **Server details** — the address, username, and password (or SSO session) for each
-  library server you add. Passwords and sync tokens are encrypted on your device using a
-  hardware‑backed key (Android Keystore, AES‑GCM) and are never written to logs or backups
-  in plaintext. Everything else (server address, username, display name) is stored in the
-  app's private database.
+  library server you add. Passwords and sync tokens are encrypted on your device (with a
+  hardware‑backed Android Keystore key on Android, and in the Keychain on iOS) and are never
+  written to logs or backups in plaintext. Everything else (server address, username, display
+  name) is stored in the app's private database.
 
 ### Data created as you use the app
 
@@ -45,12 +45,17 @@ provider that server points you to). To those servers it sends:
 
 - Your credentials or SSO session, to sign in
 - Requests to browse your library, and to stream or download your books
-- Your reading/listening position and your highlights, so they sync with the server's web
-  reader and your other devices
-- For **generic OPDS servers that use KOReader (kosync) sync only**: a device label (your
+- Your reading/listening position and, where the server supports them, your highlights,
+  bookmarks, ratings and reading statuses, so they sync with the server's web reader and your
+  other devices
+- For **custom OPDS catalogs that use KOReader (kosync) sync only**: a device label (your
   device model name, e.g. "Pixel 7") and a random device identifier derived from your
-  device and salted so it cannot be traced back, as required by the kosync protocol. This
-  is not sent to BookOrbit or Grimmory servers, which use their own sync API.
+  device and salted so it cannot be traced back, as required by the kosync protocol. Other
+  kinds of server are synced through their own APIs and are not sent this.
+
+If you add **Project Gutenberg** or **Open Library**, the app connects to those services to
+browse and fetch books. A catalog can point to covers or files at other addresses, which the app
+fetches when it shows or opens them.
 
 We do not control your library servers or your identity provider. Their handling of this
 data is governed by their own policies and your configuration of them.
@@ -60,13 +65,14 @@ data is governed by their own policies and your configuration of them.
 **Only what you choose to send.** The app contains no analytics, advertising, or tracking
 SDKs, and makes no automatic connections to the developer or any third party.
 
-If the app crashes, it saves a report **on your device**. On the next launch it offers to
-send that report; you see its full contents first (the error, your app version, device
-model, Android version, locale, and memory figures — no account details, library contents,
-or server addresses), and it is sent only as an email **from your own mail app, if you
-choose to send it**. You can also send a problem report at any time from
-**Settings → Feedback → Report a problem**. Reports go to the contact address above.
-Nothing is uploaded in the background and there is no server collecting them.
+On Android, if the app crashes, it saves a report **on your device**. On the next launch it
+offers to send that report, and shows it to you first (the error, your app version, device
+model, Android version, locale and memory figures). You can also send a problem report at any
+time from **Settings → Feedback → Report a problem**. Either is sent only as an email **from
+your own mail app, if you choose to send it**, to the contact address above. The email attaches
+a zip of the app's logs and saved crash reports. The logs can include server addresses, book
+identifiers and error messages, so look through the attachment, or remove it, before sending.
+Nothing is uploaded in the background and there is no server collecting reports.
 
 ### Rating requests
 
