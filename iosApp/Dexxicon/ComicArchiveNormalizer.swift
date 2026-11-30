@@ -70,6 +70,14 @@ enum ComicArchiveNormalizer {
             return cached
         }
 
+        // issue #357 — a downloaded comic is already here (`file://`): nothing to fetch, only a
+        // RAR still to repack.
+        if url.isFileURL {
+            guard try isRar(url) else { return url }
+            try await rarToCbz(rar: url, out: cached)
+            return cached
+        }
+
         var request = URLRequest(url: url)
         if let authHeader {
             request.setValue(authHeader, forHTTPHeaderField: "Authorization")
