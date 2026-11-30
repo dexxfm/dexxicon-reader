@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.CatalogRepository
+import net.dexxicon.reader.core.data.OpeningPositionHold
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.model.ContentFormat
@@ -129,11 +130,17 @@ class ComicReaderViewModel @Inject constructor(
     private val locatorUpdates = MutableSharedFlow<Locator>(extraBufferCapacity = 1)
     private var publication: Publication? = null
 
+    /** issue #404 — the page this reader opened at isn't saved until the user moves. */
+    private val positionHold = OpeningPositionHold()
+
     init {
         viewModelScope.launch { load() }
         viewModelScope.launch {
-            locatorUpdates.debounce(1_000).collect {
-                locatorStore.save(route.serverId, route.bookId, it)
+            locatorUpdates.debounce(1_000).collect { locator ->
+                val page = locator.locations.position?.toDouble()
+                    ?: locator.locations.totalProgression ?: 0.0
+                if (!positionHold.shouldSave(locator.href.toString(), page)) return@collect
+                locatorStore.save(route.serverId, route.bookId, locator)
             }
         }
     }
