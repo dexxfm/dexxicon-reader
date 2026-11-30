@@ -89,13 +89,29 @@ final class AudiobookPlaybackController: NSObject {
     private var trackIndex = 0
     private var authHeader: String?
     private var isChangingTrack = false
+    /// Counts moves between files (and new books), so an overtaken one can tell.
+    private var loadGeneration = 0
     private var itemEndObserver: NSObjectProtocol?
+    /// Where the loaded file begins within the whole book.
+    private var fileStartMs: Int64 {
+        guard let tracks = state.book?.tracks, tracks.indices.contains(trackIndex) else { return 0 }
+        return tracks[trackIndex].startMs
+    }
     private var loader: AudiobookStreamLoader?
     private var timeObserverToken: Any?
     private var itemStatusObservation: NSKeyValueObservation?
+    private var stopObservation: NSKeyValueObservation?
     private var itemFailureObserver: NSObjectProtocol?
     private var sleepWorkItem: DispatchWorkItem?
     private var lastPushedPositionMs: Int64 = -1
+    /// issue #392 — false until the loaded book has reached its resume position. Until then the
+    /// player reports the start of the file, which must never be saved over the real position.
+    private var hasResumed = false
+    /// Seeks not yet finished: the player can still report the time it is leaving.
+    private var seeksInFlight = 0
+    /// issue #394 — whether this book has played from before its end: only then does reaching
+    /// the end finish it.
+    private var playedBeforeEnd = false
     // issue #119: CarPlay throttles how often it picks up MPNowPlayingInfoCenter updates —
     // pushing on every 1s tick (as this used to) silently exceeds that limit and leaves
     // CarPlay's Now Playing screen frozen, even though the phone's own UI/Control Center
@@ -118,10 +134,13 @@ final class AudiobookPlaybackController: NSObject {
     /// a settings screen for it; 5s matches a common, unobtrusive default.
     private let smartRewindMs: Int64 = 5_000
 
-    /// How often the current position is saved locally + pushed to the server — same cadence
-    /// class as Android's `ServicePositionWriter`, which itself ticks every second but only
-    /// actually needs to survive an app kill, not update the server every second.
+    /// How far playback moves, in either direction, before the position is saved again while
+    /// playing — same cadence class as Android's `ServicePositionWriter`. Stopping and seeking
+    /// save at once (see `tick` and `seek`).
     private let progressPushIntervalMs: Int64 = 15_000
+
+    /// Within this of the end counts as the end — Kotlin's `AUDIOBOOK_END_TOLERANCE_MS`.
+    private let endToleranceSeconds = 5.0
 
     private override init() {
         super.init()
@@ -143,6 +162,7 @@ final class AudiobookPlaybackController: NSObject {
         self.authHeader = authHeader
         trackIndex = 0
         isChangingTrack = false
+        loadGeneration += 1
 
         // issue #237: these were silent `try?` calls — if audio session activation actually
         // fails, playback still audibly works (AVPlayer doesn't require it the way the
@@ -174,9 +194,15 @@ final class AudiobookPlaybackController: NSObject {
 
         NSLog("DEXXICON_AUDIO start %@ local=%d", remoteURL.isFileURL ? remoteURL.path : remoteURL.absoluteString,
               remoteURL.isFileURL ? (FileManager.default.fileExists(atPath: remoteURL.path) ? 1 : 0) : -1)
+        // issue #392: the book being left may have moved since its last save.
+        savePosition()
+        hasResumed = false
+        playedBeforeEnd = false
+
         observe(item)
         let newPlayer = player ?? AVPlayer()
         player = newPlayer
+        observeStops(of: newPlayer)
         newPlayer.replaceCurrentItem(with: item)
 
         state = State(book: book, durationMs: book.durationMs)
@@ -203,11 +229,17 @@ final class AudiobookPlaybackController: NSObject {
                 let resumeMs = resumeMsBoxed.int64Value
                 guard let self, self.state.book?.bookId == book.bookId else { return }
                 if resumeMs > 0 {
-                    self.seekPlayer(toMs: resumeMs) {
-                        self.player?.play()
+                    self.seekPlayer(toMs: resumeMs) { [weak self] finished in
+                        guard let self, self.state.book?.bookId == book.bookId else { return }
+                        // A tick during the seek may have put the old time back.
+                        if finished { self.state.positionMs = resumeMs }
+                        self.hasResumed = true
+                        // A move to another file, if one is still under way, starts it itself.
+                        if !self.isChangingTrack { self.player?.play() }
                     }
                     self.state.positionMs = resumeMs
                 } else {
+                    self.hasResumed = true
                     self.player?.play()
                 }
                 self.state.isPlaying = true
@@ -229,41 +261,60 @@ final class AudiobookPlaybackController: NSObject {
     }
 
     /// issue #352 — seeks to a position in the whole book, moving to the file that holds it.
-    private func seekPlayer(toMs ms: Int64, then completion: (() -> Void)? = nil) {
-        guard let player, let book = state.book else { return }
-        guard book.tracks.count > 1 else {
-            player.seek(to: cmTime(ms)) { _ in completion?() }
+    /// [completion] always runs, on the main queue; false means the seek was overtaken.
+    private func seekPlayer(toMs ms: Int64, then completion: ((Bool) -> Void)? = nil) {
+        guard let player, let book = state.book else {
+            completion?(false)
             return
         }
-        let target = book.tracks.lastIndex(where: { $0.startMs <= ms }) ?? 0
-        let local = cmTime(max(0, ms - book.tracks[target].startMs))
-        if target == trackIndex {
-            player.seek(to: local) { _ in completion?() }
-        } else {
-            load(track: target, at: local, then: completion)
+        var time = cmTime(ms)
+        if book.tracks.count > 1 {
+            let target = book.tracks.lastIndex(where: { $0.startMs <= ms }) ?? 0
+            time = cmTime(max(0, ms - book.tracks[target].startMs))
+            // During a move between files the loaded item is still the old one: move again.
+            if target != trackIndex || isChangingTrack {
+                load(track: target, at: time, then: completion)
+                return
+            }
+        }
+        player.seek(to: time) { finished in
+            DispatchQueue.main.async { completion?(finished) }
         }
     }
 
-    /// Replaces the playing file with [index] of the book, starting at [time] within it.
-    private func load(track index: Int, at time: CMTime, then completion: (() -> Void)?) {
+    /// Replaces the playing file with [index] of the book, starting at [time] within it, and
+    /// carries on playing if the book is meant to be playing by then.
+    private func load(track index: Int, at time: CMTime, then completion: ((Bool) -> Void)?) {
         guard let player, let book = state.book, book.tracks.indices.contains(index),
-              let url = URL(string: book.tracks[index].url) else { return }
+              let url = URL(string: book.tracks[index].url) else {
+            completion?(false)
+            return
+        }
         isChangingTrack = true
         trackIndex = index
-        let wasPlaying = state.isPlaying
+        loadGeneration += 1
+        let generation = loadGeneration
         player.pause()
         // The token may have been renewed since the book started: begin with the current one.
         MainViewControllerKt.audioAuthHeader(url: url.absoluteString, rejected: nil) { [weak self] header in
-            guard let self, self.trackIndex == index, self.state.book?.bookId == book.bookId else { return }
+            guard let self, self.loadGeneration == generation else {
+                completion?(false)
+                return
+            }
             if let header { self.authHeader = header }
             let item = self.makeItem(url)
             self.observe(item)
             player.replaceCurrentItem(with: item)
-            player.seek(to: time) { _ in
-                guard self.trackIndex == index else { return }
-                self.isChangingTrack = false
-                if wasPlaying { player.rate = self.state.speed }
-                completion?()
+            player.seek(to: time) { finished in
+                DispatchQueue.main.async {
+                    guard self.loadGeneration == generation else {
+                        completion?(false)
+                        return
+                    }
+                    self.isChangingTrack = false
+                    completion?(finished)
+                    if self.state.isPlaying { player.rate = self.state.speed }
+                }
             }
         }
     }
@@ -279,7 +330,7 @@ final class AudiobookPlaybackController: NSObject {
         itemEndObserver = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
         ) { [weak self] _ in
-            self?.finished(item)
+            self?.itemFinished(item)
         }
         if let itemFailureObserver { NotificationCenter.default.removeObserver(itemFailureObserver) }
         itemFailureObserver = NotificationCenter.default.addObserver(
@@ -289,11 +340,46 @@ final class AudiobookPlaybackController: NSObject {
         }
     }
 
-    /// issue #352 — one file of a multi-file book ran out: carry on with the next.
-    private func finished(_ item: AVPlayerItem) {
-        guard player?.currentItem === item, let book = state.book,
-              book.tracks.indices.contains(trackIndex + 1) else { return }
-        load(track: trackIndex + 1, at: .zero, then: nil)
+    /// A file ran out: a multi-file book carries on with the next (issue #352); the last file
+    /// running out is the end of the book.
+    private func itemFinished(_ item: AVPlayerItem) {
+        // During a move between files the loaded item is the one being left.
+        guard player?.currentItem === item, !isChangingTrack, let book = state.book else { return }
+        if book.tracks.indices.contains(trackIndex + 1) {
+            load(track: trackIndex + 1, at: .zero, then: nil)
+        } else {
+            reachedEnd(item)
+        }
+    }
+
+    /// issue #392 — saves when playback stops by itself. The time observer can report the end
+    /// of a book before the player says it has stopped, and then never reports again.
+    private func observeStops(of player: AVPlayer) {
+        stopObservation = player.observe(\.timeControlStatus) { [weak self] player, _ in
+            guard player.timeControlStatus == .paused else { return }
+            DispatchQueue.main.async { self?.savePosition() }
+        }
+    }
+
+    /// issue #394 — the end of the book. A book that was only opened there (its length unknown
+    /// until now) starts over; one listened to is finished: save that, close the player screen
+    /// and end playback.
+    private func reachedEnd(_ item: AVPlayerItem) {
+        guard let book = state.book else { return }
+        guard playedBeforeEnd else {
+            seek(toMs: 0)
+            if !isChangingTrack { player?.rate = state.speed }
+            return
+        }
+        let seconds = item.duration.seconds
+        if state.durationMs > 0 {
+            state.positionMs = state.durationMs
+        } else if seconds.isFinite {
+            state.positionMs = fileStartMs + Int64(seconds * 1000)
+        }
+        savePosition()
+        MainViewControllerKt.audiobookFinished(serverId: book.serverId, bookId: book.bookId)
+        stop()
     }
 
     private func fail(_ item: AVPlayerItem, _ error: Error?) {
@@ -317,11 +403,11 @@ final class AudiobookPlaybackController: NSObject {
             // Smart rewind: re-orient the listener a few seconds before where they paused,
             // same UX as Android's AudiobookPlayer.playPause.
             let target = max(0, state.positionMs - smartRewindMs)
-            let speed = state.speed
-            seekPlayer(toMs: target) {
+            seekPlayer(toMs: target) { [weak self] _ in
+                guard let self, self.state.isPlaying, !self.isChangingTrack else { return }
                 // Setting `.rate` directly (not `.play()`, which always resumes at 1.0x)
                 // resumes at whatever speed was last chosen.
-                player.rate = speed
+                player.rate = self.state.speed
             }
             state.isPlaying = true
         }
@@ -330,9 +416,13 @@ final class AudiobookPlaybackController: NSObject {
 
     func seek(toMs ms: Int64) {
         guard player != nil else { return }
-        let clamped = max(0, ms)
-        seekPlayer(toMs: clamped)
+        // Skipping past the end stops at the end: the position is saved as it stands here.
+        let end = state.durationMs > 0 ? state.durationMs : Int64.max
+        let clamped = min(max(0, ms), end)
+        seeksInFlight += 1
+        seekPlayer(toMs: clamped) { [weak self] _ in self?.seeksInFlight -= 1 }
         state.positionMs = clamped
+        savePosition()
         updateNowPlayingInfo()
     }
 
@@ -362,6 +452,10 @@ final class AudiobookPlaybackController: NSObject {
     /// `:shared`'s mini-player). Nothing else in this controller tears playback down by design
     /// (see its own doc comment) — this is the one deliberate exception.
     func stop() {
+        savePosition()
+        hasResumed = false
+        isChangingTrack = false
+        loadGeneration += 1
         if let token = timeObserverToken {
             player?.removeTimeObserver(token)
             timeObserverToken = nil
@@ -428,11 +522,17 @@ final class AudiobookPlaybackController: NSObject {
         // timeline is known) — `Int64(Double)` traps on NaN, so this has to be checked before
         // converting, not just clamped to 0 afterward.
         guard currentTime.seconds.isFinite, !isChangingTrack else { return }
+        // issue #392: mid-seek, `seek(toMs:)` already holds (and has saved) the right position.
+        guard seeksInFlight == 0 else { return }
         // A multi-file book's time is within the current file.
-        let fileStartMs = book.tracks.indices.contains(trackIndex) ? book.tracks[trackIndex].startMs : 0
         let positionMs = fileStartMs + Int64(currentTime.seconds * 1000)
         state.positionMs = max(0, positionMs)
         state.isBuffering = player?.currentItem?.isPlaybackLikelyToKeepUp == false
+        if player?.timeControlStatus == .playing, let length = player?.currentItem?.duration.seconds,
+           length.isFinite,
+           book.tracks.indices.contains(trackIndex + 1) || currentTime.seconds < length - endToleranceSeconds {
+            playedBeforeEnd = true
+        }
 
         // End-of-chapter sleep timer: fire once the current chapter's end is within a second.
         if state.sleepAtChapterEnd {
@@ -445,18 +545,13 @@ final class AudiobookPlaybackController: NSObject {
             }
         }
 
-        if state.positionMs - lastPushedPositionMs >= progressPushIntervalMs || lastPushedPositionMs < 0 {
-            lastPushedPositionMs = state.positionMs
-            progressSync.notePosition(
-                serverId: book.serverId,
-                bookId: book.bookId,
-                title: book.title,
-                author: book.author,
-                coverUrl: book.coverUrl,
-                digestUrl: book.digestUrl,
-                positionMs: state.positionMs,
-                durationMs: state.durationMs
-            )
+        // issue #392: the observer also fires whenever playback starts, stops or jumps, so a
+        // stopped player here covers every kind of pause — the button, the lock screen, the
+        // sleep timer, headphones coming out, a phone call, the end of the book.
+        if player?.timeControlStatus == .paused
+            || lastPushedPositionMs < 0
+            || abs(state.positionMs - lastPushedPositionMs) >= progressPushIntervalMs {
+            savePosition()
         }
 
         // issue #119: only push here when the chapter actually changed — see
@@ -467,6 +562,29 @@ final class AudiobookPlaybackController: NSObject {
             lastPushedChapterIndex = state.currentChapterIndex
             updateNowPlayingInfo()
         }
+    }
+
+    /// Saves where the loaded book is now, on this device and then on the server.
+    private func savePosition() {
+        guard
+            hasResumed,
+            let book = state.book,
+            // A file that failed to load reports a position of its own, not the listener's.
+            state.playbackError == nil,
+            player?.currentItem?.status != .failed,
+            state.positionMs != lastPushedPositionMs
+        else { return }
+        lastPushedPositionMs = state.positionMs
+        progressSync.notePosition(
+            serverId: book.serverId,
+            bookId: book.bookId,
+            title: book.title,
+            author: book.author,
+            coverUrl: book.coverUrl,
+            digestUrl: book.digestUrl,
+            positionMs: state.positionMs,
+            durationMs: state.durationMs
+        )
     }
 
     // MARK: route change (Bluetooth/CarPlay follow — issue #114)
