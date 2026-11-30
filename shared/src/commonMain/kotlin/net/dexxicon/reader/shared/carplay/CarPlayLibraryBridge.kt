@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.carplay
 
+import net.dexxicon.reader.core.model.AudioTrack
 import io.ktor.http.Url
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -150,6 +151,7 @@ class CarPlayLibraryBridge(
                             coverUrl = audiobook.coverUrl,
                             durationMs = audiobook.durationMs,
                             chapters = audiobook.chapters,
+                            tracks = audiobook.tracks,
                             digestUrl = url,
                             authHeader = authHeader,
                         )
@@ -207,6 +209,8 @@ data class CarPlayPlayableAudiobook(
     val coverUrl: String?,
     val durationMs: Long,
     val chapters: List<Chapter>,
+    /** issue #352 — the files of a multi-file book, in order; empty for a single file. */
+    val tracks: List<AudioTrack>,
     /** Stream URL — see this file's own doc comment on why a downloaded copy still streams. */
     val digestUrl: String,
     val authHeader: String?,

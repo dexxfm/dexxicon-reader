@@ -87,7 +87,7 @@ class PlaybackService : MediaLibraryService() {
         val httpDataSource = OkHttpDataSource.Factory(okHttpClient)
         val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSource)
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(AudiobookMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory)))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
@@ -212,6 +212,8 @@ class PlaybackService : MediaLibraryService() {
         val from = session.player
         val to: Player = if (toCast) cast else exo
         if (from === to) return
+        // issue #352 — a receiver can't join a multi-file book's files, so it keeps playing here.
+        if (toCast && from.currentMediaItem?.mediaMetadata?.extras.getTracks().isNotEmpty()) return
 
         val mediaId = from.currentMediaItem?.mediaId
         val positionMs = from.currentPosition.coerceAtLeast(0L)
@@ -249,7 +251,7 @@ class PlaybackService : MediaLibraryService() {
                         .setSubtitle(playable.author)
                         .setArtworkUri(playable.artworkUri?.let(Uri::parse))
                         .setIsPlayable(true)
-                        .apply { setExtras(Bundle().putChapters(playable.chapters)) }
+                        .apply { setExtras(Bundle().putChapters(playable.chapters).putTracks(playable.tracks)) }
                         .build(),
                 )
                 .build()
@@ -670,7 +672,7 @@ private class AutoLibraryCallback(
                         if (art != null) setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                         // Fallback for any surface that fetches the URI itself.
                         setArtworkUri(p.artworkUri?.let(browseArtworkUri))
-                        setExtras(Bundle().putChapters(p.chapters))
+                        setExtras(Bundle().putChapters(p.chapters).putTracks(p.tracks))
                     }
                     .build(),
             )

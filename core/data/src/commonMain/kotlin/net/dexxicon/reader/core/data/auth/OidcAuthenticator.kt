@@ -25,8 +25,8 @@ class OidcAuthenticator(
     private val tokenManager: TokenManager,
     private val io: CoroutineDispatcher,
 ) {
-    suspend fun beginHandshake(server: Server): Outcome<OidcHandshake> =
-        withContext(io) { oidcClient.beginHandshake(server) }
+    suspend fun beginHandshake(server: Server, codeChallenge: String): Outcome<OidcHandshake> =
+        withContext(io) { oidcClient.beginHandshake(server, codeChallenge) }
 
     /**
      * Exchanges [code] for a session and persists [pendingServer] as an OIDC server.

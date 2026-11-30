@@ -32,12 +32,24 @@ class NativeAuthClient(
     private val api: NativeAuthApi,
 ) {
     suspend fun login(server: Server, username: String, password: String): Outcome<NativeSession> =
-        if (server.type == ServerType.KAVITA) {
-            kavitaLogin(server, username, password)
-        } else {
-            runCatching { api.login(server.resolve(LOGIN_PATH), LoginRequest(username, password)) }
+        when (server.type) {
+            ServerType.KAVITA -> kavitaLogin(server, username, password)
+            ServerType.AUDIOBOOKSHELF -> runCatching {
+                api.audiobookshelfLogin(server.resolve(AUDIOBOOKSHELF_LOGIN_PATH), LoginRequest(username, password))
+            }.fold(::toAudiobookshelfSession, ::toError)
+            else -> runCatching { api.login(server.resolve(LOGIN_PATH), LoginRequest(username, password)) }
                 .fold(::toSession, ::toError)
         }
+
+    /** issue #352 — the access token is a JWT (an hour by default); its expiry is read from it. */
+    private fun toAudiobookshelfSession(response: AudiobookshelfLoginResponse): Outcome<NativeSession> {
+        val user = response.user
+        val token = user?.accessToken
+            ?: return Outcome.Failure(DexxiconError.Parse("No access token in Audiobookshelf's response"))
+        val expires = jwtExpiryMillis(token)
+            ?: (Clock.System.now().toEpochMilliseconds() + AUDIOBOOKSHELF_DEFAULT_TTL_MILLIS)
+        return Outcome.Success(NativeSession(token, user.refreshToken, expires - EXPIRY_SKEW_MILLIS))
+    }
 
     /**
      * issue #328 — Kavita signs in at `/api/Account/login` and answers with a JWT that lives for
@@ -59,8 +71,14 @@ class NativeAuthClient(
             )
 
     suspend fun refresh(server: Server, refreshToken: String): Outcome<NativeSession> =
-        runCatching { api.refresh(server.resolve(REFRESH_PATH), RefreshRequest(refreshToken)) }
-            .fold(::toSession, ::toError)
+        if (server.type == ServerType.AUDIOBOOKSHELF) {
+            runCatching {
+                api.audiobookshelfRefresh(server.resolve(AUDIOBOOKSHELF_REFRESH_PATH), refreshToken)
+            }.fold(::toAudiobookshelfSession, ::toError)
+        } else {
+            runCatching { api.refresh(server.resolve(REFRESH_PATH), RefreshRequest(refreshToken)) }
+                .fold(::toSession, ::toError)
+        }
 
     /** BookOrbit: the `refresh_token` cookie in the shared jar authorises this call. */
     suspend fun refreshViaCookie(server: Server): Outcome<NativeSession> =
@@ -103,6 +121,9 @@ class NativeAuthClient(
         const val LOGIN_PATH = "/api/v1/auth/login"
         const val REFRESH_PATH = "/api/v1/auth/refresh"
         const val KAVITA_LOGIN_PATH = "/api/Account/login"
+        const val AUDIOBOOKSHELF_LOGIN_PATH = "/login"
+        const val AUDIOBOOKSHELF_REFRESH_PATH = "/auth/refresh"
+        private const val AUDIOBOOKSHELF_DEFAULT_TTL_MILLIS = 60 * 60 * 1000L
         private const val KAVITA_DEFAULT_TTL_MILLIS = 24 * 60 * 60 * 1000L
 
         /** A JWT's `exp` claim in epoch millis; null for anything that isn't a readable JWT. */

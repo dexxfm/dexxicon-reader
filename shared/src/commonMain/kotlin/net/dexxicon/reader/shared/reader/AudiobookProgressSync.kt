@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader
 
+import net.dexxicon.reader.core.data.sync.audiobookshelfListening
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -237,6 +238,12 @@ class AudiobookProgressSync(
             audio?.positionMs
                 ?: audio?.percentage?.let { (it / 100.0).coerceIn(0.0, 1.0) * durationMs }?.toLong()
         }
+        ServerType.AUDIOBOOKSHELF -> {
+            val saved = api.audiobookshelfProgress(server.resolve("/api/me/progress/$bookId"))
+                .takeIf { it.isSuccessful }?.body()
+            // A finished book starts again from the top (issue #352).
+            saved?.takeUnless { it.isFinished }?.currentTime?.let { (it * 1000).toLong() }
+        }
         else -> null
     }
 
@@ -253,6 +260,10 @@ class AudiobookProgressSync(
         when (server.type) {
             ServerType.BOOKORBIT -> pushBookOrbit(server, bookId, digestUrl, percent, positionMs)
             ServerType.GRIMMORY -> pushGrimmory(server, bookId, percent, positionMs)
+            ServerType.AUDIOBOOKSHELF -> api.audiobookshelfSaveProgress(
+                server.resolve("/api/me/progress/$bookId"),
+                audiobookshelfListening(percent, positionMs),
+            )
             else -> {}
         }
     }

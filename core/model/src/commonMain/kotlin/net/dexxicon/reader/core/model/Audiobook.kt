@@ -11,6 +11,8 @@ data class Audiobook(
     val durationMs: Long,
     val narrator: String? = null,
     val chapters: List<Chapter> = emptyList(),
+    /** issue #352 — the files of a multi-file book, played in order; [streamUrl] is the first. */
+    val tracks: List<AudioTrack> = emptyList(),
 ) {
     val key: String get() = "$serverId::$bookId"
 

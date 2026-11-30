@@ -116,7 +116,7 @@ class AddServerState(
      * Editing doesn't — the user may not be touching the URL/credentials at all. */
     val canTest: Boolean
         get() = testState != TestState.Testing && when (kind) {
-            ServerKind.NATIVE, ServerKind.KAVITA, ServerKind.KOMGA ->
+            ServerKind.NATIVE, ServerKind.KAVITA, ServerKind.KOMGA, ServerKind.AUDIOBOOKSHELF ->
                 baseUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
             // Credentials are optional for a catalog; a username without a password isn't.
             ServerKind.OPDS -> baseUrl.isNotBlank() && (username.isBlank() || password.isNotBlank() || isEditing)
@@ -244,9 +244,9 @@ class AddServerState(
         if (baseUrl.isBlank() || ssoState == SsoState.Discovering) return
         ssoState = SsoState.Discovering
         scope.launch {
-            when (val result = oidcAuthenticator.beginHandshake(ssoCandidateServer())) {
+            val pkce = Pkce.generate()
+            when (val result = oidcAuthenticator.beginHandshake(ssoCandidateServer(), pkce.challenge)) {
                 is Outcome.Success -> {
-                    val pkce = Pkce.generate()
                     pendingPkce = pkce
                     ssoState = SsoState.Ready(result.value, pkce)
                 }
@@ -301,6 +301,8 @@ class AddServerState(
             displayName = displayName.trim().ifBlank { prettyHost(baseUrl) },
             baseUrl = (testState as? TestState.Success)?.baseUrl ?: normalizeUrl(baseUrl),
             authMode = AuthMode.OIDC,
+            // issue #352 — the menu says it's Audiobookshelf; the others are told apart by asking.
+            type = if (kind == ServerKind.AUDIOBOOKSHELF) ServerType.AUDIOBOOKSHELF else base?.type ?: ServerType.GENERIC,
         )
     }
 
@@ -402,6 +404,7 @@ enum class ServerKind(
     NATIVE("BookOrbit or Grimmory"),
     KAVITA("Kavita"),
     KOMGA("Komga"),
+    AUDIOBOOKSHELF("Audiobookshelf"),
     OPDS(
         "OPDS catalog",
         blurb = "Any OPDS 2.0 or 1.2 catalog: its feed URL, plus a username and password if it needs one.",
@@ -423,6 +426,9 @@ enum class ServerKind(
 
     val isOpds: Boolean get() = this == OPDS || this == GUTENBERG || this == OPEN_LIBRARY
 
+    /** Single sign-on: BookOrbit, Grimmory and Audiobookshelf (issue #352). */
+    val offersSso: Boolean get() = this == NATIVE || this == AUDIOBOOKSHELF
+
     /** issue #318 — KOReader sync is offered for a custom OPDS catalog only (see save()). */
     val offersKoSync: Boolean get() = this == OPDS
 
@@ -436,6 +442,7 @@ enum class ServerKind(
             ServerType.BOOKORBIT, ServerType.GRIMMORY -> NATIVE
             ServerType.KAVITA -> KAVITA
             ServerType.KOMGA -> KOMGA
+            ServerType.AUDIOBOOKSHELF -> AUDIOBOOKSHELF
             ServerType.GENERIC -> null
         }
 

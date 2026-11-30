@@ -268,7 +268,7 @@ class AudiobookPlayer @Inject constructor(
                         // Without this, ChapterMetadataUpdater never sees this book's
                         // chapters (its extras stay empty) — Android Auto's now-playing
                         // card shows the author forever instead of the current chapter.
-                        .setExtras(Bundle().putChapters(audiobook.chapters))
+                        .setExtras(Bundle().putChapters(audiobook.chapters).putTracks(audiobook.tracks))
                         .build(),
                 )
                 .build()

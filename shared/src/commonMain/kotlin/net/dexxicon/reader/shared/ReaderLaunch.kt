@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared
 
+import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.DexxiconError
@@ -77,6 +78,8 @@ data class AudiobookLaunchInfo(
     val coverUrl: String?,
     val durationMs: Long,
     val chapters: List<Chapter>,
+    /** issue #352 — the files of a multi-file book, in order; empty for a single file. */
+    val tracks: List<AudioTrack> = emptyList(),
 )
 
 /**
@@ -129,6 +132,7 @@ suspend fun AppContainer.openReader(
                 coverUrl = detail.summary.coverUrl,
                 durationMs = it.durationMs,
                 chapters = it.chapters,
+                tracks = if (localFile != null) emptyList() else it.tracks,
             )
         }
     onOpenReader(serverId, bookId, detail.summary.format, url, header, isManga, detail.summary.title, audiobook)

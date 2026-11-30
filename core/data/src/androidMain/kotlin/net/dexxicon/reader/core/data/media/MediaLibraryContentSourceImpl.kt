@@ -219,9 +219,15 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             durationMs = durationMs,
             // Local copies can't be cast; a remote stream is cast with the token in the URL
             // (the Cast receiver can't send our Authorization header).
-            castUri = if (localFile == null) castUrlFor(serverId, acquisition.href) else null,
+            // issue #352 — nor can a multi-file book: the receiver would only play the first.
+            castUri = if (localFile == null && detail.audio?.tracks.isNullOrEmpty()) {
+                castUrlFor(serverId, acquisition.href)
+            } else {
+                null
+            },
             mimeType = castMimeType(acquisition.mediaType),
             chapters = detail.audio?.chapters ?: emptyList(),
+            tracks = if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty(),
         )
     }
 

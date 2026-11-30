@@ -1,0 +1,425 @@
+package net.dexxicon.reader.core.data.catalog
+
+import io.ktor.client.plugins.ResponseException
+import io.ktor.http.URLBuilder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.io.IOException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import net.dexxicon.reader.core.common.DexxiconError
+import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.htmlToPlainText
+import net.dexxicon.reader.core.model.Acquisition
+import net.dexxicon.reader.core.model.AcquisitionRelation
+import net.dexxicon.reader.core.model.AudioTrack
+import net.dexxicon.reader.core.model.AudiobookInfo
+import net.dexxicon.reader.core.model.BookDetail
+import net.dexxicon.reader.core.model.BookGroup
+import net.dexxicon.reader.core.model.BookGroupKind
+import net.dexxicon.reader.core.model.BookGroupPage
+import net.dexxicon.reader.core.model.BookPage
+import net.dexxicon.reader.core.model.BookSort
+import net.dexxicon.reader.core.model.BookSummary
+import net.dexxicon.reader.core.model.CatalogShelf
+import net.dexxicon.reader.core.model.Chapter
+import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.ReadingStatus
+import net.dexxicon.reader.core.model.Server
+import net.dexxicon.reader.core.serverapi.browse.AbsItem
+import net.dexxicon.reader.core.serverapi.browse.AbsLibrary
+import net.dexxicon.reader.core.serverapi.browse.AbsMediaProgress
+import net.dexxicon.reader.core.serverapi.browse.AbsMetadata
+import net.dexxicon.reader.core.serverapi.browse.AbsTrack
+import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.math.roundToLong
+
+/**
+ * issue #352 — browses Audiobookshelf through its own REST API (see [AudiobookshelfBrowseApi]).
+ * A library item is one book: an audiobook when it has audio files (any ebook beside them isn't
+ * offered), otherwise the ebook it holds. Libraries, collections and series become the app's
+ * groups; their ids carry the library they belong to ([groupId]). Podcast libraries are left
+ * out. The server lists one library at a time, so a list across libraries merges a page of each.
+ */
+class AudiobookshelfCatalogSource(
+    private val api: AudiobookshelfBrowseApi,
+) : CatalogSource {
+
+    override suspend fun shelves(server: Server): Outcome<List<CatalogShelf>> = call {
+        bookLibraries(server).map { CatalogShelf(id = it.id, title = it.name) }
+    }
+
+    override suspend fun books(
+        server: Server,
+        shelfId: String?,
+        query: String?,
+        sort: BookSort,
+        page: Int,
+        pageSize: Int,
+        formats: Set<ContentFormat>?,
+        facetHref: String?,
+    ): Outcome<BookPage> = call {
+        val libraries = shelfId?.let { listOf(it) } ?: bookLibraries(server).map { it.id }
+        val text = query?.trim().orEmpty()
+        if (text.isNotEmpty()) {
+            // The search answers once, with no further pages.
+            if (page > 0) return@call BookPage(emptyList(), page, hasMore = false)
+            val found = libraries.eachConcurrently { library ->
+                search(server, library, text, pageSize).book.map { it.libraryItem.toSummary(server) }
+            }.flatten()
+            return@call BookPage(found.sortedFor(sort), page, hasMore = false, total = found.size)
+        }
+        // Only ebooks wanted: let the server leave the audio-only items out.
+        val filter = if (formats != null && ContentFormat.AUDIOBOOK !in formats) filterValue("ebooks", "ebook") else null
+        val pages = libraries.eachConcurrently { library ->
+            val response = api.items(itemsUrl(server, library, page, pageSize, sort, filter))
+            response.results.map { it to response.total }
+        }
+        val items = pages.flatten().map { it.first }
+        val total = pages.sumOf { it.firstOrNull()?.second ?: 0 }
+        val summaries = items.map { it.toSummary(server) }
+        BookPage(
+            books = if (libraries.size > 1) summaries.sortedFor(sort, items.associate { it.id to (it.addedAt ?: 0L) }) else summaries,
+            page = page,
+            hasMore = pages.any { list -> list.isNotEmpty() && (page + 1) * pageSize < list.first().second },
+            total = total,
+        )
+    }
+
+    override suspend fun detail(server: Server, bookId: String): Outcome<BookDetail> = call {
+        val item = api.item(server.resolve("/api/items/$bookId?expanded=1&include=progress"))
+        val summary = item.toSummary(server)
+        val metadata = item.media.metadata
+        val tracks = item.media.tracks.filter { it.contentUrl != null }.sortedBy { it.startOffset }
+        val isAudio = summary.format == ContentFormat.AUDIOBOOK && tracks.isNotEmpty()
+        val ebook = item.media.ebookFile
+        val acquisition = when {
+            isAudio -> Acquisition(
+                href = server.resolve(tracks.first().contentUrl!!),
+                mediaType = tracks.first().mimeType ?: summary.format.name,
+                format = ContentFormat.AUDIOBOOK,
+                relation = AcquisitionRelation.ACQUIRE,
+                sizeBytes = tracks.first().metadata?.size,
+            )
+            ebook != null -> Acquisition(
+                href = server.resolve("/api/items/${item.id}/ebook"),
+                mediaType = summary.format.name,
+                format = summary.format,
+                relation = AcquisitionRelation.ACQUIRE,
+                sizeBytes = ebook.metadata?.size,
+            )
+            else -> null
+        }
+        BookDetail(
+            summary = summary,
+            description = (metadata.descriptionPlain ?: metadata.description?.htmlToPlainText())?.takeIf { it.isNotBlank() },
+            publisher = metadata.publisher?.takeIf { it.isNotBlank() },
+            publishedDate = (metadata.publishedDate ?: metadata.publishedYear)?.takeIf { it.isNotBlank() },
+            language = metadata.language?.takeIf { it.isNotBlank() },
+            isbn = metadata.isbn?.takeIf { it.isNotBlank() },
+            narrators = metadata.narrators.ifEmpty { metadata.narratorName.names() },
+            categories = metadata.genres,
+            readingStatus = item.userMediaProgress.readingStatus(),
+            fileExtension = if (isAudio) {
+                tracks.first().extension()
+            } else {
+                ebook?.ebookFormat?.lowercase()?.takeIf { it.isNotBlank() }
+            },
+            fileSizeBytes = if (isAudio) {
+                tracks.mapNotNull { it.metadata?.size }.takeIf { it.isNotEmpty() }?.sum()
+            } else {
+                ebook?.metadata?.size
+            },
+            audio = if (isAudio) audioInfo(server, item, tracks) else null,
+            acquisitions = listOfNotNull(acquisition),
+        )
+    }
+
+    private fun audioInfo(server: Server, item: AbsItem, tracks: List<AbsTrack>): AudiobookInfo {
+        val several = tracks.size > 1
+        val chapters = item.media.chapters.mapIndexed { index, chapter ->
+            Chapter(chapter.title?.takeIf { it.isNotBlank() } ?: "Chapter ${index + 1}", chapter.start.toMillis())
+        }
+        return AudiobookInfo(
+            durationMs = (item.media.duration ?: tracks.sumOf { it.duration }).toMillis(),
+            // A book split into files without chapters of its own: the files are the chapters.
+            chapters = chapters.ifEmpty {
+                if (!several) emptyList() else tracks.mapIndexed { index, track ->
+                    val name = track.metadata?.filename?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+                    Chapter(name ?: "Part ${index + 1}", track.startOffset.toMillis())
+                }
+            },
+            tracks = if (!several) emptyList() else tracks.map { track ->
+                AudioTrack(
+                    url = server.resolve(track.contentUrl!!),
+                    startMs = track.startOffset.toMillis(),
+                    durationMs = track.duration.toMillis(),
+                    fileExtension = track.extension(),
+                )
+            },
+        )
+    }
+
+    override suspend fun groups(server: Server, kind: BookGroupKind): Outcome<List<BookGroup>> = call {
+        when (kind) {
+            BookGroupKind.LIBRARY -> bookLibraries(server).map {
+                BookGroup(server.id, kind, it.id, it.name, serverName = server.displayName)
+            }
+            BookGroupKind.COLLECTION -> bookLibraries(server).eachConcurrently { library ->
+                api.collections(server.resolve("/api/libraries/${library.id}/collections")).results.map { collection ->
+                    BookGroup(
+                        server.id, kind, groupId(library.id, collection.id), collection.name,
+                        bookCount = collection.books.size,
+                        coverUrl = collection.books.firstOrNull()?.let { coverUrl(server, it.id) },
+                        serverName = server.displayName,
+                    )
+                }
+            }.flatten()
+            BookGroupKind.SMART, BookGroupKind.SERIES -> emptyList()
+        }
+    }
+
+    override suspend fun series(server: Server, query: String?, page: Int, pageSize: Int): Outcome<BookGroupPage> = call {
+        val libraries = bookLibraries(server)
+        val text = query?.trim().orEmpty()
+        if (text.isNotEmpty()) {
+            if (page > 0) return@call BookGroupPage(emptyList(), hasMore = false)
+            val found = libraries.eachConcurrently { library ->
+                search(server, library.id, text, pageSize).series.map {
+                    seriesGroup(server, library.id, it.series.id.orEmpty(), it.series.name, it.books)
+                }
+            }.flatten()
+            return@call BookGroupPage(found.sortedBy { it.name.lowercase() }, hasMore = false)
+        }
+        val pages = libraries.eachConcurrently { library ->
+            val url = server.resolve("/api/libraries/${library.id}/series?limit=$pageSize&page=$page&sort=name&minified=1")
+            val response = api.seriesPage(url)
+            response.results.map { seriesGroup(server, library.id, it.id, it.name, it.books) } to response.total
+        }
+        BookGroupPage(
+            groups = pages.flatMap { it.first }.sortedBy { it.name.lowercase() },
+            hasMore = pages.any { (page + 1) * pageSize < it.second },
+        )
+    }
+
+    override suspend fun groupBooks(
+        server: Server,
+        group: BookGroup,
+        query: String?,
+        sort: BookSort,
+        page: Int,
+        pageSize: Int,
+        formats: Set<ContentFormat>?,
+        facetHref: String?,
+    ): Outcome<BookPage> = when (group.kind) {
+        BookGroupKind.LIBRARY -> books(server, group.id, query, sort, page, pageSize, formats)
+        BookGroupKind.SERIES -> call {
+            val (library, series) = splitGroupId(group.id)
+            // A series always reads in its own order.
+            val url = itemsUrl(server, library, page, pageSize, sortKey = "sequence", descending = false, filter = filterValue("series", series))
+            val response = api.items(url)
+            BookPage(
+                books = response.results.map { it.toSummary(server) },
+                page = page,
+                hasMore = (page + 1) * pageSize < response.total,
+                total = response.total,
+            )
+        }
+        BookGroupKind.COLLECTION -> call {
+            val books = if (page > 0) {
+                emptyList()
+            } else {
+                api.collection(server.resolve("/api/collections/${splitGroupId(group.id).second}")).books
+                    .map { it.toSummary(server) }
+            }
+            BookPage(books, page, hasMore = false, total = books.size)
+        }
+        BookGroupKind.SMART -> Outcome.Success(BookPage(emptyList(), page, hasMore = false, total = 0))
+    }
+
+    /** The books this user is part-way through, most recently used first, each with its place. */
+    suspend fun inProgress(server: Server): List<Pair<BookSummary, AbsMediaProgress>> {
+        val items = api.itemsInProgress(server.resolve("/api/me/items-in-progress?limit=$IN_PROGRESS_SIZE")).libraryItems
+        if (items.isEmpty()) return emptyList()
+        // That list says which books; the account's own record says how far into each.
+        val progress = api.me(server.resolve("/api/me")).mediaProgress
+            .filter { it.episodeId == null }
+            .associateBy { it.libraryItemId }
+        return items.filter { it.mediaType != "podcast" }.mapNotNull { item ->
+            progress[item.id]?.let { item.toSummary(server) to it }
+        }
+    }
+
+    private suspend fun bookLibraries(server: Server): List<AbsLibrary> =
+        api.libraries(server.resolve("/api/libraries")).libraries.filter { it.mediaType != "podcast" }
+
+    private suspend fun search(server: Server, library: String, text: String, limit: Int) =
+        api.search(
+            URLBuilder(server.resolve("/api/libraries/$library/search")).apply {
+                parameters.append("q", text)
+                parameters.append("limit", limit.toString())
+            }.buildString(),
+        )
+
+    private fun itemsUrl(server: Server, library: String, page: Int, pageSize: Int, sort: BookSort, filter: String?) =
+        itemsUrl(
+            server, library, page, pageSize,
+            // Across a whole library the server has no series order, so that sorts by title.
+            sortKey = if (sort == BookSort.RECENT) "addedAt" else "media.metadata.title",
+            descending = sort == BookSort.RECENT,
+            filter = filter,
+        )
+
+    private fun itemsUrl(
+        server: Server,
+        library: String,
+        page: Int,
+        pageSize: Int,
+        sortKey: String,
+        descending: Boolean,
+        filter: String?,
+    ): String = URLBuilder(server.resolve("/api/libraries/$library/items")).apply {
+        parameters.append("limit", pageSize.toString())
+        parameters.append("page", page.toString())
+        parameters.append("sort", sortKey)
+        parameters.append("desc", if (descending) "1" else "0")
+        parameters.append("minified", "1")
+        filter?.let { parameters.append("filter", it) }
+    }.buildString()
+
+    private fun List<BookSummary>.sortedFor(sort: BookSort, addedAt: Map<String, Long> = emptyMap()): List<BookSummary> =
+        when (sort) {
+            BookSort.RECENT -> sortedByDescending { addedAt[it.id] ?: 0L }
+            BookSort.TITLE, BookSort.SERIES -> sortedBy { it.title.lowercase() }
+        }
+
+    private fun seriesGroup(server: Server, library: String, id: String, name: String, books: List<AbsItem>) = BookGroup(
+        serverId = server.id,
+        kind = BookGroupKind.SERIES,
+        id = groupId(library, id),
+        name = name,
+        bookCount = books.size.takeIf { it > 0 },
+        coverUrl = books.firstOrNull()?.let { coverUrl(server, it.id) },
+        serverName = server.displayName,
+        authors = books.flatMap { it.media.metadata.authorList() }.distinct(),
+    )
+
+    private fun AbsItem.toSummary(server: Server): BookSummary {
+        val metadata = media.metadata
+        val series = metadata.firstSeries()
+        return BookSummary(
+            id = id,
+            serverId = server.id,
+            title = metadata.title?.takeIf { it.isNotBlank() } ?: "Untitled",
+            authors = metadata.authorList(),
+            series = series?.name,
+            seriesIndex = series?.sequence,
+            coverUrl = coverUrl(server, id),
+            format = formatOf(this),
+            shelfId = libraryId,
+            seriesId = series?.id?.let { seriesId -> libraryId?.let { groupId(it, seriesId) } },
+        )
+    }
+
+    private suspend fun <T, R> List<T>.eachConcurrently(block: suspend (T) -> R): List<R> =
+        coroutineScope { map { async { block(it) } }.awaitAll() }
+
+    private suspend inline fun <T> call(block: () -> T): Outcome<T> = try {
+        Outcome.Success(block())
+    } catch (e: ResponseException) {
+        when (val status = e.response.status.value) {
+            401, 403 -> Outcome.Failure(
+                DexxiconError.Unauthorized("Audiobookshelf refused the sign-in — check the password in Settings"),
+            )
+            // issue #251 — "gone" has to be told apart from "unreachable" for Home to prune.
+            404 -> Outcome.Failure(DexxiconError.NotFound("That's no longer on the server"))
+            else -> Outcome.Failure(DexxiconError.Network("Server returned HTTP $status"))
+        }
+    } catch (e: IOException) {
+        Outcome.Failure(DexxiconError.Network(e.message ?: "Network error"))
+    } catch (e: Exception) {
+        Outcome.Failure(DexxiconError.Unknown(e.message, e))
+    }
+
+    /** A book's place in a series. */
+    internal data class SeriesPlace(val id: String?, val name: String, val sequence: Double?)
+
+    internal companion object {
+        private const val IN_PROGRESS_SIZE = 50
+
+        fun groupId(library: String, id: String) = "$library:$id"
+
+        /** (library id, the series' or collection's own id). */
+        fun splitGroupId(id: String): Pair<String, String> = id.substringBefore(':') to id.substringAfter(':')
+
+        /** Audiobookshelf's list filter: `<group>.<base64 of the value>`. */
+        @OptIn(ExperimentalEncodingApi::class)
+        fun filterValue(group: String, value: String): String =
+            "$group." + Base64.Default.encode(value.encodeToByteArray())
+
+        fun coverUrl(server: Server, itemId: String): String = server.resolve("/api/items/$itemId/cover")
+
+        fun formatOf(item: AbsItem): ContentFormat {
+            if ((item.media.numTracks ?: 0) > 0 || item.media.tracks.isNotEmpty()) return ContentFormat.AUDIOBOOK
+            return when ((item.media.ebookFile?.ebookFormat ?: item.media.ebookFormat)?.lowercase()) {
+                "epub" -> ContentFormat.EPUB
+                "pdf" -> ContentFormat.PDF
+                "cbz", "cbr" -> ContentFormat.COMIC
+                "mobi" -> ContentFormat.MOBI
+                "azw3" -> ContentFormat.AZW3
+                "fb2" -> ContentFormat.FB2
+                else -> ContentFormat.UNKNOWN
+            }
+        }
+
+        fun AbsMetadata.authorList(): List<String> =
+            authors.map { it.name }.filter { it.isNotBlank() }.ifEmpty { authorName.names() }
+
+        private fun String?.names(): List<String> =
+            this?.split(", ")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+
+        /** The first series a book belongs to, from whichever form this answer uses. */
+        fun AbsMetadata.firstSeries(): SeriesPlace? {
+            val structured: JsonElement? = series
+            val entry = when (structured) {
+                is JsonArray -> structured.firstOrNull() as? JsonObject
+                is JsonObject -> structured
+                else -> null
+            }
+            if (entry != null) {
+                val name = entry.text("name")
+                if (name != null) return SeriesPlace(entry.text("id"), name, entry.text("sequence")?.toDoubleOrNull())
+            }
+            // The list shape only has the display text: "Mistborn #2, Cosmere #5".
+            val shown = seriesName?.takeIf { it.isNotBlank() } ?: return null
+            val numbered = Regex("^(.*?) #([^,]+)").find(shown)
+            return if (numbered != null) {
+                SeriesPlace(null, numbered.groupValues[1], numbered.groupValues[2].trim().toDoubleOrNull())
+            } else {
+                SeriesPlace(null, shown, null)
+            }
+        }
+
+        private fun JsonObject.text(key: String): String? =
+            this[key]?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }?.takeIf { it.isNotBlank() }
+
+        fun AbsTrack.extension(): String? =
+            (metadata?.ext?.removePrefix(".") ?: metadata?.filename?.substringAfterLast('.', ""))
+                ?.lowercase()?.takeIf { it.isNotBlank() }
+
+        fun Double.toMillis(): Long = (this * 1000).roundToLong()
+
+        fun AbsMediaProgress?.readingStatus(): ReadingStatus = when {
+            this == null -> ReadingStatus.UNREAD
+            isFinished -> ReadingStatus.READ
+            (currentTime ?: 0.0) > 0 || (ebookProgress ?: 0.0) > 0 -> ReadingStatus.READING
+            else -> ReadingStatus.UNREAD
+        }
+    }
+}

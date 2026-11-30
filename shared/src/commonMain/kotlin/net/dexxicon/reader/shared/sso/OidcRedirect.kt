@@ -14,7 +14,7 @@ import net.dexxicon.reader.core.serverapi.oidc.OidcHandshake
 
 /** The provider's authorize page, with PKCE params attached. */
 fun buildAuthorizeUrl(handshake: OidcHandshake, pkce: Pkce): String =
-    URLBuilder(handshake.authorizationEndpoint).apply {
+    handshake.authorizeUrl ?: URLBuilder(handshake.authorizationEndpoint).apply {
         parameters.append("response_type", "code")
         parameters.append("client_id", handshake.clientId)
         parameters.append("redirect_uri", handshake.redirectUri)

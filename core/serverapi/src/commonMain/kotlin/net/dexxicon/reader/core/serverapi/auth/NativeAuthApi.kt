@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.serverapi.auth
 
+import io.ktor.client.request.header
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.post
@@ -31,6 +32,21 @@ class NativeAuthApi(private val client: HttpClient) {
     /** BookOrbit: refresh token travels as an HttpOnly cookie, so no request body. */
     suspend fun refreshWithCookie(url: String): LoginResponse = client.post(url).body()
 
+    /**
+     * issue #352 — Audiobookshelf: `POST /login`. `x-return-tokens` puts the refresh token in
+     * the answer; without it the server only sets it as a browser cookie.
+     */
+    suspend fun audiobookshelfLogin(url: String, body: LoginRequest): AudiobookshelfLoginResponse =
+        client.post(url) {
+            header("x-return-tokens", "true")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    /** issue #352 — `POST /auth/refresh`: the refresh token travels as a header, and is replaced. */
+    suspend fun audiobookshelfRefresh(url: String, refreshToken: String): AudiobookshelfLoginResponse =
+        client.post(url) { header("x-refresh-token", refreshToken) }.body()
+
     /** issue #328 — Kavita: `POST /api/Account/login` -> a JWT (`token`) and the account. */
     suspend fun kavitaLogin(url: String, body: LoginRequest): KavitaLoginResponse =
         client.post(url) {
@@ -38,6 +54,19 @@ class NativeAuthApi(private val client: HttpClient) {
             setBody(body)
         }.body()
 }
+
+/** issue #352 — Audiobookshelf's answer to a login or a refresh: the account carries the tokens. */
+@Serializable
+data class AudiobookshelfLoginResponse(
+    val user: AudiobookshelfAuthUser? = null,
+)
+
+@Serializable
+data class AudiobookshelfAuthUser(
+    val username: String? = null,
+    val accessToken: String? = null,
+    val refreshToken: String? = null,
+)
 
 /** issue #328 — Kavita's login answer (its `UserDto`); [kavitaVersion] marks it as Kavita. */
 @Serializable

@@ -97,6 +97,10 @@ fun MainViewController(onOpenReader: OnOpenReader) = ComposeUIViewController {
  */
 fun audiobookProgressSync(): AudiobookProgressSync = appContainer.audiobookProgressSync
 
+/** See `AppContainer.audioAuthHeader` (issue #352). */
+fun audioAuthHeader(url: String, rejected: String?, onResult: (String?) -> Unit) =
+    appContainer.audioAuthHeader(url, rejected, onResult)
+
 /**
  * issue #240 — CarPlay's `CarPlaySceneDelegate` calls this once (same top-level-function
  * convention as [audiobookProgressSync]) to build its `CPListTemplate` browse tree.

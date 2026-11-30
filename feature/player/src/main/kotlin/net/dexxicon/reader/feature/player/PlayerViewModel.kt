@@ -133,6 +133,8 @@ class PlayerViewModel @Inject constructor(
             durationMs = durationMs,
             narrator = detail.narratorLine.takeIf { it.isNotBlank() },
             chapters = detail.audio?.chapters.orEmpty(),
+            // issue #352 — a downloaded copy is one file.
+            tracks = if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty(),
         )
         progressRepository.save(
             ReadingProgress(

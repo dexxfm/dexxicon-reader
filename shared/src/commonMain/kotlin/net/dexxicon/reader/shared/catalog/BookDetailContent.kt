@@ -625,7 +625,8 @@ private fun ActionButtons(
 
     // issue #259 — audiobooks can span many files, so there's no single file to save a copy of.
     // issue #349 — a book read page by page from the server has no file to save or keep.
-    val streamed = detail.pageStream != null
+    // issue #352 — nor, yet, is an audiobook made of several files.
+    val streamed = detail.pageStream != null || !detail.audio?.tracks.isNullOrEmpty()
     val copyAction = saveCopy?.takeIf { format != ContentFormat.AUDIOBOOK && !catalogOnly && !streamed }
     val offline = supportsDownloads && !catalogOnly && !streamed
     if (offline || copyAction != null) {

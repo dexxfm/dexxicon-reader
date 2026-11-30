@@ -233,7 +233,10 @@ class ReadingProgressRepository(
         val eligible = rows.filter { it.percent != null && dao.find(it.key) == null }
         if (eligible.isEmpty()) return
 
-        val realUpdatedAt: Map<String, Long> = if (server.type == ServerType.GRIMMORY) {
+        // issue #352 — Audiobookshelf's list already says when each was last used.
+        val realUpdatedAt: Map<String, Long> = if (server.type == ServerType.AUDIOBOOKSHELF) {
+            eligible.filter { it.updatedAt > 0L }.associate { it.key to it.updatedAt }
+        } else if (server.type == ServerType.GRIMMORY) {
             eligible.chunked(PROGRESS_SYNC_CONCURRENCY).flatMap { chunk ->
                 coroutineScope {
                     chunk.map { row ->
