@@ -71,11 +71,14 @@ class ServerRepository(
         } else {
             server
         }
+        val previous = serverDao.findById(withId.id)?.toDomain()
         serverDao.upsert(ServerEntity.fromDomain(withId))
-        if (password != null) {
-            credentialStore.putPassword(withId.id, password)
-            tokenManager.invalidate(withId.id)
-        }
+        if (password != null) credentialStore.putPassword(withId.id, password)
+        // A new password means a new session; so does a new address or account, whose old access
+        // token must not be sent there (it's kept across restarts, issue #358).
+        val moved = previous != null &&
+            (previous.baseUrl != withId.baseUrl || previous.username != withId.username)
+        if (password != null || moved) tokenManager.invalidate(withId.id)
         if (koSyncPassword != null) {
             credentialStore.putSyncSecret(withId.id, KOSYNC_CREDENTIAL_PROVIDER, koSyncPassword)
         }

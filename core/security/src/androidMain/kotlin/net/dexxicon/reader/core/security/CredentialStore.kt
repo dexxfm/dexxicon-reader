@@ -35,6 +35,16 @@ actual class CredentialStore @Inject constructor(
     actual suspend fun getRefreshToken(serverId: String): String? =
         get(refreshKey(serverId))
 
+    actual suspend fun putSession(serverId: String, session: String) =
+        put(sessionKey(serverId), session)
+
+    actual suspend fun getSession(serverId: String): String? =
+        get(sessionKey(serverId))
+
+    actual suspend fun removeSession(serverId: String) {
+        context.credentialDataStore.edit { it.remove(stringPreferencesKey(sessionKey(serverId))) }
+    }
+
     actual suspend fun putSyncSecret(serverId: String, providerKey: String, secret: String) =
         put(syncKey(serverId, providerKey), secret)
 
@@ -63,6 +73,7 @@ actual class CredentialStore @Inject constructor(
 
     private fun passwordKey(serverId: String) = "$serverId${DELIMITER}password"
     private fun refreshKey(serverId: String) = "$serverId${DELIMITER}refresh"
+    private fun sessionKey(serverId: String) = "$serverId${DELIMITER}session"
     private fun syncKey(serverId: String, providerKey: String) =
         "$serverId${DELIMITER}sync${DELIMITER}$providerKey"
 
