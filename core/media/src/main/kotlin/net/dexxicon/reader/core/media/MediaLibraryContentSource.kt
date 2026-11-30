@@ -77,6 +77,8 @@ data class PlayableAudiobook(
      * or null when the source can't be cast — a local `file://` copy, or no token available.
      */
     val castUri: String? = null,
+    /** Why there is no [castUri], where that's known (issue #432). */
+    val castBlock: CastBlock? = null,
     /** MIME type for the Cast receiver; null lets it sniff. */
     val mimeType: String? = null,
     /** issue #352 — the files of a multi-file book ([uri] is the first); empty otherwise. */
