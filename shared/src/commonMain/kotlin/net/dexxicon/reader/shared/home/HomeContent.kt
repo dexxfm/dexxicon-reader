@@ -266,7 +266,6 @@ fun HomeContent(
                                 Box {
                                     HomeHero(
                                         entry = hero,
-                                        gridPadding = HOME_PADDING,
                                         onResume = { state.continueReading(hero, onOpenReader) },
                                         onDetails = { onOpenBook(hero.serverId, hero.bookId) },
                                         onLongClick = { menuOpen = true },
