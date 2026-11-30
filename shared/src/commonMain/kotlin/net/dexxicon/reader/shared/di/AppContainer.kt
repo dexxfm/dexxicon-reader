@@ -79,6 +79,7 @@ import net.dexxicon.reader.core.serverapi.oidc.OidcApi
 import net.dexxicon.reader.core.serverapi.oidc.OidcClient
 import net.dexxicon.reader.core.serverapi.progress.NativeProgressApi
 import net.dexxicon.reader.core.serverapi.user.NativeUserApi
+import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
 import net.dexxicon.reader.shared.player.NowPlaying
 import net.dexxicon.reader.shared.player.AudiobookRef
 import net.dexxicon.reader.shared.player.PlayerActions
@@ -366,6 +367,9 @@ class AppContainer(
         progressRepository = progressRepository,
         scope = scope,
     )
+
+    /** issue #425 — the audiobook settings, for iOS's native player. */
+    val audiobookOptions: AudiobookOptionsBridge = AudiobookOptionsBridge(playerPreferences, scope)
 
     /** issue #240 — CarPlay's library browse tree. `this` is safe to capture here despite
      *  being mid-construction: [CarPlayLibraryBridge] only calls back into it later (async,

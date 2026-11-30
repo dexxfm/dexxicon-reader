@@ -1,19 +1,5 @@
 package net.dexxicon.reader.shared.player
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.height
-import net.dexxicon.reader.core.designsystem.theme.CoverTheme
-import net.dexxicon.reader.core.designsystem.theme.CoverTint
-import net.dexxicon.reader.core.designsystem.theme.rememberCoverTint
-import net.dexxicon.reader.shared.SideColumnGap
-import net.dexxicon.reader.shared.SideColumnControls
-import net.dexxicon.reader.shared.SideColumnButton
-import net.dexxicon.reader.shared.sideControls
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +11,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,14 +19,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Forward30
+import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay30
+import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
@@ -47,6 +41,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,21 +59,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import kotlin.math.abs
 import net.dexxicon.reader.core.datastore.PLAYBACK_SPEEDS
 import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.PillButton
 import net.dexxicon.reader.core.designsystem.theme.CoverShapeLarge
+import net.dexxicon.reader.core.designsystem.theme.CoverTheme
+import net.dexxicon.reader.core.designsystem.theme.CoverTint
 import net.dexxicon.reader.core.designsystem.theme.Pill
+import net.dexxicon.reader.core.designsystem.theme.rememberCoverTint
 import net.dexxicon.reader.core.model.ResumeConflict
-import kotlin.math.abs
+import net.dexxicon.reader.shared.SideColumnButton
+import net.dexxicon.reader.shared.SideColumnControls
+import net.dexxicon.reader.shared.SideColumnGap
+import net.dexxicon.reader.shared.sideControls
 
 private val SLEEP_OPTIONS = listOf(
     "Off" to null,
@@ -540,7 +547,10 @@ private fun TransportControls(
             Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous chapter")
         }
         FilledTonalIconButton(onClick = onSkipBack, modifier = Modifier.size(56.dp), shape = Pill) {
-            Icon(Icons.Filled.Replay, contentDescription = "Back 15 seconds")
+            Icon(
+                backSkipIcon(state.skipBackSeconds),
+                contentDescription = "Back ${state.skipBackSeconds} seconds",
+            )
         }
         FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(88.dp), shape = Pill) {
             Icon(
@@ -550,12 +560,34 @@ private fun TransportControls(
             )
         }
         FilledTonalIconButton(onClick = onSkipForward, modifier = Modifier.size(56.dp), shape = Pill) {
-            Icon(Icons.Filled.Forward30, contentDescription = "Forward 30 seconds")
+            val numbered = forwardSkipIcon(state.skipForwardSeconds)
+            Icon(
+                numbered ?: Icons.Filled.Replay,
+                contentDescription = "Forward ${state.skipForwardSeconds} seconds",
+                // There's no plain "skip forward" arrow, so the rewind one is mirrored.
+                modifier = if (numbered == null) Modifier.graphicsLayer(scaleX = -1f) else Modifier,
+            )
         }
         IconButton(onClick = onNextChapter) {
             Icon(Icons.Filled.SkipNext, contentDescription = "Next chapter")
         }
     }
+}
+
+/** The rewind icon for a skip of [seconds]: numbered where there is one. */
+private fun backSkipIcon(seconds: Int): ImageVector = when (seconds) {
+    5 -> Icons.Filled.Replay5
+    10 -> Icons.Filled.Replay10
+    30 -> Icons.Filled.Replay30
+    else -> Icons.Filled.Replay
+}
+
+/** The fast-forward icon numbered [seconds], or null if there isn't one. */
+private fun forwardSkipIcon(seconds: Int): ImageVector? = when (seconds) {
+    5 -> Icons.Filled.Forward5
+    10 -> Icons.Filled.Forward10
+    30 -> Icons.Filled.Forward30
+    else -> null
 }
 
 @Composable

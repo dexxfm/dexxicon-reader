@@ -79,11 +79,13 @@ fun AudiobookDefaultsScreen(container: AppContainer, onBack: () -> Unit) {
             }
         }
         LayoutSpacer(Modifier.height(12.dp))
-        SettingRow(
-            title = "Skip silence",
-            subtitle = "Shorten long pauses in narration, for every audiobook",
-        ) {
-            Switch(checked = prefs.skipSilence, onCheckedChange = state::setSkipSilence)
+        if (platformSupportsSkipSilence) {
+            SettingRow(
+                title = "Skip silence",
+                subtitle = "Shorten long pauses in narration, for every audiobook",
+            ) {
+                Switch(checked = prefs.skipSilence, onCheckedChange = state::setSkipSilence)
+            }
         }
 
         HorizontalDivider(Modifier.padding(vertical = 20.dp))

@@ -92,7 +92,7 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
         syncStateStore = SyncStateStore(PlatformStorageContext()),
         appPreferences = AppPreferencesStore(PlatformStorageContext()),
         readerPreferences = ReaderPreferencesStore(PlatformStorageContext()),
-        playerPreferences = PlayerPreferencesStore(PlatformStorageContext()),
+        playerPreferences = PlayerPreferencesStore(PlatformStorageContext(), defaultSmartRewindSeconds = 5),
         // identifierForVendor resets if every app from this vendor is uninstalled, unlike
         // Android's ANDROID_ID — acceptable here: a fresh kosync device id just looks like a
         // new device to KOReader's server, same as reinstalling on Android would after a
