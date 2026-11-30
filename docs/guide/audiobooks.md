@@ -28,7 +28,8 @@ Which servers have audiobooks is listed under
 
 ## Casting (Android)
 
-Tap **Cast** and pick a device. The device fetches the book from your server itself, so it must be
+Tap **Cast** and pick a device. On Android 17 and later, the first tap asks to find **nearby
+devices**; without it no device appears. The device fetches the book from your server itself, so it must be
 able to reach it. Some books can't be cast, and keep playing on the phone: downloaded books,
 books made of several files, and books on a server that won't accept your sign-in in the address.
 Casting has been checked with Grimmory.

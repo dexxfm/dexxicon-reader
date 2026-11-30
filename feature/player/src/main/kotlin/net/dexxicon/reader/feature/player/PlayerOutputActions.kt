@@ -1,10 +1,14 @@
 package net.dexxicon.reader.feature.player
 
+import android.Manifest
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Speaker
@@ -31,13 +36,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastContext
@@ -83,6 +89,9 @@ fun PlayerOutputActions(
  * casting, the controller dialog. It needs an AppCompat theme and a `FragmentActivity` (see
  * `Theme.Dexxicon` and `ReaderActivity`). Picking a device starts a Cast session, which the
  * playback service hands the book to.
+ *
+ * On Android 17 it can't see any device before the user allows local network access, so until
+ * then a plain button stands in that asks for it, and opens the chooser once it's given.
  */
 @Composable
 private fun CastButton() {
@@ -93,6 +102,30 @@ private fun CastButton() {
         }.isSuccess
     }
     if (!available) return
+    var mustAsk by remember { mutableStateOf(mustAskForLocalNetwork(context)) }
+    var openChooser by remember { mutableStateOf(false) }
+    // It may also be allowed, or taken back, in the phone's settings.
+    LifecycleResumeEffect(Unit) {
+        mustAsk = mustAskForLocalNetwork(context)
+        onPauseOrDispose {}
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        mustAsk = !granted
+        openChooser = granted
+        if (!granted) {
+            Toast.makeText(
+                context,
+                "To cast, allow Nearby devices for Dexxicon Reader in the phone's settings.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+    if (mustAsk) {
+        IconButton(onClick = { ask.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }) {
+            Icon(Icons.Filled.Cast, contentDescription = "Cast")
+        }
+        return
+    }
     // The button's own icon follows the phone's theme; the player's colours follow the app's
     // setting and the book's cover.
     val tint = LocalContentColor.current
@@ -106,6 +139,10 @@ private fun CastButton() {
             MediaRouteButton(ctx).also { CastButtonFactory.setUpMediaRouteButton(ctx.applicationContext, it) }
         },
         update = { button ->
+            if (openChooser) {
+                openChooser = false
+                button.post { button.performClick() }
+            }
             button.setRemoteIndicatorDrawable(
                 ContextCompat.getDrawable(button.context, icon)?.mutate()?.apply { setTint(tint.toArgb()) },
             )
