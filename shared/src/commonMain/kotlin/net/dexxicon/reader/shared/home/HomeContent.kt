@@ -269,7 +269,7 @@ fun HomeContent(
                                     HomeSection.DOWNLOADED -> downloadedShelf(uiState, onOpenBook, ::downloadActions)
                                 }
                             }
-                    }
+                        }
                     }
                 }
             }
