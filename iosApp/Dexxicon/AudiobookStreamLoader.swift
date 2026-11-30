@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import SharedKit
 import UniformTypeIdentifiers
 
 /// Attaches an `Authorization` header to an `AVPlayer` stream — issue #114. Readium's own
