@@ -227,7 +227,7 @@ class PlaybackService : MediaLibraryService() {
             // A session that ended meanwhile leaves nothing to cast to.
             if (!cast.isCastSessionAvailable) return@launch
             if (mediaId != null && playable?.castUri == null) {
-                leaveCast()
+                leaveCast(playable?.castBlock)
             } else {
                 handOver(cast, toCast = true, resolved = playable)
             }
@@ -290,12 +290,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** issue #423 — ends a Cast session the current book can't use, and says why. */
-    private fun leaveCast() {
-        android.widget.Toast.makeText(
-            this,
-            "This book can't be cast, so it plays on this phone.",
-            android.widget.Toast.LENGTH_LONG,
-        ).show()
+    private fun leaveCast(why: CastBlock?) {
+        android.widget.Toast.makeText(this, castRefusalMessage(why), android.widget.Toast.LENGTH_LONG).show()
         castContext?.sessionManager?.endCurrentSession(true)
     }
 
@@ -382,7 +378,7 @@ private class AutoLibraryCallback(
     private val openAppIntent: android.app.PendingIntent?,
     private val audioManager: AudioManager?,
     /** Ends a Cast session a newly chosen book can't use (issue #423). */
-    private val leaveCast: () -> Unit,
+    private val leaveCast: (CastBlock?) -> Unit,
     /**
      * Wraps a remote cover URL as a `content://` URI the car can load without our auth
      * headers — used for browse-grid items (which the car fetches itself) and as the
@@ -707,7 +703,7 @@ private class AutoLibraryCallback(
     private suspend fun playableItem(p: PlayableAudiobook, casting: Boolean = false): MediaItem {
         // issue #423 — a book chosen while casting needs the address the receiver can fetch.
         val stream = p.streamFor(casting)
-        if (stream.mustLeaveCast) leaveCast()
+        if (stream.mustLeaveCast) leaveCast(p.castBlock)
         val art = p.artworkUri?.let { url -> artworkFor(url) }
         // Chapter matching the resume position, so the car shows the right chapter from the
         // moment playback starts rather than waiting for the first position tick.

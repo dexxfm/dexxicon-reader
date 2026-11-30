@@ -44,3 +44,5 @@ Without it you'll be asked to sign in again each time the short session runs out
 
 - MOBI, AZW3 and FB2 books are listed but can't be opened.
 - CB7 comics can't be opened.
+- BookOrbit audiobooks can't be cast: the server doesn't accept a sign-in a Cast device can
+  send.

@@ -30,9 +30,12 @@ Which servers have audiobooks is listed under
 
 Tap **Cast** and pick a device. On Android 17 and later, the first tap asks to find **nearby
 devices**; without it no device appears. The device fetches the book from your server itself, so it must be
-able to reach it. Some books can't be cast, and keep playing on the phone: downloaded books,
-books made of several files, and books on a server that won't accept your sign-in in the address.
-Casting has been checked with Grimmory.
+able to reach it. Some books can't be cast, and keep playing on the phone:
+
+- **BookOrbit** books: the server doesn't accept a sign-in a Cast device can send.
+- Books made of several files.
+
+A downloaded book is cast from the server. Casting has been checked with Grimmory.
 
 ## In the car
 
