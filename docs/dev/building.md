@@ -24,7 +24,7 @@ org.gradle.java.home=/path/to/your/jdk-17-or-newer
 ./gradlew :app:lintDebug
 ```
 
-Use `.gradlew.bat` on Windows. Multiplatform modules keep their tests in `src/commonTest`,
+Use `.\gradlew.bat` on Windows. Multiplatform modules keep their tests in `src/commonTest`,
 `src/androidHostTest` or `src/jvmTest`; Android-only modules use `src/test`.
 
 ### Release builds
