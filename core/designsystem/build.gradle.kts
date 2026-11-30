@@ -27,6 +27,10 @@ kotlin {
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         withHostTestBuilder {}.configure {}
+        // issue #402 — off by default for this kind of module, and without it the Compose
+        // resources (the app's fonts) are left out of the APK: text silently falls back to the
+        // system font.
+        androidResources { enable = true }
     }
     iosArm64()
     iosSimulatorArm64()

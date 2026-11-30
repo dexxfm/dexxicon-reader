@@ -63,17 +63,17 @@ true stadium regardless of its own height.
 
 ## Typography
 
-Archivo (`core/designsystem/theme/Type.kt`) — the mockup's own display/body face, bundled as
-static weights (Regular 400, SemiBold 600, ExtraBold 800) rather than Android's Downloadable
-Fonts API (which needs Google Play Services and isn't available to iOS at all); loaded via
-Compose Multiplatform resources so the same font files and loading code serve both platforms.
-License: `docs/licenses/ARCHIVO_OFL.txt`.
+Figtree (`core/designsystem/theme/Type.kt`), the face the design was drawn in, bundled as
+static weights (Regular 400, Medium 500, SemiBold 600, Bold 700, ExtraBold 800) rather than
+Android's Downloadable Fonts API (which needs Google Play Services and isn't available to iOS
+at all); loaded via Compose Multiplatform resources so the same font files and loading code
+serve both platforms. Characters Figtree lacks come from the system's own fonts.
+License: `docs/licenses/FIGTREE_OFL.txt`.
 
-Applied to every M3 type-scale slot (one face for both heading and body, matching the
-mockup), keeping each slot's own size/spacing; weights Archivo doesn't declare fall back to
-Compose's normal nearest-match font synthesis. Three slots additionally pick up a heavier
-weight or extra tracking on top of the base swap: `headlineMedium` and `titleLarge` merge in
-SemiBold, and `labelLarge` gets 0.1sp of letter-spacing.
+Applied to every M3 type-scale slot (one face for both heading and body), keeping each slot's
+own size/spacing. On top of the base swap, `headlineLarge`, `headlineMedium` and `titleLarge`
+are ExtraBold (the two headlines also set slightly closer), `titleMedium` is SemiBold, and
+`labelLarge` gets 0.1sp of letter-spacing.
 
 ## Navigation shell (`core/designsystem/nav/PillNav.kt`)
 
