@@ -1,10 +1,14 @@
 package net.dexxicon.reader.shared.reader
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import net.dexxicon.reader.core.data.ServerRepository
@@ -62,6 +66,13 @@ class AudiobookProgressSync(
     private val progressDao: ReadingProgressDao,
     private val scope: CoroutineScope,
 ) {
+    private val localSaves = Mutex()
+    private val remotePushes = Mutex()
+
+    /** The number of each book's latest [notePosition] call — see there. */
+    @Volatile
+    private var latestNote = emptyMap<String, Long>()
+
     /**
      * Resolves the position (ms) playback should resume at — the furthest of the locally
      * stored position and whatever the server has, same "never rewinds" rule as the native
@@ -105,6 +116,11 @@ class AudiobookProgressSync(
      * dedicated "get the audio file id" endpoint on those servers, so the id is parsed from the
      * URL exactly the way the native app's `NativeProgressSync.fileIdFrom` already does. A
      * 2.10+ server's save call needs a manifest `assetId` instead, fetched directly.
+     *
+     * Issue #392 — pauses and seeks save at once, so calls can arrive faster than a server
+     * answers. They are saved in the order made, and a push still waiting when the same book has
+     * a newer position is dropped, so an older position never lands last. Call from one thread
+     * (the player's).
      */
     fun notePosition(
         serverId: String,
@@ -116,9 +132,19 @@ class AudiobookProgressSync(
         positionMs: Long,
         durationMs: Long,
     ) {
-        scope.launch {
-            saveLocal(serverId, bookId, title, author, coverUrl, digestUrl, positionMs, durationMs)
-            runCatching { pushRemote(serverId, bookId, digestUrl, positionMs, durationMs) }
+        val book = key(serverId, bookId)
+        val note = (latestNote[book] ?: 0L) + 1L
+        latestNote = latestNote + (book to note)
+        // Undispatched, so that calls queue for the lock in the order they were made.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            localSaves.withLock {
+                saveLocal(serverId, bookId, title, author, coverUrl, digestUrl, positionMs, durationMs)
+            }
+            remotePushes.withLock {
+                if (latestNote[book] == note) {
+                    runCatching { pushRemote(serverId, bookId, digestUrl, positionMs, durationMs) }
+                }
+            }
         }
     }
 
