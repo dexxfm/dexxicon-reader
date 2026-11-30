@@ -60,7 +60,8 @@ sign-on.
 ## What it does
 
 - **Reads** EPUB, PDF and comics (CBZ and CBR), streamed from your server or kept offline.
-  EPUB margins are adjustable on all four sides; Auto layout uses two pages in landscape.
+  EPUB margins are adjustable on all four sides, defaulting to 5%; Auto layout uses two pages
+  in landscape.
   [Reading](docs/guide/reading.md)
 - **Plays** audiobooks in the background, with chapters, speed and a sleep timer, in the car,
   and on a Cast device.

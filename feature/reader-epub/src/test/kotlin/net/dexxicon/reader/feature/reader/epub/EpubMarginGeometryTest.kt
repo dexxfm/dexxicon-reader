@@ -67,6 +67,8 @@ class EpubMarginGeometryTest {
         val wide = epubMarginGeometry(prefs, 720f, 600f, true)
         assertThat(narrow.spread).isFalse()
         assertThat(narrow.left).isWithin(0.01f).of(40f)
+        assertThat(narrow.top).isEqualTo(60f)
+        assertThat(narrow.bottom).isEqualTo(60f)
         assertThat(wide.spread).isTrue()
         assertThat(wide.spreadPageMargin).isEqualTo(18.0)
     }

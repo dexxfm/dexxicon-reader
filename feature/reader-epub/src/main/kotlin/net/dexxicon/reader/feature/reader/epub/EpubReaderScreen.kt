@@ -177,6 +177,8 @@ private fun ReaderContent(
                 initialLocator = state.initialLocator,
                 initialPreferences = initialPrefs,
                 configuration = EpubNavigatorFragment.Configuration().apply {
+                    // The shared app scaffold already keeps the reader within the safe area.
+                    shouldApplyInsetsPadding = false
                     if (isReflowable && !verticalText) {
                         readiumCssRsProperties = RsProperties(
                             overrides = mapOf(

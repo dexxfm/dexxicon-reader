@@ -88,7 +88,7 @@ data class ReaderDisplayPreferences(
         const val MIN_PARAGRAPH_SPACING = 0.0
         const val MAX_PARAGRAPH_SPACING = 2.0
         const val DEFAULT_PARAGRAPH_SPACING = 0.0
-        const val DEFAULT_EPUB_VERTICAL_MARGIN = 0
+        const val DEFAULT_EPUB_VERTICAL_MARGIN = 5
         const val DEFAULT_EPUB_HORIZONTAL_MARGIN = 5
         const val MAX_EPUB_MARGIN = 25
         const val DEFAULT_CUSTOM_1_BACKGROUND = 0xFFFFFFFF.toInt()

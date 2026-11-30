@@ -49,18 +49,25 @@ class ReaderPreferencesMigrationTest {
         val initial = store.preferences.first()
         assertThat(initial.pdfFitMode).isEqualTo(ReaderFitMode.PAGE_WIDTH)
         assertThat(initial.comicFitMode).isEqualTo(ReaderFitMode.PAGE_WIDTH)
-        assertThat(initial.epubMarginTop).isEqualTo(0)
-        assertThat(initial.epubMarginBottom).isEqualTo(0)
+        assertThat(initial.epubMarginTop).isEqualTo(5)
+        assertThat(initial.epubMarginBottom).isEqualTo(5)
         assertThat(initial.epubMarginLeft).isEqualTo(5)
         assertThat(initial.epubMarginRight).isEqualTo(5)
 
         store.update {
-            it.copy(pdfFitMode = ReaderFitMode.PAGE_FIT, epubMarginTop = 10, epubMarginLeft = 100, epubMarginRight = -1)
+            it.copy(
+                pdfFitMode = ReaderFitMode.PAGE_FIT,
+                epubMarginTop = 0,
+                epubMarginBottom = 0,
+                epubMarginLeft = 100,
+                epubMarginRight = -1,
+            )
         }
         val changed = store.preferences.first()
         assertThat(changed.pdfFitMode).isEqualTo(ReaderFitMode.PAGE_FIT)
         assertThat(changed.comicFitMode).isEqualTo(ReaderFitMode.PAGE_WIDTH)
-        assertThat(changed.epubMarginTop).isEqualTo(10)
+        assertThat(changed.epubMarginTop).isEqualTo(0)
+        assertThat(changed.epubMarginBottom).isEqualTo(0)
         assertThat(changed.epubMarginLeft).isEqualTo(ReaderDisplayPreferences.MAX_EPUB_MARGIN)
         assertThat(changed.epubMarginRight).isEqualTo(0)
 
@@ -68,5 +75,7 @@ class ReaderPreferencesMigrationTest {
         val normalized = store.preferences.first()
         assertThat(normalized.pdfFitMode).isEqualTo(ReaderFitMode.PAGE_FIT)
         assertThat(normalized.comicFitMode).isEqualTo(ReaderFitMode.PAGE_FIT)
+        assertThat(normalized.epubMarginTop).isEqualTo(0)
+        assertThat(normalized.epubMarginBottom).isEqualTo(0)
     }
 }
