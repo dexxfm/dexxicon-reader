@@ -108,6 +108,12 @@ fun PlayerScreen(
     resumeConflict: ResumeConflict? = null,
     onResumeConflict: (useServerPosition: Boolean) -> Unit = {},
 ) {
+    // issue #394 — playback ends as the screen closes on a finished book: keep showing the book
+    // on the way out rather than a loading spinner.
+    val lastShown = remember { arrayOfNulls<PlayerUiSnapshot>(1) }
+    if (state != null) lastShown[0] = state
+    @Suppress("NAME_SHADOWING")
+    val state = state ?: lastShown[0]
     var showChapters by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }

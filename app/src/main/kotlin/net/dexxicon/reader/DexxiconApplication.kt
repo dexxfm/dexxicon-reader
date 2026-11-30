@@ -127,6 +127,9 @@ class DexxiconApplication :
             setSleepTimerEndOfChapter = audiobookPlayer::setSleepTimerEndOfChapter,
         )
         applicationScope.launch {
+            audiobookPlayer.finished.collect { container.audiobookFinished(it.serverId, it.bookId) }
+        }
+        applicationScope.launch {
             audiobookPlayer.state.collect { state ->
                 val book = state.audiobook
                 container.updateNowPlaying(

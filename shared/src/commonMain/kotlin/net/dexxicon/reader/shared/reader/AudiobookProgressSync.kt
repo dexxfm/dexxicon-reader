@@ -17,6 +17,7 @@ import net.dexxicon.reader.core.database.entity.ReadingProgressEntity
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
+import net.dexxicon.reader.core.model.audiobookStartMs
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitBrowseApi
 import net.dexxicon.reader.core.serverapi.progress.BookOrbitAudioProgressUpdate
 import net.dexxicon.reader.core.serverapi.progress.BookOrbitPlaybackStateUpdate
@@ -78,6 +79,7 @@ class AudiobookProgressSync(
      * stored position and whatever the server has, same "never rewinds" rule as the native
      * app's `ReadingProgressRepository.audiobookResumeMs` — and reports it via [onResolved].
      * Always calls back, even on a network failure (falls back to the local position, or 0).
+     * A finished book resolves to 0, so playing it again starts over (issue #394).
      *
      * Issue #337 — and promptly: playback waits for this, so an unreachable server used to
      * hold a downloaded book silent through every network timeout in the chain. The server
@@ -94,7 +96,7 @@ class AudiobookProgressSync(
             val resolved = runCatching {
                 withTimeoutOrNull(REMOTE_RESUME_PATIENCE_MS) { remoteResumeMs(serverId, bookId, durationMs, localMs) }
             }.getOrNull() ?: localMs
-            withContext(Dispatchers.Main) { onResolved(resolved) }
+            withContext(Dispatchers.Main) { onResolved(audiobookStartMs(resolved, durationMs)) }
         }
     }
 

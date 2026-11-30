@@ -89,6 +89,10 @@ final class AudiobookPlaybackController: NSObject {
     private var hasResumed = false
     /// Seeks not yet finished: the player can still report the time it is leaving.
     private var seeksInFlight = 0
+    /// issue #394 — whether this book has played from before its end: only then does reaching
+    /// the end finish it.
+    private var playedBeforeEnd = false
+    private var itemEndObserver: NSObjectProtocol?
     // issue #119: CarPlay throttles how often it picks up MPNowPlayingInfoCenter updates —
     // pushing on every 1s tick (as this used to) silently exceeds that limit and leaves
     // CarPlay's Now Playing screen frozen, even though the phone's own UI/Control Center
@@ -115,6 +119,9 @@ final class AudiobookPlaybackController: NSObject {
     /// playing — same cadence class as Android's `ServicePositionWriter`. Stopping and seeking
     /// save at once (see `tick` and `seek`).
     private let progressPushIntervalMs: Int64 = 15_000
+
+    /// Within this of the end counts as the end — Kotlin's `AUDIOBOOK_END_TOLERANCE_MS`.
+    private let endToleranceSeconds = 5.0
 
     private override init() {
         super.init()
@@ -178,6 +185,7 @@ final class AudiobookPlaybackController: NSObject {
         // issue #392: the book being left may have moved since its last save.
         savePosition()
         hasResumed = false
+        playedBeforeEnd = false
 
         observe(item)
         let newPlayer = player ?? AVPlayer()
@@ -236,6 +244,12 @@ final class AudiobookPlaybackController: NSObject {
             guard item.status == .failed else { return }
             DispatchQueue.main.async { self?.fail(item, item.error) }
         }
+        if let itemEndObserver { NotificationCenter.default.removeObserver(itemEndObserver) }
+        itemEndObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
+        ) { [weak self] _ in
+            self?.reachedEnd(item)
+        }
         if let itemFailureObserver { NotificationCenter.default.removeObserver(itemFailureObserver) }
         itemFailureObserver = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main
@@ -251,6 +265,27 @@ final class AudiobookPlaybackController: NSObject {
             guard player.timeControlStatus == .paused else { return }
             DispatchQueue.main.async { self?.savePosition() }
         }
+    }
+
+    /// issue #394 — the end of the book. A book that was only opened there (its length unknown
+    /// until now) starts over; one listened to is finished: save that, close the player screen
+    /// and end playback.
+    private func reachedEnd(_ item: AVPlayerItem) {
+        guard player?.currentItem === item, let book = state.book else { return }
+        guard playedBeforeEnd else {
+            seek(toMs: 0)
+            player?.rate = state.speed
+            return
+        }
+        let seconds = item.duration.seconds
+        if state.durationMs > 0 {
+            state.positionMs = state.durationMs
+        } else if seconds.isFinite {
+            state.positionMs = Int64(seconds * 1000)
+        }
+        savePosition()
+        MainViewControllerKt.audiobookFinished(serverId: book.serverId, bookId: book.bookId)
+        stop()
     }
 
     private func fail(_ item: AVPlayerItem, _ error: Error?) {
@@ -396,6 +431,10 @@ final class AudiobookPlaybackController: NSObject {
         let positionMs = Int64(currentTime.seconds * 1000)
         state.positionMs = max(0, positionMs)
         state.isBuffering = player?.currentItem?.isPlaybackLikelyToKeepUp == false
+        if player?.timeControlStatus == .playing, let length = player?.currentItem?.duration.seconds,
+           length.isFinite, currentTime.seconds < length - endToleranceSeconds {
+            playedBeforeEnd = true
+        }
 
         // End-of-chapter sleep timer: fire once the current chapter's end is within a second.
         if state.sleepAtChapterEnd {

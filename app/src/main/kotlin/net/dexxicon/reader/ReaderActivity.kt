@@ -34,6 +34,7 @@ import net.dexxicon.reader.feature.reader.pdf.navigation.PdfReaderRoute
 import net.dexxicon.reader.feature.reader.pdf.navigation.pdfReaderSection
 import net.dexxicon.reader.feature.player.navigation.PlayerRoute
 import net.dexxicon.reader.shared.di.AndroidAppContainer
+import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
 import net.dexxicon.reader.shared.player.PlayerScreen
 import okhttp3.OkHttpClient
 import javax.inject.Inject
@@ -126,11 +127,13 @@ class ReaderActivity : FragmentActivity() {
                         }
                         val state by container.playerState.collectAsStateWithLifecycle()
                         val actions = container.playerActions
+                        val close: () -> Unit = { if (!navController.popBackStack()) finish() }
+                        CloseWhenBookFinishes(container, close)
                         if (actions != null) {
                             PlayerScreen(
                                 state = state,
                                 actions = actions,
-                                onBack = { if (!navController.popBackStack()) finish() },
+                                onBack = close,
                                 error = screen.error,
                                 // issue #216 — same reasoning as `error` above: a per-open
                                 // decision the shared screen's own `state` (sourced straight
