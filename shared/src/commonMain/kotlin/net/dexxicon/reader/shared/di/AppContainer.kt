@@ -220,6 +220,7 @@ class AppContainer(
             realAuthHeaderProvider.answerChallenge(url, method, challenge)
         override suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String) =
             realAuthHeaderProvider.awaitChallengeAnswer(url, method, challenge)
+        override suspend fun freshAuthHeader(url: Url) = realAuthHeaderProvider.freshAuthHeader(url)
         override suspend fun awaitRefreshedAuthHeader(url: Url, rejected: String?) =
             realAuthHeaderProvider.awaitRefreshedAuthHeader(url, rejected)
     }

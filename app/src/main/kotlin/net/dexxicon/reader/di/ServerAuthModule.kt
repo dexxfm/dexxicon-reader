@@ -85,6 +85,7 @@ object ServerAuthModule {
                 authHeaderProvider.get().answerChallenge(url, method, challenge)
             override suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String) =
                 authHeaderProvider.get().awaitChallengeAnswer(url, method, challenge)
+            override suspend fun freshAuthHeader(url: Url) = authHeaderProvider.get().freshAuthHeader(url)
             override suspend fun awaitRefreshedAuthHeader(url: Url, rejected: String?) =
                 authHeaderProvider.get().awaitRefreshedAuthHeader(url, rejected)
         }

@@ -50,6 +50,13 @@ interface AuthHeaderProvider {
 
     suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String): String? =
         answerChallenge(url, method, challenge)
+
+    /**
+     * Issue #329 — a header good right now, for a reader that is handed one and sends it itself
+     * (the iOS readers): it can't answer a challenge, so a server that signs by challenge is
+     * asked for a new one first, in case it has restarted since the last.
+     */
+    suspend fun freshAuthHeader(url: Url): String? = awaitAuthHeader(url)
 }
 
 /**

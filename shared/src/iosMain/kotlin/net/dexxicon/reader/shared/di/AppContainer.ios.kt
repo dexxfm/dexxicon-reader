@@ -42,6 +42,7 @@ private class DeferredAuthHeaderProvider : AuthHeaderProvider {
         delegate?.answerChallenge(url, method, challenge)
     override suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String) =
         delegate?.awaitChallengeAnswer(url, method, challenge)
+    override suspend fun freshAuthHeader(url: Url) = delegate?.freshAuthHeader(url)
     override suspend fun awaitRefreshedAuthHeader(url: Url, rejected: String?) =
         delegate?.awaitRefreshedAuthHeader(url, rejected)
 }

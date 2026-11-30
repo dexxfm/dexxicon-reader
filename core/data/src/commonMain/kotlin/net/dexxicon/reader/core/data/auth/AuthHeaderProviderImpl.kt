@@ -80,6 +80,19 @@ class AuthHeaderProviderImpl(
         return challengeHeader(server, url, method)
     }
 
+    override suspend fun freshAuthHeader(url: Url): String? {
+        val server = serverFor(url) ?: return null
+        if (server.authMode != AuthMode.DIGEST || server.username.isBlank()) return awaitAuthHeader(url)
+        // No answer (offline, say): whatever is on hand.
+        askForChallenge(server)
+        return awaitAuthHeader(url)
+    }
+
+    private suspend fun askForChallenge(server: Server) {
+        val challenge = fetchChallenge(server.resolve(CHALLENGE_PATH))?.let(AuthChallenge::parse) ?: return
+        challenges.accept(server.id, challenge)
+    }
+
     private suspend fun header(url: Url, method: String, mayAsk: Boolean): String? {
         val server = serverFor(url) ?: return null
         return when (server.authMode) {
@@ -89,9 +102,7 @@ class AuthHeaderProviderImpl(
             // up front, so a caller that can wait asks for a challenge when there's none.
             AuthMode.DIGEST -> challengeHeader(server, url, method) ?: run {
                 if (!mayAsk || server.username.isBlank()) return@run null
-                val challenge = fetchChallenge(server.resolve(CHALLENGE_PATH))?.let(AuthChallenge::parse)
-                    ?: return@run null
-                challenges.accept(server.id, challenge)
+                askForChallenge(server)
                 challengeHeader(server, url, method)
             }
         }
