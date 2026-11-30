@@ -31,7 +31,7 @@ If the address hasn't been added, the app says so.
 
 ## Limits
 
-- Audiobooks made of several files can't be downloaded yet.
+- Audiobooks made of several files can't be downloaded yet, or cast.
 - Podcast libraries aren't shown.
 - An ebook attached to an audiobook isn't offered.
 - Bookmarks and highlights stay on your device.

@@ -6,21 +6,33 @@
   Control Center (iOS).
 - Chapters, a scrubber, playback speed, and a sleep timer by time or **end of chapter**.
 - A mini player stays above the menu while a book is loaded. Its **X** ends playback.
+- On Android, the top of the player has **audio output** (this phone's speaker, headphones or
+  Bluetooth) and a **Cast** button. On iOS, use AirPlay in
+  Control Center.
 - When a book finishes, the player closes on the book's details. Playing it again starts from the
   beginning.
 
 | | Android | iOS |
 |---|---|---|
-| Skip forward and back | You choose (30 and 15 seconds to start with) | 30 and 15 seconds |
-| Rewind on resume | You choose, or off | 5 seconds |
-| Default speed and skip silence | Yes | No |
+| Default speed | You choose | You choose |
+| Skip forward and back | You choose (30 and 15 seconds to start with) | You choose (30 and 15 seconds to start with) |
+| Rewind on resume | You choose, or off (off to start with) | You choose, or off (5 seconds to start with) |
+| Skip silence | Yes | No |
 | If the server's position differs from the device's | Asks which to keep | |
 
-The Android options are under **Settings › Book Defaults › Audiobooks**.
+The options are under **Settings › Book Defaults › Audiobooks**.
 
 Downloaded audiobooks play with no connection; see [Sync and offline](sync-and-offline.md).
 Which servers have audiobooks is listed under
 [what each one supports](../connecting/README.md#what-each-one-supports).
+
+## Casting (Android)
+
+Tap **Cast** and pick a device. On Android 17 and later, the first tap asks to find **nearby
+devices**; without it no device appears. The device fetches the book from your server itself, so it must be
+able to reach it. Some books can't be cast, and keep playing on the phone: downloaded books,
+books made of several files, and books on a server that won't accept your sign-in in the address.
+Casting has been checked with Grimmory.
 
 ## In the car
 

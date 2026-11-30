@@ -17,6 +17,8 @@
   #411, #414, #415).
 - **Fixed:** a finished audiobook closes the player, and playing it again starts from the
   beginning (#394, #397).
+- **Fixed:** the audiobook settings now work on iOS (#425).
+- **Fixed:** the Cast button and audio output picker are back in the Android player (#423).
 
 ## 1.4.3 — 2026-11-29
 
