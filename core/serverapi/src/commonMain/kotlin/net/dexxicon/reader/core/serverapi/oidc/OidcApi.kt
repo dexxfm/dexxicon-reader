@@ -1,5 +1,11 @@
 package net.dexxicon.reader.core.serverapi.oidc
 
+import net.dexxicon.reader.core.serverapi.browse.AbsStatus
+import net.dexxicon.reader.core.serverapi.auth.AudiobookshelfLoginResponse
+import io.ktor.http.HttpHeaders
+import io.ktor.client.statement.bodyAsText
+import io.ktor.client.plugins.expectSuccess
+import io.ktor.client.request.header
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -35,6 +41,32 @@ class OidcApi(private val client: HttpClient) {
 
     suspend fun bookorbitState(url: String): OidcStateResponse = client.post(url).body()
 
+    /** issue #352 — Audiobookshelf's sign-in-free description of itself. */
+    suspend fun audiobookshelfStatus(url: String): AbsStatus = client.get(url).body()
+
+    /**
+     * issue #352 — starts Audiobookshelf's sign-in: the answer is a redirect to the provider,
+     * which must not be followed here, plus the cookies the code exchange has to send back.
+     */
+    suspend fun audiobookshelfAuthorize(url: String): AbsAuthorizeStart {
+        val response = noRedirects.get(url) { expectSuccess = false }
+        // Some engines join repeated Set-Cookie headers into one, so pick the cookies out by name.
+        val cookie = response.headers.getAll(HttpHeaders.SetCookie).orEmpty()
+            .flatMap { header -> AUDIOBOOKSHELF_COOKIES.findAll(header).map { it.value } }
+            .joinToString("; ")
+        return AbsAuthorizeStart(
+            status = response.status.value,
+            location = response.headers[HttpHeaders.Location]?.takeIf { response.status.value in 300..399 },
+            cookie = cookie.takeIf { it.isNotBlank() },
+            body = if (response.status.value >= 400) response.bodyAsText().take(200) else "",
+        )
+    }
+
+    suspend fun audiobookshelfCallback(url: String, cookie: String?): AudiobookshelfLoginResponse =
+        client.get(url) { cookie?.let { header(HttpHeaders.Cookie, it) } }.body()
+
+    private val noRedirects by lazy { client.config { followRedirects = false } }
+
     /** `POST /api/v1/auth/oidc/callback` — JSON body, returns access + refresh token. */
     suspend fun exchangeJson(url: String, body: OidcExchangeRequest): LoginResponse =
         client.post(url) {
@@ -42,6 +74,11 @@ class OidcApi(private val client: HttpClient) {
             setBody(body)
         }.body()
 }
+
+/** What starting Audiobookshelf's sign-in answered. */
+data class AbsAuthorizeStart(val status: Int, val location: String?, val cookie: String?, val body: String)
+
+private val AUDIOBOOKSHELF_COOKIES = Regex("(?:connect\\.sid|auth_method)=[^;,\\s]+")
 
 @Serializable
 data class OpenIdConfiguration(

@@ -1,5 +1,6 @@
 package net.dexxicon.reader.di
 
+import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import android.annotation.SuppressLint
@@ -73,8 +74,9 @@ object ProgressSyncModule {
         bookOrbit: BookOrbitBrowseApi,
         komga: KomgaBrowseApi,
         kavita: KavitaCatalogSource,
+        audiobookshelf: AudiobookshelfCatalogSource,
         @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
-    ): LibrarySeeder = LibrarySeeder(grimmory, bookOrbit, komga, kavita, io)
+    ): LibrarySeeder = LibrarySeeder(grimmory, bookOrbit, komga, kavita, io, audiobookshelf)
 
     @Provides
     @Singleton

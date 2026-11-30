@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data
 
+import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.io.encoding.Base64
@@ -30,6 +31,8 @@ class ServerProber(
     private val komga: KomgaBrowseApi? = null,
     /** issue #328 — Kavita has its own login route, tried after Komga. */
     private val kavita: KavitaBrowseApi? = null,
+    /** issue #352 — Audiobookshelf says who it is on a sign-in-free page, checked first. */
+    private val audiobookshelf: AudiobookshelfBrowseApi? = null,
 ) {
     /**
      * issue #267 — a URL typed without a scheme used to become `https://` unconditionally, so a
@@ -58,6 +61,7 @@ class ServerProber(
     }
 
     private suspend fun attempt(url: String, username: String, password: String): ServerProbeResult {
+        audiobookshelfProbe(url, username, password)?.let { return it }
         if (isKomga(url, username, password)) {
             return ServerProbeResult.Success(
                 detectedType = ServerType.KOMGA,
@@ -96,9 +100,35 @@ class ServerProber(
                     )
                 is DexxiconError.Parse ->
                     ServerProbeResult.NotAServer(
-                        "That URL responded, but not like BookOrbit, Grimmory, Komga or Kavita",
+                        "That URL responded, but not like BookOrbit, Grimmory, Komga, Kavita or Audiobookshelf",
                     )
                 else -> ServerProbeResult.Unreachable(unreachableMessage(url, result.error.message))
+            }
+        }
+    }
+
+    /**
+     * issue #352 — `/status` names the app without any credentials, so they're only sent once the
+     * server has said it's Audiobookshelf. Null = it didn't (or didn't answer).
+     */
+    private suspend fun audiobookshelfProbe(url: String, username: String, password: String): ServerProbeResult? {
+        val api = audiobookshelf ?: return null
+        if (username.isBlank() || password.isBlank()) return null
+        val status = runCatching { api.status(url.trimEnd('/') + "/status") }.getOrNull()
+        if (status?.app != "audiobookshelf") return null
+        val candidate = Server(id = "", displayName = url, baseUrl = url, type = ServerType.AUDIOBOOKSHELF, authMode = AuthMode.NATIVE)
+        return when (val login = authClient.login(candidate, username, password)) {
+            is Outcome.Success -> ServerProbeResult.Success(
+                detectedType = ServerType.AUDIOBOOKSHELF,
+                detectedAuthMode = AuthMode.NATIVE,
+                serverName = null,
+                serverVersion = status.serverVersion,
+                baseUrl = url,
+            )
+            is Outcome.Failure -> if (login.error is DexxiconError.Unauthorized) {
+                ServerProbeResult.InvalidCredentials("Audiobookshelf didn't accept that username and password")
+            } else {
+                ServerProbeResult.Unreachable(unreachableMessage(url, login.error.message))
             }
         }
     }

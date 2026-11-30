@@ -1,5 +1,7 @@
 package net.dexxicon.reader.core.data.sync
 
+import net.dexxicon.reader.core.serverapi.progress.AbsProgressUpdate
+import net.dexxicon.reader.core.network.ApiResponse
 import net.dexxicon.reader.core.serverapi.progress.KavitaProgressUpdate
 import net.dexxicon.reader.core.serverapi.progress.KavitaMarkChapters
 import net.dexxicon.reader.core.serverapi.progress.KomgaDevice
@@ -82,7 +84,8 @@ class NativeProgressSync(
 
     fun supports(server: Server): Boolean =
         server.type == ServerType.BOOKORBIT || server.type == ServerType.GRIMMORY ||
-            server.type == ServerType.KOMGA || server.type == ServerType.KAVITA
+            server.type == ServerType.KOMGA || server.type == ServerType.KAVITA ||
+            server.type == ServerType.AUDIOBOOKSHELF
 
     /** issue #328 — where each Kavita chapter sits, per "serverId::chapterId" (see [kavitaRef]). */
     private val kavitaRefsMutex = Mutex()
@@ -122,6 +125,15 @@ class NativeProgressSync(
                     }
                     val ref = kavitaRef(server, bookId)
                     api.kavitaMarkChapters(server.resolve(path), KavitaMarkChapters(ref.seriesId, emptyList(), listOf(ref.chapterId)))
+                }
+                // issue #352 — finished or not; unread forgets the progress altogether.
+                ServerType.AUDIOBOOKSHELF -> when (status) {
+                    ReadingStatus.READ -> api.audiobookshelfSaveProgress(
+                        server.resolve("/api/me/progress/$bookId"),
+                        AbsProgressUpdate(isFinished = true),
+                    )
+                    ReadingStatus.UNREAD -> forgetAudiobookshelfProgress(server, bookId) ?: return@runCatching
+                    else -> return@runCatching
                 }
                 else -> return@runCatching
             }
@@ -179,6 +191,7 @@ class NativeProgressSync(
                 ServerType.GRIMMORY -> pullGrimmory(server, bookId, format)
                 ServerType.KOMGA -> pullKomga(server, bookId, format)
                 ServerType.KAVITA -> pullKavita(server, bookId, format)
+                ServerType.AUDIOBOOKSHELF -> pullAudiobookshelf(server, bookId, format)
                 else -> null
             }
         }.onSuccess { syncStateStore.markSynced(server.id) }
@@ -204,6 +217,7 @@ class NativeProgressSync(
                 ServerType.GRIMMORY -> pushGrimmory(server, bookId, format, percent, positionMs, position)
                 ServerType.KOMGA -> pushKomga(server, bookId, format, percent, position)
                 ServerType.KAVITA -> pushKavita(server, bookId, format, percent, position)
+                ServerType.AUDIOBOOKSHELF -> pushAudiobookshelf(server, bookId, format, percent, positionMs, position)
                 else -> {}
             }
         }.onSuccess {
@@ -435,6 +449,38 @@ class NativeProgressSync(
         val positions = api.komgaPositions(server.resolve("/api/v1/books/$bookId/positions"))?.positions.orEmpty()
         if (positions.isNotEmpty()) komgaPositionsMutex.withLock { komgaPositionsCache[key] = positions }
         return positions
+    }
+
+    // ---- Audiobookshelf (issue #352) ----
+
+    private suspend fun pullAudiobookshelf(server: Server, bookId: String, format: ContentFormat): NativeProgress? =
+        api.audiobookshelfProgress(server.resolve("/api/me/progress/$bookId"))
+            .takeIf { it.isSuccessful }?.body()?.toNativeProgress(format)
+
+    private suspend fun pushAudiobookshelf(
+        server: Server,
+        bookId: String,
+        format: ContentFormat,
+        percent: Double,
+        positionMs: Long?,
+        position: String?,
+    ) {
+        val update = audiobookshelfUpdate(format, percent, positionMs, position)
+        if (update == null) {
+            val forgotten = forgetAudiobookshelfProgress(server, bookId) ?: return
+            if (!forgotten.isSuccessful) error("Audiobookshelf progress HTTP ${forgotten.code()}")
+            return
+        }
+        val response = api.audiobookshelfSaveProgress(server.resolve("/api/me/progress/$bookId"), update)
+        if (!response.isSuccessful) error("Audiobookshelf progress HTTP ${response.code()}: ${response.errorBody()}")
+    }
+
+    /** Deletes the book's progress record; null when it has none. */
+    private suspend fun forgetAudiobookshelfProgress(server: Server, bookId: String): ApiResponse<Unit>? {
+        val saved = api.audiobookshelfProgress(server.resolve("/api/me/progress/$bookId"))
+        if (saved.code() == 404) return null
+        val id = saved.takeIf { it.isSuccessful }?.body()?.id ?: error("Audiobookshelf progress HTTP ${saved.code()}")
+        return api.audiobookshelfDeleteProgress(server.resolve("/api/me/progress/$id"))
     }
 
     // ---- Kavita (issue #328) ----

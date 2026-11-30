@@ -168,6 +168,21 @@ data class BookDetail(
 data class AudiobookInfo(
     val durationMs: Long,
     val chapters: List<Chapter> = emptyList(),
+    /**
+     * issue #352 — set when the audiobook is several files played one after another
+     * (Audiobookshelf), in order. Positions and [chapters] run across the whole book. Empty for
+     * a single file, which is simply the book's acquisition.
+     */
+    val tracks: List<AudioTrack> = emptyList(),
+)
+
+/** One file of a multi-file audiobook: where it is, and where it sits in the whole book. */
+data class AudioTrack(
+    val url: String,
+    val startMs: Long,
+    val durationMs: Long,
+    /** The file's extension, lower-case, no dot (e.g. `mp3`). */
+    val fileExtension: String? = null,
 )
 
 /** How book listings are ordered. */

@@ -41,6 +41,8 @@ data class Server(
             ServerType.KOMGA -> "$normalizedBaseUrl/koreader"
             // issue #328 — Kavita's needs an auth key in the path; synced natively instead.
             ServerType.KAVITA -> "$normalizedBaseUrl/api/koreader"
+            // issue #352 — Audiobookshelf has no KOReader sync; it's synced through its API.
+            ServerType.AUDIOBOOKSHELF -> "$normalizedBaseUrl/api/koreader"
             ServerType.GENERIC -> defaultKoSyncUrlForCatalog(baseUrl)
         }
 
@@ -53,9 +55,15 @@ data class Server(
      * use the same route (BookOrbit's `client/src/router`, Grimmory's `app.routes.ts` and Komga's
      * web UI all declare `/book/:bookId`). Null for generic OPDS servers, which have no known web UI.
      */
-    fun webBookUrl(bookId: String): String? =
+    fun webBookUrl(bookId: String): String? = when {
+        !type.supportsNativeApi || bookId.isBlank() -> null
         // Kavita's reader routes need the library and series ids as well as the chapter's.
-        if (type.supportsNativeApi && type != ServerType.KAVITA && bookId.isNotBlank()) resolve("/book/$bookId") else null
+        type == ServerType.KAVITA -> null
+        // issue #352 — Audiobookshelf serves its web app under `/audiobookshelf` by default.
+        type == ServerType.AUDIOBOOKSHELF ->
+            normalizedBaseUrl.removeSuffix("/audiobookshelf") + "/audiobookshelf/item/$bookId"
+        else -> resolve("/book/$bookId")
+    }
 }
 
 /**
@@ -103,9 +111,12 @@ enum class ServerType {
     KOMGA,
 
     /** issue #328 — Kavita, through its own REST API with a JWT from a password sign-in. */
-    KAVITA;
+    KAVITA,
 
-    val supportsNativeApi: Boolean get() = this == BOOKORBIT || this == GRIMMORY || this == KOMGA || this == KAVITA
+    /** issue #352 — Audiobookshelf, through its own REST API with its access and refresh tokens. */
+    AUDIOBOOKSHELF;
+
+    val supportsNativeApi: Boolean get() = this != GENERIC
 
     /**
      * issue #327 — whether bookmarks and highlights sync with this server. Only BookOrbit and
@@ -119,12 +130,13 @@ enum class ServerType {
 
     /**
      * issue #327 — the reading statuses this server can store, in menu order. Komga only knows
-     * read and unread (part-way is just progress), and so does Kavita; a catalog keeps none.
+     * read and unread (part-way is just progress), and so do Kavita and Audiobookshelf; a
+     * catalog keeps none.
      */
     val readingStatuses: List<ReadingStatus>
         get() = when (this) {
             GENERIC -> emptyList()
-            KOMGA, KAVITA -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ)
+            KOMGA, KAVITA, AUDIOBOOKSHELF -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ)
             BOOKORBIT, GRIMMORY -> ReadingStatus.entries
         }
 }

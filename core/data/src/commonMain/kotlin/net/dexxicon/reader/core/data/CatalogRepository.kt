@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data
 
+import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.common.DexxiconError
@@ -44,6 +45,7 @@ class CatalogRepository(
     private val bookOrbitSource: BookOrbitCatalogSource,
     private val komgaSource: KomgaCatalogSource,
     private val kavitaSource: KavitaCatalogSource,
+    private val audiobookshelfSource: AudiobookshelfCatalogSource,
     private val opdsSource: OpdsCatalogSource,
     private val io: CoroutineDispatcher,
 ) {
@@ -56,6 +58,7 @@ class CatalogRepository(
         ServerType.BOOKORBIT -> bookOrbitSource
         ServerType.KOMGA -> komgaSource
         ServerType.KAVITA -> kavitaSource
+        ServerType.AUDIOBOOKSHELF -> audiobookshelfSource
         else -> opdsSource
     }
 

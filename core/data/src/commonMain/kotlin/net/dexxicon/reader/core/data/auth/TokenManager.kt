@@ -260,7 +260,11 @@ class TokenManager internal constructor(
                     ?: return Outcome.Failure(
                         DexxiconError.Unauthorized("No stored password for ${server.displayName}"),
                     )
-                authClient.login(server, server.username, password)
+                authClient.login(server, server.username, password).also { fresh ->
+                    // Without this the replaced refresh token stays stored, and the next launch
+                    // spends a request finding out it's dead.
+                    (fresh as? Outcome.Success)?.value?.refreshToken?.let { persistRefreshToken(server.id, it) }
+                }
             }
             // A refresh token that's merely too new still works in a minute: not a dead session.
             AuthMode.OIDC -> if (tooEarly) {

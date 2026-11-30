@@ -34,7 +34,11 @@ final class AudiobookStreamLoader: NSObject, AVAssetResourceLoaderDelegate, URLS
         return components.url ?? remoteURL
     }
 
-    private let authHeader: String?
+    /// The header in use; replaced when the server refuses it (issue #352). Only touched on
+    /// [callbackQueue] once loading has started.
+    private var authHeader: String?
+    /// Loading requests that have already been retried with a renewed header.
+    private var retried: Set<ObjectIdentifier> = []
     /// Both `AVAssetResourceLoaderDelegate` callbacks (registered against this queue in
     /// [attach]) and `URLSessionDataDelegate` callbacks (via `operationQueue.underlyingQueue`
     /// below) run serialized on this one queue — `requestsByTaskId` is mutated from both, and
@@ -73,6 +77,11 @@ final class AudiobookStreamLoader: NSObject, AVAssetResourceLoaderDelegate, URLS
             return false
         }
 
+        start(loadingRequest, url: url)
+        return true
+    }
+
+    private func start(_ loadingRequest: AVAssetResourceLoadingRequest, url: URL) {
         var request = URLRequest(url: url)
         if let authHeader { request.setValue(authHeader, forHTTPHeaderField: "Authorization") }
         if let dataRequest = loadingRequest.dataRequest {
@@ -90,7 +99,20 @@ final class AudiobookStreamLoader: NSObject, AVAssetResourceLoaderDelegate, URLS
         let task = session.dataTask(with: request)
         requestsByTaskId[task.taskIdentifier] = loadingRequest
         task.resume()
-        return true
+    }
+
+    /// issue #352 — a stream outlives its sign-in token: on a 401, ask for a renewed header and
+    /// send the same range again, once.
+    private func retry(_ loadingRequest: AVAssetResourceLoadingRequest, url: URL) {
+        retried.insert(ObjectIdentifier(loadingRequest))
+        MainViewControllerKt.audioAuthHeader(url: url.absoluteString, rejected: authHeader ?? "") { [weak self] header in
+            guard let self else { return }
+            self.callbackQueue.async {
+                guard !loadingRequest.isCancelled else { return }
+                if let header { self.authHeader = header }
+                self.start(loadingRequest, url: url)
+            }
+        }
     }
 
     func resourceLoader(
@@ -109,6 +131,16 @@ final class AudiobookStreamLoader: NSObject, AVAssetResourceLoaderDelegate, URLS
         didReceive response: URLResponse,
         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
+        if let loadingRequest = requestsByTaskId[dataTask.taskIdentifier],
+           (response as? HTTPURLResponse)?.statusCode == 401,
+           !retried.contains(ObjectIdentifier(loadingRequest)),
+           let url = dataTask.originalRequest?.url {
+            // Forget this task first, so its cancellation doesn't fail the loading request.
+            requestsByTaskId[dataTask.taskIdentifier] = nil
+            completionHandler(.cancel)
+            retry(loadingRequest, url: url)
+            return
+        }
         guard
             let loadingRequest = requestsByTaskId[dataTask.taskIdentifier],
             let http = response as? HTTPURLResponse,

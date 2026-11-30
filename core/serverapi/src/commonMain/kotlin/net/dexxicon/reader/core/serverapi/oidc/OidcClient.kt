@@ -1,5 +1,8 @@
 package net.dexxicon.reader.core.serverapi.oidc
 
+import net.dexxicon.reader.core.serverapi.auth.NativeAuthClient
+import io.ktor.http.Url
+import io.ktor.http.URLBuilder
 import io.ktor.client.plugins.ResponseException
 import io.ktor.client.statement.bodyAsText
 import kotlinx.io.IOException
@@ -32,19 +35,29 @@ data class OidcHandshake(
     val flow: OidcFlowKind,
     val serverType: ServerType,
     val providerName: String?,
+    /** The sign-in page to open as it is, when the server builds it (issue #352); else the app
+     *  builds it from [authorizationEndpoint]. */
+    val authorizeUrl: String? = null,
+    /** Cookies that tie the code exchange to the request that started it (issue #352). */
+    val sessionCookie: String? = null,
 )
 
 @OptIn(ExperimentalTime::class)
 class OidcClient(
     private val api: OidcApi,
 ) {
-    /** Discovers OIDC config + a fresh `state` for [server]. */
-    suspend fun beginHandshake(server: Server): Outcome<OidcHandshake> = when (server.type) {
+    /**
+     * Discovers OIDC config + a fresh `state` for [server]. [codeChallenge] is the PKCE challenge
+     * for servers that take it when the sign-in starts (Audiobookshelf).
+     */
+    suspend fun beginHandshake(server: Server, codeChallenge: String): Outcome<OidcHandshake> = when (server.type) {
         ServerType.BOOKORBIT -> runCatching { bookorbitHandshake(server) }.getOrElse { it.toFailure() }
         ServerType.GRIMMORY -> runCatching { bookloreHandshake(server) }.getOrElse { it.toFailure() }
         // issue #327 — Komga signs in with its own username and password, not SSO.
         ServerType.KOMGA -> Outcome.Failure(DexxiconError.Unsupported("Komga signs in with a username and password"))
         ServerType.KAVITA -> Outcome.Failure(DexxiconError.Unsupported("Kavita signs in with a username and password"))
+        ServerType.AUDIOBOOKSHELF ->
+            runCatching { audiobookshelfHandshake(server, codeChallenge) }.getOrElse { it.toFailure() }
         ServerType.GENERIC -> {
             val booklore = runCatching { bookloreHandshake(server) }.getOrElse { it.toFailure() }
             if (booklore is Outcome.Success) {
@@ -62,6 +75,9 @@ class OidcClient(
         codeVerifier: String,
         nonce: String,
     ): Outcome<NativeSession> = runCatching {
+        if (handshake.serverType == ServerType.AUDIOBOOKSHELF) {
+            return@runCatching audiobookshelfExchange(handshake, code, codeVerifier)
+        }
         val response = api.exchangeJson(
             handshake.exchangeUrl,
             OidcExchangeRequest(code, codeVerifier, handshake.redirectUri, nonce, handshake.state),
@@ -77,6 +93,76 @@ class OidcClient(
             ),
         )
     }.getOrElse { it.toFailure() }
+
+    /**
+     * issue #352 — Audiobookshelf runs the provider's flow itself: `/auth/openid` with the app's
+     * PKCE challenge and redirect URI answers with the provider's sign-in page (and a session
+     * cookie); the provider returns to the server, which forwards the code to the app's URI. The
+     * server's administrator has to allow that URI.
+     */
+    private suspend fun audiobookshelfHandshake(server: Server, codeChallenge: String): Outcome<OidcHandshake> {
+        val status = api.audiobookshelfStatus(server.resolve(AUDIOBOOKSHELF_STATUS))
+        if ("openid" !in status.authMethods) {
+            return Outcome.Failure(DexxiconError.Unsupported("SSO is not enabled on this server"))
+        }
+        val url = URLBuilder(server.resolve(AUDIOBOOKSHELF_AUTHORIZE)).apply {
+            parameters.append("response_type", "code")
+            parameters.append("redirect_uri", AUDIOBOOKSHELF_REDIRECT_URI)
+            parameters.append("code_challenge", codeChallenge)
+            parameters.append("code_challenge_method", "S256")
+        }.buildString()
+        val start = api.audiobookshelfAuthorize(url)
+        val location = start.location
+        if (location == null) {
+            return Outcome.Failure(
+                if (start.status == 400 && start.body.contains("redirect_uri", ignoreCase = true)) {
+                    DexxiconError.Unsupported(
+                        "Audiobookshelf doesn't allow this app's sign-in yet. Ask its administrator to add " +
+                            "$AUDIOBOOKSHELF_REDIRECT_URI to Allowed Mobile Redirect URIs " +
+                            "(Settings > Authentication > OpenID Connect).",
+                    )
+                } else {
+                    DexxiconError.Network("SSO could not start (HTTP ${start.status})")
+                },
+            )
+        }
+        val state = Url(location).parameters["state"]
+            ?: return Outcome.Failure(DexxiconError.Parse("The sign-in page address has no state"))
+        return Outcome.Success(
+            OidcHandshake(
+                authorizationEndpoint = location,
+                tokenEndpoint = null,
+                clientId = "",
+                scopes = "",
+                state = state,
+                exchangeUrl = server.resolve(AUDIOBOOKSHELF_CALLBACK),
+                redirectUri = AUDIOBOOKSHELF_REDIRECT_URI,
+                flow = OidcFlowKind.WEBVIEW,
+                serverType = ServerType.AUDIOBOOKSHELF,
+                providerName = null,
+                authorizeUrl = location,
+                sessionCookie = start.cookie,
+            ),
+        )
+    }
+
+    private suspend fun audiobookshelfExchange(
+        handshake: OidcHandshake,
+        code: String,
+        codeVerifier: String,
+    ): Outcome<NativeSession> {
+        val url = URLBuilder(handshake.exchangeUrl).apply {
+            parameters.append("state", handshake.state)
+            parameters.append("code", code)
+            parameters.append("code_verifier", codeVerifier)
+        }.buildString()
+        val user = api.audiobookshelfCallback(url, handshake.sessionCookie).user
+        val token = user?.accessToken
+            ?: return Outcome.Failure(DexxiconError.Parse("SSO exchange returned no token"))
+        val expires = NativeAuthClient.jwtExpiryMillis(token)
+            ?: (Clock.System.now().toEpochMilliseconds() + 3_600_000L)
+        return Outcome.Success(NativeSession(token, user.refreshToken, expires - 30_000L))
+    }
 
     private suspend fun bookloreHandshake(server: Server): Outcome<OidcHandshake> {
         val settings = api.bookloreSettings(server.resolve(BOOKLORE_SETTINGS))
@@ -165,6 +251,12 @@ class OidcClient(
     }
 
     companion object {
+        const val AUDIOBOOKSHELF_STATUS = "/status"
+        const val AUDIOBOOKSHELF_AUTHORIZE = "/auth/openid"
+        const val AUDIOBOOKSHELF_CALLBACK = "/auth/openid/callback"
+
+        /** Only ever caught by the app's own sign-in web view; nothing is registered with the OS. */
+        const val AUDIOBOOKSHELF_REDIRECT_URI = "dexxicon://oauth"
         const val BOOKLORE_SETTINGS = "/api/v1/public-settings"
         const val BOOKLORE_STATE = "/api/v1/auth/oidc/state"
         const val BOOKLORE_WEB_CALLBACK = "/api/v1/auth/oidc/callback"

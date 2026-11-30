@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.serverapi.progress
 
+import net.dexxicon.reader.core.serverapi.browse.AbsMediaProgress
 import net.dexxicon.reader.core.serverapi.browse.KavitaSeries
 import net.dexxicon.reader.core.serverapi.browse.KavitaChapter
 import io.ktor.http.HttpHeaders
@@ -153,6 +154,25 @@ class NativeProgressApi(private val client: HttpClient) {
             contentType(ContentType.Application.Json)
             setBody(body)
         }
+
+    // ---- Audiobookshelf (issue #352) ----
+    //  GET    /api/me/progress/{itemId}      this user's place in the item (404 when there's none)
+    //  PATCH  /api/me/progress/{itemId}      listening {currentTime, duration, progress},
+    //                                        reading {ebookProgress, ebookLocation}, isFinished
+    //  DELETE /api/me/progress/{progressId}  forget it (marks the item unread)
+
+    suspend fun audiobookshelfProgress(url: String): ApiResponse<AbsMediaProgress> =
+        client.apiResponse(url) { method = HttpMethod.Get }
+
+    suspend fun audiobookshelfSaveProgress(url: String, body: AbsProgressUpdate): ApiResponse<Unit> =
+        client.apiResponse(url) {
+            method = HttpMethod.Patch
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+
+    suspend fun audiobookshelfDeleteProgress(url: String): ApiResponse<Unit> =
+        client.apiResponse(url) { method = HttpMethod.Delete }
 
     // ---- Kavita (issue #328) ----
     //  GET  /api/Chapter?chapterId=                      the chapter: its volume and page count
@@ -419,4 +439,15 @@ data class KomgaProgression(
 data class KomgaDevice(
     val id: String = "",
     val name: String = "",
+)
+
+/** issue #352 — what changes in an Audiobookshelf progress record; a null is left alone. */
+@Serializable
+data class AbsProgressUpdate(
+    val currentTime: Double? = null,
+    val duration: Double? = null,
+    val progress: Double? = null,
+    val ebookProgress: Double? = null,
+    val ebookLocation: String? = null,
+    val isFinished: Boolean? = null,
 )

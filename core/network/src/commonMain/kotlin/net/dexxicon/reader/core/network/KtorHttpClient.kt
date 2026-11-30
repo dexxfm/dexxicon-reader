@@ -68,6 +68,10 @@ private fun isAuthEndpoint(path: String): Boolean =
     path.contains("/auth/login") ||
         path.contains("/auth/refresh") ||
         path.contains("/auth/oidc") ||
+        // issue #352 — Audiobookshelf's sign-in is plain `/login` (after any base path).
+        path.endsWith("/login") ||
+        // issue #352 — Audiobookshelf's single sign-on, also used to sign in again.
+        path.contains("/auth/openid") ||
         // issue #328 — Kavita's sign-in: sent while its token is being obtained, so it must
         // not wait for that token itself.
         path.contains("/api/Account/login", ignoreCase = true) ||

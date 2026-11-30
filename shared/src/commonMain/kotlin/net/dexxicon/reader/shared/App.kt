@@ -706,7 +706,7 @@ private fun EmptyServersState(modifier: Modifier, onAddServer: () -> Unit) {
     ) {
         Text("No servers yet", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Add your BookOrbit, Grimmory, Komga or Kavita library to start browsing and reading.",
+            "Add your BookOrbit, Grimmory, Komga, Kavita or Audiobookshelf library to start browsing and reading.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1034,7 +1034,7 @@ fun AddServerScreen(
                 // Phase 4 Stage G (issue #144) — always shown, matching native's form exactly:
                 // SSO is one more optional action on the same form, not a different screen for
                 // OIDC servers (see AddServerState's doc comment for what this replaced).
-                if (state.kind == ServerKind.NATIVE) when (sso) {
+                if (state.kind.offersSso) when (sso) {
                     is SsoState.Discovering -> OutlinedButton(
                         onClick = {},
                         enabled = false,
@@ -1050,7 +1050,7 @@ fun AddServerScreen(
                     Text(sso.message, color = MaterialTheme.colorScheme.error)
                 }
 
-                if (state.kind == ServerKind.NATIVE) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.kind.offersSso) Row(verticalAlignment = Alignment.CenterVertically) {
                     HorizontalDivider(modifier = Modifier.weight(1f))
                     Text(
                         "  or  ",

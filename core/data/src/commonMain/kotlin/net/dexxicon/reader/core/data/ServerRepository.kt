@@ -96,6 +96,7 @@ class ServerRepository(
             ServerType.GRIMMORY -> "/api/v1/users/me"
             ServerType.KOMGA -> "/api/v2/users/me"
             ServerType.KAVITA -> "/api/Account/refresh-account"
+            ServerType.AUDIOBOOKSHELF -> "/api/me"
             else -> return@withContext server.username.takeIf { it.isNotBlank() }
         }
         runCatching { nativeUserApi.me(server.resolve(path)) }.getOrNull()?.let { me ->

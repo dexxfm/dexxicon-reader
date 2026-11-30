@@ -1,5 +1,9 @@
 package net.dexxicon.reader.shared.di
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
+import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.model.PageStreamInfo
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
@@ -224,6 +228,10 @@ class AppContainer(
 
     /** issue #328 — one instance: Library browsing and Continue reading share its caches. */
     private val kavitaSource = KavitaCatalogSource(kavitaBrowseApi)
+    private val audiobookshelfBrowseApi = AudiobookshelfBrowseApi(httpClient)
+
+    /** issue #352 — one instance: Library browsing and Continue reading share it. */
+    private val audiobookshelfSource = AudiobookshelfCatalogSource(audiobookshelfBrowseApi)
     private val nativeProgressApi = NativeProgressApi(httpClient)
     private val koSyncApi = KoSyncApi(httpClient)
 
@@ -233,7 +241,8 @@ class AppContainer(
         .build()
 
     val tokenManager: TokenManager = TokenManager(nativeAuthClient, credentialStore)
-    val serverProber: ServerProber = ServerProber(nativeAuthClient, io, komgaBrowseApi, kavitaBrowseApi)
+    val serverProber: ServerProber =
+        ServerProber(nativeAuthClient, io, komgaBrowseApi, kavitaBrowseApi, audiobookshelfBrowseApi)
     val serverRepository: ServerRepository = ServerRepository(
         serverDao = database.serverDao(),
         credentialStore = credentialStore,
@@ -248,7 +257,7 @@ class AppContainer(
 
     private val nativeProgressSync = NativeProgressSync(nativeProgressApi, bookOrbitBrowseApi, syncStateStore, io)
     private val librarySeeder = LibrarySeeder(
-        grimmoryBrowseApi, bookOrbitBrowseApi, komgaBrowseApi, kavitaSource, io,
+        grimmoryBrowseApi, bookOrbitBrowseApi, komgaBrowseApi, kavitaSource, io, audiobookshelfSource,
         onCoverShapes = { appPreferences.addCoverShapes(it) },
     )
     /** Phase 4 Stage H (issue #145) — public so Settings' Reading sync section can call
@@ -303,6 +312,7 @@ class AppContainer(
         bookOrbitSource = BookOrbitCatalogSource(bookOrbitBrowseApi),
         komgaSource = KomgaCatalogSource(komgaBrowseApi),
         kavitaSource = kavitaSource,
+        audiobookshelfSource = audiobookshelfSource,
         opdsSource = OpdsCatalogSource(opdsClient),
         io = io,
     )
@@ -314,6 +324,24 @@ class AppContainer(
         nativeProgressSync = nativeProgressSync,
         scope = scope,
     )
+    /**
+     * issue #352 — the `Authorization` header for an audio request on iOS, whose player can't go
+     * through the HTTP client: the current one, or a renewed one when [rejected] was refused
+     * (Audiobookshelf's tokens last an hour, less than many listens). Answers on the main thread.
+     */
+    fun audioAuthHeader(url: String, rejected: String?, onResult: (String?) -> Unit) {
+        scope.launch {
+            val header = runCatching {
+                if (rejected == null) {
+                    authHeaderProvider.awaitAuthHeader(Url(url))
+                } else {
+                    authHeaderProvider.awaitRefreshedAuthHeader(Url(url), rejected)
+                }
+            }.getOrNull()
+            withContext(Dispatchers.Main) { onResult(header) }
+        }
+    }
+
     val audiobookProgressSync: AudiobookProgressSync = AudiobookProgressSync(
         api = nativeProgressApi,
         bookOrbitBrowseApi = bookOrbitBrowseApi,
