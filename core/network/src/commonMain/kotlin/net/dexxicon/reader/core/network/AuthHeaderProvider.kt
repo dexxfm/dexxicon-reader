@@ -13,8 +13,11 @@ import io.ktor.http.Url
  */
 interface AuthHeaderProvider {
 
-    /** Header value for [url], or null if this URL is not tied to a known server. */
-    fun authHeader(url: Url): String?
+    /**
+     * Header value for a [method] request to [url], or null if this URL is not tied to a known
+     * server. Issue #329 — the method matters where the header signs the request (Digest).
+     */
+    fun authHeader(url: Url, method: String = "GET"): String?
 
     /**
      * Called after a 401 for a request sent with the header value [rejected]. Should obtain
@@ -33,13 +36,30 @@ interface AuthHeaderProvider {
      * cancelled, so a timeout around an unreachable server's request didn't actually end it.
      * Forwarding wrappers must forward these too, or they fall back to the blocking forms.
      */
-    suspend fun awaitAuthHeader(url: Url): String? = authHeader(url)
+    suspend fun awaitAuthHeader(url: Url, method: String = "GET"): String? = authHeader(url, method)
 
     suspend fun awaitRefreshedAuthHeader(url: Url, rejected: String?): String? = refreshAuthHeader(url, rejected)
+
+    /**
+     * Issue #329 — for a server that wants each request signed in answer to its challenge
+     * (Calibre's Digest sign-in): after a 401 carrying [challenge] (its `WWW-Authenticate`
+     * value), the header to retry with. Null for every other server, which retries through
+     * [refreshAuthHeader] instead. Never makes a request of its own.
+     */
+    fun answerChallenge(url: Url, method: String, challenge: String): String? = null
+
+    suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String): String? =
+        answerChallenge(url, method, challenge)
 }
+
+/**
+ * Issue #329 — marks a request that must go out without an `Authorization` header: the one that
+ * asks a server for its sign-in challenge, which would otherwise wait on itself.
+ */
+const val NO_AUTH_HEADER = "X-Dexxicon-No-Auth"
 
 /** No-op default so the network module is usable before `:core:data` binds a real one. */
 object NoAuthHeaderProvider : AuthHeaderProvider {
-    override fun authHeader(url: Url): String? = null
+    override fun authHeader(url: Url, method: String): String? = null
     override fun refreshAuthHeader(url: Url, rejected: String?): String? = null
 }

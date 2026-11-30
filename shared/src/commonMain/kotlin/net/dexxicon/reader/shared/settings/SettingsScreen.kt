@@ -295,7 +295,7 @@ fun SettingsScreen(
 
             SettingsSection("Reading sync") {
                 SettingDescription(
-                    "Reading & listening position syncs with BookOrbit, Grimmory, Komga, Kavita and Audiobookshelf " +
+                    "Reading & listening position syncs with BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf and Calibre " +
                         "through their own library API (same as the web reader). A custom OPDS catalog can sync with " +
                         "KOReader through a KOReader sync account.",
                 )

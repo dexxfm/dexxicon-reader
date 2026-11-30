@@ -95,7 +95,19 @@ final class PdfReaderViewController: UIViewController {
             )
         )
 
-        guard case let .success(asset) = await assetRetriever.retrieve(url: sourceURL) else {
+        // issue #329 — a Digest header signs one request (a GET of this address), so a book
+        // behind one is fetched whole instead of read in ranges.
+        var openURL = sourceURL
+        if authHeader?.hasPrefix("Digest ") == true {
+            guard let local = try? await RemoteFileCache.download(url: url, authHeader: authHeader, extension: "pdf"),
+                  let localURL = FileURL(url: local) else {
+                showError("Couldn't open this PDF.")
+                return
+            }
+            openURL = localURL
+        }
+
+        guard case let .success(asset) = await assetRetriever.retrieve(url: openURL) else {
             showError("Couldn't open this PDF.")
             return
         }

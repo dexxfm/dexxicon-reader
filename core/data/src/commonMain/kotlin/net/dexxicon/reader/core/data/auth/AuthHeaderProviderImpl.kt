@@ -38,7 +38,15 @@ class AuthHeaderProviderImpl(
     private val credentialStore: CredentialStore,
     private val tokenManager: TokenManager,
     scope: CoroutineScope,
+    /**
+     * issue #329 — asks the server at this address for its sign-in challenge (its
+     * `WWW-Authenticate` value), sending no credentials; null if it wants none or can't be
+     * reached. A function, because the client that would ask is built on this provider.
+     */
+    private val fetchChallenge: suspend (url: String) -> String? = { null },
 ) : AuthHeaderProvider {
+
+    private val challenges = ChallengeSessions()
 
     @Volatile
     private var serversByAuthority: Map<String, Server> = emptyMap()
@@ -53,22 +61,51 @@ class AuthHeaderProviderImpl(
         }
     }
 
-    override fun authHeader(url: Url): String? = runBlocking { awaitAuthHeader(url) }
+    // Called from OkHttp's own threads, so it never makes a request: one made from there waits
+    // for a free connection to the same server, which the waiting requests are using up.
+    override fun authHeader(url: Url, method: String): String? =
+        runBlocking { header(url, method, mayAsk = false) }
 
     override fun refreshAuthHeader(url: Url, rejected: String?): String? =
         runBlocking { awaitRefreshedAuthHeader(url, rejected) }
 
-    override suspend fun awaitAuthHeader(url: Url): String? {
+    override suspend fun awaitAuthHeader(url: Url, method: String): String? = header(url, method, mayAsk = true)
+
+    override fun answerChallenge(url: Url, method: String, challenge: String): String? =
+        runBlocking { awaitChallengeAnswer(url, method, challenge) }
+
+    override suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String): String? {
+        val server = serverFor(url)?.takeIf { it.authMode == AuthMode.DIGEST } ?: return null
+        challenges.accept(server.id, AuthChallenge.parse(challenge) ?: return null)
+        return challengeHeader(server, url, method)
+    }
+
+    private suspend fun header(url: Url, method: String, mayAsk: Boolean): String? {
         val server = serverFor(url) ?: return null
         return when (server.authMode) {
             AuthMode.BASIC -> basicHeader(server)
             AuthMode.NATIVE, AuthMode.OIDC -> bearerHeader(server)
+            // issue #329 — signed with the challenge on hand; the native readers take one header
+            // up front, so a caller that can wait asks for a challenge when there's none.
+            AuthMode.DIGEST -> challengeHeader(server, url, method) ?: run {
+                if (!mayAsk || server.username.isBlank()) return@run null
+                val challenge = fetchChallenge(server.resolve(CHALLENGE_PATH))?.let(AuthChallenge::parse)
+                    ?: return@run null
+                challenges.accept(server.id, challenge)
+                challengeHeader(server, url, method)
+            }
         }
+    }
+
+    private suspend fun challengeHeader(server: Server, url: Url, method: String): String? {
+        if (server.username.isBlank()) return null
+        val password = credentialStore.getPassword(server.id) ?: return null
+        return challenges.header(server.id, server.username, password, method, url.requestTarget)
     }
 
     override suspend fun awaitRefreshedAuthHeader(url: Url, rejected: String?): String? {
         val server = serverFor(url) ?: return null
-        if (server.authMode == AuthMode.BASIC) return null
+        if (server.authMode == AuthMode.BASIC || server.authMode == AuthMode.DIGEST) return null
         val rejectedToken = rejected?.removePrefix("Bearer ")
         return (tokenManager.forceRefresh(server, rejectedToken) as? Outcome.Success)
             ?.let { "Bearer ${it.value}" }
@@ -97,6 +134,11 @@ class AuthHeaderProviderImpl(
     private suspend fun bearerHeader(server: Server): String? =
         (tokenManager.bearerToken(server) as? Outcome.Success)
             ?.let { "Bearer ${it.value}" }
+
+    private companion object {
+        /** A small page every Calibre content server has, asked only for its challenge. */
+        const val CHALLENGE_PATH = "/ajax/library-info"
+    }
 
     private fun authorityOf(baseUrl: String): String =
         runCatching { Url(baseUrl) }.getOrNull()?.let { "${it.host}:${it.port}" } ?: baseUrl

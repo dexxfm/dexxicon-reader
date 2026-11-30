@@ -21,6 +21,10 @@ class AuthInterceptor @Inject constructor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
 
+        // issue #329 — the request for a server's sign-in challenge: send it bare.
+        if (original.header(NO_AUTH_HEADER) != null) {
+            return chain.proceed(original.newBuilder().removeHeader(NO_AUTH_HEADER).build())
+        }
         if (original.header(HEADER) != null || isAuthEndpoint(original.url.encodedPath)) {
             return chain.proceed(original)
         }
@@ -29,22 +33,26 @@ class AuthInterceptor @Inject constructor(
         // AuthHeaderProvider is now KMP (io.ktor.http.Url), so the OkHttp-typed request URL
         // this interceptor operates on needs converting at this one boundary.
         val ktorUrl = Url(original.url.toString())
-        val header = headerProvider.authHeader(ktorUrl)
-            ?: return chain.proceed(original)
+        val header = headerProvider.authHeader(ktorUrl, original.method)
 
-        val response = chain.proceed(original.newBuilder().header(HEADER, header).build())
+        val response = chain.proceed(
+            header?.let { original.newBuilder().header(HEADER, it).build() } ?: original,
+        )
 
         if (response.code != HttpURLConnection.HTTP_UNAUTHORIZED) {
             return response
         }
 
-        val refreshed = headerProvider.refreshAuthHeader(ktorUrl, header)
-        if (refreshed == null || refreshed == header) {
-            Log.i(TAG, "401 on ${original.url.encodedPath} and no refreshed token")
+        // issue #329 — a challenge to answer comes first; else a refreshed token, as before.
+        val next = response.header(CHALLENGE)
+            ?.let { headerProvider.answerChallenge(ktorUrl, original.method, it) }
+            ?: header?.let { headerProvider.refreshAuthHeader(ktorUrl, it) }
+        if (next == null || next == header) {
+            if (header != null) Log.i(TAG, "401 on ${original.url.encodedPath} and no refreshed token")
             return response
         }
         response.close()
-        return chain.proceed(original.newBuilder().header(HEADER, refreshed).build())
+        return chain.proceed(original.newBuilder().header(HEADER, next).build())
     }
 
     private fun isAuthEndpoint(path: String): Boolean =
@@ -65,6 +73,7 @@ class AuthInterceptor @Inject constructor(
 
     private companion object {
         const val HEADER = "Authorization"
+        const val CHALLENGE = "WWW-Authenticate"
         const val TAG = "DexxiconAuth"
     }
 }

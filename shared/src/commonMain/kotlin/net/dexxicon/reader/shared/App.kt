@@ -646,6 +646,8 @@ fun ServersScreen(
                         when (server.authMode) {
                             AuthMode.NATIVE -> "Edit"
                             AuthMode.OIDC -> "Sign in again"
+                            // issue #329 — a Calibre account can be changed on the same form.
+                            AuthMode.DIGEST -> "Edit"
                             AuthMode.BASIC -> null
                         }
                     },
@@ -694,7 +696,7 @@ private fun EmptyServersState(modifier: Modifier, onAddServer: () -> Unit) {
     ) {
         Text("No servers yet", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Add your BookOrbit, Grimmory, Komga, Kavita or Audiobookshelf library to start browsing and reading.",
+            "Add your BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf or Calibre library to start browsing and reading.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -35,9 +35,13 @@ actual class PlatformContext
  */
 private class DeferredAuthHeaderProvider : AuthHeaderProvider {
     var delegate: AuthHeaderProvider? = null
-    override fun authHeader(url: Url) = delegate?.authHeader(url)
+    override fun authHeader(url: Url, method: String) = delegate?.authHeader(url, method)
     override fun refreshAuthHeader(url: Url, rejected: String?) = delegate?.refreshAuthHeader(url, rejected)
-    override suspend fun awaitAuthHeader(url: Url) = delegate?.awaitAuthHeader(url)
+    override suspend fun awaitAuthHeader(url: Url, method: String) = delegate?.awaitAuthHeader(url, method)
+    override fun answerChallenge(url: Url, method: String, challenge: String) =
+        delegate?.answerChallenge(url, method, challenge)
+    override suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String) =
+        delegate?.awaitChallengeAnswer(url, method, challenge)
     override suspend fun awaitRefreshedAuthHeader(url: Url, rejected: String?) =
         delegate?.awaitRefreshedAuthHeader(url, rejected)
 }

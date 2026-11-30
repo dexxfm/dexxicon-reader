@@ -1,6 +1,11 @@
 package net.dexxicon.reader.core.data
 
 import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
+import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
+import net.dexxicon.reader.core.data.auth.AuthChallenge
+import net.dexxicon.reader.core.data.auth.challengeResponse
+import io.ktor.http.Url
+import net.dexxicon.reader.core.data.auth.requestTarget
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.io.encoding.Base64
@@ -33,6 +38,8 @@ class ServerProber(
     private val kavita: KavitaBrowseApi? = null,
     /** issue #352 — Audiobookshelf says who it is on a sign-in-free page, checked first. */
     private val audiobookshelf: AudiobookshelfBrowseApi? = null,
+    /** issue #329 — Calibre's sign-in challenge names it, so it too is checked without credentials. */
+    private val calibre: CalibreBrowseApi? = null,
 ) {
     /**
      * issue #267 — a URL typed without a scheme used to become `https://` unconditionally, so a
@@ -61,6 +68,8 @@ class ServerProber(
     }
 
     private suspend fun attempt(url: String, username: String, password: String): ServerProbeResult {
+        // Before the others: Komga's check would send it a password it answers with an error.
+        calibreProbe(url, username, password)?.let { return it }
         audiobookshelfProbe(url, username, password)?.let { return it }
         if (isKomga(url, username, password)) {
             return ServerProbeResult.Success(
@@ -100,11 +109,41 @@ class ServerProber(
                     )
                 is DexxiconError.Parse ->
                     ServerProbeResult.NotAServer(
-                        "That URL responded, but not like BookOrbit, Grimmory, Komga, Kavita or Audiobookshelf",
+                        "That URL responded, but not like BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf or Calibre",
                     )
                 else -> ServerProbeResult.Unreachable(unreachableMessage(url, result.error.message))
             }
         }
+    }
+
+    /**
+     * issue #329 — a Calibre content server either asks for its "calibre" realm or, with accounts
+     * off, lists its libraries to anyone. Null = neither (or no answer).
+     */
+    private suspend fun calibreProbe(url: String, username: String, password: String): ServerProbeResult? {
+        val api = calibre ?: return null
+        val page = url.trimEnd('/') + "/ajax/library-info"
+        val reply = runCatching { api.unsigned(page) }.getOrNull() ?: return null
+        val found = ServerProbeResult.Success(
+            detectedType = ServerType.CALIBRE,
+            detectedAuthMode = AuthMode.DIGEST,
+            serverName = null,
+            serverVersion = null,
+            baseUrl = url,
+        )
+        if (reply.status == 200) return found.takeIf { reply.body.contains("\"library_map\"") }
+        val challenge = reply.challenge?.takeIf { reply.status == 401 }?.let(AuthChallenge::parse) ?: return null
+        if (!challenge.realm.equals("calibre", ignoreCase = true)) return null
+        if (username.isBlank() || password.isBlank()) {
+            return ServerProbeResult.InvalidCredentials("This Calibre server needs a username and password")
+        }
+        val refused = ServerProbeResult.InvalidCredentials("Calibre didn't accept that username and password")
+        val path = Url(page).requestTarget
+        val authorization = challengeResponse(challenge, username, password, "GET", path, 1, "dexxicon") ?: return refused
+        val signedIn = runCatching { api.signed(page, authorization) }.getOrElse {
+            return ServerProbeResult.Unreachable(unreachableMessage(url, it.message))
+        }
+        return if (signedIn.status == 200) found else refused
     }
 
     /**

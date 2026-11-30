@@ -46,20 +46,25 @@ fun createHttpClient(
  */
 private fun HttpClient.installAuthHeaderPlugin(provider: AuthHeaderProvider) {
     plugin(HttpSend).intercept { request ->
-        if (request.headers.contains(AUTH_HEADER) || isAuthEndpoint(request.url.encodedPath)) {
+        if (request.headers.contains(AUTH_HEADER) || request.headers.contains(NO_AUTH_HEADER) ||
+            isAuthEndpoint(request.url.encodedPath)
+        ) {
             return@intercept execute(request)
         }
 
-        val header = provider.awaitAuthHeader(request.url.build())
-            ?: return@intercept execute(request)
-        request.headers.set(AUTH_HEADER, header)
+        val method = request.method.value
+        val header = provider.awaitAuthHeader(request.url.build(), method)
+        header?.let { request.headers.set(AUTH_HEADER, it) }
         val call = execute(request)
 
         if (call.response.status != HttpStatusCode.Unauthorized) return@intercept call
 
-        val refreshed = provider.awaitRefreshedAuthHeader(request.url.build(), header)
-        if (refreshed == null || refreshed == header) return@intercept call
-        request.headers.set(AUTH_HEADER, refreshed)
+        // issue #329 — a challenge to answer comes first; else a refreshed token, as before.
+        val challenge = call.response.headers[CHALLENGE_HEADER]
+        val next = challenge?.let { provider.awaitChallengeAnswer(request.url.build(), method, it) }
+            ?: header?.let { provider.awaitRefreshedAuthHeader(request.url.build(), it) }
+        if (next == null || next == header) return@intercept call
+        request.headers.set(AUTH_HEADER, next)
         execute(request)
     }
 }
@@ -81,3 +86,4 @@ private fun isAuthEndpoint(path: String): Boolean =
         path.endsWith("/oidc/providers/public")
 
 private const val AUTH_HEADER = "Authorization"
+private const val CHALLENGE_HEADER = "WWW-Authenticate"
