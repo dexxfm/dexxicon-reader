@@ -53,6 +53,14 @@ interface AuthHeaderProvider {
 }
 
 /**
+ * Issue #329 — how many times a read answered with 408 is sent again. Calibre's content server
+ * closes an idle connection by writing "408 Request Timeout" on it, which a client reusing that
+ * connection takes for the answer to its next request. Each retry uses up one such connection,
+ * and a client keeps about five.
+ */
+const val STALE_CONNECTION_RETRIES = 5
+
+/**
  * Issue #329 — marks a request that must go out without an `Authorization` header: the one that
  * asks a server for its sign-in challenge, which would otherwise wait on itself.
  */

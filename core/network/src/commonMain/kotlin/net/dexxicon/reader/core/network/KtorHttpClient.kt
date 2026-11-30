@@ -1,10 +1,12 @@
 package net.dexxicon.reader.core.network
 
 import io.ktor.client.HttpClient
+import io.ktor.client.call.HttpClientCall
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.plugin
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodedPath
 import io.ktor.serialization.kotlinx.json.json
@@ -46,16 +48,27 @@ fun createHttpClient(
  */
 private fun HttpClient.installAuthHeaderPlugin(provider: AuthHeaderProvider) {
     plugin(HttpSend).intercept { request ->
+        suspend fun send(): HttpClientCall {
+            var call = execute(request)
+            var retries = 0
+            while (call.response.status == HttpStatusCode.RequestTimeout && request.method == HttpMethod.Get &&
+                retries++ < STALE_CONNECTION_RETRIES
+            ) {
+                call = execute(request)
+            }
+            return call
+        }
+
         if (request.headers.contains(AUTH_HEADER) || request.headers.contains(NO_AUTH_HEADER) ||
             isAuthEndpoint(request.url.encodedPath)
         ) {
-            return@intercept execute(request)
+            return@intercept send()
         }
 
         val method = request.method.value
         val header = provider.awaitAuthHeader(request.url.build(), method)
         header?.let { request.headers.set(AUTH_HEADER, it) }
-        val call = execute(request)
+        val call = send()
 
         if (call.response.status != HttpStatusCode.Unauthorized) return@intercept call
 
@@ -65,7 +78,7 @@ private fun HttpClient.installAuthHeaderPlugin(provider: AuthHeaderProvider) {
             ?: header?.let { provider.awaitRefreshedAuthHeader(request.url.build(), it) }
         if (next == null || next == header) return@intercept call
         request.headers.set(AUTH_HEADER, next)
-        execute(request)
+        send()
     }
 }
 
