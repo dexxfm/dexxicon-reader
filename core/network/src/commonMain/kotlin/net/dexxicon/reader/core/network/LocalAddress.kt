@@ -56,3 +56,10 @@ fun isLocalNetworkAddress(address: String, resolve: (String) -> List<String>): B
         }
     }
 }
+
+/** The Android version (17) from which the local network needs the user's permission. */
+private const val LOCAL_NETWORK_PERMISSION_SDK = 37
+
+/** Whether an Android of [sdkInt] still has to ask for local network access. */
+fun mustAskForLocalNetwork(sdkInt: Int, granted: Boolean): Boolean =
+    sdkInt >= LOCAL_NETWORK_PERMISSION_SDK && !granted

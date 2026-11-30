@@ -19,6 +19,8 @@
   beginning (#394, #397).
 - **Fixed:** Android 17 couldn't reach servers on a local network; the app now asks for the
   permission (#430).
+- **Fixed:** the audiobook settings now work on iOS (#425).
+- **Fixed:** the Cast button and audio output picker are back in the Android player (#423).
 
 ## 1.4.3 — 2026-11-29
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -97,9 +98,9 @@ private val SLEEP_OPTIONS = listOf(
 
 /**
  * Phase 1 of the shared-reader-chrome redesign (issue #183) — ported from Android's
- * `feature/player/PlayerScreen.kt`, minus the pieces that only make sense on Android (Google
- * Cast, the system audio-output picker — no iOS equivalent exists for either, see
- * `AudiobookPlaybackController`'s own doc comment on route-following) and minus the "audio
+ * `feature/player/PlayerScreen.kt`. The pieces that only make sense on Android (Google Cast and
+ * the audio-output picker; see `AudiobookPlaybackController`'s own doc comment on
+ * route-following) come in through `topBarActions` (issue #423). Left out is the "audio
  * options" sheet (skip-silence/skip-interval/rewind tuning), which iOS's playback engine
  * doesn't yet support changing per-book — a real, deliberate gap for now, not an oversight.
  *
@@ -123,6 +124,8 @@ fun PlayerScreen(
      *  resolves it. */
     resumeConflict: ResumeConflict? = null,
     onResumeConflict: (useServerPosition: Boolean) -> Unit = {},
+    /** issue #423 — a platform's own top-bar controls (Android: Cast and audio output). */
+    topBarActions: @Composable RowScope.() -> Unit = {},
 ) {
     // issue #394 — playback ends as the screen closes on a finished book: keep showing the book
     // on the way out rather than a loading spinner.
@@ -132,7 +135,7 @@ fun PlayerScreen(
     val state = state ?: lastShown[0]
     // issue #395 — the player, its sheets included, takes the cover's colour.
     CoverTheme(state?.coverUrl) {
-        PlayerBody(state, actions, onBack, error, resumeConflict, onResumeConflict)
+        PlayerBody(state, actions, onBack, error, resumeConflict, onResumeConflict, topBarActions)
     }
 }
 
@@ -145,6 +148,7 @@ private fun PlayerBody(
     error: String?,
     resumeConflict: ResumeConflict?,
     onResumeConflict: (useServerPosition: Boolean) -> Unit,
+    topBarActions: @Composable RowScope.() -> Unit,
 ) {
     var showChapters by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
@@ -162,6 +166,7 @@ private fun PlayerBody(
                 title = {},
                 navigationIcon = { BackPill(onBack) },
                 actions = {
+                    if (state != null) topBarActions()
                     if (state != null && state.chapters.isNotEmpty()) {
                         IconButton(onClick = { showChapters = true }) {
                             Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Chapters")

@@ -17,10 +17,12 @@ object LocalNetworkAccess {
     var askedThisLaunch: Boolean = false
 
     /** Whether the permission is needed here and hasn't been given. */
-    fun isMissing(context: Context): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
-            context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) !=
-            PackageManager.PERMISSION_GRANTED
+    fun isMissing(context: Context): Boolean = mustAskForLocalNetwork(
+        Build.VERSION.SDK_INT,
+        // Only looked at where it exists: earlier versions never get as far as asking.
+        context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) ==
+            PackageManager.PERMISSION_GRANTED,
+    )
 
     /** Whether the server at [address] is on the local network. */
     suspend fun isNeededFor(address: String): Boolean = withContext(Dispatchers.IO) {
