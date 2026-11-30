@@ -66,6 +66,38 @@ internal fun pruneCandidates(
     .take(MAX_PRUNE_CHECKS)
 
 /**
+ * The row [ReadingProgressRepository.save] writes: [progress] laid over what [existing] already
+ * holds. Pure, so it's unit-tested on its own.
+ *
+ * issue #404 — only a save carrying a position (a percentage or a locator) is a local change the
+ * server still has to hear about (`dirty`, issue #214). A metadata-only one, made just by
+ * opening a book, leaves the row as confirmed or unconfirmed as it was: marking it unconfirmed
+ * had the next sync push this device's old position over a newer one on the server.
+ */
+internal fun mergedRow(
+    existing: ReadingProgressEntity?,
+    progress: ReadingProgress,
+    now: Long,
+): ReadingProgressEntity {
+    val savesPosition = progress.percent != null || progress.locator != null
+    return ReadingProgressEntity.fromDomain(
+        progress.copy(
+            updatedAt = now,
+            title = progress.title ?: existing?.title,
+            author = progress.author ?: existing?.author,
+            coverUrl = progress.coverUrl ?: existing?.coverUrl,
+            format = progress.format
+                ?: existing?.format?.let { runCatching { ContentFormat.valueOf(it) }.getOrNull() },
+            digestUrl = progress.digestUrl ?: existing?.digestUrl,
+            series = progress.series ?: existing?.series,
+            seriesIndex = progress.seriesIndex ?: existing?.seriesIndex,
+            percent = progress.percent ?: existing?.percent,
+            locator = progress.locator ?: existing?.locator,
+        ),
+    ).copy(dirty = savesPosition || existing?.dirty == true)
+}
+
+/**
  * Stores where each book was left off, and keeps that position **two-way** with the server.
  *
  * The sync channel is chosen by server type and they are mutually exclusive:
@@ -130,30 +162,12 @@ class ReadingProgressRepository(
     suspend fun save(progress: ReadingProgress): Unit = saves.withLock { write(progress) }
 
     private suspend fun write(progress: ReadingProgress): Unit = withContext(io) {
-        val existing = dao.find(progress.key)
-        val merged = ReadingProgressEntity.fromDomain(
-            progress.copy(
-                updatedAt = currentTimeMillis(),
-                title = progress.title ?: existing?.title,
-                author = progress.author ?: existing?.author,
-                coverUrl = progress.coverUrl ?: existing?.coverUrl,
-                format = progress.format
-                    ?: existing?.format?.let {
-                        runCatching { ContentFormat.valueOf(it) }.getOrNull()
-                    },
-                digestUrl = progress.digestUrl ?: existing?.digestUrl,
-                series = progress.series ?: existing?.series,
-                seriesIndex = progress.seriesIndex ?: existing?.seriesIndex,
-                percent = progress.percent ?: existing?.percent,
-                locator = progress.locator ?: existing?.locator,
-            ),
-            // issue #214 — a fresh local write until the push below actually confirms it.
-        ).copy(dirty = true)
+        val merged = mergedRow(dao.find(progress.key), progress, currentTimeMillis())
         dao.upsert(merged)
 
         if (progress.percent != null) {
             val domain = merged.toDomain()
-            pushes.submit(merged.key) { pushToServer(merged.key, merged.updatedAt, domain) }
+            pushes.submit(merged.key) { pushToServer(domain) }
         }
     }
 
@@ -481,7 +495,7 @@ class ReadingProgressRepository(
                 val pushed = nativeSync.push(
                     server, row.bookId, format, row.digestUrl, localPercent, positionMsOf(domain), pageOf(domain),
                 )
-                if (pushed) dao.clearDirtyIfUnchanged(row.key, row.updatedAt)
+                if (pushed) confirmPushed(domain)
             } else {
                 val native = nativeSync.pull(server, row.bookId, format, row.digestUrl)
                 if (native != null && kotlin.math.abs(native.percent - localPercent) > 0.005) {
@@ -529,12 +543,10 @@ class ReadingProgressRepository(
         else -> SyncFailureReason.SERVER_ERROR
     }
 
-    /** issue #214 — clears [key]'s dirty flag once the push for the write stamped [updatedAt]
-     *  actually lands. Takes the key/timestamp separately from [progress] (rather than just
-     *  re-deriving them from it) so [dao.clearDirtyIfUnchanged] pins the exact write this call
-     *  is confirming, even though this runs on [appScope] after [save] has already returned
-     *  and a newer write could have landed in the meantime. */
-    private suspend fun pushToServer(key: String, updatedAt: Long, progress: ReadingProgress) {
+    /** issue #214 — clears the row's dirty flag once the push of [progress] actually lands. This
+     *  runs on [appScope] after [save] has already returned, so a newer position could have been
+     *  saved in the meantime; that one stays dirty. */
+    private suspend fun pushToServer(progress: ReadingProgress) {
         val percent = progress.percent ?: return
         val server = serverRepository.get(progress.serverId) ?: return
         val format = progress.format ?: ContentFormat.EPUB
@@ -551,7 +563,13 @@ class ReadingProgressRepository(
         } else {
             false
         }
-        if (pushed) dao.clearDirtyIfUnchanged(key, updatedAt)
+        if (pushed) confirmPushed(progress)
+    }
+
+    /** Takes turns with [save], so a save that read the row while it was still dirty can't write
+     *  that back after this. */
+    private suspend fun confirmPushed(pushed: ReadingProgress) = saves.withLock {
+        dao.clearDirtyIfUnchanged(pushed.key, pushed.percent, pushed.locator)
     }
 
     /** Audiobook position in ms, parsed from the `{"position":<ms>}` locator. */

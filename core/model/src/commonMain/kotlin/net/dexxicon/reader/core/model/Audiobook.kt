@@ -34,3 +34,9 @@ const val AUDIOBOOK_END_TOLERANCE_MS = 5_000L
 /** Where to start a book last left at [resumeMs]: a finished one starts over. */
 fun audiobookStartMs(resumeMs: Long, durationMs: Long): Long =
     if (durationMs > 0L && resumeMs >= durationMs - AUDIOBOOK_END_TOLERANCE_MS) 0L else resumeMs
+
+/** [audiobookStartMs] when only the saved [percent] tells how long the book is (offline). */
+fun audiobookStartMsFromPercent(resumeMs: Long, percent: Double?): Long {
+    if (percent == null || percent <= 0.0) return resumeMs
+    return audiobookStartMs(resumeMs, durationMs = (resumeMs / percent).toLong())
+}

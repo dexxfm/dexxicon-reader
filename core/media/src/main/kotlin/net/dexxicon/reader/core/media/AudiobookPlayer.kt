@@ -292,7 +292,7 @@ class AudiobookPlayer @Inject constructor(
     /** issue #216 — seeks then starts playback: resolves a resume conflict by accepting the
      *  server's position. */
     fun seekAndPlay(positionMs: Long) = withController { c ->
-        c.seekTo(positionMs.coerceAtLeast(0L))
+        c.seekTo(audiobookStartMs(positionMs.coerceAtLeast(0L), current?.durationMs ?: 0L))
         c.play()
     }
 
