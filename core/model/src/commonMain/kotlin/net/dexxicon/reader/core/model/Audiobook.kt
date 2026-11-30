@@ -25,3 +25,10 @@ data class Chapter(
     val title: String,
     val startMs: Long,
 )
+
+/** issue #394 — a position this close to the end counts as the end. */
+const val AUDIOBOOK_END_TOLERANCE_MS = 5_000L
+
+/** Where to start a book last left at [resumeMs]: a finished one starts over. */
+fun audiobookStartMs(resumeMs: Long, durationMs: Long): Long =
+    if (durationMs > 0L && resumeMs >= durationMs - AUDIOBOOK_END_TOLERANCE_MS) 0L else resumeMs

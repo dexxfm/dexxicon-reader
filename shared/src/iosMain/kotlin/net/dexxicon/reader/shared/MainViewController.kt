@@ -22,6 +22,7 @@ import net.dexxicon.reader.shared.di.PlatformContext
 import net.dexxicon.reader.shared.di.createAppContainer
 import net.dexxicon.reader.shared.player.NowPlaying
 import net.dexxicon.reader.shared.player.PlayerActions
+import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
 import net.dexxicon.reader.shared.player.PlayerScreen
 import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.reader.AudiobookProgressSync
@@ -136,6 +137,11 @@ fun updatePlayerState(state: PlayerUiSnapshot?) {
     appContainer.updatePlayerState(state)
 }
 
+/** issue #394 — `AudiobookPlaybackController` calls this when a book plays to its end. */
+fun audiobookFinished(serverId: String, bookId: String) {
+    appContainer.audiobookFinished(serverId, bookId)
+}
+
 /**
  * Wires the full player screen's commands back to `AudiobookPlaybackController.shared` — called
  * once from `ContentView.swift` at startup, same as [setMiniPlayerActions]. Individual named
@@ -184,6 +190,7 @@ fun PlayerViewController(onBack: () -> Unit): UIViewController = ComposeUIViewCo
         Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
             PlayerScreen(state = state, actions = actions, onBack = onBack)
         }
+        CloseWhenBookFinishes(appContainer, onBack)
     }
 }
 

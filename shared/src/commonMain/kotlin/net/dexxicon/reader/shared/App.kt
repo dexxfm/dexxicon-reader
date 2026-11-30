@@ -65,6 +65,7 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import androidx.compose.runtime.collectAsState
@@ -295,6 +296,20 @@ fun App(
 
         LaunchedEffect(Unit) {
             reauthRequests.collect { serverId -> nav.navigate(EditServerRoute(serverId, reauth = true)) }
+        }
+
+        // issue #394 — the player has closed on a finished book: show that book's details,
+        // unless they're already what it was opened from.
+        LaunchedEffect(nav) {
+            container.bookDetailRequest.filterNotNull().collect { book ->
+                val shown = nav.currentBackStackEntry
+                    ?.takeIf { it.destination.hasRoute(BookDetailRoute::class) }
+                    ?.toRoute<BookDetailRoute>()
+                if (shown?.serverId != book.serverId || shown.bookId != book.bookId) {
+                    nav.navigate(BookDetailRoute(book.serverId, book.bookId))
+                }
+                container.requestBookDetail(null)
+            }
         }
 
         BoxWithConstraints(Modifier.fillMaxSize().sideColumnFullHeight()) {

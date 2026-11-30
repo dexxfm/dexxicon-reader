@@ -26,8 +26,11 @@ import io.ktor.http.Url
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.BookActions
@@ -70,6 +73,7 @@ import net.dexxicon.reader.core.serverapi.oidc.OidcClient
 import net.dexxicon.reader.core.serverapi.progress.NativeProgressApi
 import net.dexxicon.reader.core.serverapi.user.NativeUserApi
 import net.dexxicon.reader.shared.player.NowPlaying
+import net.dexxicon.reader.shared.player.AudiobookRef
 import net.dexxicon.reader.shared.player.PlayerActions
 import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.carplay.CarPlayLibraryBridge
@@ -376,6 +380,23 @@ class AppContainer(
      * [net.dexxicon.reader.shared.player.PlayerScreen]'s caller is expected to only render once
      * [playerState] is non-null, by which point this is always set too. */
     var playerActions: PlayerActions? = null
+
+    /** issue #394 — each platform's engine reports a book that has played to its end. */
+    private val _finishedAudiobooks = MutableSharedFlow<AudiobookRef>(extraBufferCapacity = 1)
+    val finishedAudiobooks: SharedFlow<AudiobookRef> = _finishedAudiobooks.asSharedFlow()
+
+    fun audiobookFinished(serverId: String, bookId: String) {
+        _finishedAudiobooks.tryEmit(AudiobookRef(serverId, bookId))
+    }
+
+    /** A book whose details the app should show, until it has (then null again). Held rather
+     * than sent, so it survives the app's screen being rebuilt behind the player. */
+    private val _bookDetailRequest = MutableStateFlow<AudiobookRef?>(null)
+    val bookDetailRequest: StateFlow<AudiobookRef?> = _bookDetailRequest.asStateFlow()
+
+    fun requestBookDetail(book: AudiobookRef?) {
+        _bookDetailRequest.value = book
+    }
 
     /** Phase 2 of the shared-reader-chrome redesign (issue #183) — the iOS EPUB reader's own
      * bridge; see [EpubReaderNativeState]/[EpubReaderActions]'s own doc comments for why this
