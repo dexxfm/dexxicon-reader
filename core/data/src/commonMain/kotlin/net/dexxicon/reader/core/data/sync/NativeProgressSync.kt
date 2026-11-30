@@ -11,6 +11,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import net.dexxicon.reader.core.serverapi.progress.KomgaReadProgressUpdate
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.delay
+import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
+import net.dexxicon.reader.core.model.CalibreBookRef
+import net.dexxicon.reader.core.serverapi.progress.CalibreLastReadUpdate
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -85,7 +89,9 @@ class NativeProgressSync(
     fun supports(server: Server): Boolean =
         server.type == ServerType.BOOKORBIT || server.type == ServerType.GRIMMORY ||
             server.type == ServerType.KOMGA || server.type == ServerType.KAVITA ||
-            server.type == ServerType.AUDIOBOOKSHELF
+            server.type == ServerType.AUDIOBOOKSHELF ||
+            // issue #329 — Calibre keeps positions only for a signed-in account.
+            (server.type == ServerType.CALIBRE && server.username.isNotBlank())
 
     /** issue #328 — where each Kavita chapter sits, per "serverId::chapterId" (see [kavitaRef]). */
     private val kavitaRefsMutex = Mutex()
@@ -94,6 +100,10 @@ class NativeProgressSync(
     /** Komga's EPUB positions per "serverId::bookId" — see [komgaPositions]. */
     private val komgaPositionsMutex = Mutex()
     private val komgaPositionsCache = mutableMapOf<String, List<JsonObject>>()
+
+    /** issue #329 — see [calibreChapterLengths]. */
+    private val calibreMutex = Mutex()
+    private val calibreLengths = mutableMapOf<String, List<Long>>()
 
     /** Set the per-user reading status on the server (BookOrbit / Grimmory only). */
     suspend fun pushStatus(server: Server, bookId: String, status: ReadingStatus) = withContext(io) {
@@ -192,6 +202,7 @@ class NativeProgressSync(
                 ServerType.KOMGA -> pullKomga(server, bookId, format)
                 ServerType.KAVITA -> pullKavita(server, bookId, format)
                 ServerType.AUDIOBOOKSHELF -> pullAudiobookshelf(server, bookId, format)
+                ServerType.CALIBRE -> pullCalibre(server, bookId, format, digestUrl)
                 else -> null
             }
         }.onSuccess { syncStateStore.markSynced(server.id) }
@@ -218,6 +229,7 @@ class NativeProgressSync(
                 ServerType.KOMGA -> pushKomga(server, bookId, format, percent, position)
                 ServerType.KAVITA -> pushKavita(server, bookId, format, percent, position)
                 ServerType.AUDIOBOOKSHELF -> pushAudiobookshelf(server, bookId, format, percent, positionMs, position)
+                ServerType.CALIBRE -> pushCalibre(server, bookId, format, digestUrl, percent, position)
                 else -> {}
             }
         }.onSuccess {
@@ -451,6 +463,79 @@ class NativeProgressSync(
         return positions
     }
 
+    // ---- Calibre (issue #329) ----
+
+    /** The newest position any device saved, the web reader's included. */
+    private suspend fun pullCalibre(server: Server, bookId: String, format: ContentFormat, digestUrl: String?): NativeProgress? {
+        val ref = CalibreBookRef.parse(bookId) ?: return null
+        val file = calibreFormat(server, ref, format, digestUrl) ?: return null
+        val url = server.resolve("/book-get-last-read-position/${ref.libraryId}/${ref.id}-$file")
+        val saved = api.calibreLastRead(url).takeIf { it.isSuccessful }?.body()
+            ?.values?.flatten()?.maxByOrNull { it.epoch } ?: return null
+        return NativeProgress(
+            percent = saved.fraction.coerceIn(0.0, 1.0),
+            page = CalibrePosition.page(format, saved.cfi),
+            updatedAtMillis = (saved.epoch * 1000).toLong().takeIf { it > 0 },
+        )
+    }
+
+    private suspend fun pushCalibre(
+        server: Server,
+        bookId: String,
+        format: ContentFormat,
+        digestUrl: String?,
+        percent: Double,
+        position: String?,
+    ) {
+        val ref = CalibreBookRef.parse(bookId) ?: error("not a Calibre book: $bookId")
+        val file = calibreFormat(server, ref, format, digestUrl) ?: error("no $format file in Calibre for $bookId")
+        val lengths = if (format == ContentFormat.COMIC || format == ContentFormat.PDF) {
+            emptyList()
+        } else {
+            calibreChapterLengths(server, ref, file)
+        }
+        val response = api.calibreSaveLastRead(
+            server.resolve("/book-set-last-read-position/${ref.libraryId}/${ref.id}/$file"),
+            CalibreLastReadUpdate(
+                device = CALIBRE_DEVICE,
+                cfi = CalibrePosition.cfi(format, percent, position?.toIntOrNull(), lengths),
+                fraction = percent.coerceIn(0.0, 1.0),
+            ),
+        )
+        if (!response.isSuccessful) error("Calibre position HTTP ${response.code()}: ${response.errorBody()}")
+    }
+
+    /**
+     * Which of the book's files the app is reading, as Calibre names it (`EPUB`, `CBZ`…): the one
+     * in the address it was opened from, else the book's own best one of this kind.
+     */
+    private suspend fun calibreFormat(server: Server, ref: CalibreBookRef, format: ContentFormat, digestUrl: String?): String? {
+        digestUrl?.let { CALIBRE_FILE.find(it) }?.let { return it.groupValues[1].uppercase() }
+        val book = api.calibreBook(server.resolve("/ajax/book/${ref.id}/${ref.libraryId}?category_urls=false"))
+            .takeIf { it.isSuccessful }?.body() ?: return null
+        return CalibreCatalogSource.readableFormats(book.formats)
+            .firstOrNull { CalibreCatalogSource.formatOf(it) == format }?.uppercase()
+    }
+
+    /** How long each chapter is by Calibre's measure, kept per file. */
+    private suspend fun calibreChapterLengths(server: Server, ref: CalibreBookRef, file: String): List<Long> {
+        val key = "${server.id}::${ref.bookId}::$file"
+        calibreMutex.withLock { calibreLengths[key] }?.let { return it }
+        val url = server.resolve("/book-manifest/${ref.id}/$file?library_id=${ref.libraryId}")
+        var manifest = api.calibreManifest(url).takeIf { it.isSuccessful }?.body()
+        // The first request for a book sets the server preparing it, which takes a few seconds.
+        var waits = 0
+        while (manifest?.jobStatus != null && waits++ < CALIBRE_MANIFEST_WAITS) {
+            delay(CALIBRE_MANIFEST_WAIT_MS)
+            manifest = api.calibreManifest(url).takeIf { it.isSuccessful }?.body()
+        }
+        val lengths = manifest?.let { m -> m.spine.map { m.files[it]?.length ?: 0L } }.orEmpty()
+        // Never save a position that would send the web reader to the start of the book.
+        if (lengths.isEmpty()) error("Calibre hasn't prepared ${ref.bookId} yet")
+        calibreMutex.withLock { calibreLengths[key] = lengths }
+        return lengths
+    }
+
     // ---- Audiobookshelf (issue #352) ----
 
     private suspend fun pullAudiobookshelf(server: Server, bookId: String, format: ContentFormat): NativeProgress? =
@@ -636,6 +721,14 @@ class NativeProgressSync(
         iso?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
 
     private companion object {
+        /** How the app is named among a Calibre book's saved positions (issue #329). */
+        const val CALIBRE_DEVICE = "dexxicon-reader"
+        const val CALIBRE_MANIFEST_WAITS = 15
+        const val CALIBRE_MANIFEST_WAIT_MS = 1_000L
+
+        /** A Calibre file address, `/get/{format}/{id}/{library}`. */
+        val CALIBRE_FILE = Regex("""/get/([A-Za-z0-9_]+)/\d+/""")
+
         /** At or past this share of a book, Komga is told it's read. */
         const val KOMGA_COMPLETE = 0.995
 

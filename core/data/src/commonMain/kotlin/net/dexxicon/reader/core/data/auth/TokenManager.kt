@@ -275,8 +275,8 @@ class TokenManager internal constructor(
                     DexxiconError.Unauthorized("Your ${server.displayName} session expired — sign in again"),
                 )
             }
-            AuthMode.BASIC -> Outcome.Failure(
-                DexxiconError.Unsupported("BASIC auth does not use tokens"),
+            AuthMode.BASIC, AuthMode.DIGEST -> Outcome.Failure(
+                DexxiconError.Unsupported("${server.authMode} auth does not use tokens"),
             )
         }
     }
