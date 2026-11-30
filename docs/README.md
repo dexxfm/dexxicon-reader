@@ -36,4 +36,7 @@
   server's page in `docs/connecting/`.
 - Notes for people changing the code go in `docs/dev/`.
 - A change that alters what a user sees updates its page in the same pull request.
+- The privacy policy is published on
+  [dexxfm.app](https://www.dexxfm.app/dexxicon-reader-privacy-policy/). Change it there;
+  [PRIVACY.md](../PRIVACY.md) only points to it.
 - Releases are recorded in the [changelog](../CHANGELOG.md).

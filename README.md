@@ -69,7 +69,7 @@ sign-on.
   another device. [Sync and offline](docs/guide/sync-and-offline.md)
 
 No ads, analytics or tracking. The app talks to the servers you add, and your passwords are
-encrypted on your device. See the [privacy policy](PRIVACY.md).
+encrypted on your device. See the [privacy policy](https://www.dexxfm.app/dexxicon-reader-privacy-policy/).
 
 ## Documentation
 
