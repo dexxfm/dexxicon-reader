@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.designsystem.component
 
+import net.dexxicon.reader.core.designsystem.theme.Pill
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyRow
@@ -34,6 +35,9 @@ fun ContentFilterChips(
                 selected = selected == filter,
                 onClick = { onSelect(filter) },
                 label = { Text(filter.label) },
+                shape = Pill,
+                border = null,
+                colors = pillChipColors(),
             )
         }
     }

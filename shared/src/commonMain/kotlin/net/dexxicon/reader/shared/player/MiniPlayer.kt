@@ -1,6 +1,6 @@
 package net.dexxicon.reader.shared.player
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,9 +32,9 @@ import net.dexxicon.reader.core.designsystem.theme.Pill
 /**
  * Phase 4 Stage I (issue #146) — ported from native's `app/ui/MiniPlayer.kt`, backed by
  * [NowPlaying] instead of the Android-only `PlayerUiState` so it renders identically on both
- * platforms. Always the floating translucent pill, at every width (the mockup's own fold/tablet
- * turn shows a full-width bar once the rail replaces the bottom nav; overridden on request to
- * keep the pill treatment everywhere, same call native's version made).
+ * platforms. Always the floating pill, at every width (the mockup's own fold/tablet turn shows a
+ * full-width bar once the rail replaces the bottom nav; overridden on request to keep the pill
+ * treatment everywhere, same call native's version made).
  */
 @Composable
 fun MiniPlayer(
@@ -49,9 +49,8 @@ fun MiniPlayer(
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Surface(
             shape = Pill,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            shadowElevation = 10.dp,
             modifier = Modifier.clip(Pill),
         ) {
             Column {
@@ -90,11 +89,10 @@ fun MiniPlayer(
                             )
                         }
                     }
-                    IconButton(onClick = onPlayPause) {
+                    FilledIconButton(onClick = onPlayPause) {
                         Icon(
                             if (playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                            tint = MaterialTheme.colorScheme.primary,
                         )
                     }
                     IconButton(onClick = onDismiss) {

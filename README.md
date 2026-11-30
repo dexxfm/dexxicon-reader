@@ -26,7 +26,6 @@ their web readers use — rather than generic OPDS.
   <tr>
     <td align="center"><img src="docs/screenshots/player.png" width="200" alt="Audiobook player screen"><br><sub>Audiobook Player</sub></td>
     <td align="center"><img src="docs/screenshots/settings.png" width="200" alt="Settings screen"><br><sub>Settings</sub></td>
-    <td align="center"><img src="docs/screenshots/liquid-glass-nav.png" width="200" alt="Library screen showing the frosted liquid-glass nav bar"><br><sub>Liquid‑glass nav</sub></td>
   </tr>
 </table>
 
@@ -130,17 +129,17 @@ Your audiobook library, browsable and playable without touching your phone:
 - **Servers** — drag to set display priority (used for the server list, the sync list, and
   which library's books come first when browsing).
 - **Appearance** — theme (system / light / dark), the default book layout (grid or list)
-  for the Library and server catalogues (each screen keeps its own toggle), default sort
-  order for Library and server browsing, and **Glass intensity** for the floating nav bar.
+  for the Library and server catalogues (each screen keeps its own toggle), and default sort
+  order for Library and server browsing.
 - **Downloads** — Wi‑Fi‑only queueing and a total storage cap (default 10 GB); a download
   that would exceed the cap is skipped.
 - **Reading sync** — per‑server channel and last‑synced time; `kosync` account setup for
   generic OPDS servers.
 
 ### Design & privacy
-- A real‑time, frosted **liquid‑glass backdrop blur** on the floating pill navigation bar —
-  not a flat translucent overlay, an actual live blur of what's scrolling underneath —
-  with an intensity slider in Settings if you'd rather tone it down. Jetpack Compose +
+- A cover‑led design in light and dark: each book's cover colours its screens, and a
+  floating pill menu stands along the bottom on phones and at the side on wide screens.
+  Jetpack Compose +
   Material 3 on Android, Compose Multiplatform sharing that same design language on iOS;
   adaptive layouts for phones, tablets, foldables and iPad; light/dark, edge‑to‑edge.
 - No ads, no analytics, no third‑party SDKs. The app connects only to the servers you add;

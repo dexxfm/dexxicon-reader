@@ -58,8 +58,11 @@ private fun Typography.withFontFamily(family: FontFamily): Typography = copy(
 @Composable
 internal fun dexxiconTypography(): Typography = Typography().withFontFamily(archivo()).run {
     copy(
-        headlineMedium = headlineMedium.merge(TextStyle(fontWeight = FontWeight.SemiBold)),
-        titleLarge = titleLarge.merge(TextStyle(fontWeight = FontWeight.SemiBold)),
+        // issue #395 — big titles are heavy and set close.
+        headlineLarge = headlineLarge.merge(TextStyle(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)),
+        headlineMedium = headlineMedium.merge(TextStyle(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)),
+        titleLarge = titleLarge.merge(TextStyle(fontWeight = FontWeight.ExtraBold)),
+        titleMedium = titleMedium.merge(TextStyle(fontWeight = FontWeight.SemiBold)),
         labelLarge = labelLarge.merge(TextStyle(letterSpacing = 0.1.sp)),
     )
 }

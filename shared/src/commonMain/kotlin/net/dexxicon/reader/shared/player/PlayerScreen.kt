@@ -1,5 +1,14 @@
 package net.dexxicon.reader.shared.player
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.height
+import net.dexxicon.reader.core.designsystem.theme.CoverTheme
+import net.dexxicon.reader.core.designsystem.theme.CoverTint
+import net.dexxicon.reader.core.designsystem.theme.rememberCoverTint
 import net.dexxicon.reader.shared.SideColumnGap
 import net.dexxicon.reader.shared.SideColumnControls
 import net.dexxicon.reader.shared.SideColumnButton
@@ -114,6 +123,22 @@ fun PlayerScreen(
     if (state != null) lastShown[0] = state
     @Suppress("NAME_SHADOWING")
     val state = state ?: lastShown[0]
+    // issue #395 — the player, its sheets included, takes the cover's colour.
+    CoverTheme(state?.coverUrl) {
+        PlayerBody(state, actions, onBack, error, resumeConflict, onResumeConflict)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerBody(
+    state: PlayerUiSnapshot?,
+    actions: PlayerActions,
+    onBack: () -> Unit,
+    error: String?,
+    resumeConflict: ResumeConflict?,
+    onResumeConflict: (useServerPosition: Boolean) -> Unit,
+) {
     var showChapters by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
@@ -361,9 +386,8 @@ private fun NowPlayingContent(
                     // on a very tall/narrow column, which is a minor, correct tradeoff.
                     CoverArt(
                         coverUrl = state.coverUrl,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f),
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(32.dp)),
+                        inset = 32.dp,
                     )
                 }
                 // Scrolls only if a short landscape area can't fit the controls.
@@ -377,16 +401,24 @@ private fun NowPlayingContent(
                 }
             }
         } else {
+            // issue #395 — the artwork fills the top of the screen and fades into the controls.
+            val artHeight = minOf(maxWidth, maxHeight * 0.44f)
+            val belowArt = (maxHeight - artHeight).coerceAtLeast(0.dp)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                CoverArt(
+                    coverUrl = state.coverUrl,
+                    modifier = Modifier.fillMaxWidth().height(artHeight),
+                    inset = 20.dp,
+                    fade = true,
+                )
                 Column(
-                    Modifier.fillMaxWidth().heightIn(min = minContentHeight).padding(24.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = belowArt)
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    CoverArt(
-                        coverUrl = state.coverUrl,
-                        modifier = Modifier.size(stackedCover),
-                    )
                     controls(true)
                 }
             }
@@ -394,20 +426,25 @@ private fun NowPlayingContent(
     }
 }
 
+/** The whole cover, never cropped, standing on a field of its own colour. */
 @Composable
-private fun CoverArt(coverUrl: String?, modifier: Modifier) {
+private fun CoverArt(coverUrl: String?, modifier: Modifier, inset: Dp, fade: Boolean = false) {
+    val field = (rememberCoverTint(coverUrl) ?: CoverTint(0f, 0f)).field
+    val ground = MaterialTheme.colorScheme.background
     Box(
         modifier
-            .clip(CoverShapeLarge)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(field)
+            .background(
+                Brush.verticalGradient(0.7f to Color.Transparent, 1f to if (fade) ground else Color.Transparent),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         coverUrl?.let {
             AsyncImage(
                 model = it,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(inset),
             )
         }
     }
@@ -420,7 +457,7 @@ private fun TrackInfo(state: PlayerUiSnapshot, centered: Boolean) {
     ) {
         Text(
             state.title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineMedium,
             textAlign = if (centered) TextAlign.Center else TextAlign.Start,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -502,17 +539,17 @@ private fun TransportControls(
         IconButton(onClick = onPrevChapter) {
             Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous chapter")
         }
-        IconButton(onClick = onSkipBack) {
+        FilledTonalIconButton(onClick = onSkipBack, modifier = Modifier.size(56.dp), shape = Pill) {
             Icon(Icons.Filled.Replay, contentDescription = "Back 15 seconds")
         }
-        FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(72.dp), shape = Pill) {
+        FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(88.dp), shape = Pill) {
             Icon(
                 if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = if (state.isPlaying) "Pause" else "Play",
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(40.dp),
             )
         }
-        IconButton(onClick = onSkipForward) {
+        FilledTonalIconButton(onClick = onSkipForward, modifier = Modifier.size(56.dp), shape = Pill) {
             Icon(Icons.Filled.Forward30, contentDescription = "Forward 30 seconds")
         }
         IconButton(onClick = onNextChapter) {
