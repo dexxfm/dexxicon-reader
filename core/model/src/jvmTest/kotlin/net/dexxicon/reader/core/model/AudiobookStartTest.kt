@@ -24,4 +24,18 @@ class AudiobookStartTest {
     fun `an unknown length changes nothing`() {
         assertThat(audiobookStartMs(120_000, 0)).isEqualTo(120_000)
     }
+
+    @Test
+    fun `offline, the saved percentage tells whether the book was finished`() {
+        assertThat(audiobookStartMsFromPercent(300_000, 1.0)).isEqualTo(0)
+        assertThat(audiobookStartMsFromPercent(297_000, 0.99)).isEqualTo(0)
+        assertThat(audiobookStartMsFromPercent(120_000, 0.4)).isEqualTo(120_000)
+    }
+
+    @Test
+    fun `offline, no percentage changes nothing`() {
+        assertThat(audiobookStartMsFromPercent(120_000, null)).isEqualTo(120_000)
+        assertThat(audiobookStartMsFromPercent(120_000, 0.0)).isEqualTo(120_000)
+        assertThat(audiobookStartMsFromPercent(0, 0.5)).isEqualTo(0)
+    }
 }

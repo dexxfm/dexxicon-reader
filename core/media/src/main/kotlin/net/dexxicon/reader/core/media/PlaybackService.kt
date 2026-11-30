@@ -597,7 +597,12 @@ private class AutoLibraryCallback(
         val items = resolved.mapIndexedNotNull { i, p ->
             p?.let { playableItem(it) } ?: mediaItems.getOrNull(i)?.takeIf { it.localConfiguration != null }
         }
-        val start = resolved.firstOrNull { it != null }?.startPositionMs ?: startPositionMs
+        // issue #397 — a position the caller asked for stands: the in-app player has already
+        // chosen one, and may be holding it while it asks about a resume conflict. Only a
+        // request without one (the car) gets the saved position.
+        val start = startPositionMs.takeIf { it != C.TIME_UNSET }
+            ?: resolved.firstOrNull { it != null }?.startPositionMs
+            ?: C.TIME_UNSET
         MediaSession.MediaItemsWithStartPosition(
             items,
             startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
