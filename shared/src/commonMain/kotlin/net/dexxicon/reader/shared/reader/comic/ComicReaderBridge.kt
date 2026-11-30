@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import net.dexxicon.reader.core.data.OpeningPageHolds
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.model.ContentFormat
@@ -54,6 +55,9 @@ class ComicProgressBridge(
     private val progressRepository: ReadingProgressRepository,
     private val scope: CoroutineScope,
 ) {
+    /** issue #415 — the page a reader opened at isn't saved until it changes. */
+    private val holds = OpeningPageHolds()
+
     /** The page (1-based) a fresh pager should just open to, already resolved against
      *  whichever of the local/remote position is further along. Null means "start at 1". */
     fun initialPage(
@@ -62,6 +66,7 @@ class ComicProgressBridge(
         digestUrl: String?,
         onResolved: (Int?) -> Unit,
     ) {
+        holds.opened(serverId, bookId)
         scope.launch {
             val localJson = progressRepository.get(serverId, bookId)?.locator
             val localPercent = localJson?.let(::progressionFromLocatorJson)
@@ -77,6 +82,7 @@ class ComicProgressBridge(
     /** Saves the current position — fire-and-forget, same debounced-caller contract as
      *  [net.dexxicon.reader.shared.reader.pdf.PdfProgressBridge.save]. */
     fun save(serverId: String, bookId: String, page: Int, percent: Double) {
+        if (!holds.shouldSave(serverId, bookId, page.toDouble())) return
         scope.launch {
             progressRepository.save(
                 ReadingProgress(
