@@ -13,17 +13,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -163,7 +158,12 @@ class SeriesListState(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SeriesPane(state: SeriesListState, onOpenSeries: (SeriesEntry) -> Unit) {
+internal fun SeriesPane(
+    state: SeriesListState,
+    onOpenSeries: (SeriesEntry) -> Unit,
+    /** Opens the controls row under the search field (issue #405). */
+    lead: @Composable () -> Unit = {},
+) {
     val uiState by state.uiState.collectAsState()
     val listState = rememberLazyListState()
     val shouldLoadMore by remember {
@@ -175,18 +175,8 @@ internal fun SeriesPane(state: SeriesListState, onOpenSeries: (SeriesEntry) -> U
     LaunchedEffect(shouldLoadMore, uiState.loadingMore) { if (shouldLoadMore) state.loadMore() }
 
     Column(Modifier.fillMaxSize()) {
-        TextField(
-            value = uiState.query,
-            onValueChange = state::onQueryChange,
-            placeholder = { Text("Search series…") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            singleLine = true,
-            colors = TextFieldDefaults.colors(
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        )
+        LibrarySearchField(uiState.query, "Search series…", state::onQueryChange)
+        LibraryControlRow { lead() }
         PullToRefreshBox(
             isRefreshing = uiState.refreshing,
             onRefresh = state::refresh,

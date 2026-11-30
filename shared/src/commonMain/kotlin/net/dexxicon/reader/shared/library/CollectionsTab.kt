@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.library
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -124,35 +125,43 @@ class CollectionsState(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CollectionsPane(state: CollectionsState, onOpenGroup: (BookGroup) -> Unit) {
+internal fun CollectionsPane(
+    state: CollectionsState,
+    onOpenGroup: (BookGroup) -> Unit,
+    /** The controls row at the top (issue #405); there is nothing to search here. */
+    lead: @Composable () -> Unit = {},
+) {
     val uiState by state.uiState.collectAsState()
     val layout by state.pins.layout.collectAsState()
     val multiServer = (uiState.collections + uiState.smart).map { it.serverId }.distinct().size > 1
 
-    PullToRefreshBox(
-        isRefreshing = uiState.refreshing,
-        onRefresh = state::refresh,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        when {
-            uiState.loading -> PaneMessage { CircularProgressIndicator() }
-            uiState.error != null -> PaneMessage {
-                Text(uiState.error ?: "", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
-            }
-            uiState.collections.isEmpty() && uiState.smart.isEmpty() -> PaneMessage {
-                Text(
-                    "No collections or smart shelves on your servers yet. Create them in your " +
-                        "server's web app and they'll show up here.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 4.dp, bottom = FloatingNavClearance),
-            ) {
-                groupSection("Collections", uiState.collections, multiServer, layout, state.pins, onOpenGroup)
-                groupSection("Smart shelves", uiState.smart, multiServer, layout, state.pins, onOpenGroup)
+    Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
+        LibraryControlRow { lead() }
+        PullToRefreshBox(
+            isRefreshing = uiState.refreshing,
+            onRefresh = state::refresh,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when {
+                uiState.loading -> PaneMessage { CircularProgressIndicator() }
+                uiState.error != null -> PaneMessage {
+                    Text(uiState.error ?: "", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                }
+                uiState.collections.isEmpty() && uiState.smart.isEmpty() -> PaneMessage {
+                    Text(
+                        "No collections or smart shelves on your servers yet. Create them in your " +
+                            "server's web app and they'll show up here.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = FloatingNavClearance),
+                ) {
+                    groupSection("Collections", uiState.collections, multiServer, layout, state.pins, onOpenGroup)
+                    groupSection("Smart shelves", uiState.smart, multiServer, layout, state.pins, onOpenGroup)
+                }
             }
         }
     }
