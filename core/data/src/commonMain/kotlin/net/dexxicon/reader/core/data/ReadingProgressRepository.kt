@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -87,6 +89,9 @@ class ReadingProgressRepository(
     private val appScope: CoroutineScope,
     private val io: CoroutineDispatcher,
 ) : ProgressSeeder {
+    private val saves = Mutex()
+    private val pushes = LatestPerKey(appScope)
+
     fun observe(serverId: String, bookId: String): Flow<ReadingProgress?> =
         dao.observe(key(serverId, bookId)).map { it?.toDomain() }
 
@@ -117,8 +122,14 @@ class ReadingProgressRepository(
      * Persist a position update. Metadata fields ([ReadingProgress.title] etc.) are merged —
      * a null on [progress] keeps whatever the row already had. When [progress] carries a
      * percentage it is also pushed to the server.
+     *
+     * issue #398 — quick successive seeks save faster than a server answers. Positions are
+     * written in the order of the calls, and a push still waiting when the same book has a newer
+     * one is dropped, so an older position never lands last.
      */
-    suspend fun save(progress: ReadingProgress) = withContext(io) {
+    suspend fun save(progress: ReadingProgress): Unit = saves.withLock { write(progress) }
+
+    private suspend fun write(progress: ReadingProgress): Unit = withContext(io) {
         val existing = dao.find(progress.key)
         val merged = ReadingProgressEntity.fromDomain(
             progress.copy(
@@ -142,7 +153,7 @@ class ReadingProgressRepository(
 
         if (progress.percent != null) {
             val domain = merged.toDomain()
-            appScope.launch { pushToServer(merged.key, merged.updatedAt, domain) }
+            pushes.submit(merged.key) { pushToServer(merged.key, merged.updatedAt, domain) }
         }
     }
 
@@ -548,7 +559,8 @@ class ReadingProgressRepository(
         if (progress.format != ContentFormat.AUDIOBOOK) return null
         val loc = progress.locator ?: return null
         return runCatching {
-            Json.parseToJsonElement(loc).jsonObject["position"]?.jsonPrimitive?.long?.takeIf { it > 0L }
+            // 0 is a position too: a skip back to the start has to reach the server (#398).
+            Json.parseToJsonElement(loc).jsonObject["position"]?.jsonPrimitive?.long?.takeIf { it >= 0L }
         }.getOrNull()
     }
 

@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.model.AUDIOBOOK_END_TOLERANCE_MS
 
 /**
  * Persists the listening position straight from the playback service, so it is saved (and
@@ -35,6 +36,21 @@ internal class ServicePositionWriter(
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) save()
         }
+
+        /** issue #398 — a seek while paused moves the position with nothing above to save it. */
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+            // From the end back to the start is a finished book starting over: it stays
+            // finished until it is played, and reopening it starts over anyway.
+            val duration = player.duration
+            val restart = newPosition.positionMs <= 0L && duration > 0L &&
+                oldPosition.positionMs >= duration - AUDIOBOOK_END_TOLERANCE_MS
+            if (!restart) save(sought = true)
+        }
     }
 
     fun attach() {
@@ -63,14 +79,19 @@ internal class ServicePositionWriter(
         save()
     }
 
-    /** Reads the player on the caller's (application) thread, then persists off it. */
-    private fun save() {
+    /**
+     * Reads the player on the caller's (application) thread, then persists off it. The start of
+     * the book is only saved when [sought] there: a player still loading reports it too.
+     */
+    private fun save(sought: Boolean = false) {
         val mediaId = player.currentMediaItem?.mediaId ?: return
         val parts = mediaId.split("::", limit = 2).takeIf { it.size == 2 } ?: return
         val (serverId, bookId) = parts
-        val positionMs = player.currentPosition.coerceAtLeast(0L)
-        if (positionMs <= 0L) return
-        val percent = player.duration.takeIf { it > 0L }?.let { positionMs.toDouble() / it }
+        val duration = player.duration.takeIf { it > 0L }
+        // A skip past the end reports the time asked for until the player has caught up.
+        val positionMs = player.currentPosition.coerceIn(0L, duration ?: Long.MAX_VALUE)
+        if (positionMs == 0L && !sought) return
+        val percent = duration?.let { positionMs.toDouble() / it }
         scope.launch { sink.save(serverId, bookId, positionMs, percent) }
     }
 
