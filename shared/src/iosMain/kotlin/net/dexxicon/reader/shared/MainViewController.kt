@@ -1,5 +1,9 @@
 package net.dexxicon.reader.shared
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import net.dexxicon.reader.core.datastore.AppPreferences
+import net.dexxicon.reader.core.datastore.AppTheme
+import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -190,9 +194,18 @@ fun setPlayerActions(
 fun PlayerViewController(onBack: () -> Unit): UIViewController = ComposeUIViewController {
     val state by appContainer.playerState.collectAsState()
     val actions = appContainer.playerActions
+    // issue #395 — a root of its own, so it needs the app's theme (as chosen in Settings) itself.
+    val preferences by appContainer.appPreferences.preferences.collectAsState(initial = AppPreferences())
+    val darkTheme = when (preferences.theme) {
+        AppTheme.LIGHT -> false
+        AppTheme.DARK -> true
+        AppTheme.SYSTEM -> isSystemInDarkTheme()
+    }
     if (actions != null) {
-        Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
-            PlayerScreen(state = state, actions = actions, onBack = onBack)
+        DexxiconTheme(darkTheme = darkTheme) {
+            Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
+                PlayerScreen(state = state, actions = actions, onBack = onBack)
+            }
         }
         CloseWhenBookFinishes(appContainer, onBack)
     }
