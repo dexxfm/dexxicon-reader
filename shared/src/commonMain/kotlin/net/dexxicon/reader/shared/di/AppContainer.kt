@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.di
 
+import net.dexxicon.reader.core.common.currentTimeMillis
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
@@ -408,6 +409,18 @@ class AppContainer(
      * [net.dexxicon.reader.shared.player.PlayerScreen]'s caller is expected to only render once
      * [playerState] is non-null, by which point this is always set too. */
     var playerActions: PlayerActions? = null
+
+    /** issue #408 — true when it's time to ask for a store rating; asking is then the caller's
+     * job, and it won't be due again for months. */
+    suspend fun takeReviewRequest(): Boolean = appPreferences.takeReviewRequest(currentTimeMillis())
+
+    /** [takeReviewRequest] for Swift, answering on the main thread. */
+    fun takeReviewRequest(onResult: (Boolean) -> Unit) {
+        scope.launch {
+            val due = runCatching { takeReviewRequest() }.getOrDefault(false)
+            withContext(Dispatchers.Main) { onResult(due) }
+        }
+    }
 
     /** issue #394 — each platform's engine reports a book that has played to its end. */
     private val _finishedAudiobooks = MutableSharedFlow<AudiobookRef>(extraBufferCapacity = 1)

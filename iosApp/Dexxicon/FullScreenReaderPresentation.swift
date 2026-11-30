@@ -64,6 +64,12 @@ private final class FullScreenReaderNavigationController: UINavigationController
         transitioningDelegate = interactor
     }
 
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // issue #408 — closing a book, however it's closed, is the moment to ask for a rating.
+        if isBeingDismissed { StoreReview.askIfDue() }
+    }
+
     @objc private func closeTapped() {
         dismiss(animated: true)
     }

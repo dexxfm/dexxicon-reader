@@ -119,6 +119,8 @@ fun SettingsScreen(
     onOpenBookDefaults: () -> Unit,
     onOpenHomeLayout: () -> Unit,
     onReportProblem: (() -> Unit)? = null,
+    /** issue #408 — opens this app's page in the device's store; null hides the row. */
+    onRateApp: (() -> Unit)? = null,
     /** issue #259 — opens the platform's folder picker for "Save copies to"; null (iOS) hides
      *  the setting, same shape as [onReportProblem]. */
     onPickSaveFolder: (() -> Unit)? = null,
@@ -337,14 +339,23 @@ fun SettingsScreen(
                 if (prefs.showFormatBadges) FormatLegend()
             }
 
-            if (onReportProblem != null) {
+            if (onReportProblem != null || onRateApp != null) {
                 SettingsSection("Feedback") {
-                    NavRow(
-                        title = "Report a problem",
-                        subtitle = "Opens an email with your device details and a zip of the app's logs " +
-                            "attached. Nothing is sent until you send it.",
-                        onClick = onReportProblem,
-                    )
+                    if (onRateApp != null) {
+                        NavRow(
+                            title = "Rate Dexxicon Reader",
+                            subtitle = "Opens its store page, where you can leave a rating or a review.",
+                            onClick = onRateApp,
+                        )
+                    }
+                    if (onReportProblem != null) {
+                        NavRow(
+                            title = "Report a problem",
+                            subtitle = "Opens an email with your device details and a zip of the app's logs " +
+                                "attached. Nothing is sent until you send it.",
+                            onClick = onReportProblem,
+                        )
+                    }
                 }
             }
 

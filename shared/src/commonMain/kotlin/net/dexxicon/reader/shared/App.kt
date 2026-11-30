@@ -221,6 +221,8 @@ fun App(
      * the "Report a problem" button on every platform despite the rest of the screen porting
      * cleanly. */
     onReportProblem: (() -> Unit)? = null,
+    /** issue #408 — threads through to [SettingsScreen]'s `onRateApp`. */
+    onRateApp: (() -> Unit)? = null,
     /** issue #259 — threads through to [SettingsScreen]'s `onPickSaveFolder`; null on iOS. */
     onPickSaveFolder: (() -> Unit)? = null,
 ) {
@@ -439,6 +441,7 @@ fun App(
                                 onOpenBookDefaults = { nav.navigate(BookDefaultsRoute) },
                                 onOpenHomeLayout = { nav.navigate(HomeLayoutRoute) },
                                 onReportProblem = onReportProblem,
+                                onRateApp = onRateApp,
                                 onPickSaveFolder = onPickSaveFolder,
                             )
                         }
