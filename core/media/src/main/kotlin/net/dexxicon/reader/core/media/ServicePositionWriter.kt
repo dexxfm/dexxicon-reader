@@ -22,14 +22,21 @@ internal class ServicePositionWriter(
     private val scope: CoroutineScope,
 ) {
     private var ticker: Job? = null
+    private val played = PlayedBook()
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) startTicking() else stopTickingAndSave()
+            if (isPlaying) {
+                notePlaying()
+                startTicking()
+            } else {
+                stopTickingAndSave()
+            }
         }
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-            // Save wherever we left the previous item before the metadata swaps.
+            played.onCurrentItem(item?.mediaId)
+            if (player.isPlaying) notePlaying()
             save()
         }
 
@@ -55,12 +62,19 @@ internal class ServicePositionWriter(
 
     fun attach() {
         player.addListener(listener)
-        if (player.isPlaying) startTicking()
+        if (player.isPlaying) {
+            notePlaying()
+            startTicking()
+        }
     }
 
     fun detach() {
         stopTickingAndSave()
         player.removeListener(listener)
+    }
+
+    private fun notePlaying() {
+        player.currentMediaItem?.mediaId?.let(played::onPlayedOrSought)
     }
 
     private fun startTicking() {
@@ -80,13 +94,16 @@ internal class ServicePositionWriter(
     }
 
     /**
-     * Reads the player on the caller's (application) thread, then persists off it. The start of
-     * the book is only saved when [sought] there: a player still loading reports it too.
+     * Reads the player on the caller's (application) thread, then persists off it. Nothing is
+     * saved for a book that was only loaded (issue #404, [PlayedBook]), and the start of the
+     * book only when [sought] there: a player still loading reports it too.
      */
     private fun save(sought: Boolean = false) {
         val mediaId = player.currentMediaItem?.mediaId ?: return
         val parts = mediaId.split("::", limit = 2).takeIf { it.size == 2 } ?: return
         val (serverId, bookId) = parts
+        if (sought) played.onPlayedOrSought(mediaId)
+        if (!played.shouldSave(mediaId)) return
         val duration = player.duration.takeIf { it > 0L }
         // A skip past the end reports the time asked for until the player has caught up.
         val positionMs = player.currentPosition.coerceIn(0L, duration ?: Long.MAX_VALUE)
