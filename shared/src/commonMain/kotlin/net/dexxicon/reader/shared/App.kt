@@ -1,14 +1,5 @@
 package net.dexxicon.reader.shared
 
-import net.dexxicon.reader.core.model.AggregatedBook
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.AbsoluteAlignment
-import androidx.compose.foundation.layout.absolutePadding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -16,7 +7,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,8 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,11 +38,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import net.dexxicon.reader.shared.servers.ServerKind
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,13 +55,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -75,15 +62,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -98,42 +90,51 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import net.dexxicon.reader.core.designsystem.nav.FloatingPillNavBar
-import net.dexxicon.reader.core.designsystem.nav.PillNavigationRail
 import net.dexxicon.reader.core.datastore.AppPreferences
 import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import net.dexxicon.reader.core.designsystem.component.CoverBadges
+import net.dexxicon.reader.core.designsystem.nav.FloatingPillNavBar
+import net.dexxicon.reader.core.designsystem.nav.PillNavigationRail
 import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
+import net.dexxicon.reader.core.model.AggregatedBook
 import net.dexxicon.reader.core.model.AuthMode
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.core.model.SeriesEntry
 import net.dexxicon.reader.core.model.Server
-import net.dexxicon.reader.shared.catalog.HighlightsScreen
 import net.dexxicon.reader.shared.catalog.BookDetailScreen
 import net.dexxicon.reader.shared.catalog.BooksScreen
+import net.dexxicon.reader.shared.catalog.HighlightsScreen
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.HomeScreen
-import net.dexxicon.reader.shared.library.LibraryScreen
-import net.dexxicon.reader.shared.library.label
-import net.dexxicon.reader.shared.library.LibraryState
-import net.dexxicon.reader.shared.library.LibraryScope
 import net.dexxicon.reader.shared.library.BookGroupScreen
+import net.dexxicon.reader.shared.library.LibraryScope
+import net.dexxicon.reader.shared.library.LibraryScreen
+import net.dexxicon.reader.shared.library.LibraryState
+import net.dexxicon.reader.shared.library.label
 import net.dexxicon.reader.shared.nav.TopLevelDestination
 import net.dexxicon.reader.shared.player.MiniPlayer
+import net.dexxicon.reader.shared.servers.AddServerState
+import net.dexxicon.reader.shared.servers.ServerKind
+import net.dexxicon.reader.shared.servers.ServersState
+import net.dexxicon.reader.shared.servers.SsoState
+import net.dexxicon.reader.shared.servers.TestState
+import net.dexxicon.reader.shared.servers.rememberLocalNetworkGate
 import net.dexxicon.reader.shared.settings.AudiobookDefaultsScreen
 import net.dexxicon.reader.shared.settings.BookDefaultsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
 import net.dexxicon.reader.shared.settings.SettingsScreen
-import net.dexxicon.reader.shared.servers.AddServerState
-import net.dexxicon.reader.shared.servers.ServersState
-import net.dexxicon.reader.shared.servers.SsoState
-import net.dexxicon.reader.shared.servers.TestState
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
 
 // Phase 2: the real app shell — a servers list (with a "no servers yet" empty state, now
@@ -863,6 +864,7 @@ fun AddServerScreen(
     reauth: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
+    val localNetwork = rememberLocalNetworkGate()
     val state = remember(editingId) {
         AddServerState(
             container.serverProber,
@@ -1008,7 +1010,10 @@ fun AddServerScreen(
                     )
                 }
 
-                Button(onClick = state::test, enabled = state.canTest) { Text("Test connection") }
+                Button(
+                    onClick = { localNetwork.run(state.baseUrl, state::localNetworkRefused, state::test) },
+                    enabled = state.canTest,
+                ) { Text("Test connection") }
 
                 // issue #318 — a custom OPDS catalog's optional KOReader sync account.
                 if (state.kind.offersKoSync) {
@@ -1031,7 +1036,9 @@ fun AddServerScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Looking for SSO…") }
                     else -> TextButton(
-                        onClick = state::discoverSso,
+                        onClick = {
+                            localNetwork.run(state.baseUrl, state::ssoLocalNetworkRefused, state::discoverSso)
+                        },
                         enabled = state.baseUrl.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Sign in with SSO") }

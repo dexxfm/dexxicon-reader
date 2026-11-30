@@ -17,6 +17,8 @@
   #411, #414, #415).
 - **Fixed:** a finished audiobook closes the player, and playing it again starts from the
   beginning (#394, #397).
+- **Fixed:** Android 17 couldn't reach servers on a local network; the app now asks for the
+  permission (#430).
 
 ## 1.4.3 — 2026-11-29
 
