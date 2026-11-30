@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.library
 
+import net.dexxicon.reader.core.designsystem.component.PillTabs
+import net.dexxicon.reader.core.designsystem.theme.Pill
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -83,8 +85,6 @@ import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.core.model.ContentFilter
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingStatus
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.SeriesEntry
 import net.dexxicon.reader.shared.OnOpenReader
@@ -120,7 +120,7 @@ fun LibraryContent(
 ) {
     Scaffold(
         modifier = modifier,
-        topBar = { TopAppBar(title = { Text("Library") }) },
+        topBar = { TopAppBar(title = { Text("Library", style = MaterialTheme.typography.headlineMedium) }) },
         // See HomeContent.kt's matching Scaffold for why — the app shell already accounts
         // for the bottom nav / system inset; without this the Scaffold reserves it again.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -128,15 +128,7 @@ fun LibraryContent(
         Column(Modifier.fillMaxSize().padding(padding)) {
             // Batch B (issues #253, #254, #256) — Books keeps the merged grid (now with a
             // library picker); Series and Collections browse the servers' own groupings.
-            PrimaryTabRow(selectedTabIndex = state.tab.ordinal) {
-                LibraryTab.entries.forEach { tab ->
-                    Tab(
-                        selected = state.tab == tab,
-                        onClick = { state.tab = tab },
-                        text = { Text(tab.label) },
-                    )
-                }
-            }
+            PillTabs(LibraryTab.entries, state.tab, { it.label }, { state.tab = it })
             when (state.tab) {
                 LibraryTab.BOOKS -> LibraryBooksPane(
                     state = state,
@@ -243,9 +235,12 @@ fun LibraryBooksPane(
             placeholder = { Text("Search titles, authors…") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             singleLine = true,
+            shape = Pill,
             colors = TextFieldDefaults.colors(
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             ),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         )

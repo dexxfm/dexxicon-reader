@@ -101,10 +101,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
-import io.github.nadeemiqbal.liquidglass.LiquidGlassQuality
-import io.github.nadeemiqbal.liquidglass.liquidGlassSource
-import io.github.nadeemiqbal.liquidglass.rememberLiquidGlassState
-import io.github.nadeemiqbal.liquidglass.rememberPlatformLiquidGlassQuality
 import kotlinx.serialization.Serializable
 import net.dexxicon.reader.core.designsystem.nav.FloatingPillNavBar
 import net.dexxicon.reader.core.designsystem.nav.PillNavigationRail
@@ -114,7 +110,6 @@ import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.CoverBadges
 import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
 import net.dexxicon.reader.core.model.AuthMode
-import net.dexxicon.reader.core.model.GlassIntensity
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.core.model.SeriesEntry
@@ -242,20 +237,6 @@ fun App(
     // pane (see LibraryScreen's doc comment). Lazy so nothing loads until Library is opened.
     val appScope = rememberCoroutineScope()
     val libraryState = remember { lazy { LibraryState(container, appScope) } }
-    // Issue #224 — shared between the pill nav's glass surface and this Box's own content as
-    // its backdrop source (see below). GlassIntensity.OFF forces the library's own
-    // zero-allocation Fallback tier regardless of what the device would otherwise auto-detect
-    // (rememberPlatformLiquidGlassQuality already protects low-RAM/old devices on its own —
-    // this is the user's *explicit* "no blur" choice layered on top of that, not a duplicate
-    // of it); every other intensity level uses the platform's own tier and just scales the
-    // effect's strength within it (PillNav.kt's private GlassIntensity.blurScale).
-    val platformGlassQuality = rememberPlatformLiquidGlassQuality()
-    val glassQuality = if (theme.glassIntensity == GlassIntensity.OFF) {
-        LiquidGlassQuality.Fallback
-    } else {
-        platformGlassQuality
-    }
-    val glassState = rememberLiquidGlassState(glassQuality)
     // Declared cover shapes outlive the process so Home can frame covers before any re-fetch.
     LaunchedEffect(Unit) {
         snapshotFlow { CoverAspects.declaredSnapshot() }.drop(1).collectLatest { shapes ->
@@ -319,7 +300,6 @@ fun App(
             val sideColumn = sideBarColumn()
             // issue #355 — the Duo's inner screen held upright: the nav stands in the status band.
             val statusBand = if (sideColumn == null) statusBand() else null
-            val showRail = wide && currentTopLevel != null && sideColumn == null && statusBand == null
             val showBottomBar = (!wide || sideColumn != null) && currentTopLevel != null && statusBand == null
 
             // Phase 5 (issue #115) — Library + Book Detail side by side once the screen is
@@ -330,6 +310,9 @@ fun App(
             val showTwoPane = maxWidth >= TWO_PANE_BREAKPOINT &&
                 currentDestination?.hasRoute(BookDetailRoute::class) == true &&
                 nav.previousBackStackEntry?.destination?.hasRoute(LibraryRoute::class) == true
+            // issue #395 — the menu stays at the side while a book is open beside the Library.
+            val showRail = wide && (currentTopLevel != null || showTwoPane) &&
+                sideColumn == null && statusBand == null
 
             Scaffold { innerPadding ->
                 // issue #140 — without this, a screen further down the tree (Home/Library's
@@ -341,11 +324,6 @@ fun App(
                 // the raw top/side system-bar insets; the floating group re-adds its own
                 // `navigationBarsPadding()` directly, same as native's did before it too.
                 Box(Modifier.fillMaxSize()) {
-                    // Issue #224 — everything in this Row (rail, two-pane Library panel, and
-                    // whatever screen the NavHost currently shows) is the backdrop the floating
-                    // pill nav's glass surface samples/blurs/tints. Marking the whole Row rather
-                    // than just the NavHost so the rail and two-pane panel are part of what's
-                    // "behind the glass" too, not just the current screen's own content.
                     Row(
                         Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)
                             // Issue #343 — on the iPhone Duo content now reaches the display's
@@ -356,13 +334,12 @@ fun App(
                                     sideColumn.onRight -> Modifier.absolutePadding(left = SIDE_COLUMN_EDGE_GAP)
                                     else -> Modifier.absolutePadding(right = SIDE_COLUMN_EDGE_GAP)
                                 },
-                            )
-                            .liquidGlassSource(glassState),
+                            ),
                     ) {
                         if (showRail) {
                             PillNavigationRail(
                                 destinations = TopLevelDestination.entries,
-                                current = currentTopLevel,
+                                current = currentTopLevel ?: TopLevelDestination.LIBRARY,
                                 icon = { it.icon },
                                 label = { it.label },
                                 onSelect = { nav.switchTopLevel(it) },
@@ -559,23 +536,18 @@ fun App(
                                 icon = { it.icon },
                                 label = { it.label },
                                 onSelect = { nav.switchTopLevel(it) },
-                                glassState = glassState,
-                                glassIntensity = theme.glassIntensity,
                             )
                         }
                     }
                     if (statusBand != null && currentTopLevel != null) {
-                        // The same round buttons, in a row centred across the band, level with the
-                        // status icons.
+                        // The same menu, centred across the band, level with the status icons.
                         FloatingPillNavBar(
                             destinations = TopLevelDestination.entries,
                             current = currentTopLevel,
                             icon = { it.icon },
                             label = { it.label },
                             onSelect = { nav.switchTopLevel(it) },
-                            glassState = glassState,
-                            glassIntensity = theme.glassIntensity,
-                            roundButtons = true,
+                            inSystemSpace = true,
                             iconPainter = { destination, selected ->
                                 systemSymbol(if (selected) "${destination.symbol}.fill" else destination.symbol)
                             },
@@ -584,15 +556,13 @@ fun App(
                         )
                     }
                     if (showBottomBar && sideColumn != null) {
-                        // Round buttons, centred down the column, with the system's own symbols.
+                        // The menu upright, centred down the column, with the system's own symbols.
                         FloatingPillNavBar(
                             destinations = TopLevelDestination.entries,
                             current = currentTopLevel,
                             icon = { it.icon },
                             label = { it.label },
                             onSelect = { nav.switchTopLevel(it) },
-                            glassState = glassState,
-                            glassIntensity = theme.glassIntensity,
                             vertical = true,
                             iconPainter = { destination, selected ->
                                 systemSymbol(if (selected) "${destination.symbol}.fill" else destination.symbol)

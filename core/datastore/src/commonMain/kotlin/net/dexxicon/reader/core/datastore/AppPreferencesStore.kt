@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
-import net.dexxicon.reader.core.model.GlassIntensity
 import net.dexxicon.reader.core.model.HomeLayout
 import okio.Path.Companion.toPath
 
@@ -44,8 +43,6 @@ data class AppPreferences(
     val catalogSort: BookSort = BookSort.RECENT,
     /** What tapping a cover does in the catalog / Browse screens. */
     val coverTapAction: CoverTapAction = CoverTapAction.OPEN_DETAILS,
-    /** Floating pill nav's liquid-glass strength (issue #224). */
-    val glassIntensity: GlassIntensity = GlassIntensity.STANDARD,
     /** Colour-coded file-type tag on covers (issue #252). */
     val showFormatBadges: Boolean = true,
     /** A book's series number on its cover (issue #257). Off by default — opt-in. */
@@ -95,7 +92,6 @@ class AppPreferencesStore(context: PlatformStorageContext) {
         val BROWSE_SORT = stringPreferencesKey("book_sort_browse")
         val CATALOG_SORT = stringPreferencesKey("book_sort_catalog")
         val COVER_TAP_ACTION = stringPreferencesKey("cover_tap_action")
-        val GLASS_INTENSITY = stringPreferencesKey("glass_intensity")
         val SHOW_FORMAT_BADGES = booleanPreferencesKey("show_format_badges")
         val SHOW_SERIES_NUMBERS = booleanPreferencesKey("show_series_numbers")
         val HOME_LAYOUT = stringPreferencesKey("home_layout")
@@ -153,9 +149,6 @@ class AppPreferencesStore(context: PlatformStorageContext) {
             coverTapAction = p[Keys.COVER_TAP_ACTION]
                 ?.let { runCatching { CoverTapAction.valueOf(it) }.getOrNull() }
                 ?: CoverTapAction.OPEN_DETAILS,
-            glassIntensity = p[Keys.GLASS_INTENSITY]
-                ?.let { runCatching { GlassIntensity.valueOf(it) }.getOrNull() }
-                ?: GlassIntensity.STANDARD,
             showFormatBadges = p[Keys.SHOW_FORMAT_BADGES] ?: true,
             showSeriesNumbers = p[Keys.SHOW_SERIES_NUMBERS] ?: false,
             homeLayout = HomeLayout.decode(p[Keys.HOME_LAYOUT]),
@@ -223,10 +216,6 @@ class AppPreferencesStore(context: PlatformStorageContext) {
 
     suspend fun setCoverTapAction(action: CoverTapAction) {
         dataStore.edit { it[Keys.COVER_TAP_ACTION] = action.name }
-    }
-
-    suspend fun setGlassIntensity(intensity: GlassIntensity) {
-        dataStore.edit { it[Keys.GLASS_INTENSITY] = intensity.name }
     }
 
     suspend fun setShowFormatBadges(show: Boolean) {

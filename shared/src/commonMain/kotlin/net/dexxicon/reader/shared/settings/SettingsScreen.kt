@@ -48,7 +48,6 @@ import net.dexxicon.reader.core.designsystem.component.FormatLegend
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
-import net.dexxicon.reader.core.model.GlassIntensity
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.relativeTime
 
@@ -217,22 +216,6 @@ fun SettingsScreen(
                                 selected = prefs.coverTapAction == action,
                                 onClick = { state.setCoverTapAction(action) },
                                 label = { Text(action.label) },
-                            )
-                        }
-                    }
-                }
-                SettingGroup(
-                    "Glass intensity",
-                    "How strong the floating nav bar's blurred-glass look is. Off keeps the " +
-                        "flat tint from before and never blurs anything, for low-end devices or " +
-                        "if you just prefer it flat.",
-                ) {
-                    ChipRow {
-                        GlassIntensity.entries.forEach { intensity ->
-                            FilterChip(
-                                selected = prefs.glassIntensity == intensity,
-                                onClick = { state.setGlassIntensity(intensity) },
-                                label = { Text(intensity.name.lowercase().replaceFirstChar { it.uppercase() }) },
                             )
                         }
                     }

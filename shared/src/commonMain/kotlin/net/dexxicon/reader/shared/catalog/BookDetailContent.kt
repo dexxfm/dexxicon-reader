@@ -1,5 +1,13 @@
 package net.dexxicon.reader.shared.catalog
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import net.dexxicon.reader.core.designsystem.theme.CoverTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -149,69 +157,91 @@ fun BookDetailContent(
     val saveCopy = SaveCopyAction(saving = state.savingCopy, destination = saveDestination, onClick = state::saveCopy)
         .takeIf { state.canSaveCopy }
 
-    Scaffold(modifier = modifier, snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
-        when {
-            state.loading -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            // issue #301 — pull down to try again.
-            state.error != null -> PullToRefreshBox(
-                isRefreshing = state.retrying,
-                onRefresh = state::retry,
-                modifier = Modifier.fillMaxSize().padding(padding),
-            ) {
-                // Scrollable so the pull gesture has something to drag.
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val viewport = maxHeight
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .heightIn(min = viewport)
-                            .padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        BackPill(onBack)
-                        Spacer(Modifier.height(12.dp))
-                        Text(state.error ?: "", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Pull down to try again",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+    // issue #395 — the whole page takes the cover's colour.
+    CoverTheme(state.detail?.summary?.coverUrl) {
+        Scaffold(
+            modifier = modifier.tintSystemBars(),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { padding ->
+            when {
+                state.loading -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                // issue #301 — pull down to try again.
+                state.error != null -> PullToRefreshBox(
+                    isRefreshing = state.retrying,
+                    onRefresh = state::retry,
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                ) {
+                    // Scrollable so the pull gesture has something to drag.
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val viewport = maxHeight
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .heightIn(min = viewport)
+                                .padding(horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            BackPill(onBack)
+                            Spacer(Modifier.height(12.dp))
+                            Text(state.error ?: "", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Pull down to try again",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-            }
-            state.detail != null -> {
-                val detail = state.detail!!
-                val copies = state.copies.ifEmpty {
-                    listOf(BookCopy(detail.summary.serverId, "Library", detail.summary.id))
+                state.detail != null -> {
+                    val detail = state.detail!!
+                    val copies = state.copies.ifEmpty {
+                        listOf(BookCopy(detail.summary.serverId, "Library", detail.summary.id))
+                    }
+                    DetailContent(
+                        detail = detail,
+                        copies = copies,
+                        download = download,
+                        progress = progress,
+                        supportsDownloads = state.supportsDownloads,
+                        onBack = onBack,
+                        onOpen = { copy ->
+                            state.resolveReaderLaunch(detail, copy.serverId, copy.bookId, onOpenReader)
+                        },
+                        onDownload = state::onDownload,
+                        onRemoveDownload = state::onRemoveDownload,
+                        onSetStatus = state::setReadingStatus,
+                        onSetRating = state::setRating,
+                        seriesBooks = state.seriesBooks,
+                        onOpenSeries = onOpenSeries,
+                        onOpenBook = onOpenBook,
+                        onOpenHighlights = { onOpenHighlights(detail.summary.title) },
+                        saveCopy = saveCopy,
+                        modifier = Modifier.padding(padding),
+                    )
                 }
-                DetailContent(
-                    detail = detail,
-                    copies = copies,
-                    download = download,
-                    progress = progress,
-                    supportsDownloads = state.supportsDownloads,
-                    onBack = onBack,
-                    onOpen = { copy ->
-                        state.resolveReaderLaunch(detail, copy.serverId, copy.bookId, onOpenReader)
-                    },
-                    onDownload = state::onDownload,
-                    onRemoveDownload = state::onRemoveDownload,
-                    onSetStatus = state::setReadingStatus,
-                    onSetRating = state::setRating,
-                    seriesBooks = state.seriesBooks,
-                    onOpenSeries = onOpenSeries,
-                    onOpenBook = onOpenBook,
-                    onOpenHighlights = { onOpenHighlights(detail.summary.title) },
-                    saveCopy = saveCopy,
-                    modifier = Modifier.padding(padding),
-                )
             }
         }
+    }
+}
+
+/**
+ * issue #395 — carries this page's colour behind the system bars above and below it. The app
+ * shell has already taken that space out of the layout, so it is painted from here, beyond
+ * this page's own edges.
+ */
+@Composable
+private fun Modifier.tintSystemBars(): Modifier {
+    val color = MaterialTheme.colorScheme.background
+    val density = LocalDensity.current
+    val above = WindowInsets.statusBars.getTop(density).toFloat()
+    val below = WindowInsets.navigationBars.getBottom(density).toFloat()
+    return drawBehind {
+        drawRect(color, topLeft = Offset(0f, -above), size = Size(size.width, size.height + above + below))
     }
 }
 
@@ -439,14 +469,18 @@ private fun HeroBlock(
             }
         }
     }
-    val titleColumn: @Composable () -> Unit = {
-        Column {
-            Text(s.title, style = MaterialTheme.typography.titleLarge)
+    val titleColumn: @Composable (Alignment.Horizontal) -> Unit = { alignment ->
+        val centred = alignment == Alignment.CenterHorizontally
+        val textAlign = if (centred) TextAlign.Center else TextAlign.Start
+        val gap = 8.dp
+        Column(horizontalAlignment = alignment) {
+            Text(s.title, style = MaterialTheme.typography.headlineMedium, textAlign = textAlign)
             if (s.authorLine.isNotBlank()) {
                 Text(
                     s.authorLine,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = textAlign,
                 )
             }
             s.series?.let {
@@ -470,7 +504,7 @@ private fun HeroBlock(
             // knows read and unread only. With copies on several servers, the richest wins.
             val statuses = copies.maxByOrNull { it.statuses.size }?.statuses ?: ReadingStatus.entries
             val rates = copies.isEmpty() || copies.any { it.hasRating }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 AssistChip(onClick = {}, shape = Pill, label = { Text(formatLabel(detail)) })
                 if (!catalogOnly && statuses.isNotEmpty()) ReadingStatusChip(detail.readingStatus, statuses, onSetStatus)
             }
@@ -482,7 +516,7 @@ private fun HeroBlock(
             if (serverNames.isNotEmpty()) {
                 FlowRow(
                     modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, alignment),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     serverNames.forEach { ServerChip(it) }
@@ -492,14 +526,15 @@ private fun HeroBlock(
     }
 
     if (stacked) {
-        cover(Modifier.width(160.dp))
-        Spacer(Modifier.height(12.dp))
-        titleColumn()
+        cover(Modifier.width(180.dp))
+        Spacer(Modifier.height(16.dp))
+        titleColumn(Alignment.Start)
     } else {
-        Row {
-            cover(Modifier.width(120.dp))
-            Spacer(Modifier.width(16.dp))
-            titleColumn()
+        // issue #395 — on a phone the cover leads, centred, with its title under it.
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            cover(Modifier.width(200.dp))
+            Spacer(Modifier.height(16.dp))
+            titleColumn(Alignment.CenterHorizontally)
         }
     }
 }
@@ -598,11 +633,6 @@ private fun ActionButtons(
         format == ContentFormat.AUDIOBOOK
     var showPicker by remember { mutableStateOf(false) }
 
-    // Phase 4 (issue #115) — the "Modernist" base design system's own explicit rule: button
-    // labels are flush left, never centered, even in a button wider than its label. M3's
-    // Button centers its content Row by default with no exposed override, so [LeftAligned]'s
-    // fill-width inner Row (Start-aligned) is what actually left-aligns it — same helper
-    // every button on this screen uses, see [DownloadButton].
     Button(
         onClick = {
             if (copies.size > 1) showPicker = true else onOpen(copies.first())
@@ -610,7 +640,7 @@ private fun ActionButtons(
         enabled = canOpen,
         modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
     ) {
-        LeftAligned(
+        ButtonLabel(
             { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
             when {
                 isAudio -> "Play"
@@ -649,7 +679,7 @@ private fun ActionButtons(
             shape = Pill,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
-            LeftAligned({ Icon(Icons.Filled.FormatQuote, contentDescription = null) }, "Highlights")
+            ButtonLabel({ Icon(Icons.Filled.FormatQuote, contentDescription = null) }, "Highlights")
         }
     }
 
@@ -677,7 +707,7 @@ private fun ActionButtons(
                             .fillMaxWidth()
                             .heightIn(min = 56.dp),
                     ) {
-                        LeftAligned(
+                        ButtonLabel(
                             { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
                             copy.serverName,
                             style = MaterialTheme.typography.titleMedium,
@@ -820,18 +850,16 @@ private fun oneDecimal(value: Double): String {
     return "${tenths / 10}.${kotlin.math.abs(tenths % 10)}"
 }
 
-/** Phase 4 (issue #115) — the mockup's flush-left button-label rule (see [ActionButtons]' doc
- * comment) applies to every pill button on this screen, not just Play/Read. Shared here since
- * [DownloadButton] has four differently-labeled variants that all need it. */
+/** The icon and words of a pill button on this screen, centred (issue #395). */
 @Composable
-private fun RowScope.LeftAligned(
+private fun RowScope.ButtonLabel(
     icon: @Composable () -> Unit,
     label: String,
     style: androidx.compose.ui.text.TextStyle? = null,
 ) {
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.Start),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon()
@@ -854,7 +882,7 @@ private fun ServerLinks(copies: List<BookCopy>) {
             onClick = { runCatching { uriHandler.openUri(url) } },
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         ) {
-            LeftAligned(
+            ButtonLabel(
                 { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
                 "View on ${copy.serverName}",
             )
@@ -903,7 +931,7 @@ private fun DownloadButton(
             shape = Pill,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
-            LeftAligned({ Icon(Icons.Filled.CheckCircle, contentDescription = null) }, "Downloaded — remove")
+            ButtonLabel({ Icon(Icons.Filled.CheckCircle, contentDescription = null) }, "Downloaded — remove")
         }
 
         DownloadStatus.QUEUED, DownloadStatus.RUNNING -> Column(Modifier.fillMaxWidth()) {
@@ -913,7 +941,7 @@ private fun DownloadButton(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 val pct = download.fraction?.let { " ${(it * 100).toInt()}%" }.orEmpty()
-                LeftAligned(
+                ButtonLabel(
                     { Icon(Icons.Filled.Delete, contentDescription = null) },
                     if (download.status == DownloadStatus.RUNNING) "Downloading$pct — cancel" else "Queued — cancel",
                 )
@@ -935,7 +963,7 @@ private fun DownloadButton(
                 shape = Pill,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                LeftAligned({ Icon(Icons.Filled.ErrorOutline, contentDescription = null) }, "Download failed — retry")
+                ButtonLabel({ Icon(Icons.Filled.ErrorOutline, contentDescription = null) }, "Download failed — retry")
             }
             download.error?.let {
                 Text(
@@ -952,7 +980,7 @@ private fun DownloadButton(
             shape = Pill,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
-            LeftAligned({ Icon(Icons.Filled.CloudDownload, contentDescription = null) }, "Make available offline")
+            ButtonLabel({ Icon(Icons.Filled.CloudDownload, contentDescription = null) }, "Make available offline")
         }
     }
 }

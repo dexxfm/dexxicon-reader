@@ -15,7 +15,6 @@ import net.dexxicon.reader.core.datastore.PlayerPreferences
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
-import net.dexxicon.reader.core.model.GlassIntensity
 import net.dexxicon.reader.core.model.HomeLayout
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.servers.ServerKind
@@ -80,10 +79,6 @@ class SettingsState(
 
     fun setCoverTapAction(action: CoverTapAction) {
         scope.launch { container.appPreferences.setCoverTapAction(action) }
-    }
-
-    fun setGlassIntensity(intensity: GlassIntensity) {
-        scope.launch { container.appPreferences.setGlassIntensity(intensity) }
     }
 
     fun setShowFormatBadges(show: Boolean) {

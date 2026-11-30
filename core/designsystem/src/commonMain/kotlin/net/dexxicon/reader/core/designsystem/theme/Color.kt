@@ -2,37 +2,29 @@ package net.dexxicon.reader.core.designsystem.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Brand palette — dark blue + grey, seeded from the Dexxicon fox logo.
-internal val Navy900 = Color(0xFF0F1B31)
-internal val Navy800 = Color(0xFF152238)
-internal val Navy700 = Color(0xFF1E3057)
-internal val Navy600 = Color(0xFF24406B)
-internal val Navy500 = Color(0xFF35507E)
-// Blue400/Blue300 (the old dark-theme primary/light-theme tertiary before Phase 4's Aqua
-// accent) were dropped here once nothing referenced them — Blue200 stays: it's still the
-// light-theme primaryContainer tint in Theme.kt.
-internal val Blue200 = Color(0xFFA9C0E4)
+// issue #395 — dark grounds ("ink"), light grounds ("paper") and the teal family.
+internal val Ink950 = Color(0xFF0C0C10)
+internal val Ink900 = Color(0xFF17161C)
+internal val Ink800 = Color(0xFF1D1C23)
+internal val Ink700 = Color(0xFF222129)
+internal val Ink600 = Color(0xFF26252D)
+internal val Ink400 = Color(0xFF77747F)
+internal val Ink200 = Color(0xFFB9B6C1)
+internal val Ink50 = Color(0xFFF5F4F7)
 
-internal val Slate900 = Color(0xFF191D24)
-internal val Slate700 = Color(0xFF3A414D)
-internal val Slate500 = Color(0xFF6B7688)
-internal val Slate300 = Color(0xFF9AA4B4)
-internal val Slate200 = Color(0xFFC7CED9)
-internal val Slate100 = Color(0xFFE7EBF1)
-internal val Slate50 = Color(0xFFF4F6F9)
+internal val Paper50 = Color(0xFFFAF8FB)
+internal val Paper100 = Color(0xFFF4F1F6)
+internal val Paper200 = Color(0xFFEFECF2)
+internal val Paper300 = Color(0xFFE9E6ED)
+internal val Paper400 = Color(0xFFDEDAE3)
+internal val Paper500 = Color(0xFF7A7682)
+internal val Paper600 = Color(0xFF55525D)
 
-internal val Amber = Color(0xFFE8B54B)
+internal val Teal900 = Color(0xFF00382E)
+internal val Teal800 = Color(0xFF16453B)
+internal val Teal700 = Color(0xFF006B5C)
+internal val Mint = Color(0xFFB9E4D6)
+internal val MintPale = Color(0xFFD5F2E8)
+
 internal val ErrorRed = Color(0xFFB3261E)
 internal val ErrorRedDark = Color(0xFFF2B8B5)
-
-// Phase 4 (issue #115) accent — "Aqua", one of 4 options in the Claude Design mockup
-// (Dexxicon Reader.dc.html), confirmed as the pick to implement. Aqua/AquaHi are the
-// mockup's own `d`/`dhi` (dark theme) and `l`/`lhi` (light theme) values for this option —
-// *Hi is the emphasis step (pressed state, text-on-tint), not a "highlight" in the
-// selection sense. This replaces the old Navy/Blue primary role below; background/surface
-// stay on the existing Navy/Slate ground either way (the mockup only swaps the accent
-// role between its 4 options, never the ground).
-internal val AquaAccentDark = Color(0xFF57C9B4)
-internal val AquaAccentDarkHi = Color(0xFF8FDCCD)
-internal val AquaAccentLight = Color(0xFF0E7A69)
-internal val AquaAccentLightHi = Color(0xFF0A5B4E)

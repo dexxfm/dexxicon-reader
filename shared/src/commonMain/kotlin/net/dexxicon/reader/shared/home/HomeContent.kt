@@ -158,7 +158,7 @@ fun HomeContent(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Home")
+                        Text("Home", style = MaterialTheme.typography.headlineMedium)
                         // issue #132 — this used to be its own full-width bar docked above the
                         // bottom nav; moved into the app bar once the nav started floating over
                         // content instead of reserving space for a strip like this to sit in.
@@ -207,6 +207,17 @@ fun HomeContent(
                 }
             }
         }
+        // issue #395 — the first Continue shelf's latest book leads the page, and leaves its shelf.
+        val heroSection = layout.visible.filterIsInstance<HomeShelf.Section>().map { it.section }.firstOrNull {
+            (it == HomeSection.CONTINUE_READING && uiState.continueReading.isNotEmpty()) ||
+                (it == HomeSection.CONTINUE_LISTENING && uiState.continueListening.isNotEmpty())
+        }
+        val hero = when (heroSection) {
+            HomeSection.CONTINUE_READING -> uiState.continueReading.firstOrNull()
+            HomeSection.CONTINUE_LISTENING -> uiState.continueListening.firstOrNull()
+            else -> null
+        }
+        fun shelved(items: List<ContinueItem>) = items.filterNot { it == hero }
         Column(Modifier.fillMaxSize().padding(padding)) {
             PullToRefreshBox(
                 isRefreshing = uiState.refreshing,
@@ -241,14 +252,29 @@ fun HomeContent(
                         // when showing) now that it overlays content instead of reserving its
                         // own Scaffold space.
                         contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
-                            top = 12.dp,
+                            start = HOME_PADDING,
+                            end = HOME_PADDING,
+                            top = 4.dp,
                             bottom = FloatingNavClearance,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
+                        if (hero != null) {
+                            fullWidthItem {
+                                var menuOpen by remember { mutableStateOf(false) }
+                                Box {
+                                    HomeHero(
+                                        entry = hero,
+                                        gridPadding = HOME_PADDING,
+                                        onResume = { state.continueReading(hero, onOpenReader) },
+                                        onDetails = { onOpenBook(hero.serverId, hero.bookId) },
+                                        onLongClick = { menuOpen = true },
+                                    )
+                                    HomeMenu(menuOpen, { menuOpen = false }, continueActions(hero))
+                                }
+                            }
+                        }
                         // issues #255/#254 — shelves in the user's order, hidden ones skipped,
                         // pinned groups mixed in wherever they were dragged to.
                         layout.visible.forEach { shelf ->
@@ -258,10 +284,10 @@ fun HomeContent(
                                 )
                                 is HomeShelf.Section -> when (val section = shelf.section) {
                                     HomeSection.CONTINUE_READING -> continueShelf(
-                                        section.title, uiState.continueReading, state, onOpenReader, ::continueActions,
+                                        section.title, shelved(uiState.continueReading), state, onOpenReader, ::continueActions,
                                     )
                                     HomeSection.CONTINUE_LISTENING -> continueShelf(
-                                        section.title, uiState.continueListening, state, onOpenReader, ::continueActions,
+                                        section.title, shelved(uiState.continueListening), state, onOpenReader, ::continueActions,
                                     )
                                     HomeSection.ON_DECK -> onDeckShelf(
                                         section.title, uiState.onDeck, onOpenBook, ::onDeckActions, wantToRead = true,
@@ -276,6 +302,8 @@ fun HomeContent(
         }
     }
 }
+
+private val HOME_PADDING = 14.dp
 
 /** A shelf's heading on Home — also how Settings › Arrange Home lists it. */
 val HomeShelf.title: String
@@ -397,7 +425,7 @@ private fun LazyGridScope.continueShelf(
 
 @Composable
 private fun SectionHeader(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+    Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))
 }
 
 @OptIn(ExperimentalFoundationApi::class)
