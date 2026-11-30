@@ -350,7 +350,7 @@ class AppContainer(
         api = nativeProgressApi,
         bookOrbitBrowseApi = bookOrbitBrowseApi,
         serverRepository = serverRepository,
-        progressDao = database.readingProgressDao(),
+        progressRepository = progressRepository,
         scope = scope,
     )
 
