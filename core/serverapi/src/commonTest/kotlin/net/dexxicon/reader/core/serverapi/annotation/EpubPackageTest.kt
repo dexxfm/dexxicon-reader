@@ -20,6 +20,7 @@ class EpubPackageTest {
     fun usesActualSpineIncludingNonLinearItems() {
         assertEquals("OPS/package.opf", EpubPackage.rootFilePath(container))
         assertEquals(4, EpubPackage.spineStep(pkg, "OPS/package.opf", "OPS/text/chapter.xhtml"))
+        assertEquals(4, EpubPackage.spineStep(pkg.replace("<metadata/>", "<extra/><metadata/>"), "OPS/package.opf", "OPS/text/chapter.xhtml"))
     }
 
     @Test
@@ -29,6 +30,5 @@ class EpubPackageTest {
         assertNull(EpubPackage.spineStep("", "OPS/package.opf", "OPS/text/chapter.xhtml"))
         assertNull(EpubPackage.spineStep(pkg.replace("</spine>", """<itemref idref="chapter"/></spine>"""), "OPS/package.opf", "OPS/text/chapter.xhtml"))
         assertNull(EpubPackage.spineStep(pkg.replace("idref=\"cover\"", "idref=\"missing\""), "OPS/package.opf", "OPS/text/chapter.xhtml"))
-        assertNull(EpubPackage.spineStep(pkg.replace("<metadata/>", "<extra/><metadata/>"), "OPS/package.opf", "OPS/text/chapter.xhtml"))
     }
 }

@@ -34,7 +34,7 @@ object EpubPackage {
         val root = XmlTree.parse(packageXml)
         val manifest = root.child("manifest") ?: return null
         val spine = root.child("spine") ?: return null
-        if (root.children.indexOf(spine) != 2 || spine.children.any { it.name != "itemref" }) return null
+        if (spine.children.any { it.name != "itemref" }) return null
 
         val items = manifest.all("item")
         val paths = items.mapNotNull { item ->

@@ -39,7 +39,8 @@ Without it you'll be asked to sign in again each time the short session runs out
 - Bookmarks, both ways.
 - Highlights and notes sync both ways with **Grimmory** and **BookOrbit**. The EPUB highlight
   editor includes BookOrbit's colors and styles. BookOrbit uploads require a verified EPUB
-  position and source file; otherwise the highlight remains on the device.
+  position and source file; otherwise the highlight remains on the device. Existing local-only
+  highlights are not automatically retried with a newly inferred position.
 - A **Highlights** list for each EPUB, and **View on server** on a book's details.
 
 ## Limits
