@@ -23,6 +23,8 @@ plugins {
 // CrashReporter/DiagnosticsArchive — Hilt aggregates modules at :app.
 kotlin {
     androidLibrary {
+        // Plain unit tests live in src/androidHostTest (commonTest runs there too).
+        withHostTestBuilder {}.configure {}
         namespace = "net.dexxicon.reader.core.network"
         compileSdk = 37
         minSdk = 29
@@ -50,6 +52,9 @@ kotlin {
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.hilt.android)
             implementation(libs.ktor.client.okhttp)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)

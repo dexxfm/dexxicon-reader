@@ -195,6 +195,10 @@ class AddServerState(
         }
     }
 
+    /** issue #430 — the user didn't allow the local network access this address needs. */
+    fun localNetworkRefused() { testState = TestState.Failure(LOCAL_NETWORK_REFUSED) }
+    fun ssoLocalNetworkRefused() { ssoState = SsoState.Error(LOCAL_NETWORK_REFUSED) }
+
     fun save(onSaved: () -> Unit) {
         if (!canSave) return
         val success = testState as? TestState.Success
@@ -375,6 +379,10 @@ class AddServerState(
     private fun prettyHost(url: String): String =
         url.substringAfter("://").substringBefore('/').substringBefore(':')
 }
+
+private const val LOCAL_NETWORK_REFUSED =
+    "This server is on your local network. Allow Nearby devices for Dexxicon Reader in the " +
+        "phone's settings, then try again."
 
 sealed interface TestState {
     data object Idle : TestState
