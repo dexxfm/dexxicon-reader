@@ -1,10 +1,5 @@
 package net.dexxicon.reader.shared.player
 
-import net.dexxicon.reader.shared.SideColumnGap
-import net.dexxicon.reader.shared.SideColumnControls
-import net.dexxicon.reader.shared.SideColumnButton
-import net.dexxicon.reader.shared.sideControls
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,10 +7,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,14 +20,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Forward30
+import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay30
+import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
@@ -38,6 +42,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,21 +60,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import kotlin.math.abs
 import net.dexxicon.reader.core.datastore.PLAYBACK_SPEEDS
 import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.PillButton
 import net.dexxicon.reader.core.designsystem.theme.CoverShapeLarge
+import net.dexxicon.reader.core.designsystem.theme.CoverTheme
+import net.dexxicon.reader.core.designsystem.theme.CoverTint
 import net.dexxicon.reader.core.designsystem.theme.Pill
+import net.dexxicon.reader.core.designsystem.theme.rememberCoverTint
 import net.dexxicon.reader.core.model.ResumeConflict
-import kotlin.math.abs
+import net.dexxicon.reader.shared.SideColumnButton
+import net.dexxicon.reader.shared.SideColumnControls
+import net.dexxicon.reader.shared.SideColumnGap
+import net.dexxicon.reader.shared.sideControls
 
 private val SLEEP_OPTIONS = listOf(
     "Off" to null,
@@ -81,9 +98,9 @@ private val SLEEP_OPTIONS = listOf(
 
 /**
  * Phase 1 of the shared-reader-chrome redesign (issue #183) — ported from Android's
- * `feature/player/PlayerScreen.kt`, minus the pieces that only make sense on Android (Google
- * Cast, the system audio-output picker — no iOS equivalent exists for either, see
- * `AudiobookPlaybackController`'s own doc comment on route-following) and minus the "audio
+ * `feature/player/PlayerScreen.kt`. The pieces that only make sense on Android (Google Cast and
+ * the audio-output picker; see `AudiobookPlaybackController`'s own doc comment on
+ * route-following) come in through `topBarActions` (issue #423). Left out is the "audio
  * options" sheet (skip-silence/skip-interval/rewind tuning), which iOS's playback engine
  * doesn't yet support changing per-book — a real, deliberate gap for now, not an oversight.
  *
@@ -107,6 +124,31 @@ fun PlayerScreen(
      *  resolves it. */
     resumeConflict: ResumeConflict? = null,
     onResumeConflict: (useServerPosition: Boolean) -> Unit = {},
+    /** issue #423 — a platform's own top-bar controls (Android: Cast and audio output). */
+    topBarActions: @Composable RowScope.() -> Unit = {},
+) {
+    // issue #394 — playback ends as the screen closes on a finished book: keep showing the book
+    // on the way out rather than a loading spinner.
+    val lastShown = remember { arrayOfNulls<PlayerUiSnapshot>(1) }
+    if (state != null) lastShown[0] = state
+    @Suppress("NAME_SHADOWING")
+    val state = state ?: lastShown[0]
+    // issue #395 — the player, its sheets included, takes the cover's colour.
+    CoverTheme(state?.coverUrl) {
+        PlayerBody(state, actions, onBack, error, resumeConflict, onResumeConflict, topBarActions)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerBody(
+    state: PlayerUiSnapshot?,
+    actions: PlayerActions,
+    onBack: () -> Unit,
+    error: String?,
+    resumeConflict: ResumeConflict?,
+    onResumeConflict: (useServerPosition: Boolean) -> Unit,
+    topBarActions: @Composable RowScope.() -> Unit,
 ) {
     var showChapters by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
@@ -124,6 +166,7 @@ fun PlayerScreen(
                 title = {},
                 navigationIcon = { BackPill(onBack) },
                 actions = {
+                    if (state != null) topBarActions()
                     if (state != null && state.chapters.isNotEmpty()) {
                         IconButton(onClick = { showChapters = true }) {
                             Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Chapters")
@@ -355,9 +398,8 @@ private fun NowPlayingContent(
                     // on a very tall/narrow column, which is a minor, correct tradeoff.
                     CoverArt(
                         coverUrl = state.coverUrl,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f),
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(32.dp)),
+                        inset = 32.dp,
                     )
                 }
                 // Scrolls only if a short landscape area can't fit the controls.
@@ -371,16 +413,24 @@ private fun NowPlayingContent(
                 }
             }
         } else {
+            // issue #395 — the artwork fills the top of the screen and fades into the controls.
+            val artHeight = minOf(maxWidth, maxHeight * 0.44f)
+            val belowArt = (maxHeight - artHeight).coerceAtLeast(0.dp)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                CoverArt(
+                    coverUrl = state.coverUrl,
+                    modifier = Modifier.fillMaxWidth().height(artHeight),
+                    inset = 20.dp,
+                    fade = true,
+                )
                 Column(
-                    Modifier.fillMaxWidth().heightIn(min = minContentHeight).padding(24.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = belowArt)
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    CoverArt(
-                        coverUrl = state.coverUrl,
-                        modifier = Modifier.size(stackedCover),
-                    )
                     controls(true)
                 }
             }
@@ -388,20 +438,25 @@ private fun NowPlayingContent(
     }
 }
 
+/** The whole cover, never cropped, standing on a field of its own colour. */
 @Composable
-private fun CoverArt(coverUrl: String?, modifier: Modifier) {
+private fun CoverArt(coverUrl: String?, modifier: Modifier, inset: Dp, fade: Boolean = false) {
+    val field = (rememberCoverTint(coverUrl) ?: CoverTint(0f, 0f)).field
+    val ground = MaterialTheme.colorScheme.background
     Box(
         modifier
-            .clip(CoverShapeLarge)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(field)
+            .background(
+                Brush.verticalGradient(0.7f to Color.Transparent, 1f to if (fade) ground else Color.Transparent),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         coverUrl?.let {
             AsyncImage(
                 model = it,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(inset),
             )
         }
     }
@@ -414,7 +469,7 @@ private fun TrackInfo(state: PlayerUiSnapshot, centered: Boolean) {
     ) {
         Text(
             state.title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineMedium,
             textAlign = if (centered) TextAlign.Center else TextAlign.Start,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -496,23 +551,48 @@ private fun TransportControls(
         IconButton(onClick = onPrevChapter) {
             Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous chapter")
         }
-        IconButton(onClick = onSkipBack) {
-            Icon(Icons.Filled.Replay, contentDescription = "Back 15 seconds")
+        FilledTonalIconButton(onClick = onSkipBack, modifier = Modifier.size(56.dp), shape = Pill) {
+            Icon(
+                backSkipIcon(state.skipBackSeconds),
+                contentDescription = "Back ${state.skipBackSeconds} seconds",
+            )
         }
-        FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(72.dp), shape = Pill) {
+        FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(88.dp), shape = Pill) {
             Icon(
                 if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = if (state.isPlaying) "Pause" else "Play",
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(40.dp),
             )
         }
-        IconButton(onClick = onSkipForward) {
-            Icon(Icons.Filled.Forward30, contentDescription = "Forward 30 seconds")
+        FilledTonalIconButton(onClick = onSkipForward, modifier = Modifier.size(56.dp), shape = Pill) {
+            val numbered = forwardSkipIcon(state.skipForwardSeconds)
+            Icon(
+                numbered ?: Icons.Filled.Replay,
+                contentDescription = "Forward ${state.skipForwardSeconds} seconds",
+                // There's no plain "skip forward" arrow, so the rewind one is mirrored.
+                modifier = if (numbered == null) Modifier.graphicsLayer(scaleX = -1f) else Modifier,
+            )
         }
         IconButton(onClick = onNextChapter) {
             Icon(Icons.Filled.SkipNext, contentDescription = "Next chapter")
         }
     }
+}
+
+/** The rewind icon for a skip of [seconds]: numbered where there is one. */
+private fun backSkipIcon(seconds: Int): ImageVector = when (seconds) {
+    5 -> Icons.Filled.Replay5
+    10 -> Icons.Filled.Replay10
+    30 -> Icons.Filled.Replay30
+    else -> Icons.Filled.Replay
+}
+
+/** The fast-forward icon numbered [seconds], or null if there isn't one. */
+private fun forwardSkipIcon(seconds: Int): ImageVector? = when (seconds) {
+    5 -> Icons.Filled.Forward5
+    10 -> Icons.Filled.Forward10
+    30 -> Icons.Filled.Forward30
+    else -> null
 }
 
 @Composable

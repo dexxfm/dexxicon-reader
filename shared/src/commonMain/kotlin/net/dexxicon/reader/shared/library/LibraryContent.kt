@@ -1,8 +1,11 @@
 package net.dexxicon.reader.shared.library
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.automirrored.filled.Sort
+import net.dexxicon.reader.core.designsystem.component.ChoicePill
+import net.dexxicon.reader.core.designsystem.component.MenuPill
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material3.DropdownMenu
@@ -18,10 +21,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,11 +48,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -60,14 +60,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.dexxicon.reader.core.designsystem.component.BookContextMenu
-import net.dexxicon.reader.core.designsystem.component.ContentFilterChips
+import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.component.LocalCoverBadges
 import net.dexxicon.reader.core.model.seriesPositionText
@@ -80,8 +79,6 @@ import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.core.model.ContentFilter
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingStatus
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.SeriesEntry
 import net.dexxicon.reader.shared.OnOpenReader
@@ -115,43 +112,38 @@ fun LibraryContent(
     onOpenGroup: (BookGroup) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(
-        modifier = modifier,
-        topBar = { TopAppBar(title = { Text("Library") }) },
-        // See HomeContent.kt's matching Scaffold for why — the app shell already accounts
-        // for the bottom nav / system inset; without this the Scaffold reserves it again.
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            // Batch B (issues #253, #254, #256) — Books keeps the merged grid (now with a
-            // library picker); Series and Collections browse the servers' own groupings.
-            PrimaryTabRow(selectedTabIndex = state.tab.ordinal) {
-                LibraryTab.entries.forEach { tab ->
-                    Tab(
-                        selected = state.tab == tab,
-                        onClick = { state.tab = tab },
-                        text = { Text(tab.label) },
-                    )
-                }
-            }
-            when (state.tab) {
-                LibraryTab.BOOKS -> LibraryBooksPane(
-                    state = state,
-                    onOpenBook = onOpenBook,
-                    onOpenReader = onOpenReader,
-                    header = { LibraryPicker(state) },
-                )
-                LibraryTab.SERIES -> SeriesPane(state.series, onOpenSeries)
-                LibraryTab.COLLECTIONS -> CollectionsPane(state.collections, onOpenGroup)
-            }
+    // issue #405 — "Library" and the choice of view share the controls row of whichever view is
+    // showing, under its search field.
+    val lead: @Composable () -> Unit = {
+        Text(
+            "Library",
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(end = 2.dp),
+        )
+        ChoicePill(LibraryTab.entries, state.tab, { it.label }, { state.tab = it }, name = "View")
+    }
+    Column(modifier.fillMaxSize()) {
+        // Batch B (issues #253, #254, #256) — Books keeps the merged grid (now with a
+        // library picker); Series and Collections browse the servers' own groupings.
+        when (state.tab) {
+            LibraryTab.BOOKS -> LibraryBooksPane(
+                state = state,
+                onOpenBook = onOpenBook,
+                onOpenReader = onOpenReader,
+                lead = lead,
+                trailing = { LibraryPicker(state) },
+            )
+            LibraryTab.SERIES -> SeriesPane(state.series, onOpenSeries, lead)
+            LibraryTab.COLLECTIONS -> CollectionsPane(state.collections, onOpenGroup, lead)
         }
     }
 }
 
 /**
  * The searchable, filterable, sortable book grid/list — the main Library's Books tab, and the
- * whole body of a library/collection/series screen ([BookGroupScreen]). [header] sits between
- * the search field and the format chips (the Books tab's library picker).
+ * whole body of a library/collection/series screen ([BookGroupScreen]). Under the search field,
+ * [lead] opens the controls row (the Books tab's title and view) and [trailing] closes it (its
+ * library picker).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -160,7 +152,8 @@ fun LibraryBooksPane(
     onOpenBook: (AggregatedBook) -> Unit,
     onOpenReader: OnOpenReader,
     modifier: Modifier = Modifier,
-    header: @Composable () -> Unit = {},
+    lead: @Composable () -> Unit = {},
+    trailing: @Composable () -> Unit = {},
 ) {
     val uiState by state.uiState.collectAsState()
     val overlays by state.overlays.collectAsState()
@@ -234,60 +227,56 @@ fun LibraryBooksPane(
     }
 
     Column(modifier.fillMaxSize()) {
-        if (!uiState.scope.isSeries) TextField(
-            value = uiState.query,
-            onValueChange = state::onQueryChange,
-            placeholder = { Text("Search titles, authors…") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            singleLine = true,
-            colors = TextFieldDefaults.colors(
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        )
+        if (!uiState.scope.isSeries) {
+            LibrarySearchField(uiState.query, "Search titles, authors…", state::onQueryChange)
+        }
 
-        header()
-
-        ContentFilterChips(uiState.filter, state::onFilterSelected)
-
-        Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val catalogSort = uiState.facets.firstOrNull { it.isSort }
-            if (uiState.scope.isSeries) {
-                // A series is always shown in series order — there's nothing to sort.
-                Text(
-                    "In series order",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (!uiState.appSortApplies) {
-                // issue #293 — an OPDS catalog sorts only its own way, if at all.
-                if (catalogSort != null) {
-                    FacetSortChip(catalogSort, state::onFacetSelected)
-                } else {
+        LibraryControlRow {
+            lead()
+            ChoicePill(
+                ContentFilter.entries,
+                uiState.filter,
+                { it.label },
+                state::onFilterSelected,
+                name = "Type",
+                highlighted = uiState.filter != ContentFilter.ALL,
+            )
+            // Sort and the grid/list toggle stay side by side, wrapping together if they must.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val catalogSort = uiState.facets.firstOrNull { it.isSort }
+                if (uiState.scope.isSeries) {
+                    // A series is always shown in series order — there's nothing to sort.
                     Text(
-                        "Catalog order",
+                        "In series order",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                } else if (!uiState.appSortApplies) {
+                    // issue #293 — an OPDS catalog sorts only its own way, if at all.
+                    if (catalogSort != null) {
+                        FacetSortChip(catalogSort, state::onFacetSelected)
+                    } else {
+                        Text(
+                            "Catalog order",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    ChoicePill(
+                        BookSort.entries,
+                        uiState.sort,
+                        { it.name.lowercase().replaceFirstChar(Char::uppercase) },
+                        state::onSortSelected,
+                        name = "Sort",
+                        icon = Icons.AutoMirrored.Filled.Sort,
+                    )
                 }
-            } else {
-                val next = BookSort.entries[(uiState.sort.ordinal + 1) % BookSort.entries.size]
-                FilterChip(
-                    selected = false,
-                    onClick = { state.onSortSelected(next) },
-                    label = { Text("Sort: ${uiState.sort.name.lowercase()}") },
-                )
+                ViewModeToggle(uiState.viewMode, state::toggleViewMode, Modifier.size(40.dp))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val filters = uiState.facets.filterNot { it.isSort }
-                if (filters.isNotEmpty()) FacetFiltersChip(filters, state::onFacetSelected)
-                ViewModeToggle(uiState.viewMode, state::toggleViewMode)
-            }
+            val filters = uiState.facets.filterNot { it.isSort }
+            if (filters.isNotEmpty()) FacetFiltersChip(filters, state::onFacetSelected)
+            trailing()
         }
 
         PullToRefreshBox(
@@ -318,8 +307,10 @@ fun LibraryBooksPane(
                         modifier = Modifier.padding(32.dp),
                     )
                 }
-                uiState.viewMode == BookViewMode.GRID -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(112.dp),
+                uiState.viewMode == BookViewMode.GRID -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                val columns = CoverAspects.gridColumns(maxWidth)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
                     state = gridState,
                     modifier = Modifier.fillMaxSize(),
                     // issue #132 — clears the floating nav (and mini-player, when
@@ -333,15 +324,19 @@ fun LibraryBooksPane(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    gridItems(uiState.books, key = { it.key }) { book ->
+                    itemsIndexed(uiState.books, key = { _, it -> it.key }) { index, book ->
                         LibraryGridCard(
                             book = book,
+                            slotAspect = CoverAspects.rowSlotOf(uiState.books.size, index, columns) {
+                                uiState.books[it].let { b -> b.coverAspect ?: CoverAspects.shapeOf(b.coverUrl) }
+                            },
                             progress = book.progressFrom(overlays),
                             downloaded = book.downloadedIn(overlays),
                             onClick = { onTapCover(book) },
                             actions = actionsFor(book),
                         )
                     }
+                }
                 }
                 else -> LazyColumn(
                     state = listState,
@@ -400,7 +395,7 @@ private fun LibraryRow(
             supportingContent = { Text(subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             leadingContent = {
                 Box(Modifier.width(44.dp)) {
-                    CoverImage(book.coverUrl, contentDescription = null, progress = progress, downloaded = downloaded)
+                    CoverImage(book.coverUrl, contentDescription = null, progress = progress, downloaded = downloaded, aspectRatio = book.coverAspect)
                 }
             },
             modifier = Modifier
@@ -418,6 +413,7 @@ private fun LibraryRow(
 @Composable
 private fun LibraryGridCard(
     book: AggregatedBook,
+    slotAspect: Float,
     progress: Float?,
     downloaded: Boolean,
     onClick: () -> Unit,
@@ -453,6 +449,8 @@ private fun LibraryGridCard(
                 downloaded = downloaded,
                 format = book.format,
                 seriesIndex = book.seriesIndex,
+                aspectRatio = book.coverAspect,
+                slotAspect = slotAspect,
             )
             Text(
                 book.title,
@@ -494,29 +492,21 @@ private fun LibraryMenu(expanded: Boolean, onDismiss: () -> Unit, actions: Libra
 /** issue #293 — a catalog's own sort order (an OPDS sort facet group), as a menu. */
 @Composable
 private fun FacetSortChip(group: FacetGroup, onSelect: (Facet) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        FilterChip(
-            selected = false,
-            onClick = { expanded = true },
-            label = { Text("Sort: ${group.active?.title?.lowercase() ?: "catalog order"}") },
-            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) },
-        )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            group.facets.forEach { facet ->
-                DropdownMenuItem(
-                    text = { Text(facet.title) },
-                    leadingIcon = if (facet.active) {
-                        { Icon(Icons.Filled.Check, contentDescription = "Current") }
-                    } else {
-                        null
-                    },
-                    onClick = {
-                        expanded = false
-                        onSelect(facet)
-                    },
-                )
-            }
+    val current = group.active?.title ?: "Catalog order"
+    MenuPill(current, "Sort: $current", icon = Icons.AutoMirrored.Filled.Sort) { dismiss ->
+        group.facets.forEach { facet ->
+            DropdownMenuItem(
+                text = { Text(facet.title) },
+                leadingIcon = if (facet.active) {
+                    { Icon(Icons.Filled.Check, contentDescription = "Current") }
+                } else {
+                    null
+                },
+                onClick = {
+                    dismiss()
+                    onSelect(facet)
+                },
+            )
         }
     }
 }

@@ -41,6 +41,10 @@ data class Server(
             ServerType.KOMGA -> "$normalizedBaseUrl/koreader"
             // issue #328 — Kavita's needs an auth key in the path; synced natively instead.
             ServerType.KAVITA -> "$normalizedBaseUrl/api/koreader"
+            // issue #352 — Audiobookshelf has no KOReader sync; it's synced through its API.
+            ServerType.AUDIOBOOKSHELF -> "$normalizedBaseUrl/api/koreader"
+            // issue #329 — nor has Calibre's content server; it keeps its own last-read positions.
+            ServerType.CALIBRE -> "$normalizedBaseUrl/api/koreader"
             ServerType.GENERIC -> defaultKoSyncUrlForCatalog(baseUrl)
         }
 
@@ -53,9 +57,19 @@ data class Server(
      * use the same route (BookOrbit's `client/src/router`, Grimmory's `app.routes.ts` and Komga's
      * web UI all declare `/book/:bookId`). Null for generic OPDS servers, which have no known web UI.
      */
-    fun webBookUrl(bookId: String): String? =
+    fun webBookUrl(bookId: String): String? = when {
+        !type.supportsNativeApi || bookId.isBlank() -> null
         // Kavita's reader routes need the library and series ids as well as the chapter's.
-        if (type.supportsNativeApi && type != ServerType.KAVITA && bookId.isNotBlank()) resolve("/book/$bookId") else null
+        type == ServerType.KAVITA -> null
+        // issue #352 — Audiobookshelf serves its web app under `/audiobookshelf` by default.
+        type == ServerType.AUDIOBOOKSHELF ->
+            normalizedBaseUrl.removeSuffix("/audiobookshelf") + "/audiobookshelf/item/$bookId"
+        // issue #329 — a Calibre book id carries its library (see CalibreBookRef).
+        type == ServerType.CALIBRE -> CalibreBookRef.parse(bookId)?.let {
+            resolve("/#book_id=${it.id}&library_id=${it.libraryId}&panel=book_details")
+        }
+        else -> resolve("/book/$bookId")
+    }
 }
 
 /**
@@ -81,6 +95,13 @@ enum class AuthMode {
 
     /** OpenID Connect: browser auth-code + PKCE, exchanged for a native session. */
     OIDC,
+
+    /**
+     * issue #329 — each request answers the server's own sign-in challenge: Digest, or Basic
+     * where the server asks for that (Calibre's content server). With no account saved, nothing
+     * is sent.
+     */
+    DIGEST,
 }
 
 /** OIDC parameters discovered from a server, needed to run the browser flow. */
@@ -103,9 +124,15 @@ enum class ServerType {
     KOMGA,
 
     /** issue #328 — Kavita, through its own REST API with a JWT from a password sign-in. */
-    KAVITA;
+    KAVITA,
 
-    val supportsNativeApi: Boolean get() = this == BOOKORBIT || this == GRIMMORY || this == KOMGA || this == KAVITA
+    /** issue #352 — Audiobookshelf, through its own REST API with its access and refresh tokens. */
+    AUDIOBOOKSHELF,
+
+    /** issue #329 — Calibre's desktop content server, through its own API ([AuthMode.DIGEST]). */
+    CALIBRE;
+
+    val supportsNativeApi: Boolean get() = this != GENERIC
 
     /**
      * issue #327 — whether bookmarks and highlights sync with this server. Only BookOrbit and
@@ -119,12 +146,13 @@ enum class ServerType {
 
     /**
      * issue #327 — the reading statuses this server can store, in menu order. Komga only knows
-     * read and unread (part-way is just progress), and so does Kavita; a catalog keeps none.
+     * read and unread (part-way is just progress), and so do Kavita and Audiobookshelf; a
+     * catalog keeps none, and neither does Calibre (issue #329).
      */
     val readingStatuses: List<ReadingStatus>
         get() = when (this) {
-            GENERIC -> emptyList()
-            KOMGA, KAVITA -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ)
+            GENERIC, CALIBRE -> emptyList()
+            KOMGA, KAVITA, AUDIOBOOKSHELF -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ)
             BOOKORBIT, GRIMMORY -> ReadingStatus.entries
         }
 }

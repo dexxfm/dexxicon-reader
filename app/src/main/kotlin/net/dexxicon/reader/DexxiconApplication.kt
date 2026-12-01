@@ -127,6 +127,9 @@ class DexxiconApplication :
             setSleepTimerEndOfChapter = audiobookPlayer::setSleepTimerEndOfChapter,
         )
         applicationScope.launch {
+            audiobookPlayer.finished.collect { container.audiobookFinished(it.serverId, it.bookId) }
+        }
+        applicationScope.launch {
             audiobookPlayer.state.collect { state ->
                 val book = state.audiobook
                 container.updateNowPlaying(
@@ -162,6 +165,8 @@ class DexxiconApplication :
                             currentChapterIndex = state.currentChapterIndex,
                             chapters = it.chapters.map { chapter -> PlayerChapter(chapter.title, chapter.startMs) },
                             playbackError = state.error,
+                            skipBackSeconds = state.options.skipBackSeconds,
+                            skipForwardSeconds = state.options.skipForwardSeconds,
                         )
                     },
                 )

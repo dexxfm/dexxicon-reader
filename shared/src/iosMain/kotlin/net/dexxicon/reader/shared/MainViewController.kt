@@ -1,18 +1,30 @@
 package net.dexxicon.reader.shared
 
+import platform.Foundation.NSURL
+import platform.UIKit.UIApplication
+import androidx.compose.foundation.isSystemInDarkTheme
+import net.dexxicon.reader.core.datastore.AppPreferences
+import net.dexxicon.reader.core.datastore.AppTheme
+import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.UIKitViewController
 import androidx.compose.ui.window.ComposeUIViewController
 import coil3.SingletonImageLoader
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
+import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
@@ -22,8 +34,10 @@ import net.dexxicon.reader.shared.carplay.CarPlayLibraryBridge
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.di.PlatformContext
 import net.dexxicon.reader.shared.di.createAppContainer
+import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
 import net.dexxicon.reader.shared.player.NowPlaying
 import net.dexxicon.reader.shared.player.PlayerActions
+import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
 import net.dexxicon.reader.shared.player.PlayerScreen
 import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.reader.AudiobookProgressSync
@@ -75,6 +89,26 @@ private val appContainer: AppContainer by lazy {
     }
 }
 
+@Composable
+private fun rememberReaderFullscreen(onFullscreenChange: (Boolean) -> Unit): Pair<Boolean, () -> Unit> {
+    var fullscreen by remember { mutableStateOf(false) }
+    return fullscreen to {
+        fullscreen = !fullscreen
+        onFullscreenChange(fullscreen)
+    }
+}
+
+private fun ReaderDisplayPreferences.iosEpubBackground(systemInDark: Boolean): Color = when (theme) {
+    ReaderTheme.LIGHT -> Color.White
+    ReaderTheme.SEPIA -> Color(0xFFFAF4E8)
+    ReaderTheme.GREY -> Color(0xFFC8CBCF)
+    ReaderTheme.DARK -> Color.Black
+    ReaderTheme.CUSTOM_1 -> Color(custom1Background or 0xFF000000.toInt())
+    ReaderTheme.CUSTOM_2 -> Color(custom2Background or 0xFF000000.toInt())
+    ReaderTheme.SYSTEM, ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD ->
+        if (systemInDark) Color.Black else Color.White
+}
+
 /**
  * Entry point the iOS app wraps in a SwiftUI `UIViewControllerRepresentable`.
  *
@@ -85,7 +119,7 @@ private val appContainer: AppContainer by lazy {
  * fully native reader screen on its own `UINavigationController`, outside Compose entirely.
  */
 fun MainViewController(onOpenReader: OnOpenReader) = ComposeUIViewController {
-    App(appContainer, onOpenReader = onOpenReader)
+    App(appContainer, onOpenReader = onOpenReader, onRateApp = ::openAppStorePage)
 }
 
 /**
@@ -97,6 +131,13 @@ fun MainViewController(onOpenReader: OnOpenReader) = ComposeUIViewController {
  * result for as long as it needs it.
  */
 fun audiobookProgressSync(): AudiobookProgressSync = appContainer.audiobookProgressSync
+
+/** The audiobook settings `AudiobookPlaybackController` applies (issue #425). */
+fun audiobookOptions(): AudiobookOptionsBridge = appContainer.audiobookOptions
+
+/** See `AppContainer.audioAuthHeader` (issue #352). */
+fun audioAuthHeader(url: String, rejected: String?, onResult: (String?) -> Unit) =
+    appContainer.audioAuthHeader(url, rejected, onResult)
 
 /**
  * issue #240 — CarPlay's `CarPlaySceneDelegate` calls this once (same top-level-function
@@ -136,6 +177,24 @@ fun setMiniPlayerActions(playPause: () -> Unit, dismiss: () -> Unit, reopen: () 
  */
 fun updatePlayerState(state: PlayerUiSnapshot?) {
     appContainer.updatePlayerState(state)
+}
+
+/** issue #408 — `StoreReview` asks this when a book is closed, and shows Apple's popup if so. */
+fun takeReviewRequest(onResult: (Boolean) -> Unit) {
+    appContainer.takeReviewRequest(onResult)
+}
+
+/** This app's App Store page, opened at the review form (issue #408). */
+private const val APP_STORE_REVIEW_PAGE = "https://apps.apple.com/app/id6811600657?action=write-review"
+
+private fun openAppStorePage() {
+    val page = NSURL.URLWithString(APP_STORE_REVIEW_PAGE) ?: return
+    UIApplication.sharedApplication.openURL(page, options = emptyMap<Any?, Any>(), completionHandler = null)
+}
+
+/** issue #394 — `AudiobookPlaybackController` calls this when a book plays to its end. */
+fun audiobookFinished(serverId: String, bookId: String) {
+    appContainer.audiobookFinished(serverId, bookId)
 }
 
 /**
@@ -182,10 +241,20 @@ fun setPlayerActions(
 fun PlayerViewController(onBack: () -> Unit): UIViewController = ComposeUIViewController {
     val state by appContainer.playerState.collectAsState()
     val actions = appContainer.playerActions
+    // issue #395 — a root of its own, so it needs the app's theme (as chosen in Settings) itself.
+    val preferences by appContainer.appPreferences.preferences.collectAsState(initial = AppPreferences())
+    val darkTheme = when (preferences.theme) {
+        AppTheme.LIGHT -> false
+        AppTheme.DARK -> true
+        AppTheme.SYSTEM -> isSystemInDarkTheme()
+    }
     if (actions != null) {
-        Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
-            PlayerScreen(state = state, actions = actions, onBack = onBack)
+        DexxiconTheme(darkTheme = darkTheme) {
+            Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
+                PlayerScreen(state = state, actions = actions, onBack = onBack)
+            }
         }
+        CloseWhenBookFinishes(appContainer, onBack)
     }
 }
 
@@ -283,6 +352,7 @@ fun EpubReaderViewController(
     navigatorViewController: UIViewController,
     serverId: String,
     bookId: String,
+    onFullscreenChange: (Boolean) -> Unit,
 ): UIViewController = ComposeUIViewController {
     val native by appContainer.epubReaderState.collectAsState()
     val chromeVisible by appContainer.epubChromeVisible.collectAsState()
@@ -292,6 +362,7 @@ fun EpubReaderViewController(
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
     val actions = appContainer.epubReaderActions
     val scope = rememberCoroutineScope()
+    val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
 
     // issue #183: pulls server-side bookmarks/highlights into the local DB (and pushes any
     // locally-pending ones) on open — the same two calls Android's EpubReaderViewModel.init{}
@@ -325,8 +396,7 @@ fun EpubReaderViewController(
         actions?.applyHighlights?.invoke(highlights)
     }
 
-    // Issue #343 — on the iPhone Duo the page runs the full height (see sideColumnFullHeight).
-    if (actions != null) Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
+    if (actions != null) Box(Modifier.fillMaxSize()) {
         EpubReaderScreen(
             state = screenState,
             onBack = onBack,
@@ -335,6 +405,9 @@ fun EpubReaderViewController(
             highlights = highlights,
             currentBookmark = currentBookmark,
             chromeVisible = chromeVisible,
+            pageBackground = preferences.iosEpubBackground(isSystemInDarkTheme()),
+            fullscreen = fullscreen,
+            onToggleFullscreen = toggleFullscreen,
             activeHighlightId = activeHighlightId,
             onActiveHighlightChange = { appContainer.setEpubActiveHighlightId(it) },
             onAddBookmark = {
@@ -384,14 +457,14 @@ fun updatePdfReaderState(state: PdfReaderNativeState?) {
 }
 
 /** Wires the shared PDF chrome's navigation/preference commands back to the real Readium
- * Swift navigator, same convention as [setEpubReaderActions] — narrower, since PDF has no
- * highlights/decorations/chrome-hide to wire up. */
+ * Swift navigator, same convention as [setEpubReaderActions]. */
 fun setPdfReaderActions(
     goToPage: (Int) -> Unit,
     goToLocatorJson: (String) -> Unit,
     goToToc: (TocEntry) -> Unit,
     submitPreferences: (ReaderDisplayPreferences) -> Unit,
 ) {
+    appContainer.resetPdfChrome()
     appContainer.pdfReaderActions = PdfReaderActions(
         goToPage = goToPage,
         goToLocatorJson = goToLocatorJson,
@@ -400,9 +473,14 @@ fun setPdfReaderActions(
     )
 }
 
+/** A native PDF centre tap toggles the shared chrome. */
+fun pdfReaderToggleChrome() {
+    appContainer.togglePdfChrome()
+}
+
 /**
  * Fourth Compose root for iOS (issue #183) — same shape as [EpubReaderViewController], minus
- * the highlights/decorations/chrome-hide plumbing PDF's chrome doesn't have. Bookmarks resolve
+ * highlights/decorations. Bookmarks resolve
  * to a plain page number via [pageFromLocatorJson] (portable string parsing — see
  * [PdfReaderActions]'s own doc comment), so `onGoToBookmark` doesn't need a dedicated Swift
  * action the way EPUB's did.
@@ -412,12 +490,15 @@ fun PdfReaderViewController(
     navigatorViewController: UIViewController,
     serverId: String,
     bookId: String,
+    onFullscreenChange: (Boolean) -> Unit,
 ): UIViewController = ComposeUIViewController {
     val native by appContainer.pdfReaderState.collectAsState()
+    val chromeVisible by appContainer.pdfChromeVisible.collectAsState()
     val bookmarks by appContainer.bookmarkRepository.observe(serverId, bookId).collectAsState(emptyList())
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
     val actions = appContainer.pdfReaderActions
     val scope = rememberCoroutineScope()
+    val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
 
     // issue #183: same reasoning as EpubReaderViewController's own sync call — pulls
     // server-side bookmarks into the local DB (and pushes any locally-pending ones) on open.
@@ -437,8 +518,7 @@ fun PdfReaderViewController(
         actions?.submitPreferences?.invoke(preferences)
     }
 
-    // Issue #343 — on the iPhone Duo the page runs the full height (see sideColumnFullHeight).
-    if (actions != null) Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
+    if (actions != null) Box(Modifier.fillMaxSize()) {
         PdfReaderScreen(
             state = screenState,
             onBack = onBack,
@@ -446,6 +526,9 @@ fun PdfReaderViewController(
             bookmarks = bookmarks,
             currentBookmark = currentBookmark,
             currentPage = currentPage,
+            chromeVisible = chromeVisible,
+            fullscreen = fullscreen,
+            onToggleFullscreen = toggleFullscreen,
             onAddBookmark = {
                 currentLocatorJson?.let { json ->
                     val page = pageFromLocatorJson(json)
@@ -544,6 +627,7 @@ fun ComicReaderViewController(
     navigatorViewController: UIViewController,
     serverId: String,
     bookId: String,
+    onFullscreenChange: (Boolean) -> Unit,
 ): UIViewController = ComposeUIViewController {
     val native by appContainer.comicReaderState.collectAsState()
     val chromeVisible by appContainer.comicChromeVisible.collectAsState()
@@ -551,6 +635,7 @@ fun ComicReaderViewController(
     val isDoubleSpread by appContainer.comicIsDoubleSpread.collectAsState()
     val canUseDoubleSpread by appContainer.comicCanUseDoubleSpread.collectAsState()
     val actions = appContainer.comicReaderActions
+    val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
 
     val screenState = native?.screenState ?: ComicReaderUiState.Loading
     val currentPage = native?.currentPage ?: 1
@@ -559,13 +644,15 @@ fun ComicReaderViewController(
         actions?.submitPreferences?.invoke(preferences)
     }
 
-    // Issue #343 — on the iPhone Duo the page runs the full height (see sideColumnFullHeight).
-    if (actions != null) Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
+    if (actions != null) Box(Modifier.fillMaxSize()) {
         ComicReaderScreen(
             state = screenState,
             onBack = onBack,
             chromeVisible = chromeVisible,
+            fullscreen = fullscreen,
+            onToggleFullscreen = toggleFullscreen,
             preferences = preferences,
+            pageBackground = if (fullscreen) Color.Black else null,
             // iOS has no Smart Zoom (Android-only — see the shared screen's own doc comment),
             // so double-spread is the only reason tap-navigation is ever unavailable here.
             tapNavigationEnabled = !isDoubleSpread,

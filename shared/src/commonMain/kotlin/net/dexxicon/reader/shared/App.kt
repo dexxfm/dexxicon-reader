@@ -1,14 +1,5 @@
 package net.dexxicon.reader.shared
 
-import net.dexxicon.reader.core.model.AggregatedBook
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.AbsoluteAlignment
-import androidx.compose.foundation.layout.absolutePadding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -16,7 +7,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,8 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,11 +38,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import net.dexxicon.reader.shared.servers.ServerKind
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,15 +62,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -91,47 +90,51 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import io.github.nadeemiqbal.liquidglass.LiquidGlassQuality
-import io.github.nadeemiqbal.liquidglass.liquidGlassSource
-import io.github.nadeemiqbal.liquidglass.rememberLiquidGlassState
-import io.github.nadeemiqbal.liquidglass.rememberPlatformLiquidGlassQuality
 import kotlinx.serialization.Serializable
-import net.dexxicon.reader.core.designsystem.nav.FloatingPillNavBar
-import net.dexxicon.reader.core.designsystem.nav.PillNavigationRail
 import net.dexxicon.reader.core.datastore.AppPreferences
 import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import net.dexxicon.reader.core.designsystem.component.CoverBadges
+import net.dexxicon.reader.core.designsystem.nav.FloatingPillNavBar
+import net.dexxicon.reader.core.designsystem.nav.PillNavigationRail
 import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
+import net.dexxicon.reader.core.model.AggregatedBook
 import net.dexxicon.reader.core.model.AuthMode
-import net.dexxicon.reader.core.model.GlassIntensity
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.core.model.SeriesEntry
 import net.dexxicon.reader.core.model.Server
-import net.dexxicon.reader.shared.catalog.HighlightsScreen
 import net.dexxicon.reader.shared.catalog.BookDetailScreen
 import net.dexxicon.reader.shared.catalog.BooksScreen
+import net.dexxicon.reader.shared.catalog.HighlightsScreen
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.HomeScreen
-import net.dexxicon.reader.shared.library.LibraryScreen
-import net.dexxicon.reader.shared.library.label
-import net.dexxicon.reader.shared.library.LibraryState
-import net.dexxicon.reader.shared.library.LibraryScope
 import net.dexxicon.reader.shared.library.BookGroupScreen
+import net.dexxicon.reader.shared.library.LibraryScope
+import net.dexxicon.reader.shared.library.LibraryScreen
+import net.dexxicon.reader.shared.library.LibraryState
+import net.dexxicon.reader.shared.library.label
 import net.dexxicon.reader.shared.nav.TopLevelDestination
 import net.dexxicon.reader.shared.player.MiniPlayer
+import net.dexxicon.reader.shared.servers.AddServerState
+import net.dexxicon.reader.shared.servers.ServerKind
+import net.dexxicon.reader.shared.servers.ServersState
+import net.dexxicon.reader.shared.servers.SsoState
+import net.dexxicon.reader.shared.servers.TestState
+import net.dexxicon.reader.shared.servers.rememberLocalNetworkGate
 import net.dexxicon.reader.shared.settings.AudiobookDefaultsScreen
 import net.dexxicon.reader.shared.settings.BookDefaultsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
 import net.dexxicon.reader.shared.settings.SettingsScreen
-import net.dexxicon.reader.shared.servers.AddServerState
-import net.dexxicon.reader.shared.servers.ServersState
-import net.dexxicon.reader.shared.servers.SsoState
-import net.dexxicon.reader.shared.servers.TestState
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
 
 // Phase 2: the real app shell — a servers list (with a "no servers yet" empty state, now
@@ -219,6 +222,8 @@ fun App(
      * the "Report a problem" button on every platform despite the rest of the screen porting
      * cleanly. */
     onReportProblem: (() -> Unit)? = null,
+    /** issue #408 — threads through to [SettingsScreen]'s `onRateApp`. */
+    onRateApp: (() -> Unit)? = null,
     /** issue #259 — threads through to [SettingsScreen]'s `onPickSaveFolder`; null on iOS. */
     onPickSaveFolder: (() -> Unit)? = null,
 ) {
@@ -235,20 +240,17 @@ fun App(
     // pane (see LibraryScreen's doc comment). Lazy so nothing loads until Library is opened.
     val appScope = rememberCoroutineScope()
     val libraryState = remember { lazy { LibraryState(container, appScope) } }
-    // Issue #224 — shared between the pill nav's glass surface and this Box's own content as
-    // its backdrop source (see below). GlassIntensity.OFF forces the library's own
-    // zero-allocation Fallback tier regardless of what the device would otherwise auto-detect
-    // (rememberPlatformLiquidGlassQuality already protects low-RAM/old devices on its own —
-    // this is the user's *explicit* "no blur" choice layered on top of that, not a duplicate
-    // of it); every other intensity level uses the platform's own tier and just scales the
-    // effect's strength within it (PillNav.kt's private GlassIntensity.blurScale).
-    val platformGlassQuality = rememberPlatformLiquidGlassQuality()
-    val glassQuality = if (theme.glassIntensity == GlassIntensity.OFF) {
-        LiquidGlassQuality.Fallback
-    } else {
-        platformGlassQuality
+    // Declared cover shapes outlive the process so Home can frame covers before any re-fetch.
+    LaunchedEffect(Unit) {
+        snapshotFlow { CoverAspects.declaredSnapshot() }.drop(1).collectLatest { shapes ->
+            delay(2_000)
+            container.appPreferences.addCoverShapes(shapes)
+        }
     }
-    val glassState = rememberLiquidGlassState(glassQuality)
+    // Shapes also arrive from sync, so keep listening rather than loading once.
+    LaunchedEffect(Unit) {
+        container.appPreferences.coverShapes.collect { CoverAspects.restore(it) }
+    }
     DexxiconTheme(
         darkTheme = darkTheme,
         coverBadges = CoverBadges(
@@ -280,6 +282,20 @@ fun App(
             reauthRequests.collect { serverId -> nav.navigate(EditServerRoute(serverId, reauth = true)) }
         }
 
+        // issue #394 — the player has closed on a finished book: show that book's details,
+        // unless they're already what it was opened from.
+        LaunchedEffect(nav) {
+            container.bookDetailRequest.filterNotNull().collect { book ->
+                val shown = nav.currentBackStackEntry
+                    ?.takeIf { it.destination.hasRoute(BookDetailRoute::class) }
+                    ?.toRoute<BookDetailRoute>()
+                if (shown?.serverId != book.serverId || shown.bookId != book.bookId) {
+                    nav.navigate(BookDetailRoute(book.serverId, book.bookId))
+                }
+                container.requestBookDetail(null)
+            }
+        }
+
         BoxWithConstraints(Modifier.fillMaxSize().sideColumnFullHeight()) {
             val wide = maxWidth >= RAIL_BREAKPOINT
             // issue #343 — where the system bars run down one side (the iPhone Duo, closed or open
@@ -287,7 +303,6 @@ fun App(
             val sideColumn = sideBarColumn()
             // issue #355 — the Duo's inner screen held upright: the nav stands in the status band.
             val statusBand = if (sideColumn == null) statusBand() else null
-            val showRail = wide && currentTopLevel != null && sideColumn == null && statusBand == null
             val showBottomBar = (!wide || sideColumn != null) && currentTopLevel != null && statusBand == null
 
             // Phase 5 (issue #115) — Library + Book Detail side by side once the screen is
@@ -298,6 +313,9 @@ fun App(
             val showTwoPane = maxWidth >= TWO_PANE_BREAKPOINT &&
                 currentDestination?.hasRoute(BookDetailRoute::class) == true &&
                 nav.previousBackStackEntry?.destination?.hasRoute(LibraryRoute::class) == true
+            // issue #395 — the menu stays at the side while a book is open beside the Library.
+            val showRail = wide && (currentTopLevel != null || showTwoPane) &&
+                sideColumn == null && statusBand == null
 
             Scaffold { innerPadding ->
                 // issue #140 — without this, a screen further down the tree (Home/Library's
@@ -309,11 +327,6 @@ fun App(
                 // the raw top/side system-bar insets; the floating group re-adds its own
                 // `navigationBarsPadding()` directly, same as native's did before it too.
                 Box(Modifier.fillMaxSize()) {
-                    // Issue #224 — everything in this Row (rail, two-pane Library panel, and
-                    // whatever screen the NavHost currently shows) is the backdrop the floating
-                    // pill nav's glass surface samples/blurs/tints. Marking the whole Row rather
-                    // than just the NavHost so the rail and two-pane panel are part of what's
-                    // "behind the glass" too, not just the current screen's own content.
                     Row(
                         Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)
                             // Issue #343 — on the iPhone Duo content now reaches the display's
@@ -324,13 +337,12 @@ fun App(
                                     sideColumn.onRight -> Modifier.absolutePadding(left = SIDE_COLUMN_EDGE_GAP)
                                     else -> Modifier.absolutePadding(right = SIDE_COLUMN_EDGE_GAP)
                                 },
-                            )
-                            .liquidGlassSource(glassState),
+                            ),
                     ) {
                         if (showRail) {
                             PillNavigationRail(
                                 destinations = TopLevelDestination.entries,
-                                current = currentTopLevel,
+                                current = currentTopLevel ?: TopLevelDestination.LIBRARY,
                                 icon = { it.icon },
                                 label = { it.label },
                                 onSelect = { nav.switchTopLevel(it) },
@@ -430,6 +442,7 @@ fun App(
                                 onOpenBookDefaults = { nav.navigate(BookDefaultsRoute) },
                                 onOpenHomeLayout = { nav.navigate(HomeLayoutRoute) },
                                 onReportProblem = onReportProblem,
+                                onRateApp = onRateApp,
                                 onPickSaveFolder = onPickSaveFolder,
                             )
                         }
@@ -527,23 +540,18 @@ fun App(
                                 icon = { it.icon },
                                 label = { it.label },
                                 onSelect = { nav.switchTopLevel(it) },
-                                glassState = glassState,
-                                glassIntensity = theme.glassIntensity,
                             )
                         }
                     }
                     if (statusBand != null && currentTopLevel != null) {
-                        // The same round buttons, in a row centred across the band, level with the
-                        // status icons.
+                        // The same menu, centred across the band, level with the status icons.
                         FloatingPillNavBar(
                             destinations = TopLevelDestination.entries,
                             current = currentTopLevel,
                             icon = { it.icon },
                             label = { it.label },
                             onSelect = { nav.switchTopLevel(it) },
-                            glassState = glassState,
-                            glassIntensity = theme.glassIntensity,
-                            roundButtons = true,
+                            inSystemSpace = true,
                             iconPainter = { destination, selected ->
                                 systemSymbol(if (selected) "${destination.symbol}.fill" else destination.symbol)
                             },
@@ -552,15 +560,13 @@ fun App(
                         )
                     }
                     if (showBottomBar && sideColumn != null) {
-                        // Round buttons, centred down the column, with the system's own symbols.
+                        // The menu upright, centred down the column, with the system's own symbols.
                         FloatingPillNavBar(
                             destinations = TopLevelDestination.entries,
                             current = currentTopLevel,
                             icon = { it.icon },
                             label = { it.label },
                             onSelect = { nav.switchTopLevel(it) },
-                            glassState = glassState,
-                            glassIntensity = theme.glassIntensity,
                             vertical = true,
                             iconPainter = { destination, selected ->
                                 systemSymbol(if (selected) "${destination.symbol}.fill" else destination.symbol)
@@ -641,6 +647,8 @@ fun ServersScreen(
                         when (server.authMode) {
                             AuthMode.NATIVE -> "Edit"
                             AuthMode.OIDC -> "Sign in again"
+                            // issue #329 — a Calibre account can be changed on the same form.
+                            AuthMode.DIGEST -> "Edit"
                             AuthMode.BASIC -> null
                         }
                     },
@@ -689,7 +697,7 @@ private fun EmptyServersState(modifier: Modifier, onAddServer: () -> Unit) {
     ) {
         Text("No servers yet", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Add your BookOrbit, Grimmory, Komga or Kavita library to start browsing and reading.",
+            "Add your BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf or Calibre library to start browsing and reading.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -856,6 +864,7 @@ fun AddServerScreen(
     reauth: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
+    val localNetwork = rememberLocalNetworkGate()
     val state = remember(editingId) {
         AddServerState(
             container.serverProber,
@@ -1001,7 +1010,10 @@ fun AddServerScreen(
                     )
                 }
 
-                Button(onClick = state::test, enabled = state.canTest) { Text("Test connection") }
+                Button(
+                    onClick = { localNetwork.run(state.baseUrl, state::localNetworkRefused, state::test) },
+                    enabled = state.canTest,
+                ) { Text("Test connection") }
 
                 // issue #318 — a custom OPDS catalog's optional KOReader sync account.
                 if (state.kind.offersKoSync) {
@@ -1017,14 +1029,16 @@ fun AddServerScreen(
                 // Phase 4 Stage G (issue #144) — always shown, matching native's form exactly:
                 // SSO is one more optional action on the same form, not a different screen for
                 // OIDC servers (see AddServerState's doc comment for what this replaced).
-                if (state.kind == ServerKind.NATIVE) when (sso) {
+                if (state.kind.offersSso) when (sso) {
                     is SsoState.Discovering -> OutlinedButton(
                         onClick = {},
                         enabled = false,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Looking for SSO…") }
                     else -> TextButton(
-                        onClick = state::discoverSso,
+                        onClick = {
+                            localNetwork.run(state.baseUrl, state::ssoLocalNetworkRefused, state::discoverSso)
+                        },
                         enabled = state.baseUrl.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Sign in with SSO") }
@@ -1033,7 +1047,7 @@ fun AddServerScreen(
                     Text(sso.message, color = MaterialTheme.colorScheme.error)
                 }
 
-                if (state.kind == ServerKind.NATIVE) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.kind.offersSso) Row(verticalAlignment = Alignment.CenterVertically) {
                     HorizontalDivider(modifier = Modifier.weight(1f))
                     Text(
                         "  or  ",

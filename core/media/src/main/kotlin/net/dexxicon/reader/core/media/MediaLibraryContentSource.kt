@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.media
 
+import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.model.Chapter
 
 /**
@@ -78,6 +79,8 @@ data class PlayableAudiobook(
     val castUri: String? = null,
     /** MIME type for the Cast receiver; null lets it sniff. */
     val mimeType: String? = null,
+    /** issue #352 — the files of a multi-file book ([uri] is the first); empty otherwise. */
+    val tracks: List<AudioTrack> = emptyList(),
     /** Empty when the book has no chapter markers, or they couldn't be fetched (offline). */
     val chapters: List<Chapter> = emptyList(),
 )

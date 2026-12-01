@@ -14,9 +14,8 @@ import SharedKit
 /// sheets, page-number bottom bar) is `:shared`'s `PdfReaderScreen`, embedded via
 /// `MainViewControllerKt.PdfReaderViewController(...)` once the navigator is ready.
 ///
-/// Simpler than `EpubReaderViewController`: no highlights/decorations (PDF has bookmarks only),
-/// no chrome-hide-on-tap (the bars are always visible — no edge-tap/centre-tap wiring needed;
-/// PDFKit's own built-in swipe/scroll navigation handles paging), and no remote-resume banner —
+/// Simpler than `EpubReaderViewController`: no highlights/decorations (PDF has bookmarks only)
+/// and no remote-resume banner —
 /// `PdfProgressBridge.initialLocatorJson` already resolves the local-vs-server position before
 /// this class ever sees it, so there's no separate `positions()` lookup to do here either.
 ///
@@ -71,8 +70,15 @@ final class PdfReaderViewController: UIViewController {
     @MainActor
     private func openPublication() async {
         // Same AbsoluteURL requirement as EpubReaderViewController — Foundation's URL doesn't
-        // conform, HTTPURL(string:) is Readium's real constructor for a remote http(s) URL.
-        guard let httpURL = HTTPURL(string: url.absoluteString) else {
+        // conform, so Readium's own types: FileURL for a downloaded PDF (issue #357; HTTPURL
+        // rejects `file://`, so it never opened), HTTPURL for a remote one.
+        let source: (any AbsoluteURL)?
+        if url.isFileURL {
+            source = FileURL(url: url)
+        } else {
+            source = HTTPURL(string: url.absoluteString)
+        }
+        guard let sourceURL = source else {
             showError("Couldn't open this PDF.")
             return
         }
@@ -89,7 +95,19 @@ final class PdfReaderViewController: UIViewController {
             )
         )
 
-        guard case let .success(asset) = await assetRetriever.retrieve(url: httpURL) else {
+        // issue #329 — a Digest header signs one request (a GET of this address), so a book
+        // behind one is fetched whole instead of read in ranges.
+        var openURL = sourceURL
+        if authHeader?.hasPrefix("Digest ") == true {
+            guard let local = try? await RemoteFileCache.download(url: url, authHeader: authHeader, extension: "pdf"),
+                  let localURL = FileURL(url: local) else {
+                showError("Couldn't open this PDF.")
+                return
+            }
+            openURL = localURL
+        }
+
+        guard case let .success(asset) = await assetRetriever.retrieve(url: openURL) else {
             showError("Couldn't open this PDF.")
             return
         }
@@ -158,7 +176,11 @@ final class PdfReaderViewController: UIViewController {
             onBack: { [weak self] in self?.dismiss(animated: true) },
             navigatorViewController: nav,
             serverId: serverId,
-            bookId: bookId
+            bookId: bookId,
+            onFullscreenChange: { [weak self] fullscreen in
+                guard let self else { return }
+                FullScreenReaderPresentation.setFullscreen(fullscreen.boolValue, for: self)
+            }
         )
         addChild(chrome)
         chrome.view.frame = view.bounds
@@ -176,11 +198,33 @@ final class PdfReaderViewController: UIViewController {
                 screenState: PdfReaderUiStateReady(
                     title: publication?.metadata.title ?? "",
                     toc: tocEntries,
-                    pageCount: Int32(pageCount)
+                    pageCount: Int32(pageCount),
+                    currentTocRef: currentTocRef()
                 ),
                 currentLocatorJson: try? currentLocator?.jsonString()
             )
         )
+    }
+
+    private func currentTocRef() -> String? {
+        guard let currentPage = currentLocator?.locations.position else { return nil }
+        return flatToc.enumerated()
+            .compactMap { index, entry -> (index: Int, page: Int)? in
+                guard let page = Self.pageNumber(from: entry.link.href), page <= currentPage else { return nil }
+                return (index, page)
+            }
+            .max { lhs, rhs in
+                lhs.page == rhs.page ? lhs.index < rhs.index : lhs.page < rhs.page
+            }
+            .map { String($0.index) }
+    }
+
+    private static func pageNumber(from href: String) -> Int? {
+        guard let fragment = href.split(separator: "#", maxSplits: 1).last,
+              let page = fragment.split(separator: "&").first(where: { $0.hasPrefix("page=") }) else {
+            return nil
+        }
+        return Int(page.dropFirst("page=".count))
     }
 
     /// The page slider (and a bookmark with an extractable page number) resolve to a plain
@@ -256,6 +300,12 @@ extension PdfReaderViewController {
 }
 
 extension PdfReaderViewController: PDFNavigatorDelegate {
+    func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
+        let width = navigator.view.bounds.width
+        guard width > 0, point.x >= width * 0.28, point.x <= width * 0.72 else { return }
+        MainViewControllerKt.pdfReaderToggleChrome()
+    }
+
     /// Pushes the new position into the shared chrome and schedules a debounced (~1s, same
     /// cadence as Android's `locatorUpdates.debounce(1_000)`) save via `PdfProgressBridge`.
     func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {

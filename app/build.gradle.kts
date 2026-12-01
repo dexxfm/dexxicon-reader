@@ -22,8 +22,8 @@ android {
 
     defaultConfig {
         applicationId = "com.dexxfm.dexxicon_reader"
-        versionCode = 52
-        versionName = "1.4.2"
+        versionCode = 53
+        versionName = "1.4.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Custom-scheme OIDC redirect for Grimmory/BookLore: grimmory://oauth2-callback
@@ -145,6 +145,8 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     // Supplies the AppCompat theme attrs the Cast MediaRouteButton dialogs need.
     implementation(libs.androidx.appcompat)
+    // issue #408 — Google Play's own rating popup.
+    implementation(libs.play.review.ktx)
 
     // Phase 4 Stage J (issue #147): feature:servers/catalog/library/settings all became
     // unreachable from :app once Stage I repointed MainActivity at :shared's own App() —

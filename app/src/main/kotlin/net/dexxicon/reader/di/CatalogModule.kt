@@ -1,8 +1,12 @@
 package net.dexxicon.reader.di
 
+import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
+import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
+import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
+import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import dagger.Module
 import dagger.Provides
@@ -52,6 +56,17 @@ object CatalogModule {
     @Singleton
     fun provideKavitaCatalogSource(api: KavitaBrowseApi): KavitaCatalogSource = KavitaCatalogSource(api)
 
+    /** issue #352 */
+    @Provides
+    @Singleton
+    fun provideAudiobookshelfCatalogSource(api: AudiobookshelfBrowseApi): AudiobookshelfCatalogSource =
+        AudiobookshelfCatalogSource(api)
+
+    /** issue #329 */
+    @Provides
+    @Singleton
+    fun provideCalibreCatalogSource(api: CalibreBrowseApi): CalibreCatalogSource = CalibreCatalogSource(api)
+
     @Provides
     @Singleton
     fun provideOpdsCatalogSource(client: OpdsClient): OpdsCatalogSource = OpdsCatalogSource(client)
@@ -64,8 +79,13 @@ object CatalogModule {
         bookOrbitSource: BookOrbitCatalogSource,
         komgaSource: KomgaCatalogSource,
         kavitaSource: KavitaCatalogSource,
+        audiobookshelfSource: AudiobookshelfCatalogSource,
         opdsSource: OpdsCatalogSource,
         @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
+        calibreSource: CalibreCatalogSource,
     ): CatalogRepository =
-        CatalogRepository(serverRepository, grimmorySource, bookOrbitSource, komgaSource, kavitaSource, opdsSource, io)
+        CatalogRepository(
+            serverRepository, grimmorySource, bookOrbitSource, komgaSource, kavitaSource,
+            audiobookshelfSource, opdsSource, io, calibreSource,
+        )
 }

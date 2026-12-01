@@ -1,6 +1,8 @@
 package net.dexxicon.reader.di
 
+import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
+import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import dagger.Module
 import dagger.Provides
@@ -40,10 +42,20 @@ object ServerApiModule {
     @Singleton
     fun provideKomgaBrowseApi(client: HttpClient): KomgaBrowseApi = KomgaBrowseApi(client)
 
+    /** issue #329 */
+    @Provides
+    @Singleton
+    fun provideCalibreBrowseApi(client: HttpClient): CalibreBrowseApi = CalibreBrowseApi(client)
+
     /** issue #328 */
     @Provides
     @Singleton
     fun provideKavitaBrowseApi(client: HttpClient): KavitaBrowseApi = KavitaBrowseApi(client)
+
+    /** issue #352 */
+    @Provides
+    @Singleton
+    fun provideAudiobookshelfBrowseApi(client: HttpClient): AudiobookshelfBrowseApi = AudiobookshelfBrowseApi(client)
 
     @Provides
     @Singleton

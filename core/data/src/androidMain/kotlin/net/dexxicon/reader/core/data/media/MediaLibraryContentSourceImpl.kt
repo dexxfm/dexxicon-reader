@@ -21,6 +21,8 @@ import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ServerType
+import net.dexxicon.reader.core.model.audiobookStartMs
+import net.dexxicon.reader.core.model.audiobookStartMsFromPercent
 import org.json.JSONObject
 import java.io.File
 import javax.inject.Inject
@@ -215,13 +217,19 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             title = detail.summary.title,
             author = detail.summary.authorLine.takeIf { it.isNotBlank() },
             artworkUri = detail.summary.coverUrl,
-            startPositionMs = startMs,
+            startPositionMs = audiobookStartMs(startMs, durationMs),
             durationMs = durationMs,
             // Local copies can't be cast; a remote stream is cast with the token in the URL
             // (the Cast receiver can't send our Authorization header).
-            castUri = if (localFile == null) castUrlFor(serverId, acquisition.href) else null,
+            // issue #352 — nor can a multi-file book: the receiver would only play the first.
+            castUri = if (localFile == null && detail.audio?.tracks.isNullOrEmpty()) {
+                castUrlFor(serverId, acquisition.href)
+            } else {
+                null
+            },
             mimeType = castMimeType(acquisition.mediaType),
             chapters = detail.audio?.chapters ?: emptyList(),
+            tracks = if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty(),
         )
     }
 
@@ -265,7 +273,7 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             title = progress?.title ?: download?.title ?: "Audiobook",
             author = (progress?.author ?: download?.authorLine)?.takeIf { it.isNotBlank() },
             artworkUri = progress?.coverUrl ?: download?.coverUrl,
-            startPositionMs = localMs,
+            startPositionMs = audiobookStartMsFromPercent(localMs, progress?.percent),
             durationMs = 0L,
         )
     }

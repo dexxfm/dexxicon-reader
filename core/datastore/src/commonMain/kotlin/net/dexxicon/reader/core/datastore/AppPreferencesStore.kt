@@ -1,5 +1,8 @@
 package net.dexxicon.reader.core.datastore
 
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import net.dexxicon.reader.core.model.REVIEW_AFTER_BOOKS
+import net.dexxicon.reader.core.model.isReviewDue
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -11,7 +14,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
-import net.dexxicon.reader.core.model.GlassIntensity
 import net.dexxicon.reader.core.model.HomeLayout
 import okio.Path.Companion.toPath
 
@@ -44,8 +46,6 @@ data class AppPreferences(
     val catalogSort: BookSort = BookSort.RECENT,
     /** What tapping a cover does in the catalog / Browse screens. */
     val coverTapAction: CoverTapAction = CoverTapAction.OPEN_DETAILS,
-    /** Floating pill nav's liquid-glass strength (issue #224). */
-    val glassIntensity: GlassIntensity = GlassIntensity.STANDARD,
     /** Colour-coded file-type tag on covers (issue #252). */
     val showFormatBadges: Boolean = true,
     /** A book's series number on its cover (issue #257). Off by default — opt-in. */
@@ -84,7 +84,37 @@ data class AppPreferences(
 class AppPreferencesStore(context: PlatformStorageContext) {
     private val dataStore: DataStore<Preferences> = dataStoreFor(appPreferencesFilePath(context))
 
+    /**
+     * issue #408 — counts [bookKey] towards the rating request: how many different books have
+     * been opened (no more are kept than the request needs), and when the first one was.
+     */
+    suspend fun noteBookOpened(bookKey: String, now: Long) {
+        dataStore.edit {
+            val books = it[Keys.REVIEW_BOOKS].orEmpty()
+            if (books.size < REVIEW_AFTER_BOOKS) it[Keys.REVIEW_BOOKS] = books + bookKey
+            if (it[Keys.REVIEW_FIRST_OPENED_AT] == null) it[Keys.REVIEW_FIRST_OPENED_AT] = now
+        }
+    }
+
+    /** True when a rating request is due, recording that it has now been made. */
+    suspend fun takeReviewRequest(now: Long): Boolean {
+        var due = false
+        dataStore.edit {
+            due = isReviewDue(
+                booksOpened = it[Keys.REVIEW_BOOKS].orEmpty().size,
+                firstOpenedAt = it[Keys.REVIEW_FIRST_OPENED_AT] ?: 0L,
+                askedAt = it[Keys.REVIEW_ASKED_AT] ?: 0L,
+                now = now,
+            )
+            if (due) it[Keys.REVIEW_ASKED_AT] = now
+        }
+        return due
+    }
+
     private object Keys {
+        val REVIEW_BOOKS = stringSetPreferencesKey("review_books_opened")
+        val REVIEW_FIRST_OPENED_AT = longPreferencesKey("review_first_opened_at")
+        val REVIEW_ASKED_AT = longPreferencesKey("review_asked_at")
         val THEME = stringPreferencesKey("theme")
         val WIFI_ONLY = booleanPreferencesKey("downloads_wifi_only")
         val DOWNLOAD_LIMIT = longPreferencesKey("download_limit_bytes")
@@ -95,12 +125,39 @@ class AppPreferencesStore(context: PlatformStorageContext) {
         val BROWSE_SORT = stringPreferencesKey("book_sort_browse")
         val CATALOG_SORT = stringPreferencesKey("book_sort_catalog")
         val COVER_TAP_ACTION = stringPreferencesKey("cover_tap_action")
-        val GLASS_INTENSITY = stringPreferencesKey("glass_intensity")
         val SHOW_FORMAT_BADGES = booleanPreferencesKey("show_format_badges")
         val SHOW_SERIES_NUMBERS = booleanPreferencesKey("show_series_numbers")
         val HOME_LAYOUT = stringPreferencesKey("home_layout")
         val SAVE_COPIES_FOLDER_URI = stringPreferencesKey("save_copies_folder_uri")
         val SAVE_COPIES_FOLDER_NAME = stringPreferencesKey("save_copies_folder_name")
+        val COVER_SHAPES = stringPreferencesKey("cover_shapes")
+    }
+
+    /** Cover shapes (width / height) the servers have declared, by cover URL, so Home can draw
+     *  a book's cover in its declared frame before anything has re-fetched it. */
+    val coverShapes: Flow<Map<String, Float>> = dataStore.data.map { p -> decodeCoverShapes(p[Keys.COVER_SHAPES]) }
+
+    private fun decodeCoverShapes(raw: String?): Map<String, Float> = buildMap {
+        raw?.lineSequence()?.forEach { line ->
+            val tab = line.lastIndexOf('\t')
+            val ratio = if (tab > 0) line.substring(tab + 1).toFloatOrNull() else null
+            if (ratio != null) put(line.substring(0, tab), ratio)
+        }
+    }
+
+    /** Merges [shapes] into the saved ones; the newest entries survive the size cap. */
+    suspend fun addCoverShapes(shapes: Map<String, Float>) {
+        if (shapes.isEmpty()) return
+        dataStore.edit { p ->
+            val merged = LinkedHashMap(decodeCoverShapes(p[Keys.COVER_SHAPES]))
+            if (merged.entries.containsAll(shapes.entries)) return@edit
+            for ((url, ratio) in shapes) {
+                merged.remove(url)
+                merged[url] = ratio
+            }
+            p[Keys.COVER_SHAPES] = merged.entries.toList().takeLast(MAX_COVER_SHAPES)
+                .joinToString("\n") { "${it.key}\t${it.value}" }
+        }
     }
 
     val preferences: Flow<AppPreferences> = dataStore.data.map { p ->
@@ -125,9 +182,6 @@ class AppPreferencesStore(context: PlatformStorageContext) {
             coverTapAction = p[Keys.COVER_TAP_ACTION]
                 ?.let { runCatching { CoverTapAction.valueOf(it) }.getOrNull() }
                 ?: CoverTapAction.OPEN_DETAILS,
-            glassIntensity = p[Keys.GLASS_INTENSITY]
-                ?.let { runCatching { GlassIntensity.valueOf(it) }.getOrNull() }
-                ?: GlassIntensity.STANDARD,
             showFormatBadges = p[Keys.SHOW_FORMAT_BADGES] ?: true,
             showSeriesNumbers = p[Keys.SHOW_SERIES_NUMBERS] ?: false,
             homeLayout = HomeLayout.decode(p[Keys.HOME_LAYOUT]),
@@ -197,10 +251,6 @@ class AppPreferencesStore(context: PlatformStorageContext) {
         dataStore.edit { it[Keys.COVER_TAP_ACTION] = action.name }
     }
 
-    suspend fun setGlassIntensity(intensity: GlassIntensity) {
-        dataStore.edit { it[Keys.GLASS_INTENSITY] = intensity.name }
-    }
-
     suspend fun setShowFormatBadges(show: Boolean) {
         dataStore.edit { it[Keys.SHOW_FORMAT_BADGES] = show }
     }
@@ -227,6 +277,7 @@ class AppPreferencesStore(context: PlatformStorageContext) {
     }
 
     private companion object {
+        const val MAX_COVER_SHAPES = 5000
         /** Same reasoning as [SyncStateStore]'s own `dataStores` cache — duplicated rather
          * than shared, since two call sites don't justify a shared abstraction. */
         private val dataStores = mutableMapOf<String, DataStore<Preferences>>()

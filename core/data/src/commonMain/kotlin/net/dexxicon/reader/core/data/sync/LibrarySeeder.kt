@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data.sync
 
+import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import kotlinx.serialization.json.buildJsonObject
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
@@ -38,6 +39,10 @@ class LibrarySeeder(
     /** issue #328 — Kavita's in-progress chapters come from its catalog source (shared caches). */
     private val kavita: KavitaCatalogSource,
     private val io: CoroutineDispatcher,
+    /** issue #352 — Audiobookshelf's in-progress books come from its catalog source. */
+    private val audiobookshelf: AudiobookshelfCatalogSource,
+    /** Receives the cover shapes the server declares (cover URL -> width / height). */
+    private val onCoverShapes: suspend (Map<String, Float>) -> Unit = {},
 ) {
     /** Every in-progress book the server knows about, as progress rows ready to persist. */
     suspend fun inProgress(server: Server): List<ReadingProgress> =
@@ -58,6 +63,7 @@ class LibrarySeeder(
                     ServerType.BOOKORBIT -> bookOrbitRows(server)
                     ServerType.KOMGA -> komgaRows(server)
                     ServerType.KAVITA -> kavitaRows(server)
+                    ServerType.AUDIOBOOKSHELF -> audiobookshelfRows(server)
                     else -> emptyList()
                 },
             )
@@ -128,6 +134,33 @@ class LibrarySeeder(
             )
         }
 
+    /** issue #352 — what Audiobookshelf's "Continue" shelves show, with when each was last used. */
+    private suspend fun audiobookshelfRows(server: Server): List<ReadingProgress> =
+        audiobookshelf.inProgress(server).map { (book, progress) ->
+            val audio = book.format == ContentFormat.AUDIOBOOK
+            val seconds = progress.currentTime ?: 0.0
+            val duration = progress.duration ?: 0.0
+            val percent = if (audio) {
+                progress.progress?.takeIf { it > 0.0 } ?: if (duration > 0.0) seconds / duration else null
+            } else {
+                progress.ebookProgress
+            }
+            ReadingProgress(
+                serverId = server.id,
+                bookId = book.id,
+                percent = percent?.coerceIn(0.0, 1.0),
+                locator = if (audio) "{\"position\":${(seconds * 1000).toLong()}}" else null,
+                updatedAt = progress.lastUpdate ?: 0L,
+                title = book.title,
+                author = book.authorLine.takeIf { it.isNotBlank() },
+                coverUrl = book.coverUrl,
+                format = book.format,
+                digestUrl = if (audio) null else server.resolve("/api/items/${book.id}/ebook"),
+                series = book.series,
+                seriesIndex = book.seriesIndex,
+            )
+        }
+
     private suspend fun grimmoryRows(server: Server): List<ReadingProgress> {
         val url = URLBuilder(server.resolve("/api/v1/books/page")).apply {
             parameters.append("page", "0")
@@ -166,6 +199,18 @@ class LibrarySeeder(
         val rows = buildList {
             addAll(bookOrbit.dashboardScroller(server.resolve("/api/v1/dashboard/scrollers/continue-reading?limit=50")))
             addAll(bookOrbit.dashboardScroller(server.resolve("/api/v1/dashboard/scrollers/continue-listening?limit=50")))
+        }
+        runCatching {
+            onCoverShapes(
+                rows.mapNotNull { card ->
+                    val shape = when (card.coverAspectRatio) {
+                        null -> return@mapNotNull null
+                        "1/1" -> 1f
+                        else -> 0.66f
+                    }
+                    server.resolve("/api/v1/books/${card.id}/cover") to shape
+                }.toMap(),
+            )
         }
         return rows.distinctBy { it.id }.mapNotNull { card ->
             val name = card.title?.takeIf { it.isNotBlank() } ?: return@mapNotNull null

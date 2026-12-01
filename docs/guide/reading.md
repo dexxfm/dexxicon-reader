@@ -1,0 +1,47 @@
+# Reading
+
+The readers are the same on Android and iOS. Books stream from your server, and a downloaded copy
+is used when you have one.
+
+| Format | Opens |
+|---|---|
+| EPUB and KEPUB | Yes |
+| PDF | Yes |
+| Comics: CBZ and CBR | Yes. A CBR is unpacked the first time you open it |
+| MOBI, AZW3, FB2 | Not yet. They're listed, but can't be opened |
+| CB7 | No |
+
+## In every reader
+
+- Tap the middle of the page to show or hide the toolbar.
+- The fullscreen button hides the system bars until you leave the reader.
+- Turn pages by swiping. **Page-turn swipe** sets how far you have to drag.
+- Your place is saved as you read; see [Sync and offline](sync-and-offline.md).
+
+## EPUB
+
+- **Theme:** System, White, Sepia, Sepia Dark, Grey, Black, Midnight, Nord, and two custom themes
+  with your own page and text colours.
+- **Page:** paged or scrolling, page fit, and one or two pages. **Auto** shows two on wide screens.
+- **Text:** font, size, line and paragraph spacing, paragraph indent, justification and
+  hyphenation. **Use the book's own text styles** puts the book's typography back.
+- **Contents**, with your current chapter marked.
+- **Bookmarks**, and **highlights** with colours and notes. Select text to add one.
+- Tap the edges of the page to turn it, if you like.
+
+## Comics
+
+- Pinch to zoom, or jump with the page slider.
+- Two pages side by side on wide screens.
+- **Right-to-left** for manga, applied automatically to comics tagged "manga".
+- Tap the edges of the page to turn it, if you like (off while Smart zoom is on).
+- **Smart zoom** (experimental) steps through a page panel by panel.
+
+## PDF
+
+- Paged or scrolling, with page fit options.
+- Contents, page bookmarks and a page slider.
+
+## Defaults
+
+**Settings › Book Defaults › Books** sets how books open.

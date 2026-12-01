@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared
 
+import net.dexxicon.reader.core.common.currentTimeMillis
+import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.DexxiconError
@@ -77,6 +79,8 @@ data class AudiobookLaunchInfo(
     val coverUrl: String?,
     val durationMs: Long,
     val chapters: List<Chapter>,
+    /** issue #352 — the files of a multi-file book, in order; empty for a single file. */
+    val tracks: List<AudioTrack> = emptyList(),
 )
 
 /**
@@ -99,6 +103,8 @@ suspend fun AppContainer.openReader(
         ?: detail.primaryAcquisition
         ?: return
     bookActions.noteOpened(serverId, bookId, detail)
+    // issue #408 — towards asking for a store rating.
+    appPreferences.noteBookOpened("$serverId::$bookId", currentTimeMillis())
     // issue #349 — iOS's comic pager asks for this by book (see comicPageStreamTemplate).
     rememberPageStream(serverId, bookId, detail.pageStream)
     // issue #250: prefer a downloaded copy's local file over the remote acquisition URL —
@@ -114,7 +120,7 @@ suspend fun AppContainer.openReader(
     // Swift-side fix (skip the remote-only AudiobookStreamLoader for a file:// digestUrl).
     val localFile = downloadRepository.localFile(serverId, bookId)
     val url = localFile?.let { "file://$it" } ?: acquisition.href
-    val header = if (localFile != null) null else authHeaderProvider.awaitAuthHeader(Url(acquisition.href))
+    val header = if (localFile != null) null else authHeaderProvider.freshAuthHeader(Url(acquisition.href))
     // issue #108 — same genre-tag check as Android's ComicReaderViewModel.mangaGenre.
     val isManga = detail.categories.any { it.contains("manga", ignoreCase = true) }
     // issue #114 — same metadata Android's PlayerViewModel.load() resolves from this exact
@@ -129,6 +135,7 @@ suspend fun AppContainer.openReader(
                 coverUrl = detail.summary.coverUrl,
                 durationMs = it.durationMs,
                 chapters = it.chapters,
+                tracks = if (localFile != null) emptyList() else it.tracks,
             )
         }
     onOpenReader(serverId, bookId, detail.summary.format, url, header, isManga, detail.summary.title, audiobook)

@@ -30,12 +30,15 @@ import com.github.barteksc.pdfviewer.PDFView
 import net.dexxicon.reader.core.designsystem.component.pageSnapshot
 import net.dexxicon.reader.core.designsystem.component.pageTurnGesture
 import net.dexxicon.reader.core.designsystem.component.rememberPageTurnState
+import net.dexxicon.reader.core.designsystem.theme.rememberReaderFullscreen
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.pdf.PdfReaderScreen as SharedPdfReaderScreen
 import net.dexxicon.reader.shared.reader.pdf.PdfReaderUiState
 import org.readium.adapter.pdfium.navigator.PdfiumEngineProvider
 import org.readium.adapter.pdfium.navigator.PdfiumPreferences
 import org.readium.adapter.pdfium.navigator.PdfiumSettings
+import org.readium.r2.navigator.input.InputListener
+import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.pdf.PdfNavigatorFactory
 import org.readium.r2.navigator.pdf.PdfNavigatorFragment
 import org.readium.r2.shared.publication.Link
@@ -106,14 +109,27 @@ private fun ReaderContent(
     }
 
     val fragmentManager = activity.supportFragmentManager
+    val fullscreen = rememberReaderFullscreen()
     var navigator by remember { mutableStateOf<PdfNavigator?>(null) }
     var pageView by remember { mutableStateOf<View?>(null) }
     var currentLocator by remember { mutableStateOf<Locator?>(null) }
     var page by remember { mutableIntStateOf(1) }
+    var chromeVisible by remember { mutableStateOf(true) }
 
     val flatToc = remember(state.publication) { flatten(state.publication.tableOfContents) }
     val tocEntries = remember(flatToc) {
         flatToc.mapIndexed { index, (depth, link) -> TocEntry(depth, link.title ?: link.href.toString(), index.toString()) }
+    }
+    val currentTocRef = remember(flatToc, page) {
+        flatToc.withIndex()
+            .mapNotNull { (index, entry) ->
+                pageFromTocHref(entry.second.href.toString())
+                    ?.takeIf { it <= page }
+                    ?.let { index to it }
+            }
+            .maxWithOrNull(compareBy<Pair<Int, Int>> { it.second }.thenBy { it.first })
+            ?.first
+            ?.toString()
     }
 
     val initialPrefs = remember(state.publication) { preferences.toPdfiumPreferences() }
@@ -148,6 +164,19 @@ private fun ReaderContent(
             currentLocator = locator
             page = locator.locations.position ?: 1
         }
+    }
+
+    DisposableEffect(navigator) {
+        val nav = navigator
+        val listener = object : InputListener {
+            override fun onTap(event: TapEvent): Boolean {
+                if (!isCenterTap(event.point.x, pageView?.width ?: 0)) return false
+                chromeVisible = !chromeVisible
+                return true
+            }
+        }
+        nav?.addInputListener(listener)
+        onDispose { nav?.removeInputListener(listener) }
     }
 
     LaunchedEffect(preferences, navigator) {
@@ -185,12 +214,16 @@ private fun ReaderContent(
             title = state.title,
             toc = tocEntries,
             pageCount = state.pageCount,
+            currentTocRef = currentTocRef,
         ),
         onBack = onBack,
         preferences = preferences,
         bookmarks = bookmarks,
         currentBookmark = currentBookmark,
         currentPage = page,
+        chromeVisible = chromeVisible,
+        fullscreen = fullscreen.value,
+        onToggleFullscreen = { fullscreen.value = !fullscreen.value },
         onAddBookmark = { currentLocator?.let(onAddBookmark) },
         onDeleteBookmark = onDeleteBookmark,
         onGoToBookmark = ::goToBookmark,
@@ -250,11 +283,21 @@ private fun ReaderContent(
     )
 }
 
+internal fun isCenterTap(x: Float, width: Int): Boolean =
+    width > 0 && x >= width * 0.28f && x <= width * 0.72f
+
 /** The page a bookmark points at, from its stored Readium locator. Null for foreign ones. */
 private fun net.dexxicon.reader.core.model.Bookmark.pageNumber(): Int? = runCatching {
     org.json.JSONObject(locatorJson).optJSONObject("locations")?.optInt("position", -1)
         ?.takeIf { it > 0 }
 }.getOrNull()
+
+private fun pageFromTocHref(href: String): Int? =
+    href.substringAfter('#', "")
+        .split('&')
+        .firstOrNull { it.substringBefore('=') == "page" }
+        ?.substringAfter('=', "")
+        ?.toIntOrNull()
 
 private fun flatten(links: List<Link>, depth: Int = 0): List<Pair<Int, Link>> =
     links.flatMap { link -> listOf(depth to link) + flatten(link.children, depth + 1) }

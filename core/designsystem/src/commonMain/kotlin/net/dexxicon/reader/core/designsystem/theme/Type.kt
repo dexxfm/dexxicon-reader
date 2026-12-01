@@ -7,17 +7,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.core.designsystem.generated.resources.Res
-import net.dexxicon.reader.core.designsystem.generated.resources.archivo_extrabold
-import net.dexxicon.reader.core.designsystem.generated.resources.archivo_regular
-import net.dexxicon.reader.core.designsystem.generated.resources.archivo_semibold
+import net.dexxicon.reader.core.designsystem.generated.resources.figtree_bold
+import net.dexxicon.reader.core.designsystem.generated.resources.figtree_extrabold
+import net.dexxicon.reader.core.designsystem.generated.resources.figtree_medium
+import net.dexxicon.reader.core.designsystem.generated.resources.figtree_regular
+import net.dexxicon.reader.core.designsystem.generated.resources.figtree_semibold
 import org.jetbrains.compose.resources.Font
 
-// Phase 4 (issue #115) — Archivo, the mockup's own display/body face (`--font-heading` /
-// `--font-body` in the "Modernist" base design system it's built on), bundled as static
+// issue #402 — Figtree, the face the app's design (#395) was drawn in, bundled as static
 // weights rather than Android's Downloadable Fonts API: DLF needs Google Play Services and a
 // certificate-fingerprint provider config that doesn't otherwise exist in this project, and
 // iOS has no access to it at all — a bundled file works identically on both. Files + OFL
-// license text: docs/licenses/ARCHIVO_OFL.txt.
+// license text: docs/licenses/FIGTREE_OFL.txt.
 //
 // Phase 4 restructure (issue #126) — this used to be two copies (this module's own
 // R.font.*-based version, and an identical one in shared/theme/Type.kt using Compose
@@ -27,10 +28,12 @@ import org.jetbrains.compose.resources.Font
 // is a function rather than a top-level `val`; [DexxiconTheme] calls it from within its own
 // composition.
 @Composable
-private fun archivo(): FontFamily = FontFamily(
-    Font(Res.font.archivo_regular, FontWeight.Normal),
-    Font(Res.font.archivo_semibold, FontWeight.SemiBold),
-    Font(Res.font.archivo_extrabold, FontWeight.ExtraBold),
+private fun figtree(): FontFamily = FontFamily(
+    Font(Res.font.figtree_regular, FontWeight.Normal),
+    Font(Res.font.figtree_medium, FontWeight.Medium),
+    Font(Res.font.figtree_semibold, FontWeight.SemiBold),
+    Font(Res.font.figtree_bold, FontWeight.Bold),
+    Font(Res.font.figtree_extrabold, FontWeight.ExtraBold),
 )
 
 /** Applies [family] to every M3 type-scale slot, keeping each slot's own weight/size/spacing —
@@ -56,10 +59,13 @@ private fun Typography.withFontFamily(family: FontFamily): Typography = copy(
 )
 
 @Composable
-internal fun dexxiconTypography(): Typography = Typography().withFontFamily(archivo()).run {
+internal fun dexxiconTypography(): Typography = Typography().withFontFamily(figtree()).run {
     copy(
-        headlineMedium = headlineMedium.merge(TextStyle(fontWeight = FontWeight.SemiBold)),
-        titleLarge = titleLarge.merge(TextStyle(fontWeight = FontWeight.SemiBold)),
+        // issue #395 — big titles are heavy and set close.
+        headlineLarge = headlineLarge.merge(TextStyle(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)),
+        headlineMedium = headlineMedium.merge(TextStyle(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)),
+        titleLarge = titleLarge.merge(TextStyle(fontWeight = FontWeight.ExtraBold)),
+        titleMedium = titleMedium.merge(TextStyle(fontWeight = FontWeight.SemiBold)),
         labelLarge = labelLarge.merge(TextStyle(letterSpacing = 0.1.sp)),
     )
 }

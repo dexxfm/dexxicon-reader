@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.serverapi.progress
 
+import net.dexxicon.reader.core.serverapi.browse.AbsMediaProgress
 import net.dexxicon.reader.core.serverapi.browse.KavitaSeries
 import net.dexxicon.reader.core.serverapi.browse.KavitaChapter
 import io.ktor.http.HttpHeaders
@@ -12,8 +13,10 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import net.dexxicon.reader.core.serverapi.browse.CalibreBook
 import net.dexxicon.reader.core.serverapi.browse.KomgaBook
 import net.dexxicon.reader.core.network.ApiResponse
 import net.dexxicon.reader.core.network.apiResponse
@@ -153,6 +156,47 @@ class NativeProgressApi(private val client: HttpClient) {
             contentType(ContentType.Application.Json)
             setBody(body)
         }
+
+    // ---- Calibre (issue #329) ----
+    //  GET  /book-get-last-read-position/{lib}/{id}-{FMT}   each device's last position
+    //  POST /book-set-last-read-position/{lib}/{id}/{FMT}   {device, cfi, pos_frac}
+    //  GET  /book-manifest/{id}/{FMT}?library_id={lib}      the book as the web reader lays it out
+    //  A position without a CFI isn't kept, and a read-only account may not save one.
+
+    suspend fun calibreLastRead(url: String): ApiResponse<Map<String, List<CalibreLastRead>>> =
+        client.apiResponse(url) { method = HttpMethod.Get }
+
+    suspend fun calibreSaveLastRead(url: String, body: CalibreLastReadUpdate): ApiResponse<Unit> =
+        client.apiResponse(url) {
+            method = HttpMethod.Post
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+
+    suspend fun calibreBook(url: String): ApiResponse<CalibreBook> =
+        client.apiResponse(url) { method = HttpMethod.Get }
+
+    suspend fun calibreManifest(url: String): ApiResponse<CalibreManifest> =
+        client.apiResponse(url) { method = HttpMethod.Get }
+
+    // ---- Audiobookshelf (issue #352) ----
+    //  GET    /api/me/progress/{itemId}      this user's place in the item (404 when there's none)
+    //  PATCH  /api/me/progress/{itemId}      listening {currentTime, duration, progress},
+    //                                        reading {ebookProgress, ebookLocation}, isFinished
+    //  DELETE /api/me/progress/{progressId}  forget it (marks the item unread)
+
+    suspend fun audiobookshelfProgress(url: String): ApiResponse<AbsMediaProgress> =
+        client.apiResponse(url) { method = HttpMethod.Get }
+
+    suspend fun audiobookshelfSaveProgress(url: String, body: AbsProgressUpdate): ApiResponse<Unit> =
+        client.apiResponse(url) {
+            method = HttpMethod.Patch
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+
+    suspend fun audiobookshelfDeleteProgress(url: String): ApiResponse<Unit> =
+        client.apiResponse(url) { method = HttpMethod.Delete }
 
     // ---- Kavita (issue #328) ----
     //  GET  /api/Chapter?chapterId=                      the chapter: its volume and page count
@@ -420,3 +464,46 @@ data class KomgaDevice(
     val id: String = "",
     val name: String = "",
 )
+
+/** issue #352 — what changes in an Audiobookshelf progress record; a null is left alone. */
+@Serializable
+data class AbsProgressUpdate(
+    val currentTime: Double? = null,
+    val duration: Double? = null,
+    val progress: Double? = null,
+    val ebookProgress: Double? = null,
+    val ebookLocation: String? = null,
+    val isFinished: Boolean? = null,
+)
+
+/** One device's last position in a Calibre book (issue #329). */
+@Serializable
+data class CalibreLastRead(
+    val device: String? = null,
+    val cfi: String? = null,
+    /** When it was saved, in seconds. */
+    val epoch: Double = 0.0,
+    /** How far through the whole book, 0.0–1.0. */
+    @SerialName("pos_frac") val fraction: Double = 0.0,
+)
+
+@Serializable
+data class CalibreLastReadUpdate(
+    val device: String,
+    val cfi: String,
+    @SerialName("pos_frac") val fraction: Double,
+)
+
+/**
+ * The parts of a Calibre book manifest that place a position: the files in reading order and
+ * how long each is. While the server is still preparing the book, only [jobStatus] is set.
+ */
+@Serializable
+data class CalibreManifest(
+    @SerialName("job_status") val jobStatus: String? = null,
+    val spine: List<String> = emptyList(),
+    val files: Map<String, CalibreManifestFile> = emptyMap(),
+)
+
+@Serializable
+data class CalibreManifestFile(val length: Long = 0)

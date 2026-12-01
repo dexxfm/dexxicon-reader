@@ -1,5 +1,103 @@
 # Changelog
 
+## 1.5.0 — unreleased
+
+- **New: Audiobookshelf** (#352), through its own API, with single sign-on and audiobooks made of
+  several files.
+- **New: Calibre content server** (#329), through its own API, with position sync.
+- **New design** (#395): book covers colour their screens, the menu is a floating pill, the type
+  is Figtree, the Library puts search on top with one row of menus (#405), and Home opens on a
+  card for the book you are reading (#421).
+- **New:** a full-screen cover viewer with pinch-zoom (#382) and a fullscreen button in the
+  readers (#362), both by RobinD42.
+- **New:** the app asks before Back closes it on Android (#409), and now and then asks for a store
+  rating (#408).
+- **Fixed:** audiobook positions are saved on pause, rewind and stop, opening a book no longer
+  overwrites newer progress on the server, and syncing can no longer lose it (#392, #398, #404,
+  #411, #414, #415).
+- **Fixed:** a finished audiobook closes the player, and playing it again starts from the
+  beginning (#394, #397).
+- **Fixed:** Android 17 couldn't reach servers on a local network; the app now asks for the
+  permission (#430).
+- **Fixed:** the audiobook settings now work on iOS (#425).
+- **Fixed:** the Cast button and audio output picker are back in the Android player (#423).
+
+## 1.4.3 — 2026-11-29
+
+- **Fixed: iOS downloaded books open** (#357).
+- **Fixed: staying signed in after a restart** (#358).
+- By RobinD42: cover shapes follow your library (#376), a centre tap hides the PDF controls
+  (#368), the table of contents marks the current chapter (#366), and Home's Downloaded shelf
+  scrolls sideways (#377).
+
+## 1.4.2 — 2026-11-23
+
+- **New: reader text and colour settings** (#261), by RobinD42: font, size, spacing, indent,
+  justification and hyphenation, more page themes and two custom ones.
+- Includes 1.4.1 (iOS only): an upright iPhone Duo puts navigation and reader controls in the
+  status band (#355).
+
+## 1.4.0 — 2026-11-21
+
+- **New: Kavita** (#328) and **Komga** (#327), through their own APIs.
+- **New: iPhone Duo layout** (#343): navigation and controls in the side column.
+- **Fixed:** marking a book unread no longer puts the old page back on the server.
+
+## 1.3.4 — 2026-11-15
+
+- **Grimmory moved to its supported web API** (#335), for Grimmory 3.5.0 and later.
+- **Fixed:** Grimmory single sign-on sessions expiring after a few minutes (#334).
+- **Fixed:** iOS downloaded audiobooks after an app update and offline (#337), and empty space
+  above screen titles (#336).
+
+## 1.3.3 — 2026-10-04
+
+- **Fixed:** the navigation pill sat too low on real phones (#322).
+
+## 1.3.2 — 2026-10-04
+
+- KOReader sync is offered again for custom OPDS catalogs (#318).
+- The navigation pill sits lower (#320).
+
+## 1.3.1 — 2026-09-29
+
+- **Fixed:** the reader no longer crashes on a dark-mode or font-size change (#307).
+- **Fixed:** Android 15 edge-to-edge layout (#306), and readers follow the app's theme (#308).
+
+## 1.3.0 — 2026-09-24
+
+- **New: OPDS catalogs** (#291), including Project Gutenberg and Open Library, with the catalog's
+  own sort and filters (#293).
+
+## 1.2.2 — 2026-09-24
+
+- **Fixed:** Settings layout (#285), comics under "All libraries" (#287) and series numbers on
+  Home (#282).
+
+## 1.2.1 — 2026-09-24
+
+- **Fixed:** works with BookOrbit 3.0 (#283).
+
+## 1.2.0 — 2026-09-23
+
+- **New:** a Highlights screen (#266), Save a copy on Android (#259), browsing by library, series
+  and collections (#253, #254, #256), Arrange Home (#255), series numbers and a format badge
+  setting (#257, #252), "View on server" (#260) and "Remove from Continue" (#251).
+- **Fixed:** addresses typed without a scheme (#267), newer progress being overwritten (#275) and
+  highlights in the reader (#274, #278, #279).
+
+## 1.1.3 — 2026-09-20
+
+- **New:** your 1 to 5 star rating on book details (#264).
+
+## 1.1.2 — 2026-09-19
+
+- **Fixed:** "Report a problem" did nothing (#262).
+
+## 1.1.1 — 2026-09-18
+
+- **Fixed:** opening downloaded books offline (#248, #250).
+
 ## 1.1.0 — 2026-09-18
 
 - **Fixed: downloaded audiobooks wouldn't play with no signal or in airplane mode.** The
@@ -273,7 +371,7 @@ Bookmarks, a faster start, and crash reports you control.
   ~583 ms → ~538 ms on an emulator, worst-case frame 1185 ms → 747 ms), the image cache is
   sized explicitly (25% RAM / 256 MB disk), verbose network logging is gone from release,
   auth back-off only trips on a real 401 (not a flaky network), and WorkManager scheduling
-  is off the startup thread. Full method and numbers in [PERF.md](PERF.md).
+  is off the startup thread. Full method and numbers in [docs/dev/performance.md](docs/dev/performance.md).
 - **Opt-in crash reporter.** If the app crashes, the next launch offers to show you the
   full report; you can copy it or send it by email. Nothing leaves the device unless you
   choose to send it, and you see the exact contents first.

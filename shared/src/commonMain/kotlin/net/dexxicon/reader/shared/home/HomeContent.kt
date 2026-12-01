@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +53,7 @@ import net.dexxicon.reader.core.data.sync.ServerSyncFailure
 import net.dexxicon.reader.core.data.sync.SyncFailureReason
 import net.dexxicon.reader.core.designsystem.component.BookContextMenu
 import net.dexxicon.reader.core.designsystem.component.EdgeFadeRow
+import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.model.ContentFormat
@@ -158,7 +158,7 @@ fun HomeContent(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Home")
+                        Text("Home", style = MaterialTheme.typography.headlineMedium)
                         // issue #132 — this used to be its own full-width bar docked above the
                         // bottom nav; moved into the app bar once the nav started floating over
                         // content instead of reserving space for a strip like this to sit in.
@@ -207,6 +207,17 @@ fun HomeContent(
                 }
             }
         }
+        // issue #395 — the first Continue shelf's latest book leads the page, and leaves its shelf.
+        val heroSection = layout.visible.filterIsInstance<HomeShelf.Section>().map { it.section }.firstOrNull {
+            (it == HomeSection.CONTINUE_READING && uiState.continueReading.isNotEmpty()) ||
+                (it == HomeSection.CONTINUE_LISTENING && uiState.continueListening.isNotEmpty())
+        }
+        val hero = when (heroSection) {
+            HomeSection.CONTINUE_READING -> uiState.continueReading.firstOrNull()
+            HomeSection.CONTINUE_LISTENING -> uiState.continueListening.firstOrNull()
+            else -> null
+        }
+        fun shelved(items: List<ContinueItem>) = items.filterNot { it == hero }
         Column(Modifier.fillMaxSize().padding(padding)) {
             PullToRefreshBox(
                 isRefreshing = uiState.refreshing,
@@ -241,14 +252,28 @@ fun HomeContent(
                         // when showing) now that it overlays content instead of reserving its
                         // own Scaffold space.
                         contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
-                            top = 12.dp,
+                            start = HOME_PADDING,
+                            end = HOME_PADDING,
+                            top = 4.dp,
                             bottom = FloatingNavClearance,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
+                        if (hero != null) {
+                            fullWidthItem {
+                                var menuOpen by remember { mutableStateOf(false) }
+                                Box {
+                                    HomeHero(
+                                        entry = hero,
+                                        onResume = { state.continueReading(hero, onOpenReader) },
+                                        onDetails = { onOpenBook(hero.serverId, hero.bookId) },
+                                        onLongClick = { menuOpen = true },
+                                    )
+                                    HomeMenu(menuOpen, { menuOpen = false }, continueActions(hero))
+                                }
+                            }
+                        }
                         // issues #255/#254 — shelves in the user's order, hidden ones skipped,
                         // pinned groups mixed in wherever they were dragged to.
                         layout.visible.forEach { shelf ->
@@ -258,10 +283,10 @@ fun HomeContent(
                                 )
                                 is HomeShelf.Section -> when (val section = shelf.section) {
                                     HomeSection.CONTINUE_READING -> continueShelf(
-                                        section.title, uiState.continueReading, state, onOpenReader, ::continueActions,
+                                        section.title, shelved(uiState.continueReading), state, onOpenReader, ::continueActions,
                                     )
                                     HomeSection.CONTINUE_LISTENING -> continueShelf(
-                                        section.title, uiState.continueListening, state, onOpenReader, ::continueActions,
+                                        section.title, shelved(uiState.continueListening), state, onOpenReader, ::continueActions,
                                     )
                                     HomeSection.ON_DECK -> onDeckShelf(
                                         section.title, uiState.onDeck, onOpenBook, ::onDeckActions, wantToRead = true,
@@ -276,6 +301,8 @@ fun HomeContent(
         }
     }
 }
+
+private val HOME_PADDING = 14.dp
 
 /** A shelf's heading on Home — also how Settings › Arrange Home lists it. */
 val HomeShelf.title: String
@@ -300,14 +327,23 @@ private fun LazyGridScope.downloadedShelf(
 ) {
     if (uiState.downloads.isEmpty()) return
     fullWidthItem { SectionHeader(HomeSection.DOWNLOADED.title) }
-    items(uiState.downloads, key = { it.key }) { download ->
-        DownloadCard(
-            download = download,
-            readingProgress = uiState.downloadProgress[download.key],
-            seriesIndex = uiState.downloadSeriesIndex[download.key],
-            onClick = { onOpenBook(download.serverId, download.bookId) },
-            actions = actionsFor(download),
-        )
+    fullWidthItem {
+        val listState = rememberLazyListState()
+        val slot = CoverAspects.slotOf(uiState.downloads.map { CoverAspects.shapeOf(it.coverUrl) })
+        EdgeFadeRow(listState) {
+            LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(uiState.downloads, key = { it.key }) { download ->
+                    DownloadCard(
+                        download = download,
+                        slotAspect = slot,
+                        readingProgress = uiState.downloadProgress[download.key],
+                        seriesIndex = uiState.downloadSeriesIndex[download.key],
+                        onClick = { onOpenBook(download.serverId, download.bookId) },
+                        actions = actionsFor(download),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -342,11 +378,13 @@ private fun LazyGridScope.onDeckShelf(
     fullWidthItem { SectionHeader(title) }
     fullWidthItem {
         val listState = rememberLazyListState()
+        val slot = CoverAspects.slotOf(items.map { it.coverAspect ?: CoverAspects.shapeOf(it.coverUrl) })
         EdgeFadeRow(listState) {
             LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(items, key = { "${it.serverId}:${it.bookId}" }) { entry ->
                     OnDeckCard(
                         entry = entry,
+                        slotAspect = slot,
                         onClick = { onOpenBook(entry.serverId, entry.bookId) },
                         actions = actionsFor(entry),
                         wantToRead = wantToRead,
@@ -368,11 +406,13 @@ private fun LazyGridScope.continueShelf(
     fullWidthItem { SectionHeader(title) }
     fullWidthItem {
         val listState = rememberLazyListState()
+        val slot = CoverAspects.slotOf(items.map { CoverAspects.shapeOf(it.coverUrl) })
         EdgeFadeRow(listState) {
             LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(items, key = { "${it.serverId}:${it.bookId}" }) { entry ->
                     ContinueCard(
                         entry = entry,
+                        slotAspect = slot,
                         onClick = { state.continueReading(entry, onOpenReader) },
                         actions = actionsFor(entry),
                     )
@@ -384,12 +424,12 @@ private fun LazyGridScope.continueShelf(
 
 @Composable
 private fun SectionHeader(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+    Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun OnDeckCard(entry: OnDeckItem, onClick: () -> Unit, actions: HomeItemActions, wantToRead: Boolean) {
+private fun OnDeckCard(entry: OnDeckItem, slotAspect: Float, onClick: () -> Unit, actions: HomeItemActions, wantToRead: Boolean) {
     var menuOpen by remember { mutableStateOf(false) }
     Box(Modifier.width(112.dp)) {
         Column(
@@ -410,6 +450,8 @@ private fun OnDeckCard(entry: OnDeckItem, onClick: () -> Unit, actions: HomeItem
                 downloaded = entry.downloadStatus == DownloadStatus.DONE,
                 format = entry.format,
                 seriesIndex = entry.seriesIndex,
+                aspectRatio = entry.coverAspect,
+                slotAspect = slotAspect,
             )
             Text(
                 entry.title,
@@ -434,7 +476,7 @@ private fun OnDeckCard(entry: OnDeckItem, onClick: () -> Unit, actions: HomeItem
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContinueCard(entry: ContinueItem, onClick: () -> Unit, actions: HomeItemActions) {
+private fun ContinueCard(entry: ContinueItem, slotAspect: Float, onClick: () -> Unit, actions: HomeItemActions) {
     var menuOpen by remember { mutableStateOf(false) }
     val pct = (entry.percent * 100).toInt()
     Box(Modifier.width(112.dp)) {
@@ -454,6 +496,7 @@ private fun ContinueCard(entry: ContinueItem, onClick: () -> Unit, actions: Home
                 downloaded = entry.downloadStatus == DownloadStatus.DONE,
                 format = entry.format,
                 seriesIndex = entry.seriesIndex,
+                slotAspect = slotAspect,
             )
             Text(
                 entry.title,
@@ -472,6 +515,7 @@ private fun ContinueCard(entry: ContinueItem, onClick: () -> Unit, actions: Home
 @Composable
 private fun DownloadCard(
     download: Download,
+    slotAspect: Float,
     readingProgress: Float?,
     seriesIndex: Double?,
     onClick: () -> Unit,
@@ -492,7 +536,7 @@ private fun DownloadCard(
             else -> append(", downloading")
         }
     }
-    Box {
+    Box(Modifier.width(112.dp)) {
         Column(
             Modifier
                 .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
@@ -506,6 +550,7 @@ private fun DownloadCard(
                     downloaded = done,
                     format = download.format,
                     seriesIndex = seriesIndex,
+                    slotAspect = slotAspect,
                 )
                 DownloadStatusOverlay(download)
             }

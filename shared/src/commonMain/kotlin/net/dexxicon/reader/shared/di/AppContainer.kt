@@ -1,9 +1,16 @@
 package net.dexxicon.reader.shared.di
 
+import net.dexxicon.reader.core.common.currentTimeMillis
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
+import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.model.PageStreamInfo
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
+import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
+import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import coil3.ImageLoader
 import coil3.PlatformContext as CoilPlatformContext
@@ -26,8 +33,11 @@ import io.ktor.http.Url
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.BookActions
@@ -69,7 +79,9 @@ import net.dexxicon.reader.core.serverapi.oidc.OidcApi
 import net.dexxicon.reader.core.serverapi.oidc.OidcClient
 import net.dexxicon.reader.core.serverapi.progress.NativeProgressApi
 import net.dexxicon.reader.core.serverapi.user.NativeUserApi
+import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
 import net.dexxicon.reader.shared.player.NowPlaying
+import net.dexxicon.reader.shared.player.AudiobookRef
 import net.dexxicon.reader.shared.player.PlayerActions
 import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.carplay.CarPlayLibraryBridge
@@ -200,10 +212,16 @@ class AppContainer(
      * the same provider [httpClient] itself uses, so the header always matches what a real
      * network call would have sent. */
     val authHeaderProvider: AuthHeaderProvider = object : AuthHeaderProvider {
-        override fun authHeader(url: Url) = realAuthHeaderProvider.authHeader(url)
+        override fun authHeader(url: Url, method: String) = realAuthHeaderProvider.authHeader(url, method)
         override fun refreshAuthHeader(url: Url, rejected: String?) =
             realAuthHeaderProvider.refreshAuthHeader(url, rejected)
-        override suspend fun awaitAuthHeader(url: Url) = realAuthHeaderProvider.awaitAuthHeader(url)
+        override suspend fun awaitAuthHeader(url: Url, method: String) =
+            realAuthHeaderProvider.awaitAuthHeader(url, method)
+        override fun answerChallenge(url: Url, method: String, challenge: String) =
+            realAuthHeaderProvider.answerChallenge(url, method, challenge)
+        override suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String) =
+            realAuthHeaderProvider.awaitChallengeAnswer(url, method, challenge)
+        override suspend fun freshAuthHeader(url: Url) = realAuthHeaderProvider.freshAuthHeader(url)
         override suspend fun awaitRefreshedAuthHeader(url: Url, rejected: String?) =
             realAuthHeaderProvider.awaitRefreshedAuthHeader(url, rejected)
     }
@@ -222,8 +240,15 @@ class AppContainer(
     private val komgaBrowseApi = KomgaBrowseApi(httpClient)
     private val kavitaBrowseApi = KavitaBrowseApi(httpClient)
 
+    /** issue #329 */
+    private val calibreBrowseApi = CalibreBrowseApi(httpClient)
+
     /** issue #328 — one instance: Library browsing and Continue reading share its caches. */
     private val kavitaSource = KavitaCatalogSource(kavitaBrowseApi)
+    private val audiobookshelfBrowseApi = AudiobookshelfBrowseApi(httpClient)
+
+    /** issue #352 — one instance: Library browsing and Continue reading share it. */
+    private val audiobookshelfSource = AudiobookshelfCatalogSource(audiobookshelfBrowseApi)
     private val nativeProgressApi = NativeProgressApi(httpClient)
     private val koSyncApi = KoSyncApi(httpClient)
 
@@ -233,7 +258,8 @@ class AppContainer(
         .build()
 
     val tokenManager: TokenManager = TokenManager(nativeAuthClient, credentialStore)
-    val serverProber: ServerProber = ServerProber(nativeAuthClient, io, komgaBrowseApi, kavitaBrowseApi)
+    val serverProber: ServerProber =
+        ServerProber(nativeAuthClient, io, komgaBrowseApi, kavitaBrowseApi, audiobookshelfBrowseApi, calibreBrowseApi)
     val serverRepository: ServerRepository = ServerRepository(
         serverDao = database.serverDao(),
         credentialStore = credentialStore,
@@ -247,7 +273,10 @@ class AppContainer(
     )
 
     private val nativeProgressSync = NativeProgressSync(nativeProgressApi, bookOrbitBrowseApi, syncStateStore, io)
-    private val librarySeeder = LibrarySeeder(grimmoryBrowseApi, bookOrbitBrowseApi, komgaBrowseApi, kavitaSource, io)
+    private val librarySeeder = LibrarySeeder(
+        grimmoryBrowseApi, bookOrbitBrowseApi, komgaBrowseApi, kavitaSource, io, audiobookshelfSource,
+        onCoverShapes = { appPreferences.addCoverShapes(it) },
+    )
     /** Phase 4 Stage H (issue #145) — public so Settings' Reading sync section can call
      * [KoSyncRepository.verify] directly, the same shape [progressRepository] already has. */
     val koSyncRepository = KoSyncRepository(
@@ -300,8 +329,10 @@ class AppContainer(
         bookOrbitSource = BookOrbitCatalogSource(bookOrbitBrowseApi),
         komgaSource = KomgaCatalogSource(komgaBrowseApi),
         kavitaSource = kavitaSource,
+        audiobookshelfSource = audiobookshelfSource,
         opdsSource = OpdsCatalogSource(opdsClient),
         io = io,
+        calibreSource = CalibreCatalogSource(calibreBrowseApi),
     )
     val bookActions: BookActions = BookActions(
         catalogRepository = catalogRepository,
@@ -311,13 +342,34 @@ class AppContainer(
         nativeProgressSync = nativeProgressSync,
         scope = scope,
     )
+    /**
+     * issue #352 — the `Authorization` header for an audio request on iOS, whose player can't go
+     * through the HTTP client: the current one, or a renewed one when [rejected] was refused
+     * (Audiobookshelf's tokens last an hour, less than many listens). Answers on the main thread.
+     */
+    fun audioAuthHeader(url: String, rejected: String?, onResult: (String?) -> Unit) {
+        scope.launch {
+            val header = runCatching {
+                if (rejected == null) {
+                    authHeaderProvider.awaitAuthHeader(Url(url))
+                } else {
+                    authHeaderProvider.awaitRefreshedAuthHeader(Url(url), rejected)
+                }
+            }.getOrNull()
+            withContext(Dispatchers.Main) { onResult(header) }
+        }
+    }
+
     val audiobookProgressSync: AudiobookProgressSync = AudiobookProgressSync(
         api = nativeProgressApi,
         bookOrbitBrowseApi = bookOrbitBrowseApi,
         serverRepository = serverRepository,
-        progressDao = database.readingProgressDao(),
+        progressRepository = progressRepository,
         scope = scope,
     )
+
+    /** issue #425 — the audiobook settings, for iOS's native player. */
+    val audiobookOptions: AudiobookOptionsBridge = AudiobookOptionsBridge(playerPreferences, scope)
 
     /** issue #240 — CarPlay's library browse tree. `this` is safe to capture here despite
      *  being mid-construction: [CarPlayLibraryBridge] only calls back into it later (async,
@@ -373,6 +425,35 @@ class AppContainer(
      * [net.dexxicon.reader.shared.player.PlayerScreen]'s caller is expected to only render once
      * [playerState] is non-null, by which point this is always set too. */
     var playerActions: PlayerActions? = null
+
+    /** issue #408 — true when it's time to ask for a store rating; asking is then the caller's
+     * job, and it won't be due again for months. */
+    suspend fun takeReviewRequest(): Boolean = appPreferences.takeReviewRequest(currentTimeMillis())
+
+    /** [takeReviewRequest] for Swift, answering on the main thread. */
+    fun takeReviewRequest(onResult: (Boolean) -> Unit) {
+        scope.launch {
+            val due = runCatching { takeReviewRequest() }.getOrDefault(false)
+            withContext(Dispatchers.Main) { onResult(due) }
+        }
+    }
+
+    /** issue #394 — each platform's engine reports a book that has played to its end. */
+    private val _finishedAudiobooks = MutableSharedFlow<AudiobookRef>(extraBufferCapacity = 1)
+    val finishedAudiobooks: SharedFlow<AudiobookRef> = _finishedAudiobooks.asSharedFlow()
+
+    fun audiobookFinished(serverId: String, bookId: String) {
+        _finishedAudiobooks.tryEmit(AudiobookRef(serverId, bookId))
+    }
+
+    /** A book whose details the app should show, until it has (then null again). Held rather
+     * than sent, so it survives the app's screen being rebuilt behind the player. */
+    private val _bookDetailRequest = MutableStateFlow<AudiobookRef?>(null)
+    val bookDetailRequest: StateFlow<AudiobookRef?> = _bookDetailRequest.asStateFlow()
+
+    fun requestBookDetail(book: AudiobookRef?) {
+        _bookDetailRequest.value = book
+    }
 
     /** Phase 2 of the shared-reader-chrome redesign (issue #183) — the iOS EPUB reader's own
      * bridge; see [EpubReaderNativeState]/[EpubReaderActions]'s own doc comments for why this
@@ -443,9 +524,7 @@ class AppContainer(
         }
     }
 
-    /** Phase 3 of the shared-reader-chrome redesign (issue #183) — the iOS PDF reader's own
-     * bridge; simpler than the EPUB one (no chrome-hide/active-highlight state — PDF's chrome
-     * has neither), see [PdfReaderNativeState]/[PdfReaderActions]'s own doc comments. */
+    /** The iOS PDF reader's native state and chrome actions. */
     private val _pdfReaderState = MutableStateFlow<PdfReaderNativeState?>(null)
     val pdfReaderState: StateFlow<PdfReaderNativeState?> = _pdfReaderState.asStateFlow()
 
@@ -457,11 +536,20 @@ class AppContainer(
 
     val pdfProgressBridge: PdfProgressBridge = PdfProgressBridge(progressRepository, scope)
 
+    private val _pdfChromeVisible = MutableStateFlow(true)
+    val pdfChromeVisible: StateFlow<Boolean> = _pdfChromeVisible.asStateFlow()
+
+    fun togglePdfChrome() {
+        _pdfChromeVisible.value = !_pdfChromeVisible.value
+    }
+
+    fun resetPdfChrome() {
+        _pdfChromeVisible.value = true
+    }
+
     /** Phase 4 of the shared-reader-chrome redesign (issue #183) — the iOS comic reader's own
      * bridge; narrower still than PDF's (no locator string at all — see
-     * [ComicReaderNativeState]'s own doc comment) but chrome-hide-on-tap comes back (comics
-     * are full-bleed images, same reasoning as EPUB's), hence [comicChromeVisible] here and
-     * not on the PDF block above. */
+     * [ComicReaderNativeState]'s own doc comment). */
     private val _comicReaderState = MutableStateFlow<ComicReaderNativeState?>(null)
     val comicReaderState: StateFlow<ComicReaderNativeState?> = _comicReaderState.asStateFlow()
 
@@ -564,7 +652,9 @@ class AppContainer(
 
     init {
         realAuthHeaderProvider =
-            AuthHeaderProviderImpl(database.serverDao(), credentialStore, tokenManager, scope)
+            AuthHeaderProviderImpl(database.serverDao(), credentialStore, tokenManager, scope) { url ->
+                runCatching { calibreBrowseApi.unsigned(url).challenge }.getOrNull()
+            }
         // issue #206 follow-up — one-time-per-launch sweep for rows orphaned by a server
         // deleted before the delete()-time cascade existed; cheap DB-only no-op once clean.
         scope.launch { serverRepository.sweepOrphanedData() }

@@ -1,10 +1,12 @@
 package net.dexxicon.reader.core.network
 
 import io.ktor.client.HttpClient
+import io.ktor.client.call.HttpClientCall
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.plugin
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodedPath
 import io.ktor.serialization.kotlinx.json.json
@@ -46,21 +48,37 @@ fun createHttpClient(
  */
 private fun HttpClient.installAuthHeaderPlugin(provider: AuthHeaderProvider) {
     plugin(HttpSend).intercept { request ->
-        if (request.headers.contains(AUTH_HEADER) || isAuthEndpoint(request.url.encodedPath)) {
-            return@intercept execute(request)
+        suspend fun send(): HttpClientCall {
+            var call = execute(request)
+            var retries = 0
+            while (call.response.status == HttpStatusCode.RequestTimeout && request.method == HttpMethod.Get &&
+                retries++ < STALE_CONNECTION_RETRIES
+            ) {
+                call = execute(request)
+            }
+            return call
         }
 
-        val header = provider.awaitAuthHeader(request.url.build())
-            ?: return@intercept execute(request)
-        request.headers.set(AUTH_HEADER, header)
-        val call = execute(request)
+        if (request.headers.contains(AUTH_HEADER) || request.headers.contains(NO_AUTH_HEADER) ||
+            isAuthEndpoint(request.url.encodedPath)
+        ) {
+            return@intercept send()
+        }
+
+        val method = request.method.value
+        val header = provider.awaitAuthHeader(request.url.build(), method)
+        header?.let { request.headers.set(AUTH_HEADER, it) }
+        val call = send()
 
         if (call.response.status != HttpStatusCode.Unauthorized) return@intercept call
 
-        val refreshed = provider.awaitRefreshedAuthHeader(request.url.build(), header)
-        if (refreshed == null || refreshed == header) return@intercept call
-        request.headers.set(AUTH_HEADER, refreshed)
-        execute(request)
+        // issue #329 — a challenge to answer comes first; else a refreshed token, as before.
+        val challenge = call.response.headers[CHALLENGE_HEADER]
+        val next = challenge?.let { provider.awaitChallengeAnswer(request.url.build(), method, it) }
+            ?: header?.let { provider.awaitRefreshedAuthHeader(request.url.build(), it) }
+        if (next == null || next == header) return@intercept call
+        request.headers.set(AUTH_HEADER, next)
+        send()
     }
 }
 
@@ -68,6 +86,10 @@ private fun isAuthEndpoint(path: String): Boolean =
     path.contains("/auth/login") ||
         path.contains("/auth/refresh") ||
         path.contains("/auth/oidc") ||
+        // issue #352 — Audiobookshelf's sign-in is plain `/login` (after any base path).
+        path.endsWith("/login") ||
+        // issue #352 — Audiobookshelf's single sign-on, also used to sign in again.
+        path.contains("/auth/openid") ||
         // issue #328 — Kavita's sign-in: sent while its token is being obtained, so it must
         // not wait for that token itself.
         path.contains("/api/Account/login", ignoreCase = true) ||
@@ -77,3 +99,4 @@ private fun isAuthEndpoint(path: String): Boolean =
         path.endsWith("/oidc/providers/public")
 
 private const val AUTH_HEADER = "Authorization"
+private const val CHALLENGE_HEADER = "WWW-Authenticate"

@@ -147,6 +147,92 @@ class TokenManagerTest {
         assertThat(grimmory.refreshCalls).isEqualTo(2)
     }
 
+    /** A fresh [TokenManager] over the same stored secrets: the app closed and opened again. */
+    private fun restarted() = TokenManager(NativeAuthClient(NativeAuthApi(grimmory.client)), secrets, ::now)
+
+    /**
+     * Issue #358 — reopened 42 seconds after signing in: the stored refresh token isn't usable
+     * yet, so without the access token there was nothing to send and every request got a 401.
+     */
+    @Test
+    fun reopeningTheAppRightAfterSignInUsesTheStoredAccessToken() = runTest {
+        val first = signIn()
+        skipped += 42_000
+
+        val outcome = restarted().bearerToken(server)
+
+        assertThat(outcome).isEqualTo(Outcome.Success(first.accessToken))
+        assertThat(grimmory.refreshCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun reopeningTheAppRightAfterARefreshUsesTheRefreshedToken() = runTest {
+        val first = signIn()
+        skipped += 3 * 60_000
+        val refreshed = (tokens.forceRefresh(server, rejectedToken = first.accessToken) as Outcome.Success).value
+        skipped += 41_000 // reopened with the new refresh token still unusable
+
+        assertThat(restarted().bearerToken(server)).isEqualTo(Outcome.Success(refreshed))
+        assertThat(grimmory.refreshCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun reopeningWithAnExpiredAccessTokenRefreshesIt() = runTest {
+        val first = signIn()
+        skipped += 3 * 3_600_000L
+
+        val outcome = restarted().bearerToken(server)
+
+        assertThat(outcome).isInstanceOf(Outcome.Success::class.java)
+        assertThat(outcome).isNotEqualTo(Outcome.Success(first.accessToken))
+        assertThat(grimmory.refreshCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun aStoredTokenTheServerRejectsIsRefreshed() = runTest {
+        val first = signIn()
+        skipped += 3 * 60_000
+        val reopened = restarted()
+        reopened.bearerToken(server)
+
+        val outcome = reopened.forceRefresh(server, rejectedToken = first.accessToken)
+
+        assertThat(outcome).isNotEqualTo(Outcome.Success(first.accessToken))
+        assertThat(grimmory.refreshCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun aDeadSessionIsNotRestoredAgain() = runTest {
+        val first = signIn()
+        skipped += 3 * 60_000
+        grimmory.revokeAll()
+        val reopened = restarted()
+        reopened.bearerToken(server)
+        reopened.forceRefresh(server, rejectedToken = first.accessToken)
+
+        assertThat(secrets.sessions).isEmpty()
+        assertThat(reopened.needsSignIn.value).containsExactly(server.id)
+    }
+
+    @Test
+    fun invalidatingForgetsTheStoredAccessToken() = runTest {
+        signIn()
+
+        tokens.invalidate(server.id)
+
+        assertThat(secrets.sessions).isEmpty()
+    }
+
+    @Test
+    fun aStoredSessionThatCantBeReadIsIgnored() = runTest {
+        signIn()
+        secrets.sessions[server.id] = "not json"
+        skipped += 3 * 60_000
+
+        assertThat(restarted().bearerToken(server)).isInstanceOf(Outcome.Success::class.java)
+        assertThat(grimmory.refreshCalls).isEqualTo(1)
+    }
+
     @Test
     fun notBeforeIsReadFromTheJwtAndIgnoredOnOpaqueTokens() {
         assertThat(notBeforeMillis(jwt(nbfSeconds = 1_700_000_000))).isEqualTo(1_700_000_000_000)
@@ -164,6 +250,15 @@ private class FakeSecrets : SessionSecrets {
         stored[serverId] = token
     }
     override suspend fun password(serverId: String): String? = null
+    val sessions = mutableMapOf<String, String>()
+    override suspend fun session(serverId: String) = sessions[serverId]
+    override suspend fun saveSession(serverId: String, session: String) {
+        if (failWrites) error("Keychain error -25308: User interaction is not allowed.")
+        sessions[serverId] = session
+    }
+    override suspend fun removeSession(serverId: String) {
+        sessions.remove(serverId)
+    }
 }
 
 /** `POST /api/v1/auth/refresh` with Grimmory 3.5.0's rules (AuthenticationService/JwtUtils). */

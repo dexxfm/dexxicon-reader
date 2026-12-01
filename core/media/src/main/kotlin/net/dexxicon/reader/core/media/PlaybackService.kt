@@ -5,6 +5,9 @@ import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import androidx.media3.cast.CastPlayer
+import androidx.media3.cast.DefaultMediaItemConverter
+import androidx.media3.cast.SessionAvailabilityListener
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -13,12 +16,8 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.cast.CastPlayer
-import androidx.media3.cast.DefaultMediaItemConverter
-import androidx.media3.cast.SessionAvailabilityListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import com.google.android.gms.cast.framework.CastContext
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
@@ -29,14 +28,19 @@ import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import com.google.android.gms.cast.framework.CastContext
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.google.common.util.concurrent.SettableFuture
 import dagger.hilt.android.AndroidEntryPoint
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -44,9 +48,6 @@ import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.network.DexxiconHttpClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.ByteArrayOutputStream
-import java.util.concurrent.Executors
-import javax.inject.Inject
 
 /**
  * Background audiobook playback **and browsing**. A [MediaLibraryService] so Android Auto
@@ -75,6 +76,8 @@ class PlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibrarySession? = null
     private var exoPlayer: ExoPlayer? = null
     private var castPlayer: CastPlayer? = null
+    private var castContext: CastContext? = null
+    private var castHandover: Job? = null
     private var positionWriter: ServicePositionWriter? = null
     private var chapterUpdater: ChapterMetadataUpdater? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -87,7 +90,7 @@ class PlaybackService : MediaLibraryService() {
         val httpDataSource = OkHttpDataSource.Factory(okHttpClient)
         val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSource)
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(AudiobookMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory)))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
@@ -148,6 +151,7 @@ class PlaybackService : MediaLibraryService() {
                 audioManager = getSystemService(AudioManager::class.java),
                 browseArtworkUri = { src -> ArtworkProvider.uriFor(this, src) },
                 loadArtwork = ::fetchArtworkBytes,
+                leaveCast = ::leaveCast,
             ),
         )
             .setBitmapLoader(bitmapLoader)
@@ -170,6 +174,7 @@ class PlaybackService : MediaLibraryService() {
         runCatching { CastContext.getSharedInstance(this, mainExecutor) }
             .getOrNull()
             ?.addOnSuccessListener(mainExecutor) { castContext ->
+                this.castContext = castContext
                 val cast = CastPlayer(castContext, DefaultMediaItemConverter())
                 castPlayer = cast
                 cast.setSessionAvailabilityListener(object : SessionAvailabilityListener {
@@ -206,11 +211,33 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun swapPlayer(toCast: Boolean) {
+        castHandover?.cancel()
         val session = mediaSession ?: return
         val exo = exoPlayer ?: return
         val cast = castPlayer ?: return
+        if (!toCast) {
+            handOver(exo, toCast = false, resolved = null)
+            return
+        }
+        if (session.player === cast) return
+        // issue #423 — look the book up before leaving the phone's player: it may not be castable.
+        castHandover = serviceScope.launch {
+            val mediaId = session.player.currentMediaItem?.mediaId
+            val playable = mediaId?.let { runCatching { contentSource.resolve(it) }.getOrNull() }
+            // A session that ended meanwhile leaves nothing to cast to.
+            if (!cast.isCastSessionAvailable) return@launch
+            if (mediaId != null && playable?.castUri == null) {
+                leaveCast()
+            } else {
+                handOver(cast, toCast = true, resolved = playable)
+            }
+        }
+    }
+
+    /** Moves the session, with its book and position, to [to]. */
+    private fun handOver(to: Player, toCast: Boolean, resolved: PlayableAudiobook?) {
+        val session = mediaSession ?: return
         val from = session.player
-        val to: Player = if (toCast) cast else exo
         if (from === to) return
 
         val mediaId = from.currentMediaItem?.mediaId
@@ -230,14 +257,17 @@ class PlaybackService : MediaLibraryService() {
 
         if (mediaId == null) return
         serviceScope.launch {
-            val playable = runCatching { contentSource.resolve(mediaId) }.getOrNull() ?: return@launch
-            val uri = (if (toCast) playable.castUri else playable.uri) ?: playable.uri
-            android.util.Log.i("PlaybackService", "swapPlayer -> uri=${uri.take(80)} mime=${playable.mimeType}")
+            val playable = resolved?.takeIf { it.mediaId == mediaId }
+                ?: runCatching { contentSource.resolve(mediaId) }.getOrNull()
+                ?: return@launch
+            val stream = playable.streamFor(toCast)
+            // The address can carry the sign-in token, so it isn't logged.
+            android.util.Log.i("PlaybackService", "swapPlayer -> mime=${stream.mimeType}")
             val chapterIndex = playable.chapters.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
             val item = MediaItem.Builder()
-                .setUri(uri)
+                .setUri(stream.uri)
                 .setMediaId(mediaId)
-                .apply { if (toCast) playable.mimeType?.let(::setMimeType) }
+                .apply { stream.mimeType?.let(::setMimeType) }
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(playable.title)
@@ -249,7 +279,7 @@ class PlaybackService : MediaLibraryService() {
                         .setSubtitle(playable.author)
                         .setArtworkUri(playable.artworkUri?.let(Uri::parse))
                         .setIsPlayable(true)
-                        .apply { setExtras(Bundle().putChapters(playable.chapters)) }
+                        .apply { setExtras(Bundle().putChapters(playable.chapters).putTracks(playable.tracks)) }
                         .build(),
                 )
                 .build()
@@ -257,6 +287,16 @@ class PlaybackService : MediaLibraryService() {
             to.prepare()
             to.playWhenReady = wasPlaying
         }
+    }
+
+    /** issue #423 — ends a Cast session the current book can't use, and says why. */
+    private fun leaveCast() {
+        android.widget.Toast.makeText(
+            this,
+            "This book can't be cast, so it plays on this phone.",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+        castContext?.sessionManager?.endCurrentSession(true)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
@@ -341,6 +381,8 @@ private class AutoLibraryCallback(
     private val scope: CoroutineScope,
     private val openAppIntent: android.app.PendingIntent?,
     private val audioManager: AudioManager?,
+    /** Ends a Cast session a newly chosen book can't use (issue #423). */
+    private val leaveCast: () -> Unit,
     /**
      * Wraps a remote cover URL as a `content://` URI the car can load without our auth
      * headers — used for browse-grid items (which the car fetches itself) and as the
@@ -568,7 +610,7 @@ private class AutoLibraryCallback(
         val playable = content.lastPlayed()?.mediaId?.let { content.resolve(it) }
             ?: throw IllegalStateException("nothing to resume")
         MediaSession.MediaItemsWithStartPosition(
-            listOf(playableItem(playable)),
+            listOf(playableItem(playable, mediaSession.isCasting())),
             0,
             playable.startPositionMs,
         )
@@ -581,7 +623,7 @@ private class AutoLibraryCallback(
         controller: MediaSession.ControllerInfo,
         mediaItems: MutableList<MediaItem>,
     ): ListenableFuture<MutableList<MediaItem>> = future {
-        mediaItems.mapNotNull { resolveOrPassThrough(it) }.toMutableList()
+        mediaItems.mapNotNull { resolveOrPassThrough(it, mediaSession.isCasting()) }.toMutableList()
     }
 
     override fun onSetMediaItems(
@@ -593,9 +635,15 @@ private class AutoLibraryCallback(
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = future {
         val resolved = mediaItems.map { content.resolve(it.mediaId) }
         val items = resolved.mapIndexedNotNull { i, p ->
-            p?.let { playableItem(it) } ?: mediaItems.getOrNull(i)?.takeIf { it.localConfiguration != null }
+            p?.let { playableItem(it, mediaSession.isCasting()) }
+                ?: mediaItems.getOrNull(i)?.passedThrough(mediaSession.isCasting())
         }
-        val start = resolved.firstOrNull { it != null }?.startPositionMs ?: startPositionMs
+        // issue #397 — a position the caller asked for stands: the in-app player has already
+        // chosen one, and may be holding it while it asks about a resume conflict. Only a
+        // request without one (the car) gets the saved position.
+        val start = startPositionMs.takeIf { it != C.TIME_UNSET }
+            ?: resolved.firstOrNull { it != null }?.startPositionMs
+            ?: C.TIME_UNSET
         MediaSession.MediaItemsWithStartPosition(
             items,
             startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
@@ -603,9 +651,21 @@ private class AutoLibraryCallback(
         )
     }
 
-    private suspend fun resolveOrPassThrough(item: MediaItem): MediaItem? =
-        content.resolve(item.mediaId)?.let { playableItem(it) }
-            ?: item.takeIf { it.localConfiguration != null }
+    private suspend fun resolveOrPassThrough(item: MediaItem, casting: Boolean): MediaItem? =
+        content.resolve(item.mediaId)?.let { playableItem(it, casting) }
+            ?: item.passedThrough(casting)
+
+    private fun MediaSession.isCasting(): Boolean = player is CastPlayer
+
+    /** An item that couldn't be looked up, kept if it says what to play. */
+    private fun MediaItem.passedThrough(casting: Boolean): MediaItem? {
+        val local = localConfiguration ?: return null
+        return if (casting && local.mimeType == null) {
+            buildUpon().setMimeType(FALLBACK_CAST_MIME_TYPE).build()
+        } else {
+            this
+        }
+    }
 
     // ---- builders ----
 
@@ -644,7 +704,10 @@ private class AutoLibraryCallback(
     private fun listenedLabel(progress: Double): String =
         "${(progress.coerceIn(0.0, 1.0) * 100).toInt()}% listened"
 
-    private suspend fun playableItem(p: PlayableAudiobook): MediaItem {
+    private suspend fun playableItem(p: PlayableAudiobook, casting: Boolean = false): MediaItem {
+        // issue #423 — a book chosen while casting needs the address the receiver can fetch.
+        val stream = p.streamFor(casting)
+        if (stream.mustLeaveCast) leaveCast()
         val art = p.artworkUri?.let { url -> artworkFor(url) }
         // Chapter matching the resume position, so the car shows the right chapter from the
         // moment playback starts rather than waiting for the first position tick.
@@ -652,7 +715,8 @@ private class AutoLibraryCallback(
         val chapterTitle = p.chapters.getOrNull(chapterIndex)
         return MediaItem.Builder()
             .setMediaId(p.mediaId)
-            .setUri(p.uri)
+            .setUri(stream.uri)
+            .apply { stream.mimeType?.let(::setMimeType) }
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setIsPlayable(true)
@@ -670,7 +734,7 @@ private class AutoLibraryCallback(
                         if (art != null) setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                         // Fallback for any surface that fetches the URI itself.
                         setArtworkUri(p.artworkUri?.let(browseArtworkUri))
-                        setExtras(Bundle().putChapters(p.chapters))
+                        setExtras(Bundle().putChapters(p.chapters).putTracks(p.tracks))
                     }
                     .build(),
             )

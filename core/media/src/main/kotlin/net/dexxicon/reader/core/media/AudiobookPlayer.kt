@@ -23,13 +23,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.PlayerPreferences
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
+import net.dexxicon.reader.core.model.AUDIOBOOK_END_TOLERANCE_MS
 import net.dexxicon.reader.core.model.Audiobook
+import net.dexxicon.reader.core.model.audiobookStartMs
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -69,6 +74,13 @@ class AudiobookPlayer @Inject constructor(
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+
+    /** issue #394 — a book that has just played to its end. Playback is closed right after. */
+    private val _finished = MutableSharedFlow<Audiobook>(extraBufferCapacity = 1)
+    val finished: SharedFlow<Audiobook> = _finished.asSharedFlow()
+
+    /** Whether this load has played from before the end: only then does reaching it finish. */
+    private var playedBeforeEnd = false
 
     private var controller: MediaController? = null
     /** Non-null exactly while a [MediaController] connection is in flight — [withController]
@@ -170,6 +182,16 @@ class AudiobookPlayer @Inject constructor(
                 speed = player.playbackParameters.speed,
             )
             if (player.isPlaying) startPolling() else stopPolling()
+            if (player.isPlaying && player.duration > 0L &&
+                player.currentPosition < player.duration - AUDIOBOOK_END_TOLERANCE_MS
+            ) {
+                playedBeforeEnd = true
+            }
+            if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) &&
+                player.playbackState == Player.STATE_ENDED && player.playWhenReady
+            ) {
+                reachedEnd()
+            }
         }
 
         /** issue #190 — previously unhandled entirely, so a failed stream (bad/expired auth on
@@ -187,6 +209,25 @@ class AudiobookPlayer @Inject constructor(
         }
     }
 
+    /**
+     * issue #394 — the end of the book. A book that was only opened there (its length unknown
+     * until now) starts over; one listened to is finished: report it and close playback. The
+     * playback service has already saved the final position by the time this app hears of it.
+     */
+    private fun reachedEnd() {
+        val book = current ?: return
+        // Not from inside the controller's own callback, which stop() would release it under.
+        scope.launch(Dispatchers.Main) {
+            if (current !== book) return@launch
+            if (!playedBeforeEnd) {
+                controller?.seekTo(0L)
+                return@launch
+            }
+            _finished.tryEmit(book)
+            stop()
+        }
+    }
+
     fun play(audiobook: Audiobook, startPositionMs: Long) = load(audiobook, startPositionMs, autoplay = true)
 
     /** issue #216 — loads and seeks exactly like [play], but leaves playback paused: for
@@ -196,10 +237,12 @@ class AudiobookPlayer @Inject constructor(
 
     private fun load(audiobook: Audiobook, startPositionMs: Long, autoplay: Boolean) {
         current = audiobook
+        playedBeforeEnd = false
+        val startMs = audiobookStartMs(startPositionMs, audiobook.durationMs)
         _state.value = PlayerUiState(
             audiobook = audiobook,
             durationMs = audiobook.durationMs,
-            positionMs = startPositionMs,
+            positionMs = startMs,
             preferredAudioDeviceId = preferredDeviceId,
             // Rebuilding the whole state here used to default `options` back to
             // PlayerPreferences() — the audio options sheet (skip silence, skip
@@ -225,11 +268,11 @@ class AudiobookPlayer @Inject constructor(
                         // Without this, ChapterMetadataUpdater never sees this book's
                         // chapters (its extras stay empty) — Android Auto's now-playing
                         // card shows the author forever instead of the current chapter.
-                        .setExtras(Bundle().putChapters(audiobook.chapters))
+                        .setExtras(Bundle().putChapters(audiobook.chapters).putTracks(audiobook.tracks))
                         .build(),
                 )
                 .build()
-            c.setMediaItem(item, startPositionMs)
+            c.setMediaItem(item, startMs)
             // ExoPlayer's playback speed is a player-level setting, not per media item —
             // left alone it carries over from whatever book played before this one. Start
             // every book at the user's default speed instead (Settings › Audiobooks, or
@@ -249,7 +292,7 @@ class AudiobookPlayer @Inject constructor(
     /** issue #216 — seeks then starts playback: resolves a resume conflict by accepting the
      *  server's position. */
     fun seekAndPlay(positionMs: Long) = withController { c ->
-        c.seekTo(positionMs.coerceAtLeast(0L))
+        c.seekTo(audiobookStartMs(positionMs.coerceAtLeast(0L), current?.durationMs ?: 0L))
         c.play()
     }
 

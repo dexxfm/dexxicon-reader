@@ -214,7 +214,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 chapters: playable.chapters.map {
                     AudiobookPlaybackController.ChapterInfo(title: $0.title, startMs: $0.startMs)
                 },
-                digestUrl: playable.digestUrl
+                digestUrl: playable.digestUrl,
+                tracks: playable.tracks.map {
+                    AudiobookPlaybackController.Track(url: $0.url, startMs: $0.startMs)
+                }
             )
             AudiobookPlaybackController.shared.start(book: book, authHeader: playable.authHeader)
             self.showNowPlaying()

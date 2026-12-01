@@ -1,5 +1,7 @@
 package net.dexxicon.reader.core.data.auth
 
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +42,10 @@ import net.dexxicon.reader.core.serverapi.auth.NativeSession
  * session ("sign in again"). So: a 401 only refreshes when the token it was rejected with is
  * still the current one, a refresh token that isn't usable yet is never sent, and a rotated
  * token that can't be persisted still lives on in memory.
+ *
+ * Issue #358 — the access token is stored too, with its expiry. Keeping only the refresh token
+ * meant an app reopened within that not-before window had nothing it could send: every request
+ * went out unauthenticated, got a 401, and the app asked to sign in again.
  */
 @OptIn(ExperimentalTime::class)
 class TokenManager internal constructor(
@@ -91,6 +97,7 @@ class TokenManager internal constructor(
             unreachableAt.remove(serverId)
         }
         session.refreshToken?.let { persistRefreshToken(serverId, it) }
+        persistSession(serverId, session)
         clearNeedsSignIn(serverId)
     }
 
@@ -128,14 +135,22 @@ class TokenManager internal constructor(
             // The in-memory refresh token goes first: it's the newest, even if persisting it failed.
             val outcome = obtainSession(server, preferred = current?.refreshToken)
             if (outcome is Outcome.Failure && outcome.error is DexxiconError.Unauthorized) {
+                forgetSession(server.id)
                 bookkeeping.withLock { sessions.remove(server.id) }
             }
             outcome.also { it.record(server.id) }.map { it.accessToken }
         }
 
     private suspend fun cachedIfFresh(serverId: String): String? {
-        val cached = bookkeeping.withLock { sessions[serverId] } ?: return null
+        val cached = bookkeeping.withLock { sessions[serverId] } ?: restoreSession(serverId) ?: return null
         return cached.accessToken.takeIf { cached.expiresAtMillis > now() }
+    }
+
+    /** Issue #358 — the stored access token, if it's still good: the session after a restart. */
+    private suspend fun restoreSession(serverId: String): NativeSession? {
+        val saved = storedSession(serverId)?.takeIf { it.expiresAtMillis > now() } ?: return null
+        val session = saved.copy(refreshToken = storedRefreshToken(serverId))
+        return bookkeeping.withLock { sessions.getOrPut(serverId) { session } }
     }
 
     /** A cached "re-auth failed recently" result, or null to go ahead and try. */
@@ -186,11 +201,13 @@ class TokenManager internal constructor(
     }
 
     private suspend fun isStale(serverId: String): Boolean {
-        val session = bookkeeping.withLock { sessions[serverId] }
+        val session = bookkeeping.withLock { sessions[serverId] } ?: restoreSession(serverId)
         return session == null || session.expiresAtMillis - now() < STALE_WINDOW_MILLIS
     }
 
     suspend fun invalidate(serverId: String) {
+        // Storage first, so a request in flight can't restore the session being dropped.
+        forgetSession(serverId)
         bookkeeping.withLock {
             sessions.remove(serverId)
             refreshFailedAt.remove(serverId)
@@ -243,7 +260,11 @@ class TokenManager internal constructor(
                     ?: return Outcome.Failure(
                         DexxiconError.Unauthorized("No stored password for ${server.displayName}"),
                     )
-                authClient.login(server, server.username, password)
+                authClient.login(server, server.username, password).also { fresh ->
+                    // Without this the replaced refresh token stays stored, and the next launch
+                    // spends a request finding out it's dead.
+                    (fresh as? Outcome.Success)?.value?.refreshToken?.let { persistRefreshToken(server.id, it) }
+                }
             }
             // A refresh token that's merely too new still works in a minute: not a dead session.
             AuthMode.OIDC -> if (tooEarly) {
@@ -254,8 +275,8 @@ class TokenManager internal constructor(
                     DexxiconError.Unauthorized("Your ${server.displayName} session expired — sign in again"),
                 )
             }
-            AuthMode.BASIC -> Outcome.Failure(
-                DexxiconError.Unsupported("BASIC auth does not use tokens"),
+            AuthMode.BASIC, AuthMode.DIGEST -> Outcome.Failure(
+                DexxiconError.Unsupported("${server.authMode} auth does not use tokens"),
             )
         }
     }
@@ -284,6 +305,49 @@ class TokenManager internal constructor(
         }
     }
 
+    /** As [persistRefreshToken]: a storage failure leaves the session working in memory. */
+    private suspend fun persistSession(serverId: String, session: NativeSession) {
+        try {
+            secrets.saveSession(
+                serverId,
+                buildJsonObject {
+                    put("accessToken", session.accessToken)
+                    put("expiresAtMillis", session.expiresAtMillis)
+                }.toString(),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    /** The stored access token and expiry (no refresh token); null if there's none readable. */
+    private suspend fun storedSession(serverId: String): NativeSession? = try {
+        secrets.session(serverId)?.let { stored ->
+            val json = Json.parseToJsonElement(stored).jsonObject
+            val token = json["accessToken"]?.jsonPrimitive?.content
+            val expires = json["expiresAtMillis"]?.jsonPrimitive?.longOrNull
+            if (token.isNullOrEmpty() || expires == null) {
+                null
+            } else {
+                NativeSession(accessToken = token, refreshToken = null, expiresAtMillis = expires)
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun forgetSession(serverId: String) {
+        try {
+            secrets.removeSession(serverId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
     private suspend fun storedRefreshToken(serverId: String): String? = try {
         secrets.refreshToken(serverId)
     } catch (e: CancellationException) {
@@ -303,6 +367,7 @@ class TokenManager internal constructor(
     private suspend fun Outcome<NativeSession>.storeIfSuccess(serverId: String) {
         if (this is Outcome.Success) {
             bookkeeping.withLock { sessions[serverId] = value }
+            persistSession(serverId, value)
             clearNeedsSignIn(serverId)
         }
     }
@@ -336,12 +401,20 @@ internal interface SessionSecrets {
     suspend fun refreshToken(serverId: String): String?
     suspend fun saveRefreshToken(serverId: String, token: String)
     suspend fun password(serverId: String): String?
+
+    /** The stored access token with its expiry, as [TokenManager] wrote it (issue #358). */
+    suspend fun session(serverId: String): String?
+    suspend fun saveSession(serverId: String, session: String)
+    suspend fun removeSession(serverId: String)
 }
 
 private class CredentialStoreSecrets(private val store: CredentialStore) : SessionSecrets {
     override suspend fun refreshToken(serverId: String) = store.getRefreshToken(serverId)
     override suspend fun saveRefreshToken(serverId: String, token: String) = store.putRefreshToken(serverId, token)
     override suspend fun password(serverId: String) = store.getPassword(serverId)
+    override suspend fun session(serverId: String) = store.getSession(serverId)
+    override suspend fun saveSession(serverId: String, session: String) = store.putSession(serverId, session)
+    override suspend fun removeSession(serverId: String) = store.removeSession(serverId)
 }
 
 /** The `nbf` claim of a JWT, in epoch millis, or null if [token] isn't a JWT or has none. */

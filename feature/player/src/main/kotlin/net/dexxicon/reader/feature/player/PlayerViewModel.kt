@@ -21,6 +21,7 @@ import net.dexxicon.reader.core.model.Audiobook
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ResumeConflict
+import net.dexxicon.reader.core.model.audiobookStartMsFromPercent
 import net.dexxicon.reader.feature.player.navigation.PlayerRoute
 import org.json.JSONObject
 import java.io.File
@@ -102,8 +103,8 @@ class PlayerViewModel @Inject constructor(
             // trip; the player's own onEvents callback backfills the real duration once
             // ExoPlayer has prepared the local file.
             val download = downloadRepository.get(route.serverId, route.bookId)
-            val localMs = progressRepository.get(route.serverId, route.bookId)
-                ?.locator
+            val progress = progressRepository.get(route.serverId, route.bookId)
+            val localMs = progress?.locator
                 ?.let { runCatching { JSONObject(it).optLong("position", 0L) }.getOrDefault(0L) }
                 ?: 0L
             val audiobook = Audiobook(
@@ -115,7 +116,7 @@ class PlayerViewModel @Inject constructor(
                 streamUrl = Uri.fromFile(localFile).toString(),
                 durationMs = 0L,
             )
-            player.play(audiobook, localMs)
+            player.play(audiobook, audiobookStartMsFromPercent(localMs, progress?.percent))
             _screen.value = PlayerScreenState(loading = false)
             return
         }
@@ -133,6 +134,8 @@ class PlayerViewModel @Inject constructor(
             durationMs = durationMs,
             narrator = detail.narratorLine.takeIf { it.isNotBlank() },
             chapters = detail.audio?.chapters.orEmpty(),
+            // issue #352 — a downloaded copy is one file.
+            tracks = if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty(),
         )
         progressRepository.save(
             ReadingProgress(

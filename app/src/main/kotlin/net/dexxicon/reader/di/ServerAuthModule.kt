@@ -76,10 +76,16 @@ object ServerAuthModule {
         // oidc URL (same skip-list as Ktor's own auth plugin below), so nothing double-fires.
         val engine = OkHttp.create { preconfigured = okHttpClient }
         val deferred = object : AuthHeaderProvider {
-            override fun authHeader(url: Url) = authHeaderProvider.get().authHeader(url)
+            override fun authHeader(url: Url, method: String) = authHeaderProvider.get().authHeader(url, method)
             override fun refreshAuthHeader(url: Url, rejected: String?) =
                 authHeaderProvider.get().refreshAuthHeader(url, rejected)
-            override suspend fun awaitAuthHeader(url: Url) = authHeaderProvider.get().awaitAuthHeader(url)
+            override suspend fun awaitAuthHeader(url: Url, method: String) =
+                authHeaderProvider.get().awaitAuthHeader(url, method)
+            override fun answerChallenge(url: Url, method: String, challenge: String) =
+                authHeaderProvider.get().answerChallenge(url, method, challenge)
+            override suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String) =
+                authHeaderProvider.get().awaitChallengeAnswer(url, method, challenge)
+            override suspend fun freshAuthHeader(url: Url) = authHeaderProvider.get().freshAuthHeader(url)
             override suspend fun awaitRefreshedAuthHeader(url: Url, rejected: String?) =
                 authHeaderProvider.get().awaitRefreshedAuthHeader(url, rejected)
         }

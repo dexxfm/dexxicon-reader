@@ -27,6 +27,10 @@ kotlin {
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         withHostTestBuilder {}.configure {}
+        // issue #402 — off by default for this kind of module, and without it the Compose
+        // resources (the app's fonts) are left out of the APK: text silently falls back to the
+        // system font.
+        androidResources { enable = true }
     }
     iosArm64()
     iosSimulatorArm64()
@@ -40,11 +44,10 @@ kotlin {
             implementation(compose.materialIconsExtended)
             implementation(compose.components.resources)
             api(libs.coil.compose)
-            // Real backdrop blur for the pill nav (issue #224) - api(), not implementation():
-            // FloatingPillNavBar exposes LiquidGlassState in its own public signature so the
-            // one call site (:shared's App.kt) can create it and share it between the pill and
-            // whatever content sits behind it as the glass's backdrop source.
-            api(libs.liquid.glass)
+        }
+        getByName("androidHostTest").dependencies {
+            implementation(libs.junit)
+            implementation(libs.truth)
         }
         androidMain.dependencies {
             // WindowInsetsControllerCompat for SystemBars.android.kt (issue #306).

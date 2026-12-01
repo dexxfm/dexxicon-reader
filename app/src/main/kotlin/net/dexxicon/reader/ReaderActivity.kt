@@ -18,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.datastore.AppPreferences
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
@@ -25,18 +26,19 @@ import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.network.DexxiconHttpClient
+import net.dexxicon.reader.feature.player.PlayerOutputActions
 import net.dexxicon.reader.feature.player.PlayerViewModel
+import net.dexxicon.reader.feature.player.navigation.PlayerRoute
 import net.dexxicon.reader.feature.reader.comic.navigation.ComicReaderRoute
 import net.dexxicon.reader.feature.reader.comic.navigation.comicReaderSection
 import net.dexxicon.reader.feature.reader.epub.navigation.EpubReaderRoute
 import net.dexxicon.reader.feature.reader.epub.navigation.epubReaderSection
 import net.dexxicon.reader.feature.reader.pdf.navigation.PdfReaderRoute
 import net.dexxicon.reader.feature.reader.pdf.navigation.pdfReaderSection
-import net.dexxicon.reader.feature.player.navigation.PlayerRoute
 import net.dexxicon.reader.shared.di.AndroidAppContainer
+import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
 import net.dexxicon.reader.shared.player.PlayerScreen
 import okhttp3.OkHttpClient
-import javax.inject.Inject
 
 /**
  * Phase 4 Stage I (issue #146) — a book's actual reading/listening surface, presented as its
@@ -126,17 +128,27 @@ class ReaderActivity : FragmentActivity() {
                         }
                         val state by container.playerState.collectAsStateWithLifecycle()
                         val actions = container.playerActions
+                        val close: () -> Unit = { if (!navController.popBackStack()) finish() }
+                        CloseWhenBookFinishes(container, close)
                         if (actions != null) {
                             PlayerScreen(
                                 state = state,
                                 actions = actions,
-                                onBack = { if (!navController.popBackStack()) finish() },
+                                onBack = close,
                                 error = screen.error,
                                 // issue #216 — same reasoning as `error` above: a per-open
                                 // decision the shared screen's own `state` (sourced straight
                                 // from the player engine) has no way to represent.
                                 resumeConflict = screen.resumeConflict,
                                 onResumeConflict = playerViewModel::resolveResumeConflict,
+                                // issue #423 — Cast and audio output are Android's own.
+                                topBarActions = {
+                                    val playback by playerViewModel.playback.collectAsStateWithLifecycle()
+                                    PlayerOutputActions(
+                                        preferredDeviceId = playback.preferredAudioDeviceId,
+                                        onPickOutput = playerViewModel::setAudioOutput,
+                                    )
+                                },
                             )
                         }
                     }

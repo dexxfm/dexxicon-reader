@@ -48,7 +48,6 @@ import net.dexxicon.reader.core.designsystem.component.FormatLegend
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
-import net.dexxicon.reader.core.model.GlassIntensity
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.relativeTime
 
@@ -120,6 +119,8 @@ fun SettingsScreen(
     onOpenBookDefaults: () -> Unit,
     onOpenHomeLayout: () -> Unit,
     onReportProblem: (() -> Unit)? = null,
+    /** issue #408 — opens this app's page in the device's store; null hides the row. */
+    onRateApp: (() -> Unit)? = null,
     /** issue #259 — opens the platform's folder picker for "Save copies to"; null (iOS) hides
      *  the setting, same shape as [onReportProblem]. */
     onPickSaveFolder: (() -> Unit)? = null,
@@ -221,29 +222,13 @@ fun SettingsScreen(
                         }
                     }
                 }
-                SettingGroup(
-                    "Glass intensity",
-                    "How strong the floating nav bar's blurred-glass look is. Off keeps the " +
-                        "flat tint from before and never blurs anything, for low-end devices or " +
-                        "if you just prefer it flat.",
-                ) {
-                    ChipRow {
-                        GlassIntensity.entries.forEach { intensity ->
-                            FilterChip(
-                                selected = prefs.glassIntensity == intensity,
-                                onClick = { state.setGlassIntensity(intensity) },
-                                label = { Text(intensity.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                            )
-                        }
-                    }
-                }
             }
 
             SettingsSection("Book Defaults") {
                 SettingDescription("The look, page-turn feel and playback options each format opens with.")
                 NavRow(
                     title = "Audiobooks",
-                    subtitle = "Default speed, skip silence",
+                    subtitle = if (platformSupportsSkipSilence) "Default speed, skip silence" else "Default speed, skip lengths",
                     onClick = onOpenAudiobookDefaults,
                 )
                 NavRow(
@@ -310,8 +295,8 @@ fun SettingsScreen(
 
             SettingsSection("Reading sync") {
                 SettingDescription(
-                    "Reading & listening position syncs with BookOrbit, Grimmory, Komga and Kavita through their own " +
-                        "library API (same as the web reader). A custom OPDS catalog can sync with " +
+                    "Reading & listening position syncs with BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf and Calibre " +
+                        "through their own library API (same as the web reader). A custom OPDS catalog can sync with " +
                         "KOReader through a KOReader sync account.",
                 )
                 if (syncRows.isEmpty()) {
@@ -354,14 +339,23 @@ fun SettingsScreen(
                 if (prefs.showFormatBadges) FormatLegend()
             }
 
-            if (onReportProblem != null) {
+            if (onReportProblem != null || onRateApp != null) {
                 SettingsSection("Feedback") {
-                    NavRow(
-                        title = "Report a problem",
-                        subtitle = "Opens an email with your device details and a zip of the app's logs " +
-                            "attached. Nothing is sent until you send it.",
-                        onClick = onReportProblem,
-                    )
+                    if (onRateApp != null) {
+                        NavRow(
+                            title = "Rate Dexxicon Reader",
+                            subtitle = "Opens its store page, where you can leave a rating or a review.",
+                            onClick = onRateApp,
+                        )
+                    }
+                    if (onReportProblem != null) {
+                        NavRow(
+                            title = "Report a problem",
+                            subtitle = "Opens an email with your device details and a zip of the app's logs " +
+                                "attached. Nothing is sent until you send it.",
+                            onClick = onReportProblem,
+                        )
+                    }
                 }
             }
 

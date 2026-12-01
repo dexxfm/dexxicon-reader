@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data
 
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -9,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -64,6 +67,129 @@ internal fun pruneCandidates(
     .take(MAX_PRUNE_CHECKS)
 
 /**
+ * The row [ReadingProgressRepository.save] writes: [progress] laid over what [existing] already
+ * holds. Pure, so it's unit-tested on its own.
+ *
+ * issue #404 — only a save carrying a position (a percentage or a locator) is a local change the
+ * server still has to hear about (`dirty`, issue #214). A metadata-only one, made just by
+ * opening a book, leaves the row as confirmed or unconfirmed as it was: marking it unconfirmed
+ * had the next sync push this device's old position over a newer one on the server.
+ */
+internal fun mergedRow(
+    existing: ReadingProgressEntity?,
+    progress: ReadingProgress,
+    now: Long,
+): ReadingProgressEntity {
+    val savesPosition = progress.percent != null || progress.locator != null
+    return ReadingProgressEntity.fromDomain(
+        progress.copy(
+            updatedAt = now,
+            title = progress.title ?: existing?.title,
+            author = progress.author ?: existing?.author,
+            coverUrl = progress.coverUrl ?: existing?.coverUrl,
+            format = progress.format
+                ?: existing?.format?.let { runCatching { ContentFormat.valueOf(it) }.getOrNull() },
+            digestUrl = progress.digestUrl ?: existing?.digestUrl,
+            series = progress.series ?: existing?.series,
+            seriesIndex = progress.seriesIndex ?: existing?.seriesIndex,
+            percent = progress.percent ?: existing?.percent,
+            locator = progress.locator ?: existing?.locator,
+            // issue #414 — "Remove from Continue" holds until the book moves on from there.
+            hiddenAtPercent = progress.hiddenAtPercent ?: existing?.hiddenAtPercent,
+        ),
+    ).copy(dirty = savesPosition || existing?.dirty == true)
+}
+
+/** Times this close are the same spot: servers round them. */
+private const val SAME_AUDIO_SPOT_MS = 1_000L
+
+/**
+ * [row], which has nothing unsynced, brought in line with the server's [native] progress, or
+ * null when there's nothing to take. Pure, so it's unit-tested on its own.
+ *
+ * issue #411 — an audiobook takes the server's time along with its percentage, or the player
+ * would still resume at the old one. A time that moved counts on its own: half a percent of a
+ * long book is minutes.
+ */
+internal fun adoptedRow(
+    row: ReadingProgressEntity,
+    format: ContentFormat,
+    native: NativeProgress,
+): ReadingProgressEntity? {
+    val audioMs = native.positionMs?.takeIf { format == ContentFormat.AUDIOBOOK }
+    val timeMoved = audioMs != null &&
+        audiobookLocatorMs(row.locator)?.let { abs(audioMs - it) > SAME_AUDIO_SPOT_MS } != false
+    val percentMoved = row.percent?.let { abs(native.percent - it) > 0.005 } != false
+    if (!percentMoved && !timeMoved) return null
+    // Comics and PDFs: the server's exact page, when it sent one.
+    val page = native.page?.takeIf { format == ContentFormat.COMIC || format == ContentFormat.PDF }
+    return row.copy(
+        percent = native.percent,
+        locator = when {
+            audioMs != null -> audiobookLocator(audioMs)
+            page != null -> locatorAtPage(page, native.percent, format)
+            else -> row.locator
+        },
+        updatedAt = native.updatedAtMillis ?: row.updatedAt,
+    )
+}
+
+/** The audiobook shape of a row's locator. */
+private fun audiobookLocator(positionMs: Long): String = "{\"position\":$positionMs}"
+
+/** The time (ms) in an audiobook locator; 0 is a time too (a book at its start). */
+private fun audiobookLocatorMs(locator: String?): Long? {
+    if (locator == null) return null
+    return runCatching {
+        Json.parseToJsonElement(locator).jsonObject["position"]?.jsonPrimitive?.long?.takeIf { it >= 0L }
+    }.getOrNull()
+}
+
+/**
+ * A comic/PDF locator pointing at [page]. The `href` is a placeholder — the reader
+ * re-resolves the page against the open publication's reading order, so a stale href
+ * from the previous position can't win. Kept valid so `Locator.fromJSON` accepts it.
+ */
+private fun locatorAtPage(page: Int, percent: Double, format: ContentFormat): String =
+    buildJsonObject {
+        put("href", "sync")
+        put("type", if (format == ContentFormat.PDF) "application/pdf" else "image/jpeg")
+        put(
+            "locations",
+            buildJsonObject {
+                put("position", page)
+                put("totalProgression", percent.coerceIn(0.0, 1.0))
+            },
+        )
+    }.toString()
+
+/**
+ * The progress to [ReadingProgressRepository.save] for a listener [positionMs] into an audiobook
+ * [durationMs] long (0 when not known yet). A downloaded copy's `file://` address says nothing
+ * about the file on the server, so it doesn't replace the saved one (issue #357).
+ */
+fun listeningProgress(
+    serverId: String,
+    bookId: String,
+    positionMs: Long,
+    durationMs: Long,
+    title: String?,
+    author: String?,
+    coverUrl: String?,
+    digestUrl: String?,
+): ReadingProgress = ReadingProgress(
+    serverId = serverId,
+    bookId = bookId,
+    percent = if (durationMs > 0L) (positionMs.toDouble() / durationMs).coerceIn(0.0, 1.0) else null,
+    locator = "{\"position\":$positionMs}",
+    title = title,
+    author = author,
+    coverUrl = coverUrl,
+    format = ContentFormat.AUDIOBOOK,
+    digestUrl = digestUrl?.takeUnless { it.startsWith("file:") },
+)
+
+/**
  * Stores where each book was left off, and keeps that position **two-way** with the server.
  *
  * The sync channel is chosen by server type and they are mutually exclusive:
@@ -87,6 +213,9 @@ class ReadingProgressRepository(
     private val appScope: CoroutineScope,
     private val io: CoroutineDispatcher,
 ) : ProgressSeeder {
+    private val saves = Mutex()
+    private val pushes = LatestPerKey(appScope)
+
     fun observe(serverId: String, bookId: String): Flow<ReadingProgress?> =
         dao.observe(key(serverId, bookId)).map { it?.toDomain() }
 
@@ -117,32 +246,20 @@ class ReadingProgressRepository(
      * Persist a position update. Metadata fields ([ReadingProgress.title] etc.) are merged —
      * a null on [progress] keeps whatever the row already had. When [progress] carries a
      * percentage it is also pushed to the server.
+     *
+     * issue #398 — quick successive seeks save faster than a server answers. Positions are
+     * written in the order of the calls, and a push still waiting when the same book has a newer
+     * one is dropped, so an older position never lands last.
      */
-    suspend fun save(progress: ReadingProgress) = withContext(io) {
-        val existing = dao.find(progress.key)
-        val merged = ReadingProgressEntity.fromDomain(
-            progress.copy(
-                updatedAt = currentTimeMillis(),
-                title = progress.title ?: existing?.title,
-                author = progress.author ?: existing?.author,
-                coverUrl = progress.coverUrl ?: existing?.coverUrl,
-                format = progress.format
-                    ?: existing?.format?.let {
-                        runCatching { ContentFormat.valueOf(it) }.getOrNull()
-                    },
-                digestUrl = progress.digestUrl ?: existing?.digestUrl,
-                series = progress.series ?: existing?.series,
-                seriesIndex = progress.seriesIndex ?: existing?.seriesIndex,
-                percent = progress.percent ?: existing?.percent,
-                locator = progress.locator ?: existing?.locator,
-            ),
-            // issue #214 — a fresh local write until the push below actually confirms it.
-        ).copy(dirty = true)
+    suspend fun save(progress: ReadingProgress): Unit = saves.withLock { write(progress) }
+
+    private suspend fun write(progress: ReadingProgress): Unit = withContext(io) {
+        val merged = mergedRow(dao.find(progress.key), progress, currentTimeMillis())
         dao.upsert(merged)
 
         if (progress.percent != null) {
             val domain = merged.toDomain()
-            appScope.launch { pushToServer(merged.key, merged.updatedAt, domain) }
+            pushes.submit(merged.key) { pushToServer(domain) }
         }
     }
 
@@ -233,7 +350,10 @@ class ReadingProgressRepository(
         val eligible = rows.filter { it.percent != null && dao.find(it.key) == null }
         if (eligible.isEmpty()) return
 
-        val realUpdatedAt: Map<String, Long> = if (server.type == ServerType.GRIMMORY) {
+        // issue #352 — Audiobookshelf's list already says when each was last used.
+        val realUpdatedAt: Map<String, Long> = if (server.type == ServerType.AUDIOBOOKSHELF) {
+            eligible.filter { it.updatedAt > 0L }.associate { it.key to it.updatedAt }
+        } else if (server.type == ServerType.GRIMMORY) {
             eligible.chunked(PROGRESS_SYNC_CONCURRENCY).flatMap { chunk ->
                 coroutineScope {
                     chunk.map { row ->
@@ -354,7 +474,7 @@ class ReadingProgressRepository(
         val server = serverRepository.get(serverId) ?: return@withContext null
         if (!usesNative(server)) return@withContext null
         val local = localPercent ?: 0.0
-        nativeSync.pull(server, bookId, format, digestUrl)
+        nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))
             ?.takeIf { it.percent - local > 0.01 && it.percent <= 1.0 }
     }
 
@@ -374,7 +494,7 @@ class ReadingProgressRepository(
         var best: Double? = null
 
         if (usesNative(server)) {
-            nativeSync.pull(server, bookId, format, digestUrl)?.percent?.let { p ->
+            nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))?.percent?.let { p ->
                 if (p - local > 0.01 && p <= 1.0) best = p
             }
         } else if (usesKoSync(server)) {
@@ -467,24 +587,10 @@ class ReadingProgressRepository(
                 val pushed = nativeSync.push(
                     server, row.bookId, format, row.digestUrl, localPercent, positionMsOf(domain), pageOf(domain),
                 )
-                if (pushed) dao.clearDirtyIfUnchanged(row.key, row.updatedAt)
+                if (pushed) confirmPushed(domain)
             } else {
                 val native = nativeSync.pull(server, row.bookId, format, row.digestUrl)
-                if (native != null && kotlin.math.abs(native.percent - localPercent) > 0.005) {
-                    // Adopt the server's %, and — for comics/PDF where it also sent an
-                    // exact page — move the local position so reopening resumes there.
-                    val locator = native.page
-                        ?.takeIf { format == ContentFormat.COMIC || format == ContentFormat.PDF }
-                        ?.let { locatorAtPage(it, native.percent, format) }
-                        ?: row.locator
-                    dao.upsert(
-                        row.copy(
-                            percent = native.percent,
-                            locator = locator,
-                            updatedAt = native.updatedAtMillis ?: row.updatedAt,
-                        ),
-                    )
-                }
+                native?.let { adoptedRow(row, format, it) }?.let { dao.upsert(it) }
             }
         } else if (usesKoSync(server)) {
             val source = digestSourceFor(row.serverId, row.bookId, row.digestUrl) ?: return
@@ -515,12 +621,10 @@ class ReadingProgressRepository(
         else -> SyncFailureReason.SERVER_ERROR
     }
 
-    /** issue #214 — clears [key]'s dirty flag once the push for the write stamped [updatedAt]
-     *  actually lands. Takes the key/timestamp separately from [progress] (rather than just
-     *  re-deriving them from it) so [dao.clearDirtyIfUnchanged] pins the exact write this call
-     *  is confirming, even though this runs on [appScope] after [save] has already returned
-     *  and a newer write could have landed in the meantime. */
-    private suspend fun pushToServer(key: String, updatedAt: Long, progress: ReadingProgress) {
+    /** issue #214 — clears the row's dirty flag once the push of [progress] actually lands. This
+     *  runs on [appScope] after [save] has already returned, so a newer position could have been
+     *  saved in the meantime; that one stays dirty. */
+    private suspend fun pushToServer(progress: ReadingProgress) {
         val percent = progress.percent ?: return
         val server = serverRepository.get(progress.serverId) ?: return
         val format = progress.format ?: ContentFormat.EPUB
@@ -537,17 +641,19 @@ class ReadingProgressRepository(
         } else {
             false
         }
-        if (pushed) dao.clearDirtyIfUnchanged(key, updatedAt)
+        if (pushed) confirmPushed(progress)
+    }
+
+    /** Takes turns with [save], so a save that read the row while it was still dirty can't write
+     *  that back after this. */
+    private suspend fun confirmPushed(pushed: ReadingProgress) = saves.withLock {
+        dao.clearDirtyIfUnchanged(pushed.key, pushed.percent, pushed.locator)
     }
 
     /** Audiobook position in ms, parsed from the `{"position":<ms>}` locator. */
-    private fun positionMsOf(progress: ReadingProgress): Long? {
-        if (progress.format != ContentFormat.AUDIOBOOK) return null
-        val loc = progress.locator ?: return null
-        return runCatching {
-            Json.parseToJsonElement(loc).jsonObject["position"]?.jsonPrimitive?.long?.takeIf { it > 0L }
-        }.getOrNull()
-    }
+    private fun positionMsOf(progress: ReadingProgress): Long? =
+        // 0 is a position too: a skip back to the start has to reach the server (#398).
+        if (progress.format == ContentFormat.AUDIOBOOK) audiobookLocatorMs(progress.locator) else null
 
     /**
      * Comic / PDF 1-based page as a plain string, parsed from the Readium locator's
@@ -564,22 +670,12 @@ class ReadingProgressRepository(
     }
 
     /**
-     * A comic/PDF locator pointing at [page]. The `href` is a placeholder — the reader
-     * re-resolves the page against the open publication's reading order, so a stale href
-     * from the previous position can't win. Kept valid so `Locator.fromJSON` accepts it.
+     * issue #357 — iOS's readers pass a downloaded book's own `file://` address here, which says
+     * nothing about the file on the server (BookOrbit's progress is keyed by it); the address
+     * saved when the book was opened does.
      */
-    private fun locatorAtPage(page: Int, percent: Double, format: ContentFormat): String =
-        buildJsonObject {
-            put("href", "sync")
-            put("type", if (format == ContentFormat.PDF) "application/pdf" else "image/jpeg")
-            put(
-                "locations",
-                buildJsonObject {
-                    put("position", page)
-                    put("totalProgression", percent.coerceIn(0.0, 1.0))
-                },
-            )
-        }.toString()
+    private suspend fun serverFileUrl(serverId: String, bookId: String, digestUrl: String?): String? =
+        digestUrl?.takeUnless { it.startsWith("file:") } ?: dao.find(key(serverId, bookId))?.digestUrl
 
     private suspend fun digestSourceFor(
         serverId: String,

@@ -82,6 +82,8 @@ data class AggregatedBook(
     val copies: List<BookCopy> = emptyList(),
     /** issue #328 — see [BookSummary.opensGroup]: a card that opens this group's list. */
     val opensGroup: BookGroup? = null,
+    /** See [BookSummary.coverAspect]. */
+    val coverAspect: Float? = null,
 ) {
     val authorLine: String get() = authors.joinToString(", ")
 
@@ -121,6 +123,9 @@ data class BookSummary(
      * then the group's own id, never a book's.
      */
     val opensGroup: BookGroup? = null,
+    /** Cover width / height when the source declares one (BookOrbit's per-library setting);
+     *  null lets the UI infer it from the cover image. */
+    val coverAspect: Float? = null,
 ) {
     val authorLine: String get() = authors.joinToString(", ")
 }
@@ -163,6 +168,21 @@ data class BookDetail(
 data class AudiobookInfo(
     val durationMs: Long,
     val chapters: List<Chapter> = emptyList(),
+    /**
+     * issue #352 — set when the audiobook is several files played one after another
+     * (Audiobookshelf), in order. Positions and [chapters] run across the whole book. Empty for
+     * a single file, which is simply the book's acquisition.
+     */
+    val tracks: List<AudioTrack> = emptyList(),
+)
+
+/** One file of a multi-file audiobook: where it is, and where it sits in the whole book. */
+data class AudioTrack(
+    val url: String,
+    val startMs: Long,
+    val durationMs: Long,
+    /** The file's extension, lower-case, no dot (e.g. `mp3`). */
+    val fileExtension: String? = null,
 )
 
 /** How book listings are ordered. */

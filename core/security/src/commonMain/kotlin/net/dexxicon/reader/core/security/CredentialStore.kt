@@ -16,6 +16,11 @@ expect class CredentialStore {
     suspend fun putRefreshToken(serverId: String, token: String)
     suspend fun getRefreshToken(serverId: String): String?
 
+    /** The current access token and its expiry (issue #358), kept so a restart still has it. */
+    suspend fun putSession(serverId: String, session: String)
+    suspend fun getSession(serverId: String): String?
+    suspend fun removeSession(serverId: String)
+
     suspend fun putSyncSecret(serverId: String, providerKey: String, secret: String)
     suspend fun getSyncSecret(serverId: String, providerKey: String): String?
 

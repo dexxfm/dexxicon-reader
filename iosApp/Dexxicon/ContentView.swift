@@ -97,7 +97,10 @@ struct ComposeView: UIViewControllerRepresentable {
                     chapters: (audiobook?.chapters ?? []).map {
                         AudiobookPlaybackController.ChapterInfo(title: $0.title, startMs: $0.startMs)
                     },
-                    digestUrl: url
+                    digestUrl: url,
+                    tracks: (audiobook?.tracks ?? []).map {
+                        AudiobookPlaybackController.Track(url: $0.url, startMs: $0.startMs)
+                    }
                 )
                 presentPlayer(from: hostVC, book: book, authHeader: authHeader)
             default:

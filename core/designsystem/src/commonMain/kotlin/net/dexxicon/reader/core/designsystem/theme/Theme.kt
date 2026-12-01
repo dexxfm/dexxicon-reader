@@ -8,57 +8,67 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
 import net.dexxicon.reader.core.designsystem.component.CoverBadges
 import net.dexxicon.reader.core.designsystem.component.LocalCoverBadges
 
-// Phase 4 (issue #115): primary/tertiary now carry the Aqua accent (the mockup's confirmed
-// pick) instead of the old Navy/Blue brand color — background/surface/secondary are
-// untouched, matching the mockup's own behavior of only swapping its `--color-accent*`
-// role between its 4 named options. Blue200/300/400 stay declared in Color.kt (still used
-// as the light/dark primaryContainer tints below) even though they're no longer the
-// primary itself.
+// issue #395 — the "cinema" look: near-black or near-white grounds that let covers carry the
+// colour, one teal family for the app's own controls (the floating menu above all), and
+// neutral chips. A book's own screens are re-coloured from its cover by [CoverTheme].
 private val LightColors = lightColorScheme(
-    primary = AquaAccentLight,
-    onPrimary = Slate50,
-    primaryContainer = Blue200,
-    onPrimaryContainer = AquaAccentLightHi,
-    secondary = Slate500,
-    onSecondary = Slate50,
-    secondaryContainer = Slate200,
-    onSecondaryContainer = Slate900,
-    tertiary = AquaAccentLightHi,
-    onTertiary = Slate50,
-    background = Slate50,
-    onBackground = Slate900,
-    surface = Slate50,
-    onSurface = Slate900,
-    surfaceVariant = Slate200,
-    onSurfaceVariant = Slate700,
-    outline = Slate500,
+    primary = Teal700,
+    onPrimary = Color.White,
+    primaryContainer = Mint,
+    onPrimaryContainer = Teal900,
+    secondary = Paper600,
+    onSecondary = Color.White,
+    secondaryContainer = Paper300,
+    onSecondaryContainer = Ink900,
+    tertiary = Teal900,
+    onTertiary = Color.White,
+    background = Paper50,
+    onBackground = Ink900,
+    surface = Paper50,
+    onSurface = Ink900,
+    surfaceVariant = Paper300,
+    onSurfaceVariant = Paper600,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Paper100,
+    surfaceContainer = Paper200,
+    surfaceContainerHigh = Paper300,
+    surfaceContainerHighest = Paper400,
+    outline = Paper500,
+    outlineVariant = Paper400,
     error = ErrorRed,
-    onError = Slate50,
+    onError = Color.White,
 )
 
 private val DarkColors = darkColorScheme(
-    primary = AquaAccentDark,
-    onPrimary = Navy900,
-    primaryContainer = Navy700,
-    onPrimaryContainer = AquaAccentDarkHi,
-    secondary = Slate300,
-    onSecondary = Slate900,
-    secondaryContainer = Slate700,
-    onSecondaryContainer = Slate100,
-    tertiary = AquaAccentDarkHi,
-    onTertiary = Navy900,
-    background = Navy900,
-    onBackground = Slate100,
-    surface = Navy900,
-    onSurface = Slate100,
-    surfaceVariant = Slate700,
-    onSurfaceVariant = Slate300,
-    outline = Slate500,
+    primary = Mint,
+    onPrimary = Teal900,
+    primaryContainer = Teal800,
+    onPrimaryContainer = MintPale,
+    secondary = Ink200,
+    onSecondary = Ink900,
+    secondaryContainer = Ink600,
+    onSecondaryContainer = Ink50,
+    tertiary = MintPale,
+    onTertiary = Teal900,
+    background = Ink950,
+    onBackground = Ink50,
+    surface = Ink950,
+    onSurface = Ink50,
+    surfaceVariant = Ink600,
+    onSurfaceVariant = Ink200,
+    surfaceContainerLowest = Ink950,
+    surfaceContainerLow = Ink900,
+    surfaceContainer = Ink800,
+    surfaceContainerHigh = Ink700,
+    surfaceContainerHighest = Ink600,
+    outline = Ink400,
+    outlineVariant = Ink600,
     error = ErrorRedDark,
-    onError = Navy900,
+    onError = Ink950,
 )
 
 /**
