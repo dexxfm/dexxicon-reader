@@ -186,6 +186,9 @@ final class EpubReaderViewController: UIViewController {
             // issue #279: Readium's own highlight template again at a stronger tint, for dark
             // pages (see `.strongHighlight`).
             config.decorationTemplates[.strongHighlight] = HTMLDecorationTemplate.defaultTemplates(alpha: 0.5)[.highlight]
+            config.decorationTemplates[.strikeMark] = Self.markTemplate(style: "strikethrough")
+            config.decorationTemplates[.squigglyMark] = Self.markTemplate(style: "squiggly")
+            config.decorationTemplates[.invertMark] = Self.markTemplate(style: "invert")
             let nav = try EPUBNavigatorViewController(
                 publication: publication,
                 initialLocation: initialLocator,
@@ -427,7 +430,7 @@ final class EpubReaderViewController: UIViewController {
                 decorations.append(Decoration(
                     id: "\(h.id)#\(generation)",
                     locator: locator,
-                    style: Self.highlightStyle(tint: UIColor(argb: h.color.argb), darkPage: darkPage)
+                    style: Self.highlightStyle(tint: UIColor(argb: h.color.argb), darkPage: darkPage, style: h.style.serverValue)
                 ))
             }
             guard generation == decorationGeneration else { return }
@@ -676,12 +679,40 @@ private extension UIColor {
 /// reader theme can change mid-book.
 private extension Decoration.Style.Id {
     static let strongHighlight: Decoration.Style.Id = "strongHighlight"
+    static let strikeMark: Decoration.Style.Id = "strikeMark"
+    static let squigglyMark: Decoration.Style.Id = "squigglyMark"
+    static let invertMark: Decoration.Style.Id = "invertMark"
 }
 
 private extension EpubReaderViewController {
-    static func highlightStyle(tint: UIColor, darkPage: Bool) -> Decoration.Style {
-        darkPage
-            ? Decoration.Style(id: .strongHighlight, config: Decoration.Style.HighlightConfig(tint: tint, isActive: false))
-            : .highlight(tint: tint, isActive: false)
+    static func highlightStyle(tint: UIColor, darkPage: Bool, style: String) -> Decoration.Style {
+        let config = Decoration.Style.HighlightConfig(tint: tint, isActive: false)
+        switch style {
+        case "underline": return .underline(tint: tint)
+        case "strikethrough": return Decoration.Style(id: .strikeMark, config: config)
+        case "squiggly": return Decoration.Style(id: .squigglyMark, config: config)
+        case "invert": return Decoration.Style(id: .invertMark, config: config)
+        default:
+            return darkPage ? Decoration.Style(id: .strongHighlight, config: config) : .highlight(tint: tint)
+        }
+    }
+
+    static func markTemplate(style: String) -> HTMLDecorationTemplate {
+        HTMLDecorationTemplate(layout: .boxes, element: { decoration in
+            let tint = (decoration.style.config as? Decoration.Style.HighlightConfig)?.tint ?? .yellow
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            tint.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            let color = "rgb(\(Int(red * 255)), \(Int(green * 255)), \(Int(blue * 255)))"
+            let css: String
+            switch style {
+            case "strikethrough":
+                css = "background: linear-gradient(transparent calc(50% - 1px), \(color) calc(50% - 1px), \(color) calc(50% + 1px), transparent calc(50% + 1px));"
+            case "squiggly":
+                css = "background: linear-gradient(135deg, transparent 40%, \(color) 40%, \(color) 60%, transparent 60%) 0 100% / 6px 4px repeat-x, linear-gradient(45deg, transparent 40%, \(color) 40%, \(color) 60%, transparent 60%) 3px 100% / 6px 4px repeat-x;"
+            default:
+                css = "background-color: \(color); mix-blend-mode: difference;"
+            }
+            return "<div style=\"\(css)\"/>"
+        })
     }
 }

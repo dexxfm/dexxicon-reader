@@ -37,14 +37,15 @@ class AnnotationApi(private val client: HttpClient) {
             setBody(body)
         }.body()
 
-    suspend fun updateBookOrbit(url: String, updateNote: Boolean, note: String?, color: String?) {
-        require(updateNote || color != null)
+    suspend fun updateBookOrbit(url: String, updateNote: Boolean, note: String?, color: String?, style: String? = null) {
+        require(updateNote || color != null || style != null)
         client.patch(url) {
             expectSuccess = true
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject {
                 if (updateNote) put("note", note)
                 if (color != null) put("color", color)
+                if (style != null) put("style", style)
             })
         }
     }
@@ -110,6 +111,7 @@ data class CreateBookOrbitAnnotationDto(
     val bookFileId: Long,
     val text: String,
     val color: String,
+    val style: String = "highlight",
     val note: String? = null,
     val chapterTitle: String? = null,
 )
@@ -121,6 +123,7 @@ data class BookOrbitAnnotationDto(
     val text: String? = null,
     val note: String? = null,
     val color: String? = null,
+    val style: String? = null,
     val chapterTitle: String? = null,
     /** issue #266 — a real EPUB CFI (web reader) or null (KOReader/Kobo-synced). */
     val cfi: String? = null,

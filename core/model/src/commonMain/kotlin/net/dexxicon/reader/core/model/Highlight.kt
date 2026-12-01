@@ -28,21 +28,41 @@ data class Highlight(
     /** A BookOrbit create request may have succeeded without a response. */
     val bookOrbitCreatePending: Boolean = false,
     val bookOrbitUploadUnavailable: Boolean = false,
+    val style: HighlightStyle = HighlightStyle.HIGHLIGHT,
 )
+
+enum class HighlightStyle(val serverValue: String, val label: String) {
+    HIGHLIGHT("highlight", "Highlight"),
+    UNDERLINE("underline", "Underline"),
+    STRIKETHROUGH("strikethrough", "Strikethrough"),
+    SQUIGGLY("squiggly", "Squiggly"),
+    INVERT("invert", "Invert");
+
+    companion object {
+        fun fromServer(value: String?): HighlightStyle =
+            entries.firstOrNull { it.serverValue == value } ?: HIGHLIGHT
+    }
+}
 
 enum class HighlightColor(val argb: Int, val serverHex: String) {
     YELLOW(0xFFFACC15.toInt(), "#FACC15"),
     GREEN(0xFF34D399.toInt(), "#34D399"),
     BLUE(0xFF60A5FA.toInt(), "#60A5FA"),
     PINK(0xFFF472B6.toInt(), "#F472B6"),
-    PURPLE(0xFFA78BFA.toInt(), "#A78BFA");
+    PURPLE(0xFFA78BFA.toInt(), "#A78BFA"),
+    BOOKORBIT_GREEN(0xFF4ADE80.toInt(), "#4ADE80"),
+    BOOKORBIT_BLUE(0xFF38BDF8.toInt(), "#38BDF8"),
+    ORANGE(0xFFFB923C.toInt(), "#FB923C"),
+    RED(0xFFF87171.toInt(), "#F87171"),
+    OLIVE(0xFF84CC16.toInt(), "#84CC16"),
+    CYAN(0xFF22D3EE.toInt(), "#22D3EE"),
+    BOOKORBIT_PURPLE(0xFFC084FC.toInt(), "#C084FC"),
+    GRAY(0xFF9CA3AF.toInt(), "#9CA3AF");
 
     companion object {
         /**
-         * The colour for a server's hex value — the exact one if it's ours, otherwise the
-         * nearest. issue #266: BookOrbit's own palette (and KOReader's, via sync) uses different
-         * shades — its green is `#4ADE80`, its blue `#38BDF8` — and requiring an exact match
-         * turned every one of them yellow in the Highlights list. Null or malformed → yellow.
+         * The colour for a server's hex value — the exact one if available, otherwise the
+         * nearest. Null or malformed → yellow.
          */
         fun fromHex(hex: String?): HighlightColor {
             entries.firstOrNull { it.serverHex.equals(hex, ignoreCase = true) }?.let { return it }

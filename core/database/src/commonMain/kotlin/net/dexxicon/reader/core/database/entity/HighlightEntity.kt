@@ -6,6 +6,7 @@ import androidx.room.PrimaryKey
 import androidx.room.ColumnInfo
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
+import net.dexxicon.reader.core.model.HighlightStyle
 
 @Entity(
     tableName = "highlights",
@@ -35,6 +36,8 @@ data class HighlightEntity(
     @ColumnInfo(defaultValue = "NULL") val bookOrbitFileId: Long? = null,
     @ColumnInfo(defaultValue = "0") val bookOrbitCreatePending: Boolean = false,
     @ColumnInfo(defaultValue = "0") val bookOrbitUploadUnavailable: Boolean = false,
+    @ColumnInfo(defaultValue = "'highlight'") val style: String = "highlight",
+    @ColumnInfo(defaultValue = "0") val pendingStyle: Boolean = false,
 ) {
     fun toDomain(): Highlight = Highlight(
         id = id,
@@ -54,6 +57,7 @@ data class HighlightEntity(
         pageNumber = pageNumber,
         bookOrbitCreatePending = bookOrbitCreatePending,
         bookOrbitUploadUnavailable = bookOrbitUploadUnavailable,
+        style = HighlightStyle.fromServer(style),
     )
 
     companion object {
@@ -76,6 +80,7 @@ data class HighlightEntity(
             pageNumber = h.pageNumber,
             bookOrbitCreatePending = h.bookOrbitCreatePending,
             bookOrbitUploadUnavailable = h.bookOrbitUploadUnavailable,
+            style = h.style.serverValue,
         )
     }
 }

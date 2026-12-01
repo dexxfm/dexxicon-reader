@@ -40,23 +40,26 @@ internal class BookOrbitAnnotationPush(
                         val current = dao.find(snapshot.id)
                         if (current?.deleted == true && current.remoteId == remoteId) dao.hardDelete(snapshot.id)
                     }
-                } else if (snapshot.pendingNote || snapshot.pendingColor) {
+                } else if (snapshot.pendingNote || snapshot.pendingColor || snapshot.pendingStyle) {
                     api.updateBookOrbit(
                         url = url,
                         updateNote = snapshot.pendingNote,
                         note = snapshot.note,
                         color = if (snapshot.pendingColor) HighlightColor.valueOf(snapshot.color).serverHex else null,
+                        style = if (snapshot.pendingStyle) snapshot.style else null,
                     )
                     mutationMutex.withLock {
                         val current = dao.find(snapshot.id)
                         if (current != null && !current.deleted && current.remoteId == remoteId) {
                             val pendingNote = current.pendingNote && !(snapshot.pendingNote && current.note == snapshot.note)
                             val pendingColor = current.pendingColor && !(snapshot.pendingColor && current.color == snapshot.color)
+                            val pendingStyle = current.pendingStyle && !(snapshot.pendingStyle && current.style == snapshot.style)
                             dao.upsert(
                                 current.copy(
                                     pendingNote = pendingNote,
                                     pendingColor = pendingColor,
-                                    dirty = pendingNote || pendingColor || current.pendingUnclassified,
+                                    pendingStyle = pendingStyle,
+                                    dirty = pendingNote || pendingColor || pendingStyle || current.pendingUnclassified,
                                 ),
                             )
                         }
@@ -91,6 +94,7 @@ internal class BookOrbitAnnotationPush(
                     bookFileId = requireNotNull(sent.bookOrbitFileId),
                     text = sent.text,
                     color = HighlightColor.valueOf(sent.color).serverHex,
+                    style = sent.style,
                     note = sent.note,
                     chapterTitle = sent.chapterTitle,
                 ),
@@ -105,13 +109,15 @@ internal class BookOrbitAnnotationPush(
                 if (current.remoteId == null && current.bookOrbitCreatePending) {
                     val pendingNote = current.note != sent.note
                     val pendingColor = current.color != sent.color
+                    val pendingStyle = current.style != sent.style
                     dao.upsert(
                         current.copy(
                             remoteId = remoteId,
                             bookOrbitCreatePending = false,
                             pendingNote = pendingNote,
                             pendingColor = pendingColor,
-                            dirty = current.deleted || pendingNote || pendingColor || current.pendingUnclassified,
+                            pendingStyle = pendingStyle,
+                            dirty = current.deleted || pendingNote || pendingColor || pendingStyle || current.pendingUnclassified,
                         ),
                     )
                 }

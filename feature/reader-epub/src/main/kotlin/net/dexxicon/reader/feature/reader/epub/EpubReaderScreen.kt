@@ -79,6 +79,7 @@ fun EpubReaderScreen(
             onAddHighlight = viewModel::addHighlight,
             onSetNote = viewModel::setNote,
             onSetColor = viewModel::setColor,
+            onSetStyle = viewModel::setStyle,
             onDeleteHighlight = viewModel::deleteHighlight,
             onRetryHighlightUpload = viewModel::retryHighlightUpload,
             onAddBookmark = viewModel::addBookmark,
@@ -100,6 +101,7 @@ private fun ReaderContent(
     onAddHighlight: (Locator, String?) -> Unit,
     onSetNote: (String, String?) -> Unit,
     onSetColor: (String, net.dexxicon.reader.core.model.HighlightColor) -> Unit,
+    onSetStyle: (String, net.dexxicon.reader.core.model.HighlightStyle) -> Unit,
     onDeleteHighlight: (String, Boolean) -> Unit,
     onRetryHighlightUpload: (String) -> Unit,
     onAddBookmark: (Locator) -> Unit,
@@ -231,7 +233,7 @@ private fun ReaderContent(
             Decoration(
                 id = h.id,
                 locator = locator,
-                style = highlightStyle(h.color.argb, darkPage),
+                style = highlightStyle(h.color.argb, darkPage, h.style),
             )
         }
         runCatching { nav.applyDecorations(decorations, "highlights") }
@@ -291,6 +293,7 @@ private fun ReaderContent(
         onGoToHighlight = { h -> state.publication.locatorOf(h)?.let { navigator?.go(it, true) } },
         onSetNote = onSetNote,
         onSetColor = onSetColor,
+        onSetStyle = onSetStyle,
         onDeleteHighlight = onDeleteHighlight,
         onRetryHighlightUpload = onRetryHighlightUpload,
         onJumpToRemoteResume = { state.remoteResumeLocator?.let { navigator?.go(it, true) } },

@@ -89,6 +89,58 @@ class BookOrbitAnnotationPushTest {
     }
 
     @Test
+    fun `style edits only patch style and retain concurrent edits`() = runBlocking {
+        val dao = FakeHighlightDao(row().copy(style = "underline", pendingStyle = true))
+        var body = ""
+        val api = api(MockEngine { request ->
+            body = request.body.toByteArray().decodeToString()
+            dao.upsert(dao.find("h")!!.copy(style = "squiggly", pendingStyle = true))
+            respond("{}", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+
+        BookOrbitAnnotationPush(dao, api, Mutex()).push(server)
+
+        assertThat(json.parseToJsonElement(body).toString()).isEqualTo("""{"style":"underline"}""")
+        assertThat(dao.find("h")!!.style).isEqualTo("squiggly")
+        assertThat(dao.find("h")!!.pendingStyle).isTrue()
+        assertThat(dao.find("h")!!.dirty).isTrue()
+    }
+
+    @Test
+    fun `remote styles merge unless a local style edit is pending`() = runBlocking {
+        val dao = FakeHighlightDao(row().copy(style = "underline", pendingStyle = true))
+        val api = api(MockEngine {
+            respond("""[{"id":123,"style":"squiggly","color":"#FB923C"}]""",
+                HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+        syncBookOrbitAnnotations(dao, api, Mutex(), server, "42")
+        assertThat(dao.find("h")!!.style).isEqualTo("underline")
+        assertThat(dao.find("h")!!.color).isEqualTo("ORANGE")
+        dao.upsert(dao.find("h")!!.copy(pendingStyle = false, dirty = false))
+        syncBookOrbitAnnotations(dao, api, Mutex(), server, "42")
+        assertThat(dao.find("h")!!.style).isEqualTo("squiggly")
+    }
+
+    @Test
+    fun `new styles are sent on create and concurrent style changes remain pending`() = runBlocking {
+        val dao = FakeHighlightDao(newRow().copy(style = "underline"))
+        var body = ""
+        val api = api(MockEngine { request ->
+            if (request.method == HttpMethod.Get) {
+                respond("[]", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            } else {
+                body = request.body.toByteArray().decodeToString()
+                dao.upsert(dao.find("h")!!.copy(style = "invert", pendingStyle = true))
+                respond("""{"id":456}""", HttpStatusCode.Created, headersOf(HttpHeaders.ContentType, "application/json"))
+            }
+        })
+        BookOrbitAnnotationPush(dao, api, Mutex()).push(server)
+        assertThat(body).contains(""""style":"underline"""")
+        assertThat(dao.find("h")!!.pendingStyle).isTrue()
+        assertThat(dao.find("h")!!.dirty).isTrue()
+    }
+
+    @Test
     fun `a classified edit does not clear an older unclassified edit`() = runBlocking {
         val dao = FakeHighlightDao(row(pendingNote = true).copy(pendingUnclassified = true))
         val warnings = mutableListOf<String>()

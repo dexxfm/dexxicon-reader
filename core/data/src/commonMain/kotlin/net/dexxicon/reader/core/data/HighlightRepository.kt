@@ -19,6 +19,7 @@ import net.dexxicon.reader.core.database.dao.HighlightDao
 import net.dexxicon.reader.core.database.entity.HighlightEntity
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
+import net.dexxicon.reader.core.model.HighlightStyle
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.serverapi.annotation.AnnotationApi
@@ -112,6 +113,15 @@ class HighlightRepository(
         push(serverId)
     }
 
+    suspend fun updateStyle(id: String, style: HighlightStyle) = withContext(io) {
+        val serverId = mutationMutex.withLock {
+            val existing = dao.find(id) ?: return@withContext
+            dao.upsert(existing.copy(style = style.serverValue, dirty = true, pendingStyle = true, updatedAt = currentTimeMillis()))
+            existing.serverId
+        }
+        push(serverId)
+    }
+
     suspend fun delete(id: String, localOnly: Boolean = false) = withContext(io) {
         val initial = mutationMutex.withLock { dao.find(id) } ?: return@withContext
         val server = serverRepository.get(initial.serverId)
@@ -188,6 +198,7 @@ class HighlightRepository(
                     text = dto.text.orEmpty(),
                     note = dto.note,
                     color = HighlightColor.fromHex(dto.color),
+                    style = HighlightStyle.fromServer(dto.style),
                     chapter = dto.chapterTitle,
                     locatorJson = loc,
                     progression = prog,
@@ -218,6 +229,7 @@ class HighlightRepository(
                             text = r.text,
                             note = r.note,
                             color = r.color.name,
+                            style = r.style.serverValue,
                             chapterTitle = r.chapter,
                             createdAt = r.createdAt ?: now,
                             updatedAt = now,
@@ -230,6 +242,7 @@ class HighlightRepository(
                 } else if (!existing.dirty && !existing.deleted) {
                     val backfilled = existing.copy(
                         color = r.color.name,
+                        style = r.style.serverValue,
                         note = r.note,
                         createdAt = r.createdAt ?: existing.createdAt,
                         cfi = existing.cfi ?: r.cfi,
@@ -266,6 +279,7 @@ class HighlightRepository(
                                 cfi = packCfi(e.locatorJson, e.progression),
                                 text = e.text,
                                 color = HighlightColor.valueOf(e.color).serverHex,
+                                style = e.style,
                                 note = e.note,
                                 chapterTitle = e.chapterTitle,
                             ),
@@ -277,6 +291,7 @@ class HighlightRepository(
                             server.resolve("/api/v1/annotations/${e.remoteId}"),
                             UpdateAnnotationDto(
                                 color = HighlightColor.valueOf(e.color).serverHex,
+                                style = e.style,
                                 note = e.note,
                             ),
                         )
@@ -308,6 +323,7 @@ class HighlightRepository(
         val text: String,
         val note: String?,
         val color: HighlightColor,
+        val style: HighlightStyle,
         val chapter: String?,
         val locatorJson: String?,
         val progression: Double,
@@ -364,6 +380,7 @@ internal suspend fun syncBookOrbitAnnotations(
                         text = dto.text.orEmpty(),
                         note = dto.note,
                         color = HighlightColor.fromHex(dto.color).name,
+                        style = HighlightStyle.fromServer(dto.style).serverValue,
                         chapterTitle = dto.chapterTitle,
                         createdAt = parseServerTime(dto.highlightedAt ?: dto.createdAt) ?: now,
                         updatedAt = now,
@@ -375,9 +392,10 @@ internal suspend fun syncBookOrbitAnnotations(
                 )
             } else if (!existing.deleted) {
                 val unclassified = existing.pendingUnclassified ||
-                    (existing.dirty && !existing.pendingNote && !existing.pendingColor)
+                    (existing.dirty && !existing.pendingNote && !existing.pendingColor && !existing.pendingStyle)
                 val merged = existing.copy(
                     color = if (existing.pendingColor || unclassified) existing.color else HighlightColor.fromHex(dto.color).name,
+                    style = if (existing.pendingStyle || unclassified) existing.style else HighlightStyle.fromServer(dto.style).serverValue,
                     note = if (existing.pendingNote || unclassified) existing.note else dto.note,
                     createdAt = parseServerTime(dto.highlightedAt ?: dto.createdAt) ?: existing.createdAt,
                     cfi = existing.cfi ?: dto.cfi?.takeIf { it.isNotBlank() },

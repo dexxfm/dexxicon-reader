@@ -23,9 +23,9 @@ class HighlightColorTest {
     @Test
     fun `other palettes map to the nearest of ours (issue 266)`() {
         // BookOrbit's ANNOTATION_HIGHLIGHT_COLORS
-        assertThat(HighlightColor.fromHex("#4ADE80")).isEqualTo(HighlightColor.GREEN)
-        assertThat(HighlightColor.fromHex("#38BDF8")).isEqualTo(HighlightColor.BLUE)
-        assertThat(HighlightColor.fromHex("#C084FC")).isEqualTo(HighlightColor.PURPLE)
+        assertThat(HighlightColor.fromHex("#4ADE80")).isEqualTo(HighlightColor.BOOKORBIT_GREEN)
+        assertThat(HighlightColor.fromHex("#38BDF8")).isEqualTo(HighlightColor.BOOKORBIT_BLUE)
+        assertThat(HighlightColor.fromHex("#C084FC")).isEqualTo(HighlightColor.BOOKORBIT_PURPLE)
         // KOReader's exact yellow
         assertThat(HighlightColor.fromHex("#FFFF33")).isEqualTo(HighlightColor.YELLOW)
     }
@@ -34,6 +34,24 @@ class HighlightColorTest {
     fun `argb values are fully opaque`() {
         for (color in HighlightColor.entries) {
             assertThat(color.argb ushr 24).isEqualTo(0xFF)
+        }
+    }
+
+    @Test
+    fun `every BookOrbit palette color round trips exactly`() {
+        val palette = listOf(
+            "#FACC15", "#4ADE80", "#38BDF8", "#F472B6", "#FB923C",
+            "#F87171", "#84CC16", "#22D3EE", "#C084FC", "#9CA3AF",
+        )
+        for (hex in palette) {
+            assertThat(HighlightColor.fromHex(hex).serverHex).isEqualTo(hex)
+        }
+    }
+
+    @Test
+    fun `all BookOrbit styles round trip`() {
+        for (value in listOf("highlight", "underline", "strikethrough", "squiggly", "invert")) {
+            assertThat(HighlightStyle.fromServer(value).serverValue).isEqualTo(value)
         }
     }
 }

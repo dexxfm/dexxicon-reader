@@ -429,6 +429,7 @@ fun EpubReaderViewController(
             onGoToHighlight = actions.goToHighlight,
             onSetNote = { id, note -> scope.launch { appContainer.highlightRepository.updateNote(id, note) } },
             onSetColor = { id, color: HighlightColor -> scope.launch { appContainer.highlightRepository.updateColor(id, color) } },
+            onSetStyle = { id, style -> scope.launch { appContainer.highlightRepository.updateStyle(id, style) } },
             onDeleteHighlight = { id, localOnly -> scope.launch { appContainer.highlightRepository.delete(id, localOnly) } },
             onRetryHighlightUpload = { id -> scope.launch { appContainer.highlightRepository.retryBookOrbitCreate(id) } },
             onJumpToRemoteResume = actions.jumpToRemoteResume,

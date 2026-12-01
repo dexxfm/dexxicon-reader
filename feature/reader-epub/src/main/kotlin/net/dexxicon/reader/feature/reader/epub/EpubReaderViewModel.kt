@@ -266,6 +266,10 @@ class EpubReaderViewModel @Inject constructor(
         viewModelScope.launch { highlightRepository.updateColor(id, color) }
     }
 
+    fun setStyle(id: String, style: net.dexxicon.reader.core.model.HighlightStyle) {
+        viewModelScope.launch { highlightRepository.updateStyle(id, style) }
+    }
+
     fun deleteHighlight(id: String, localOnly: Boolean) {
         viewModelScope.launch { highlightRepository.delete(id, localOnly) }
     }

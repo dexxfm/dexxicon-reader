@@ -106,6 +106,7 @@ import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
+import net.dexxicon.reader.core.model.HighlightStyle
 import net.dexxicon.reader.shared.reader.proportionalScaleLabel
 import net.dexxicon.reader.shared.reader.ReaderProportionalScaleControl
 import net.dexxicon.reader.shared.reader.ReaderFullscreenButton
@@ -156,6 +157,7 @@ fun EpubReaderScreen(
     onGoToHighlight: (Highlight) -> Unit = {},
     onSetNote: (String, String?) -> Unit = { _, _ -> },
     onSetColor: (String, HighlightColor) -> Unit = { _, _ -> },
+    onSetStyle: (String, HighlightStyle) -> Unit = { _, _ -> },
     onDeleteHighlight: (String, Boolean) -> Unit = { _, _ -> },
     onRetryHighlightUpload: (String) -> Unit = {},
     onJumpToRemoteResume: () -> Unit = {},
@@ -193,6 +195,7 @@ fun EpubReaderScreen(
             onGoToHighlight = onGoToHighlight,
             onSetNote = onSetNote,
             onSetColor = onSetColor,
+            onSetStyle = onSetStyle,
             onDeleteHighlight = onDeleteHighlight,
             onRetryHighlightUpload = onRetryHighlightUpload,
             onJumpToRemoteResume = onJumpToRemoteResume,
@@ -225,6 +228,7 @@ private fun ReaderContent(
     onGoToHighlight: (Highlight) -> Unit,
     onSetNote: (String, String?) -> Unit,
     onSetColor: (String, HighlightColor) -> Unit,
+    onSetStyle: (String, HighlightStyle) -> Unit,
     onDeleteHighlight: (String, Boolean) -> Unit,
     onRetryHighlightUpload: (String) -> Unit,
     onJumpToRemoteResume: () -> Unit,
@@ -421,6 +425,7 @@ private fun ReaderContent(
                 highlight = active,
                 onNote = { onSetNote(active.id, it) },
                 onColor = { onSetColor(active.id, it) },
+                onStyle = { onSetStyle(active.id, it) },
                 onDelete = { localOnly -> onDeleteHighlight(active.id, localOnly); onActiveHighlightChange(null) },
                 onRetryUpload = { onRetryHighlightUpload(active.id) },
             )
@@ -554,17 +559,18 @@ private fun HighlightList(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HighlightEditor(
     highlight: Highlight,
     onNote: (String?) -> Unit,
     onColor: (HighlightColor) -> Unit,
+    onStyle: (HighlightStyle) -> Unit,
     onDelete: (Boolean) -> Unit,
     onRetryUpload: () -> Unit,
 ) {
     var note by remember(highlight.id) { mutableStateOf(highlight.note.orEmpty()) }
     var savedNote by remember(highlight.id) { mutableStateOf(highlight.note.orEmpty()) }
-    var selectedColor by remember(highlight.id) { mutableStateOf(highlight.color) }
     val latestNote by rememberUpdatedState(note)
     val latestSavedNote by rememberUpdatedState(savedNote)
     var confirmRetry by remember(highlight.id) { mutableStateOf(false) }
@@ -623,15 +629,16 @@ private fun HighlightEditor(
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
-        Row(Modifier.padding(top = 16.dp)) {
+        FlowRow(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HighlightColor.entries.forEach { c ->
-                val selected = c == selectedColor
+                val selected = c == highlight.color
                 Box(
                     Modifier
                         .padding(end = 10.dp)
                         .size(30.dp)
                         .clip(CircleShape)
                         .background(Color(c.argb))
+                        .semantics { contentDescription = "${c.name.replace('_', ' ')} (${c.serverHex})" }
                         .then(
                             if (selected) {
                                 Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
@@ -640,10 +647,18 @@ private fun HighlightEditor(
                             },
                         )
                         .clickableText {
-                            selectedColor = c
                             onColor(c)
                         },
                 )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HighlightStyle.entries.forEach { style ->
+                    FilterChip(
+                        selected = highlight.style == style,
+                        onClick = { onStyle(style) },
+                        label = { Text(style.label) },
+                    )
+                }
             }
         }
         OutlinedTextField(
