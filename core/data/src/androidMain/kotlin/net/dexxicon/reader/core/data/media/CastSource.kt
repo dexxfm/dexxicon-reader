@@ -1,20 +1,10 @@
 package net.dexxicon.reader.core.data.media
 
 import net.dexxicon.reader.core.media.CastBlock
-import net.dexxicon.reader.core.model.ServerType
 
-/**
- * issue #432 — what stops a book being cast, or null if nothing does. A Cast receiver fetches the
- * book from the server itself, so a copy downloaded to this phone makes no difference.
- */
-internal fun castBlockFor(serverType: ServerType?, fileCount: Int): CastBlock? = when {
-    serverType == null -> CastBlock.UNAVAILABLE
-    // BookOrbit accepts a sign-in only in a header or its own cookie, neither of which a
-    // receiver can send.
-    serverType == ServerType.BOOKORBIT -> CastBlock.SERVER_REFUSES
-    fileCount > 1 -> CastBlock.SEVERAL_FILES
-    else -> null
-}
+/** What stops this book being cast, or null if nothing does (issue #432). */
+internal fun castBlockFor(fileCount: Int): CastBlock? =
+    if (fileCount > 1) CastBlock.SEVERAL_FILES else null
 
 /**
  * The type to give a Cast receiver, from the server's media type or else the file's extension.

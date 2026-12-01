@@ -7,12 +7,8 @@ import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.CatalogRepository
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.ServerRepository
-import net.dexxicon.reader.core.data.auth.TokenManager
 import net.dexxicon.reader.core.data.download.DownloadRepository
-import net.dexxicon.reader.core.model.AuthMode
-import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.media.AudiobookCard
-import net.dexxicon.reader.core.media.CastBlock
 import net.dexxicon.reader.core.media.LibraryNode
 import net.dexxicon.reader.core.media.MediaLibraryContentSource
 import net.dexxicon.reader.core.media.MediaPage
@@ -35,7 +31,6 @@ class MediaLibraryContentSourceImpl @Inject constructor(
     private val progressRepository: ReadingProgressRepository,
     private val downloadRepository: DownloadRepository,
     private val serverRepository: ServerRepository,
-    private val tokenManager: TokenManager,
 ) : MediaLibraryContentSource {
 
     private val audioOnly = setOf(ContentFormat.AUDIOBOOK)
@@ -212,9 +207,6 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             localMs = localMs,
         )
 
-        val castBlock = castBlockFor(serverRepository.get(serverId)?.type, detail.audio?.tracks.orEmpty().size)
-        val castUri = if (castBlock == null) castUrlFor(serverId, acquisition.href) else null
-
         return PlayableAudiobook(
             mediaId = mediaId,
             uri = uri,
@@ -223,24 +215,11 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             artworkUri = detail.summary.coverUrl,
             startPositionMs = audiobookStartMs(startMs, durationMs),
             durationMs = durationMs,
-            // The receiver fetches the book itself, with the token in the address (it can't send
-            // our Authorization header), whether or not there is a copy on this phone (issue #432).
-            castUri = castUri,
-            castBlock = castBlock ?: CastBlock.UNAVAILABLE.takeIf { castUri == null },
+            castBlock = castBlockFor(detail.audio?.tracks.orEmpty().size),
             mimeType = castMimeType(acquisition.mediaType, detail.fileExtension),
             chapters = detail.audio?.chapters ?: emptyList(),
             tracks = if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty(),
         )
-    }
-
-    /** A stream URL the Cast receiver can fetch itself (auth as `?token=`), or null. */
-    private suspend fun castUrlFor(serverId: String, href: String): String? {
-        if (!href.startsWith("http")) return null
-        val server: Server = serverRepository.get(serverId) ?: return null
-        if (server.authMode != AuthMode.NATIVE && server.authMode != AuthMode.OIDC) return null
-        val token = (tokenManager.bearerToken(server) as? Outcome.Success)?.value ?: return null
-        val sep = if ('?' in href) '&' else '?'
-        return "$href${sep}token=${Uri.encode(token)}"
     }
 
     /** Build a playable straight from the downloaded file + locally-saved metadata/position. */
@@ -264,6 +243,7 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             artworkUri = progress?.coverUrl ?: download?.coverUrl,
             startPositionMs = audiobookStartMsFromPercent(localMs, progress?.percent),
             durationMs = 0L,
+            mimeType = castMimeType(null, file.extension),
         )
     }
 

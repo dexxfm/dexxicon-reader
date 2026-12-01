@@ -45,6 +45,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import net.dexxicon.reader.core.media.relay.CastRelay
 import net.dexxicon.reader.core.network.DexxiconHttpClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -77,6 +78,7 @@ class PlaybackService : MediaLibraryService() {
     private var exoPlayer: ExoPlayer? = null
     private var castPlayer: CastPlayer? = null
     private var castContext: CastContext? = null
+    private var castRelay: CastRelay? = null
     private var castHandover: Job? = null
     private var positionWriter: ServicePositionWriter? = null
     private var chapterUpdater: ChapterMetadataUpdater? = null
@@ -89,6 +91,8 @@ class PlaybackService : MediaLibraryService() {
         // `file://` copy — DefaultDataSource routes each to the right source.
         val httpDataSource = OkHttpDataSource.Factory(okHttpClient)
         val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSource)
+        // issue #434 — casting reads a book the same way, and passes it to the receiver.
+        castRelay = CastRelay(this, dataSourceFactory)
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(AudiobookMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory)))
             .setAudioAttributes(
@@ -152,6 +156,7 @@ class PlaybackService : MediaLibraryService() {
                 browseArtworkUri = { src -> ArtworkProvider.uriFor(this, src) },
                 loadArtwork = ::fetchArtworkBytes,
                 leaveCast = ::leaveCast,
+                relay = ::relayed,
             ),
         )
             .setBitmapLoader(bitmapLoader)
@@ -217,6 +222,7 @@ class PlaybackService : MediaLibraryService() {
         val cast = castPlayer ?: return
         if (!toCast) {
             handOver(exo, toCast = false, resolved = null)
+            castRelay?.stop()
             return
         }
         if (session.player === cast) return
@@ -226,11 +232,12 @@ class PlaybackService : MediaLibraryService() {
             val playable = mediaId?.let { runCatching { contentSource.resolve(it) }.getOrNull() }
             // A session that ended meanwhile leaves nothing to cast to.
             if (!cast.isCastSessionAvailable) return@launch
-            if (mediaId != null && playable?.castUri == null) {
-                leaveCast(playable?.castBlock)
-            } else {
-                handOver(cast, toCast = true, resolved = playable)
+            val refusal = when {
+                mediaId == null -> null
+                playable == null -> CastBlock.UNAVAILABLE
+                else -> playable.streamFor(casting = true, ::relayed).leaveCast
             }
+            if (refusal != null) leaveCast(refusal) else handOver(cast, toCast = true, resolved = playable)
         }
     }
 
@@ -260,8 +267,8 @@ class PlaybackService : MediaLibraryService() {
             val playable = resolved?.takeIf { it.mediaId == mediaId }
                 ?: runCatching { contentSource.resolve(mediaId) }.getOrNull()
                 ?: return@launch
-            val stream = playable.streamFor(toCast)
-            // The address can carry the sign-in token, so it isn't logged.
+            val stream = playable.streamFor(toCast, ::relayed)
+            // A Cast address is a secret, so it isn't logged.
             android.util.Log.i("PlaybackService", "swapPlayer -> mime=${stream.mimeType}")
             val chapterIndex = playable.chapters.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
             val item = MediaItem.Builder()
@@ -277,7 +284,13 @@ class PlaybackService : MediaLibraryService() {
                                 ?: playable.author,
                         )
                         .setSubtitle(playable.author)
-                        .setArtworkUri(playable.artworkUri?.let(Uri::parse))
+                        .setArtworkUri(
+                            if (toCast) {
+                                playable.artworkUri?.let(::castArtworkUri)
+                            } else {
+                                playable.artworkUri?.let(Uri::parse)
+                            },
+                        )
                         .setIsPlayable(true)
                         .apply { setExtras(Bundle().putChapters(playable.chapters).putTracks(playable.tracks)) }
                         .build(),
@@ -290,10 +303,27 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** issue #423 — ends a Cast session the current book can't use, and says why. */
-    private fun leaveCast(why: CastBlock?) {
+    private fun leaveCast(why: CastBlock) {
         android.widget.Toast.makeText(this, castRefusalMessage(why), android.widget.Toast.LENGTH_LONG).show()
         castContext?.sessionManager?.endCurrentSession(true)
     }
+
+    /** issue #434 — serves [uri] from this phone, for the Cast device of the current session. */
+    private fun relayed(uri: String, mimeType: String?): Relayed {
+        if (!mayServeLocalNetwork()) return Relayed.No(CastBlock.NO_PERMISSION)
+        val device = castContext?.sessionManager?.currentCastSession?.castDevice?.inetAddress
+        val url = castRelay?.urlFor(uri, mimeType, device) ?: return Relayed.No(CastBlock.NO_NETWORK)
+        return Relayed.At(url)
+    }
+
+    /** The cover for the receiver, which can't sign in to fetch it either. */
+    private fun castArtworkUri(url: String): Uri? =
+        (relayed(url, mimeType = null) as? Relayed.At)?.url?.let(Uri::parse)
+
+    /** Android 17 blocks connections from the local network too until the user allows them. */
+    private fun mayServeLocalNetwork(): Boolean =
+        android.os.Build.VERSION.SDK_INT < ANDROID_17 ||
+            checkSelfPermission(LOCAL_NETWORK_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession
@@ -344,6 +374,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        val wasRelaying = castRelay?.isRunning == true
         positionWriter?.detach()
         positionWriter = null
         chapterUpdater?.detach()
@@ -357,10 +388,17 @@ class PlaybackService : MediaLibraryService() {
         mediaSession = null
         exoPlayer = null
         castPlayer = null
+        // The receiver reads the book from this service, so its session can't outlive it.
+        if (wasRelaying) castContext?.sessionManager?.endCurrentSession(true)
+        castRelay?.stop()
+        castRelay = null
         super.onDestroy()
     }
 
     private companion object {
+        const val ANDROID_17 = 37
+        const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
+
         /** Longest edge of the embedded now-playing cover, in px. */
         const val ARTWORK_MAX_PX = 1024
     }
@@ -378,7 +416,9 @@ private class AutoLibraryCallback(
     private val openAppIntent: android.app.PendingIntent?,
     private val audioManager: AudioManager?,
     /** Ends a Cast session a newly chosen book can't use (issue #423). */
-    private val leaveCast: (CastBlock?) -> Unit,
+    private val leaveCast: (CastBlock) -> Unit,
+    /** Serves a book or cover from the phone for the Cast receiver (issue #434). */
+    private val relay: (String, String?) -> Relayed,
     /**
      * Wraps a remote cover URL as a `content://` URI the car can load without our auth
      * headers — used for browse-grid items (which the car fetches itself) and as the
@@ -656,10 +696,21 @@ private class AutoLibraryCallback(
     /** An item that couldn't be looked up, kept if it says what to play. */
     private fun MediaItem.passedThrough(casting: Boolean): MediaItem? {
         val local = localConfiguration ?: return null
-        return if (casting && local.mimeType == null) {
-            buildUpon().setMimeType(FALLBACK_CAST_MIME_TYPE).build()
-        } else {
-            this
+        if (!casting) return this
+        val type = local.mimeType ?: FALLBACK_CAST_MIME_TYPE
+        // Another app can name any address in an item, so only a web one is served from here,
+        // and a book of several files isn't cast at all.
+        val served = when {
+            mediaMetadata.extras.getTracks().isNotEmpty() -> Relayed.No(CastBlock.SEVERAL_FILES)
+            local.uri.scheme?.lowercase() !in WEB_SCHEMES -> Relayed.No(CastBlock.UNAVAILABLE)
+            else -> relay(local.uri.toString(), type)
+        }
+        return when (served) {
+            is Relayed.At -> buildUpon().setUri(served.url).setMimeType(type).build()
+            is Relayed.No -> {
+                leaveCast(served.why)
+                buildUpon().setMimeType(type).build()
+            }
         }
     }
 
@@ -702,8 +753,14 @@ private class AutoLibraryCallback(
 
     private suspend fun playableItem(p: PlayableAudiobook, casting: Boolean = false): MediaItem {
         // issue #423 — a book chosen while casting needs the address the receiver can fetch.
-        val stream = p.streamFor(casting)
-        if (stream.mustLeaveCast) leaveCast(p.castBlock)
+        val stream = p.streamFor(casting, relay)
+        stream.leaveCast?.let(leaveCast)
+        // The receiver fetches the cover itself; the car and the notification get it from here.
+        val castArt = if (casting && stream.leaveCast == null) {
+            p.artworkUri?.let { (relay(it, null) as? Relayed.At)?.url?.let(Uri::parse) }
+        } else {
+            null
+        }
         val art = p.artworkUri?.let { url -> artworkFor(url) }
         // Chapter matching the resume position, so the car shows the right chapter from the
         // moment playback starts rather than waiting for the first position tick.
@@ -729,7 +786,7 @@ private class AutoLibraryCallback(
                     .apply {
                         if (art != null) setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                         // Fallback for any surface that fetches the URI itself.
-                        setArtworkUri(p.artworkUri?.let(browseArtworkUri))
+                        setArtworkUri(castArt ?: p.artworkUri?.let(browseArtworkUri))
                         setExtras(Bundle().putChapters(p.chapters).putTracks(p.tracks))
                     }
                     .build(),
@@ -789,5 +846,6 @@ private class AutoLibraryCallback(
         const val DOWNLOADED_ID = "downloaded"
         const val LIBRARY_ID = "library"
         const val LIB_PREFIX = "lib:"
+        val WEB_SCHEMES = setOf("http", "https")
     }
 }

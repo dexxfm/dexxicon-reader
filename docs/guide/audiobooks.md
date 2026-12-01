@@ -29,13 +29,19 @@ Which servers have audiobooks is listed under
 ## Casting (Android)
 
 Tap **Cast** and pick a device. On Android 17 and later, the first tap asks to find **nearby
-devices**; without it no device appears. The device fetches the book from your server itself, so it must be
-able to reach it. Some books can't be cast, and keep playing on the phone:
+devices**; without it no device appears.
 
-- **BookOrbit** books: the server doesn't accept a sign-in a Cast device can send.
-- Books made of several files.
+Your phone passes the book to the Cast device: it fetches it from your server, or reads the
+downloaded copy, and serves it over your Wi-Fi. So casting works with any server the phone can
+reach, and a downloaded book can be cast with the server offline.
 
-A downloaded book is cast from the server. Casting has been checked with Grimmory.
+- Keep the phone **on and on the same network** as the Cast device. Playback stops if it leaves.
+- Casting uses more battery than listening elsewhere, because the phone stays awake.
+- The book travels over your network unencrypted, at a random address that works only while
+  you're casting. Your sign-in stays on the phone.
+- A network that keeps its devices apart, such as many guest networks, can't be used.
+
+Books made of several files can't be cast yet, and keep playing on the phone.
 
 ## In the car
 
