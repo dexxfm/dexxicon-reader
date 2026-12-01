@@ -267,7 +267,10 @@ class PlaybackService : MediaLibraryService() {
             val playable = resolved?.takeIf { it.mediaId == mediaId }
                 ?: runCatching { contentSource.resolve(mediaId) }.getOrNull()
                 ?: return@launch
+            // Swapped away meanwhile: asking the relay now would start it with no session.
+            if (session.player !== to) return@launch
             val stream = playable.streamFor(toCast, ::relayed)
+            stream.leaveCast?.let(::leaveCast)
             // A Cast address is a secret, so it isn't logged.
             android.util.Log.i("PlaybackService", "swapPlayer -> mime=${stream.mimeType}")
             val chapterIndex = playable.chapters.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
