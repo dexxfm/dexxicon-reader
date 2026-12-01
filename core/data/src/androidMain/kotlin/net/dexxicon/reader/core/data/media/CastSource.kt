@@ -23,3 +23,41 @@ private fun mimeTypeOf(type: String?): String? = when {
     type.startsWith("audio/") -> type
     else -> null
 }
+
+/**
+ * The type of a downloaded copy, from how the file begins: a download is named `.m4b` whatever
+ * it holds. Null if the start isn't one of the known formats.
+ */
+internal fun audioTypeOfHeader(header: ByteArray): String? {
+    fun has(text: String, at: Int = 0) = header.size >= at + text.length &&
+        text.indices.all { header[at + it].toInt().toChar() == text[it] }
+    val first = header.getOrNull(0)?.toInt()?.and(0xff)
+    val second = header.getOrNull(1)?.toInt()?.and(0xff) ?: 0
+    return when {
+        has("ftyp", at = 4) -> "audio/mp4"
+        has("ID3") -> "audio/mpeg"
+        has("OggS") -> "audio/ogg"
+        has("fLaC") -> "audio/flac"
+        has("RIFF") && has("WAVE", at = 8) -> "audio/wav"
+        // Frames with no tag before them: AAC marks no layer, MPEG audio does.
+        first == 0xff && second and 0xf6 == 0xf0 -> "audio/aac"
+        first == 0xff && second and 0xe0 == 0xe0 && second and 0x06 != 0 -> "audio/mpeg"
+        else -> null
+    }
+}
+
+/** [audioTypeOfHeader] of [file], or null if it can't be read. */
+internal fun audioTypeOfFile(file: java.io.File): String? = runCatching {
+    file.inputStream().use { input ->
+        val header = ByteArray(HEADER_BYTES)
+        var read = 0
+        while (read < header.size) {
+            val n = input.read(header, read, header.size - read)
+            if (n < 0) break
+            read += n
+        }
+        audioTypeOfHeader(header.copyOf(read))
+    }
+}.getOrNull()
+
+private const val HEADER_BYTES = 12

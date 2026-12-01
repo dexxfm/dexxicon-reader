@@ -243,7 +243,7 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             artworkUri = progress?.coverUrl ?: download?.coverUrl,
             startPositionMs = audiobookStartMsFromPercent(localMs, progress?.percent),
             durationMs = 0L,
-            mimeType = castMimeType(null, file.extension),
+            mimeType = audioTypeOfFile(file) ?: castMimeType(null, file.extension),
         )
     }
 
