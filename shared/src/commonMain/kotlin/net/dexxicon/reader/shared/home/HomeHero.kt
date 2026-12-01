@@ -4,21 +4,22 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,37 +31,56 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import net.dexxicon.reader.core.designsystem.component.COVER_ASPECT
+import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.theme.CoverShapeMedium
 import net.dexxicon.reader.core.designsystem.theme.CoverTint
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.designsystem.theme.rememberCoverTint
 import net.dexxicon.reader.core.model.ContentFormat
 
-/** Below this width the artwork fills the panel; above it the cover stands beside the text. */
+/** From this width the panel is the tall one; below it, a card. */
 private val WIDE_HERO = 600.dp
 
+private val CARD_PADDING = 12.dp
+private val CARD_GAP = 14.dp
+
+/** A card narrower than this takes the smaller cover, to leave room for Resume. */
+private val NARROW_CARD = 320.dp
+
+/** Widths for the card's buttons, at the default font size: Resume with an icon for Details,
+ *  and Resume with "Details" spelled out. */
+private const val ICON_ACTIONS_MIN_WIDTH = 150f
+private const val LABEL_ACTIONS_MIN_WIDTH = 200f
+
+/** Whether a row this wide has room to spell out "Details" beside Resume. */
+internal fun heroSpellsOutDetails(widthDp: Float, fontScale: Float): Boolean =
+    widthDp >= LABEL_ACTIONS_MIN_WIDTH * fontScale
+
+/** Whether the buttons fit beside the cover; if not, they run under it, across the card. */
+internal fun heroActionsFitBesideCover(textWidthDp: Float, fontScale: Float): Boolean =
+    textWidthDp >= ICON_ACTIONS_MIN_WIDTH * fontScale
+
 /**
- * issue #395 — Home's opening panel: the book the user is in the middle of, large, with a way
- * straight back into it. On a phone its cover runs edge to edge and fades into the page; on a
- * wide screen the whole cover stands on a field of its own colour.
+ * issue #395 — Home's opening panel: the book the user is in the middle of, with a way straight
+ * back into it, its whole cover beside the text on a field of the cover's own colour. A card on
+ * a phone (issue #421), taller on a wide screen.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeHero(
     entry: ContinueItem,
-    /** The grid's side padding, which the phone panel reaches across. */
-    gridPadding: Dp,
     onResume: () -> Unit,
     onDetails: () -> Unit,
     onLongClick: () -> Unit,
@@ -70,6 +90,13 @@ internal fun HomeHero(
     val tint = rememberCoverTint(entry.coverUrl)
     val field = tint?.field ?: CoverTint(0f, 0f).field
     val description = "${entry.title}, $percent% $verb"
+    // The field is dark in both themes, so what stands on it is white.
+    val mainButton = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = field)
+    val quietButton = ButtonDefaults.buttonColors(
+        containerColor = Color.Black.copy(alpha = 0.35f),
+        contentColor = Color.White,
+    )
+    val track = Color.Black.copy(alpha = 0.4f)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val wide = maxWidth >= WIDE_HERO
         val open = Modifier
@@ -89,19 +116,9 @@ internal fun HomeHero(
                     Modifier.weight(1f).fillMaxHeight().padding(28.dp),
                     verticalArrangement = Arrangement.Bottom,
                 ) {
-                    HeroText(entry, "$percent% $verb", Color.White, Color.White.copy(alpha = 0.85f))
-                    HeroActions(
-                        entry,
-                        onResume,
-                        onDetails,
-                        main = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = field),
-                        quiet = ButtonDefaults.buttonColors(
-                            containerColor = Color.Black.copy(alpha = 0.35f),
-                            contentColor = Color.White,
-                        ),
-                        track = Color.Black.copy(alpha = 0.4f),
-                        bar = Color.White,
-                    )
+                    HeroText(entry, "$percent% $verb", MaterialTheme.typography.headlineLarge)
+                    Spacer(Modifier.height(10.dp))
+                    HeroActions(entry, onResume, onDetails, mainButton, quietButton, track)
                 }
                 AsyncImage(
                     model = entry.coverUrl,
@@ -112,78 +129,76 @@ internal fun HomeHero(
                 )
             }
         } else {
-            val ground = MaterialTheme.colorScheme.background
-            Box(Modifier.reachAcross(gridPadding).height(400.dp).background(field).then(open)) {
-                AsyncImage(
-                    model = entry.coverUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier.fillMaxSize(),
+            val coverWidth = if (maxWidth < NARROW_CARD) 96.dp else 112.dp
+            val fullWidth = maxWidth - CARD_PADDING * 2
+            val textWidth = fullWidth - coverWidth - CARD_GAP
+            val fontScale = LocalDensity.current.fontScale
+            val beside = heroActionsFitBesideCover(textWidth.value, fontScale)
+            val actions: @Composable () -> Unit = {
+                HeroActions(
+                    entry,
+                    onResume,
+                    onDetails,
+                    mainButton,
+                    quietButton,
+                    track,
+                    buttonHeight = 48.dp,
+                    buttonPadding = PaddingValues(horizontal = 12.dp),
+                    spellOutDetails = heroSpellsOutDetails((if (beside) textWidth else fullWidth).value, fontScale),
                 )
-                // The words stand on the page's own colour, whatever the artwork behind them.
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(
-                            0.30f to ground.copy(alpha = 0f),
-                            0.54f to ground.copy(alpha = 0.92f),
-                            0.64f to ground,
-                        ),
-                    ),
-                )
-                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp)) {
-                    val scheme = MaterialTheme.colorScheme
-                    HeroText(entry, "$percent% $verb", scheme.onBackground, scheme.onSurfaceVariant)
-                    HeroActions(
-                        entry,
-                        onResume,
-                        onDetails,
-                        main = ButtonDefaults.buttonColors(
-                            containerColor = scheme.onBackground,
-                            contentColor = scheme.background,
-                        ),
-                        quiet = ButtonDefaults.buttonColors(
-                            containerColor = scheme.surfaceContainerHighest,
-                            contentColor = scheme.onSurface,
-                        ),
-                        track = scheme.surfaceContainerHighest,
-                        bar = scheme.primary,
-                    )
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(field)
+                    .then(open)
+                    .padding(CARD_PADDING),
+                verticalArrangement = Arrangement.spacedBy(CARD_PADDING),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(CARD_GAP),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CoverImage(coverUrl = entry.coverUrl, contentDescription = null, modifier = Modifier.width(coverWidth))
+                    // With the buttons beside it, as tall as a portrait cover, or taller if large
+                    // text needs it.
+                    Column(
+                        Modifier.weight(1f).heightIn(min = if (beside) coverWidth / COVER_ASPECT else 0.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        HeroText(entry, "$percent% $verb", MaterialTheme.typography.titleLarge)
+                        if (beside) actions()
+                    }
                 }
+                if (!beside) actions()
             }
         }
     }
 }
 
-/** Draws wider than the cell by [padding] on each side. */
-private fun Modifier.reachAcross(padding: Dp): Modifier = layout { measurable, constraints ->
-    val extra = padding.roundToPx()
-    val width = constraints.maxWidth + extra * 2
-    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
-}
-
 @Composable
-private fun HeroText(entry: ContinueItem, state: String, title: Color, detail: Color) {
+private fun HeroText(entry: ContinueItem, state: String, titleStyle: TextStyle) {
     // The panel announces the book once, as a whole.
     Column(Modifier.clearAndSetSemantics {}) {
         Text(
             entry.title,
-            style = MaterialTheme.typography.headlineLarge,
-            color = title,
+            style = titleStyle,
+            color = Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             listOfNotNull(entry.author?.takeIf { it.isNotBlank() }, state).joinToString(" · "),
             style = MaterialTheme.typography.bodyMedium,
-            color = detail,
-            maxLines = 1,
+            color = Color.White.copy(alpha = 0.85f),
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
+/** The progress bar with Resume and Details under it. */
 @Composable
 private fun HeroActions(
     entry: ContinueItem,
@@ -192,26 +207,51 @@ private fun HeroActions(
     main: androidx.compose.material3.ButtonColors,
     quiet: androidx.compose.material3.ButtonColors,
     track: Color,
-    bar: Color,
+    buttonHeight: Dp = 52.dp,
+    buttonPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    spellOutDetails: Boolean = true,
 ) {
     Column(Modifier.widthIn(max = 460.dp)) {
-        Spacer(Modifier.height(10.dp))
         LinearProgressIndicator(
             progress = { entry.percent.coerceIn(0f, 1f) },
-            color = bar,
+            color = Color.White,
             trackColor = track,
             drawStopIndicator = {},
             modifier = Modifier.fillMaxWidth().height(4.dp).clearAndSetSemantics {},
         )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onResume, shape = Pill, colors = main, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onResume,
+                shape = Pill,
+                colors = main,
+                contentPadding = buttonPadding,
+                modifier = Modifier.weight(1f).heightIn(min = buttonHeight),
+            ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Resume", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.width(6.dp))
+                Text("Resume", style = MaterialTheme.typography.titleMedium, maxLines = 1)
             }
-            Button(onDetails, shape = Pill, colors = quiet, modifier = Modifier.heightIn(min = 52.dp)) {
-                Text("Details", style = MaterialTheme.typography.titleMedium)
+            if (spellOutDetails) {
+                Button(
+                    onDetails,
+                    shape = Pill,
+                    colors = quiet,
+                    contentPadding = buttonPadding,
+                    modifier = Modifier.heightIn(min = buttonHeight),
+                ) {
+                    Text("Details", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                }
+            } else {
+                Button(
+                    onDetails,
+                    shape = Pill,
+                    colors = quiet,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(buttonHeight),
+                ) {
+                    Icon(Icons.Filled.Info, contentDescription = "Details")
+                }
             }
         }
     }

@@ -195,10 +195,18 @@ internal val ALL_MIGRATIONS = arrayOf(
     MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
 )
 
-/** Finishes a platform [getDatabaseBuilder]'s builder — driver, migrations, dispatcher. */
+/**
+ * Finishes a platform [getDatabaseBuilder]'s builder — driver, migrations, dispatcher.
+ *
+ * issue #428 — a database made by a newer build (a dev build with a pull request the next one
+ * left out, or an older TestFlight build installed over a newer one) can't be migrated back.
+ * Opening it used to crash the app at every launch until its data was cleared, so it is emptied
+ * instead. A missing *upgrade* migration still fails, loudly.
+ */
 fun RoomDatabase.Builder<DexxiconDatabase>.finish(
     queryDispatcher: CoroutineDispatcher,
 ): DexxiconDatabase = setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(queryDispatcher)
     .addMigrations(*ALL_MIGRATIONS)
+    .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
     .build()

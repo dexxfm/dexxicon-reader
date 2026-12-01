@@ -1,8 +1,10 @@
 # Dexxicon Reader
 
-Dexxicon Reader is a Kotlin Multiplatform client for self-hosted BookOrbit and
-Grimmory/BookLore libraries. Android is the primary native host; `shared` supplies the
-Compose Multiplatform app shell and is also built into the iOS `SharedKit` framework.
+Dexxicon Reader is a Kotlin Multiplatform client for self-hosted book, comic and audiobook
+servers: BookOrbit, Grimmory/BookLore, Kavita, Komga, Audiobookshelf, the Calibre content server
+and OPDS catalogs. `app` is the Android host; `shared` supplies the Compose Multiplatform app shell
+and is also built into the iOS `SharedKit` framework. User and developer documentation is in
+`docs/` (see `docs/README.md` for what goes where).
 
 ## Build, test, and lint
 
@@ -38,7 +40,7 @@ with a connected API 33+ device or emulator: `./gradlew :app:generateBaselinePro
   and flows that must work on iOS in `commonMain`; put platform implementations in
   `androidMain` or `iosMain`.
 - `core:model` and `core:common` hold shared domain types and utilities. `core:serverapi`
-  implements BookOrbit, Grimmory/BookLore, OPDS, and sync API clients over shared Ktor;
+  implements each server's API, OPDS, and sync clients over shared Ktor;
   `core:data` coordinates repositories, catalog/progress sync, downloads, and server actions.
 - `core:database` is the KMP Room store; `core:datastore`, `core:network`, and
   `core:security` provide cross-platform settings, connectivity/HTTP, and credential

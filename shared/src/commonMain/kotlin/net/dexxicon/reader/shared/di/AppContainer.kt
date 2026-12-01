@@ -9,6 +9,8 @@ import net.dexxicon.reader.core.model.PageStreamInfo
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
+import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
+import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import coil3.ImageLoader
 import coil3.PlatformContext as CoilPlatformContext
@@ -77,6 +79,7 @@ import net.dexxicon.reader.core.serverapi.oidc.OidcApi
 import net.dexxicon.reader.core.serverapi.oidc.OidcClient
 import net.dexxicon.reader.core.serverapi.progress.NativeProgressApi
 import net.dexxicon.reader.core.serverapi.user.NativeUserApi
+import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
 import net.dexxicon.reader.shared.player.NowPlaying
 import net.dexxicon.reader.shared.player.AudiobookRef
 import net.dexxicon.reader.shared.player.PlayerActions
@@ -209,10 +212,16 @@ class AppContainer(
      * the same provider [httpClient] itself uses, so the header always matches what a real
      * network call would have sent. */
     val authHeaderProvider: AuthHeaderProvider = object : AuthHeaderProvider {
-        override fun authHeader(url: Url) = realAuthHeaderProvider.authHeader(url)
+        override fun authHeader(url: Url, method: String) = realAuthHeaderProvider.authHeader(url, method)
         override fun refreshAuthHeader(url: Url, rejected: String?) =
             realAuthHeaderProvider.refreshAuthHeader(url, rejected)
-        override suspend fun awaitAuthHeader(url: Url) = realAuthHeaderProvider.awaitAuthHeader(url)
+        override suspend fun awaitAuthHeader(url: Url, method: String) =
+            realAuthHeaderProvider.awaitAuthHeader(url, method)
+        override fun answerChallenge(url: Url, method: String, challenge: String) =
+            realAuthHeaderProvider.answerChallenge(url, method, challenge)
+        override suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String) =
+            realAuthHeaderProvider.awaitChallengeAnswer(url, method, challenge)
+        override suspend fun freshAuthHeader(url: Url) = realAuthHeaderProvider.freshAuthHeader(url)
         override suspend fun awaitRefreshedAuthHeader(url: Url, rejected: String?) =
             realAuthHeaderProvider.awaitRefreshedAuthHeader(url, rejected)
     }
@@ -231,6 +240,9 @@ class AppContainer(
     private val komgaBrowseApi = KomgaBrowseApi(httpClient)
     private val kavitaBrowseApi = KavitaBrowseApi(httpClient)
 
+    /** issue #329 */
+    private val calibreBrowseApi = CalibreBrowseApi(httpClient)
+
     /** issue #328 — one instance: Library browsing and Continue reading share its caches. */
     private val kavitaSource = KavitaCatalogSource(kavitaBrowseApi)
     private val audiobookshelfBrowseApi = AudiobookshelfBrowseApi(httpClient)
@@ -247,7 +259,7 @@ class AppContainer(
 
     val tokenManager: TokenManager = TokenManager(nativeAuthClient, credentialStore)
     val serverProber: ServerProber =
-        ServerProber(nativeAuthClient, io, komgaBrowseApi, kavitaBrowseApi, audiobookshelfBrowseApi)
+        ServerProber(nativeAuthClient, io, komgaBrowseApi, kavitaBrowseApi, audiobookshelfBrowseApi, calibreBrowseApi)
     val serverRepository: ServerRepository = ServerRepository(
         serverDao = database.serverDao(),
         credentialStore = credentialStore,
@@ -320,6 +332,7 @@ class AppContainer(
         audiobookshelfSource = audiobookshelfSource,
         opdsSource = OpdsCatalogSource(opdsClient),
         io = io,
+        calibreSource = CalibreCatalogSource(calibreBrowseApi),
     )
     val bookActions: BookActions = BookActions(
         catalogRepository = catalogRepository,
@@ -354,6 +367,9 @@ class AppContainer(
         progressRepository = progressRepository,
         scope = scope,
     )
+
+    /** issue #425 — the audiobook settings, for iOS's native player. */
+    val audiobookOptions: AudiobookOptionsBridge = AudiobookOptionsBridge(playerPreferences, scope)
 
     /** issue #240 — CarPlay's library browse tree. `this` is safe to capture here despite
      *  being mid-construction: [CarPlayLibraryBridge] only calls back into it later (async,
@@ -627,7 +643,9 @@ class AppContainer(
 
     init {
         realAuthHeaderProvider =
-            AuthHeaderProviderImpl(database.serverDao(), credentialStore, tokenManager, scope)
+            AuthHeaderProviderImpl(database.serverDao(), credentialStore, tokenManager, scope) { url ->
+                runCatching { calibreBrowseApi.unsigned(url).challenge }.getOrNull()
+            }
         // issue #206 follow-up — one-time-per-launch sweep for rows orphaned by a server
         // deleted before the delete()-time cascade existed; cheap DB-only no-op once clean.
         scope.launch { serverRepository.sweepOrphanedData() }

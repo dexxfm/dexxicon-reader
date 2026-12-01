@@ -18,6 +18,8 @@ import net.dexxicon.reader.core.data.ProgressSeeder
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.auth.AuthHeaderProviderImpl
+import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
+import javax.inject.Provider
 import net.dexxicon.reader.core.data.auth.TokenManager
 import net.dexxicon.reader.core.data.download.AndroidDownloadRepository
 import net.dexxicon.reader.core.data.download.DownloadRepository
@@ -89,8 +91,12 @@ abstract class DataModule {
             credentialStore: CredentialStore,
             tokenManager: TokenManager,
             @ApplicationScope scope: CoroutineScope,
+            // Lazily: the client it uses is built on this very provider.
+            calibre: Provider<CalibreBrowseApi>,
         ): AuthHeaderProviderImpl =
-            AuthHeaderProviderImpl(serverDao, credentialStore, tokenManager, scope)
+            AuthHeaderProviderImpl(serverDao, credentialStore, tokenManager, scope) { url ->
+                runCatching { calibre.get().unsigned(url).challenge }.getOrNull()
+            }
 
         // AppPreferencesStore (issue #133) moved to commonMain the same way SyncStateStore
         // did in Stage B1 — @Inject/@Singleton dropped, so it needs an explicit @Provides here.

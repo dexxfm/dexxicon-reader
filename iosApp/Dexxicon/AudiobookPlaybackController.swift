@@ -130,11 +130,10 @@ final class AudiobookPlaybackController: NSObject {
     /// every call; it's the same one process-lifetime instance either way.
     private lazy var progressSync = MainViewControllerKt.audiobookProgressSync()
 
-    /// How far playback rewinds when resuming from pause — same UX as Android's
-    /// `AudiobookPlayer.playPause`'s `smartRewindSeconds`. Fixed here rather than a user
-    /// preference (Android's own `PlayerPreferencesStore` setting) — this pass doesn't build
-    /// a settings screen for it; 5s matches a common, unobtrusive default.
-    private let smartRewindMs: Int64 = 5_000
+    /// issue #425 — Settings › Book Defaults › Audiobooks, as Android's `AudiobookPlayer`
+    /// applies them. These hold until the stored ones arrive.
+    private var options = AudiobookOptions(speed: 1, skipForwardSeconds: 30, skipBackSeconds: 15, rewindOnResumeMs: 5_000)
+    private lazy var optionsBridge = MainViewControllerKt.audiobookOptions()
 
     /// How far playback moves, in either direction, before the position is saved again while
     /// playing — same cadence class as Android's `ServicePositionWriter`. Stopping and seeking
@@ -151,6 +150,15 @@ final class AudiobookPlaybackController: NSObject {
             name: AVAudioSession.routeChangeNotification, object: nil
         )
         configureRemoteCommands()
+        optionsBridge.observe { [weak self] options in self?.apply(options) }
+    }
+
+    private func apply(_ options: AudiobookOptions) {
+        self.options = options
+        let center = MPRemoteCommandCenter.shared()
+        center.skipForwardCommand.preferredIntervals = [NSNumber(value: options.skipForwardSeconds)]
+        center.skipBackwardCommand.preferredIntervals = [NSNumber(value: options.skipBackSeconds)]
+        pushPlayerState()
     }
 
     /// True when [book] is already loaded — the caller can just re-attach its UI rather than
@@ -208,7 +216,7 @@ final class AudiobookPlaybackController: NSObject {
         observeStops(of: newPlayer)
         newPlayer.replaceCurrentItem(with: item)
 
-        state = State(book: book, durationMs: book.durationMs)
+        state = State(book: book, durationMs: book.durationMs, speed: options.speed)
         lastPushedPositionMs = -1
         lastPushedChapterIndex = -1
         loadCoverIfNeeded(book.coverUrl, authHeader: authHeader)
@@ -220,35 +228,42 @@ final class AudiobookPlaybackController: NSObject {
         // waits for this (same as Android's PlayerViewModel.load(), which resolves the resume
         // position before ever calling player.play()) rather than starting at 0 and correcting
         // a moment later — a brief loading state beats an audible jump.
-        progressSync.resolveResumeMs(
-            serverId: book.serverId,
-            bookId: book.bookId,
-            durationMs: book.durationMs,
-            // Same interop quirk as `isManga` in ContentView.swift: a primitive Kotlin `Long`
-            // crossing as a closure parameter Swift implements (Kotlin invokes this later)
-            // arrives boxed as `KotlinLong`, not a native `Int64` — real ios-ci error, not
-            // guessed. `.int64Value` unwraps it once, up front, rather than at every use below.
-            onResolved: { [weak self] resumeMsBoxed in
-                let resumeMs = resumeMsBoxed.int64Value
-                guard let self, self.state.book?.bookId == book.bookId else { return }
-                if resumeMs > 0 {
-                    self.seekPlayer(toMs: resumeMs) { [weak self] finished in
-                        guard let self, self.state.book?.bookId == book.bookId else { return }
-                        // A tick during the seek may have put the old time back.
-                        if finished { self.state.positionMs = resumeMs }
+        // issue #425 — the book starts at the chosen speed, so read the settings first.
+        optionsBridge.load { [weak self] loaded in
+            guard let self, self.state.book?.bookId == book.bookId else { return }
+            self.apply(loaded)
+            self.state.speed = loaded.speed
+            self.progressSync.resolveResumeMs(
+                serverId: book.serverId,
+                bookId: book.bookId,
+                durationMs: book.durationMs,
+                // Same interop quirk as `isManga` in ContentView.swift: a primitive Kotlin `Long`
+                // crossing as a closure parameter Swift implements (Kotlin invokes this later)
+                // arrives boxed as `KotlinLong`, not a native `Int64` — real ios-ci error, not
+                // guessed. `.int64Value` unwraps it once, up front, rather than at every use below.
+                onResolved: { [weak self] resumeMsBoxed in
+                    let resumeMs = resumeMsBoxed.int64Value
+                    guard let self, self.state.book?.bookId == book.bookId else { return }
+                    if resumeMs > 0 {
+                        self.seekPlayer(toMs: resumeMs) { [weak self] finished in
+                            guard let self, self.state.book?.bookId == book.bookId else { return }
+                            // A tick during the seek may have put the old time back.
+                            if finished { self.state.positionMs = resumeMs }
+                            self.hasResumed = true
+                            // A move to another file, if one is still under way, starts it itself.
+                            // Setting `.rate` keeps the chosen speed; `.play()` would go back to 1x.
+                            if !self.isChangingTrack { self.player?.rate = self.state.speed }
+                        }
+                        self.state.positionMs = resumeMs
+                    } else {
                         self.hasResumed = true
-                        // A move to another file, if one is still under way, starts it itself.
-                        if !self.isChangingTrack { self.player?.play() }
+                        self.player?.rate = self.state.speed
                     }
-                    self.state.positionMs = resumeMs
-                } else {
-                    self.hasResumed = true
-                    self.player?.play()
+                    self.state.isPlaying = true
+                    self.updateNowPlayingInfo()
                 }
-                self.state.isPlaying = true
-                self.updateNowPlayingInfo()
-            }
-        )
+            )
+        }
     }
 
     private func makeItem(_ url: URL) -> AVPlayerItem {
@@ -408,12 +423,17 @@ final class AudiobookPlaybackController: NSObject {
         } else {
             // Smart rewind: re-orient the listener a few seconds before where they paused,
             // same UX as Android's AudiobookPlayer.playPause.
-            let target = max(0, state.positionMs - smartRewindMs)
-            seekPlayer(toMs: target) { [weak self] _ in
-                guard let self, self.state.isPlaying, !self.isChangingTrack else { return }
-                // Setting `.rate` directly (not `.play()`, which always resumes at 1.0x)
-                // resumes at whatever speed was last chosen.
-                player.rate = self.state.speed
+            if options.rewindOnResumeMs > 0 {
+                let target = max(0, state.positionMs - options.rewindOnResumeMs)
+                seekPlayer(toMs: target) { [weak self] _ in
+                    guard let self, self.state.isPlaying, !self.isChangingTrack else { return }
+                    // Setting `.rate` directly (not `.play()`, which always resumes at 1.0x)
+                    // resumes at whatever speed was last chosen.
+                    player.rate = self.state.speed
+                }
+            } else if !isChangingTrack {
+                // A move to another file, if one is under way, starts it itself.
+                player.rate = state.speed
             }
             state.isPlaying = true
         }
@@ -433,8 +453,8 @@ final class AudiobookPlaybackController: NSObject {
         updateNowPlayingInfo()
     }
 
-    func skipForward() { seek(toMs: state.positionMs + 30_000) }
-    func skipBack() { seek(toMs: max(0, state.positionMs - 15_000)) }
+    func skipForward() { seek(toMs: state.positionMs + Int64(options.skipForwardSeconds) * 1000) }
+    func skipBack() { seek(toMs: max(0, state.positionMs - Int64(options.skipBackSeconds) * 1000)) }
 
     func nextChapter() {
         guard let book = state.book, !book.chapters.isEmpty else { return }
@@ -480,6 +500,7 @@ final class AudiobookPlaybackController: NSObject {
         // effect the moment playback resumes, via `playPause()`'s own `player.rate = speed`.
         if state.isPlaying { player?.rate = speed }
         updateNowPlayingInfo()
+        optionsBridge.saveSpeed(speed: speed)
     }
 
     // MARK: sleep timer
@@ -645,12 +666,12 @@ final class AudiobookPlaybackController: NSObject {
         // screen/Control Center, same reasoning as Android's PlaybackService explicitly
         // hiding COMMAND_SEEK_TO_PREVIOUS/NEXT in favor of these two slots. Chapter nav stays
         // in-app-only, matching Android too (never exposed to its media notification either).
-        center.skipForwardCommand.preferredIntervals = [30]
+        center.skipForwardCommand.preferredIntervals = [NSNumber(value: options.skipForwardSeconds)]
         center.skipForwardCommand.addTarget { [weak self] _ in
             self?.skipForward()
             return .success
         }
-        center.skipBackwardCommand.preferredIntervals = [15]
+        center.skipBackwardCommand.preferredIntervals = [NSNumber(value: options.skipBackSeconds)]
         center.skipBackwardCommand.addTarget { [weak self] _ in
             self?.skipBack()
             return .success
@@ -733,7 +754,9 @@ final class AudiobookPlaybackController: NSObject {
             sleepAtChapterEnd: state.sleepAtChapterEnd,
             currentChapterIndex: Int32(state.currentChapterIndex),
             chapters: book.chapters.map { PlayerChapter(title: $0.title, startMs: $0.startMs) },
-            playbackError: state.playbackError
+            playbackError: state.playbackError,
+            skipBackSeconds: options.skipBackSeconds,
+            skipForwardSeconds: options.skipForwardSeconds
         ))
     }
 

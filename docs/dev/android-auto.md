@@ -141,7 +141,7 @@ AVD `Automotive with Google Play`, then
 
 ---
 
-## 6. Status
+## 6. Last verification
 
 **Verified on a real phone (Galaxy Z Fold 6, Android 16) over the Desktop Head Unit**, on
 the release build:
@@ -164,11 +164,7 @@ the release build:
 > template or list it in the media-app picker — always test Android Auto on the **DHU with a
 > real phone**, not that emulator.
 
-### Remaining (your action)
+### Submitting
 
-- [ ] Upload `app/build/outputs/bundle/release/app-release.aab` to a Play track.
-- [ ] Play Console → add the **Android Auto** form factor → complete the declaration
-      (category *Media*, no video, no custom UI).
-- [ ] Submit for **Android Auto review**.
-- [ ] Optional: **Media Controller Test** pass (the DHU pass already covers browse +
-      transport).
+The Play Console steps are in section 2. Run the Media Controller Test as well if browse or
+transport controls have changed.

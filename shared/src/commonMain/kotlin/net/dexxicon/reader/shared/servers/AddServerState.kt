@@ -118,8 +118,10 @@ class AddServerState(
         get() = testState != TestState.Testing && when (kind) {
             ServerKind.NATIVE, ServerKind.KAVITA, ServerKind.KOMGA, ServerKind.AUDIOBOOKSHELF ->
                 baseUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
-            // Credentials are optional for a catalog; a username without a password isn't.
-            ServerKind.OPDS -> baseUrl.isNotBlank() && (username.isBlank() || password.isNotBlank() || isEditing)
+            // Credentials are optional for a catalog, and for Calibre with accounts off
+            // (issue #329); a username without a password isn't.
+            ServerKind.OPDS, ServerKind.CALIBRE ->
+                baseUrl.isNotBlank() && (username.isBlank() || password.isNotBlank() || isEditing)
             else -> true
         }
     val canSave: Boolean
@@ -193,6 +195,10 @@ class AddServerState(
         }
     }
 
+    /** issue #430 — the user didn't allow the local network access this address needs. */
+    fun localNetworkRefused() { testState = TestState.Failure(LOCAL_NETWORK_REFUSED) }
+    fun ssoLocalNetworkRefused() { ssoState = SsoState.Error(LOCAL_NETWORK_REFUSED) }
+
     fun save(onSaved: () -> Unit) {
         if (!canSave) return
         val success = testState as? TestState.Success
@@ -215,10 +221,11 @@ class AddServerState(
                     // issue #291 — an OPDS catalog is always HTTP Basic (with no password
                     // saved, nothing is sent).
                     // issue #327 — Komga signs every request with HTTP Basic, like a catalog.
-                    authMode = if (kind.isOpds || (success?.type ?: base?.type) == ServerType.KOMGA) {
-                        AuthMode.BASIC
-                    } else {
-                        base?.authMode ?: AuthMode.NATIVE
+                    // issue #329 — Calibre's requests answer its sign-in challenge.
+                    authMode = when {
+                        kind.isOpds || (success?.type ?: base?.type) == ServerType.KOMGA -> AuthMode.BASIC
+                        (success?.type ?: base?.type) == ServerType.CALIBRE -> AuthMode.DIGEST
+                        else -> base?.authMode ?: AuthMode.NATIVE
                     },
                     username = username.trim(),
                     // issue #318 — only a custom OPDS catalog offers KOReader sync: BookOrbit and
@@ -373,6 +380,10 @@ class AddServerState(
         url.substringAfter("://").substringBefore('/').substringBefore(':')
 }
 
+private const val LOCAL_NETWORK_REFUSED =
+    "This server is on your local network. Allow Nearby devices for Dexxicon Reader in the " +
+        "phone's settings, then try again."
+
 sealed interface TestState {
     data object Idle : TestState
     data object Testing : TestState
@@ -405,6 +416,12 @@ enum class ServerKind(
     KAVITA("Kavita"),
     KOMGA("Komga"),
     AUDIOBOOKSHELF("Audiobookshelf"),
+    // issue #329 — the desktop app's own server. Calibre-Web is added as an OPDS catalog.
+    CALIBRE(
+        "Calibre content server",
+        blurb = "The server built into the Calibre desktop app. Leave the username and password empty " +
+            "if it doesn't ask for them. For Calibre-Web, choose OPDS catalog.",
+    ),
     OPDS(
         "OPDS catalog",
         blurb = "Any OPDS 2.0 or 1.2 catalog: its feed URL, plus a username and password if it needs one.",
@@ -443,6 +460,7 @@ enum class ServerKind(
             ServerType.KAVITA -> KAVITA
             ServerType.KOMGA -> KOMGA
             ServerType.AUDIOBOOKSHELF -> AUDIOBOOKSHELF
+            ServerType.CALIBRE -> CALIBRE
             ServerType.GENERIC -> null
         }
 

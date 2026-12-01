@@ -32,6 +32,7 @@ import net.dexxicon.reader.shared.carplay.CarPlayLibraryBridge
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.di.PlatformContext
 import net.dexxicon.reader.shared.di.createAppContainer
+import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
 import net.dexxicon.reader.shared.player.NowPlaying
 import net.dexxicon.reader.shared.player.PlayerActions
 import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
@@ -128,6 +129,9 @@ fun MainViewController(onOpenReader: OnOpenReader) = ComposeUIViewController {
  * result for as long as it needs it.
  */
 fun audiobookProgressSync(): AudiobookProgressSync = appContainer.audiobookProgressSync
+
+/** The audiobook settings `AudiobookPlaybackController` applies (issue #425). */
+fun audiobookOptions(): AudiobookOptionsBridge = appContainer.audiobookOptions
 
 /** See `AppContainer.audioAuthHeader` (issue #352). */
 fun audioAuthHeader(url: String, rejected: String?, onResult: (String?) -> Unit) =

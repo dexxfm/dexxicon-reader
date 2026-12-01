@@ -6,6 +6,8 @@
 #     non-draft PR at once, one job each.
 #   - "Run workflow" with "combine" ticked rebuilds the release/dev branch (main plus every open,
 #     non-draft PR merged in) and builds one APK from it.
+#   - "Run workflow" with a "milestone" (its title, e.g. v1.5.0) takes only that milestone's open,
+#     non-draft PRs, one job each or, with "combine", merged into release/dev.
 #   - "Run workflow" with "publish" ticked (with "combine", or one PR number) also puts that APK on
 #     the rolling "dev" pre-release, if its tests pass:
 #     releases/download/dev/dexxicon-dev.apk
@@ -26,8 +28,12 @@ on:
         description: "PR number to build (leave blank for every open, non-draft PR)"
         required: false
         default: ""
+      milestone:
+        description: "Only the open PRs on this milestone (its title, e.g. v1.5.0; leave the PR number blank)"
+        required: false
+        default: ""
       combine:
-        description: "Instead, rebuild release/dev (main + every open PR) and build one APK from it"
+        description: "Instead, rebuild release/dev (main + those PRs) and build one APK from it"
         type: boolean
         default: false
       publish:
@@ -60,11 +66,16 @@ jobs:
           THIS_PR: ${{ github.event.pull_request.number }}
           THIS_SHA: ${{ github.event.pull_request.head.sha }}
           ASKED: ${{ inputs.pr }}
+          MILESTONE: ${{ inputs.milestone }}
           COMBINE: ${{ inputs.combine }}
           PUBLISH: ${{ inputs.publish }}
         run: |
           if [ "$PUBLISH" = "true" ] && [ "$COMBINE" != "true" ] && [ -z "$ASKED" ]; then
             echo "::error::Publishing needs one APK: tick combine, or enter a PR number."
+            exit 1
+          fi
+          if [ -n "$ASKED" ] && [ -n "$MILESTONE" ]; then
+            echo "::error::Enter a PR number or a milestone, not both."
             exit 1
           fi
           if [ "$EVENT" = "pull_request" ]; then
@@ -73,12 +84,27 @@ jobs:
             prs=$(gh pr view "$ASKED" --repo "$GITHUB_REPOSITORY" --json number,headRefOid \
               --jq '[{pr: .number, sha: .headRefOid}]')
           else
+            # A misspelt milestone would otherwise look like one with nothing to build.
+            if [ -n "$MILESTONE" ]; then
+              titles=$(gh api "repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" --jq '.[].title')
+              if ! grep -qxF -- "$MILESTONE" <<< "$titles"; then
+                echo "::error::No milestone is called '$MILESTONE'. There are: $(paste -sd, <<< "$titles")"
+                exit 1
+              fi
+            fi
             prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
-              --json number,headRefOid,isDraft \
-              --jq '[.[] | select(.isDraft | not) | {pr: .number, sha: .headRefOid}]')
+              --json number,headRefOid,isDraft,milestone \
+              --jq '[.[] | select(.isDraft | not)
+                         | select(env.MILESTONE == "" or .milestone.title == env.MILESTONE)
+                         | {pr: .number, sha: .headRefOid}]')
           fi
           echo "Building: $prs"
           echo "prs=$prs" >> "$GITHUB_OUTPUT"
+          if [ -n "$MILESTONE" ]; then
+            numbers=$(grep -oE '"pr": *[0-9]+' <<< "$prs" | grep -oE '[0-9]+' | sed 's/^/#/' | paste -sd' ' - || true)
+            echo "### Milestone $MILESTONE: ${numbers:-no open, non-draft pull requests}" >> "$GITHUB_STEP_SUMMARY"
+            if [ -z "$numbers" ]; then echo "::warning::Milestone $MILESTONE has no open, non-draft pull requests."; fi
+          fi
 
   android:
     name: "Android debug APK · PR #${{ matrix.pr }}"
@@ -155,6 +181,15 @@ jobs:
             echo "Signed with the shared CI debug key: it updates earlier PR builds, but not a debug build made on your own machine (uninstall that first)."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # issue #436 — Robolectric fetches its Android jar from Maven while the tests run, outside
+      # the Gradle cache. Keeping it means one failed download can't fail an otherwise good run.
+      - name: Cache Robolectric's Android jars
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
       # Every unit test in the repo, by task name, so a new module's tests are picked up on their
       # own. --continue: one failing module doesn't stop the others. (iOS tests need macOS.)
       - name: Unit tests
@@ -203,7 +238,8 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # Rebuilds release/dev: main with every open, non-draft PR merged in, in PR order, force-pushed.
+  # Rebuilds release/dev: main with every open, non-draft PR (or one milestone's) merged in, in PR
+  # order, force-pushed.
   # A throwaway preview branch for trying the open PRs together: no PR targets it and nothing is
   # built on top of it. This is the only job that can push, and it never builds or runs PR code:
   # merging is git alone. A PR that doesn't merge cleanly is skipped, and so is one that changes
@@ -211,7 +247,8 @@ jobs:
   integrate:
     name: Rebuild release/dev
     needs: targets
-    if: inputs.combine
+    # With a milestone that has nothing open, leave release/dev as it is.
+    if: inputs.combine && (inputs.milestone == '' || needs.targets.outputs.prs != '[]')
     runs-on: ubuntu-latest
     concurrency:
       group: release-dev
@@ -334,6 +371,15 @@ jobs:
             echo "A throwaway preview of the open PRs together; rebuilt (force-pushed) each run. A build failure with nothing skipped means two PRs don't compile together."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # issue #436 — Robolectric fetches its Android jar from Maven while the tests run, outside
+      # the Gradle cache. Keeping it means one failed download can't fail an otherwise good run.
+      - name: Cache Robolectric's Android jars
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
       # Every unit test in the repo, by task name, so a new module's tests are picked up on their
       # own. --continue: one failing module doesn't stop the others. (iOS tests need macOS.)
       - name: Unit tests
@@ -415,6 +461,7 @@ jobs:
           INCLUDED: ${{ needs.integrate.outputs.included }}
           SKIPPED: ${{ needs.integrate.outputs.skipped }}
           WORKFLOWS: ${{ needs.integrate.outputs.workflows }}
+          MILESTONE: ${{ inputs.milestone }}
         run: |
           set -euo pipefail
           apks=(apk/*.apk)
@@ -430,6 +477,7 @@ jobs:
             echo "- Build: $build"
             if [ "$COMBINE" = "true" ]; then
               echo "- Source: \`release/dev\` at ${SHA:0:7} (\`main\` at $BASE)"
+              if [ -n "$MILESTONE" ]; then echo "- Milestone: $MILESTONE"; fi
               echo "- Open PRs merged in: ${INCLUDED:-none}"
               if [ -n "$SKIPPED$WORKFLOWS" ]; then echo "- Left out: $SKIPPED $WORKFLOWS"; fi
             else

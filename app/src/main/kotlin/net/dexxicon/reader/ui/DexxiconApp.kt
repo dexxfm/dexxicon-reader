@@ -1,13 +1,11 @@
 package net.dexxicon.reader.ui
 
-import net.dexxicon.reader.review.openPlayListing
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.AppPreferences
 import net.dexxicon.reader.core.datastore.AppTheme
@@ -45,9 +44,11 @@ import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
 import net.dexxicon.reader.crash.CrashReportSheet
 import net.dexxicon.reader.crash.shareCrashReport
 import net.dexxicon.reader.crash.shareProblemReport
+import net.dexxicon.reader.review.openPlayListing
 import net.dexxicon.reader.shared.App
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
+import net.dexxicon.reader.shared.servers.LocalNetworkStartupPrompt
 
 /**
  * Phase 4 Stage I (issue #146) — trimmed to exactly what [AppShellViewModel]'s own doc comment
@@ -142,6 +143,12 @@ fun DexxiconApp(
             }
 
             SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
+
+            // issue #430 — servers already saved on the local network need Android 17's permission.
+            val servers by container.serverRepository.servers.collectAsState(initial = emptyList())
+            LocalNetworkStartupPrompt(
+                remember(servers) { servers.flatMap { listOfNotNull(it.baseUrl, it.koSyncUrl) } },
+            )
         }
     }
 }

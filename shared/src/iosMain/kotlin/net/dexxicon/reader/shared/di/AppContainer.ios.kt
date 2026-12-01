@@ -35,9 +35,14 @@ actual class PlatformContext
  */
 private class DeferredAuthHeaderProvider : AuthHeaderProvider {
     var delegate: AuthHeaderProvider? = null
-    override fun authHeader(url: Url) = delegate?.authHeader(url)
+    override fun authHeader(url: Url, method: String) = delegate?.authHeader(url, method)
     override fun refreshAuthHeader(url: Url, rejected: String?) = delegate?.refreshAuthHeader(url, rejected)
-    override suspend fun awaitAuthHeader(url: Url) = delegate?.awaitAuthHeader(url)
+    override suspend fun awaitAuthHeader(url: Url, method: String) = delegate?.awaitAuthHeader(url, method)
+    override fun answerChallenge(url: Url, method: String, challenge: String) =
+        delegate?.answerChallenge(url, method, challenge)
+    override suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String) =
+        delegate?.awaitChallengeAnswer(url, method, challenge)
+    override suspend fun freshAuthHeader(url: Url) = delegate?.freshAuthHeader(url)
     override suspend fun awaitRefreshedAuthHeader(url: Url, rejected: String?) =
         delegate?.awaitRefreshedAuthHeader(url, rejected)
 }
@@ -87,7 +92,7 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
         syncStateStore = SyncStateStore(PlatformStorageContext()),
         appPreferences = AppPreferencesStore(PlatformStorageContext()),
         readerPreferences = ReaderPreferencesStore(PlatformStorageContext()),
-        playerPreferences = PlayerPreferencesStore(PlatformStorageContext()),
+        playerPreferences = PlayerPreferencesStore(PlatformStorageContext(), defaultSmartRewindSeconds = 5),
         // identifierForVendor resets if every app from this vendor is uninstalled, unlike
         // Android's ANDROID_ID — acceptable here: a fresh kosync device id just looks like a
         // new device to KOReader's server, same as reinstalling on Android would after a

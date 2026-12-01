@@ -83,6 +83,7 @@ kotlin {
             implementation(libs.coil.network.ktor3)
         }
         androidMain.dependencies {
+            implementation(libs.androidx.activity.compose)
             implementation(libs.ktor.client.okhttp)
         }
         getByName("androidHostTest").dependencies {

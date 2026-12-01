@@ -35,7 +35,11 @@ data class PlayerPreferences(
  * replaced with [playerPreferencesFilePath] (expect, one `actual` per platform) plus the same
  * [dataStoreFor] memoization [SyncStateStore]/[AppPreferencesStore] use.
  */
-class PlayerPreferencesStore(context: PlatformStorageContext) {
+class PlayerPreferencesStore(
+    context: PlatformStorageContext,
+    /** The rewind on resume until one is chosen: iOS has always rewound 5s (issue #425). */
+    private val defaultSmartRewindSeconds: Int = 0,
+) {
     private val dataStore: DataStore<Preferences> = dataStoreFor(playerPreferencesFilePath(context))
 
     private object Keys {
@@ -52,7 +56,7 @@ class PlayerPreferencesStore(context: PlatformStorageContext) {
             defaultSpeed = p[Keys.DEFAULT_SPEED] ?: 1f,
             skipForwardSeconds = p[Keys.SKIP_FWD] ?: 30,
             skipBackSeconds = p[Keys.SKIP_BACK] ?: 15,
-            smartRewindSeconds = p[Keys.SMART_REWIND] ?: 0,
+            smartRewindSeconds = p[Keys.SMART_REWIND] ?: defaultSmartRewindSeconds,
         )
     }
 
