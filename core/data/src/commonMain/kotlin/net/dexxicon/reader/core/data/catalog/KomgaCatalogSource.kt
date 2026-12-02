@@ -241,7 +241,7 @@ class KomgaCatalogSource(
             else -> Outcome.Failure(DexxiconError.Network("Server returned HTTP $status"))
         }
     } catch (e: IOException) {
-        Outcome.Failure(DexxiconError.Network(e.message ?: "Network error"))
+        Outcome.Failure(DexxiconError.Network(e.message ?: "Network error", cause = e))
     } catch (e: Exception) {
         Outcome.Failure(DexxiconError.Unknown(e.message, e))
     }

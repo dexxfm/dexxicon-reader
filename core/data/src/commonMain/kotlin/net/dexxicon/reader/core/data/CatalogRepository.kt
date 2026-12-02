@@ -134,10 +134,7 @@ class CatalogRepository(
         val pages = results.mapNotNull { (server, outcome) ->
             (outcome as? Outcome.Success)?.value?.let { server to it }
         }
-        if (pages.isEmpty()) {
-            return@withContext results.firstNotNullOfOrNull { it.second as? Outcome.Failure }
-                ?: Outcome.Failure(DexxiconError.Network("Couldn't reach any server"))
-        }
+        if (pages.isEmpty()) return@withContext combinedFailure(results)
         val merged = mergeAggregated(pages, sort).copy(
             // issue #293 — with a mix of servers the app's sort still orders some of them.
             appSortApplies = pages.any { (_, p) -> p.appSortApplies },
@@ -161,10 +158,7 @@ class CatalogRepository(
         val results = coroutineScope {
             servers.map { server -> async { sourceFor(server).wantToRead(server) } }.awaitAll()
         }
-        if (results.none { it is Outcome.Success }) {
-            return@withContext results.firstNotNullOfOrNull { it as? Outcome.Failure }
-                ?: Outcome.Failure(DexxiconError.Network("Couldn't reach any server"))
-        }
+        if (results.none { it is Outcome.Success }) return@withContext combinedFailure(servers.zip(results))
         val books = results.mapNotNull { (it as? Outcome.Success)?.value }.flatten()
         Outcome.Success(
             books.distinctBy { "${it.title.lowercase()}|${it.authorLine.lowercase()}" },
@@ -182,10 +176,7 @@ class CatalogRepository(
         val results = coroutineScope {
             servers.map { server -> async { sourceFor(server).groups(server, kind) } }.awaitAll()
         }
-        if (results.none { it is Outcome.Success }) {
-            return@withContext results.firstNotNullOfOrNull { it as? Outcome.Failure }
-                ?: Outcome.Failure(DexxiconError.Network("Couldn't reach any server"))
-        }
+        if (results.none { it is Outcome.Success }) return@withContext combinedFailure(servers.zip(results))
         Outcome.Success(results.mapNotNull { (it as? Outcome.Success)?.value }.flatten())
     }
 
@@ -203,10 +194,7 @@ class CatalogRepository(
                 servers.map { server -> async { sourceFor(server).series(server, query, page, pageSize) } }.awaitAll()
             }
             val pages = results.mapNotNull { (it as? Outcome.Success)?.value }
-            if (pages.isEmpty()) {
-                return@withContext results.firstNotNullOfOrNull { it as? Outcome.Failure }
-                    ?: Outcome.Failure(DexxiconError.Network("Couldn't reach any server"))
-            }
+            if (pages.isEmpty()) return@withContext combinedFailure(servers.zip(results))
             Outcome.Success(mergeSeries(pages))
         }
 
@@ -259,10 +247,7 @@ class CatalogRepository(
             val value = (outcome as? Outcome.Success)?.value
             if (server != null && value != null) server to value else null
         }
-        if (pages.isEmpty()) {
-            return@withContext results.firstNotNullOfOrNull { it.second as? Outcome.Failure }
-                ?: Outcome.Failure(DexxiconError.Network("Couldn't reach any server"))
-        }
+        if (pages.isEmpty()) return@withContext combinedFailure(results)
         val isSeries = groups.all { it.kind == BookGroupKind.SERIES }
         val merged = mergeAggregated(pages, if (isSeries) BookSort.SERIES else sort).copy(
             // issue #293 — one catalog's own sort/filter choices, when the list is one catalog's.

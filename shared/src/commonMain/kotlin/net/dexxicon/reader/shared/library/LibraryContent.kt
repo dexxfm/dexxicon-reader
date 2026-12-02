@@ -287,12 +287,7 @@ fun LibraryBooksPane(
             when {
                 uiState.loading -> CenterBox { CircularProgressIndicator() }
                 uiState.error != null && uiState.books.isEmpty() -> CenterBox {
-                    Text(
-                        uiState.error ?: "",
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(32.dp),
-                    )
+                    Box(Modifier.padding(32.dp)) { LoadFailed(uiState.error ?: "", onRetry = state::reload) }
                 }
                 uiState.books.isEmpty() -> CenterBox {
                     Text(
