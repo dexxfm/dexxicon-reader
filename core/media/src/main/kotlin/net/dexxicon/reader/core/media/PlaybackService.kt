@@ -264,7 +264,10 @@ class PlaybackService : MediaLibraryService() {
         positionWriter?.detach()
         positionWriter = ServicePositionWriter(to, progressSink, serviceScope).apply { attach() }
         chapterUpdater?.detach()
-        chapterUpdater = ChapterMetadataUpdater(to, serviceScope).apply { attach() }
+        // issues #441, #442 — only on the phone: a Cast player reloads the book from the start
+        // for each swapped item, and can't take back one the receiver sent without an address.
+        // While casting, the title keeps the chapter the book was handed over at.
+        chapterUpdater = if (toCast) null else ChapterMetadataUpdater(to, serviceScope).apply { attach() }
 
         if (mediaId == null) return
         serviceScope.launch {
