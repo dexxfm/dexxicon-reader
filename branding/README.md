@@ -38,6 +38,7 @@ and a 1.25× fox would push the ears out of the adaptive-icon safe zone.
 | `screenshots/appstore-iphone-6.9/` | 1320×2868 | App Store 6.9" iPhone (iPhone 18 Pro Max simulator). |
 | `screenshots/appstore-ipad-13/` | 2064×2752 | App Store 13" iPad (iPad Pro 13-inch (M5) simulator), portrait. |
 | `screenshots/appstore-iphone-duo-cover/` | 1398×2034 | App Store iPhone Duo, cover screen. |
+| `screenshots/appstore-iphone-duo-inner/` | 2853×2007 | App Store iPhone Duo, inner screen, landscape. |
 
 ## Store screenshots (issue #459)
 
@@ -56,8 +57,13 @@ full battery and signal, no notifications).
   built for the simulator, `xcrun simctl status_bar … override --time 9:41`, `simctl ui … appearance
   dark`, the app's theme set to Dark, and `simctl io … screenshot`. On the iPad simulator, set
   Settings › Multitasking & Gestures to Full Screen Apps first, or the app runs as a window with
-  its name in the status bar. The Duo simulator starts with the app on its cover screen and simctl
-  can't fold it, so there is no inner-screen set yet.
+  its name in the status bar.
+- **iPhone Duo:** the simulator starts with the app on its cover screen, and simctl can't fold it
+  (`screenConfig … power` only blanks a screen). Unfold it by hand in the Simulator app, relaunch
+  the app (`simctl launch`) so it opens on the inner screen, and capture with
+  `--display=primary-1`. idb's taps still go to the cover screen, so someone has to open the inner
+  screen's views by hand. The inner set came from a loop that saved the inner screen every two
+  seconds whenever it changed, while the views were opened by hand.
 
 ## Regenerating
 
