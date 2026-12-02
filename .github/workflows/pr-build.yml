@@ -112,6 +112,9 @@ jobs:
     if: needs.targets.outputs.prs != '' && needs.targets.outputs.prs != '[]' && !inputs.combine
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # issue #439 — the APK artifact this attempt made, for the publish job.
+    outputs:
+      apk: ${{ steps.apk.outputs.name }}
     permissions:
       contents: read
     strategy:
@@ -168,6 +171,7 @@ jobs:
           path: ${{ steps.apk.outputs.name }}.apk
           retention-days: 14
           if-no-files-found: error
+          overwrite: true
 
       - name: Summary
         env:
@@ -306,6 +310,9 @@ jobs:
     needs: integrate
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # issue #439 — the APK artifact this attempt made, for the publish job.
+    outputs:
+      apk: ${{ steps.apk.outputs.name }}
     permissions:
       contents: read
     steps:
@@ -348,6 +355,7 @@ jobs:
           path: ${{ steps.apk.outputs.name }}.apk
           retention-days: 14
           if-no-files-found: error
+          overwrite: true
 
       - name: Summary
         if: always()
@@ -444,11 +452,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # issue #439 — by name: a build job run again leaves the earlier attempt's APK in the run
+      # too, under another name (the combined one is named after the minute it was built).
       - uses: actions/download-artifact@v8
         with:
-          pattern: dexxicon-*
+          name: ${{ inputs.combine && needs.combined.outputs.apk || needs.android.outputs.apk }}
           path: apk
-          merge-multiple: true
 
       - name: Replace the dev pre-release
         env:
