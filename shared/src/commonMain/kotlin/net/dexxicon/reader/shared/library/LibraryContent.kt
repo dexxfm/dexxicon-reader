@@ -112,14 +112,9 @@ fun LibraryContent(
     onOpenGroup: (BookGroup) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // issue #405 — "Library" and the choice of view share the controls row of whichever view is
-    // showing, under its search field.
+    // issue #405 — the choice of view opens the controls row of whichever view is showing, under
+    // its search field. issue #450 — without a "Library" title; the menu pill names the screen.
     val lead: @Composable () -> Unit = {
-        Text(
-            "Library",
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(end = 2.dp),
-        )
         ChoicePill(LibraryTab.entries, state.tab, { it.label }, { state.tab = it }, name = "View")
     }
     Column(modifier.fillMaxSize()) {
@@ -142,8 +137,8 @@ fun LibraryContent(
 /**
  * The searchable, filterable, sortable book grid/list — the main Library's Books tab, and the
  * whole body of a library/collection/series screen ([BookGroupScreen]). Under the search field,
- * [lead] opens the controls row (the Books tab's title and view) and [trailing] closes it (its
- * library picker).
+ * [lead] opens the controls row (the Books tab's view) and [trailing] (its library picker) sits
+ * just before the grid/list toggle that closes it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -241,7 +236,6 @@ fun LibraryBooksPane(
                 name = "Type",
                 highlighted = uiState.filter != ContentFilter.ALL,
             )
-            // Sort and the grid/list toggle stay side by side, wrapping together if they must.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val catalogSort = uiState.facets.firstOrNull { it.isSort }
                 if (uiState.scope.isSeries) {
@@ -272,11 +266,15 @@ fun LibraryBooksPane(
                         icon = Icons.AutoMirrored.Filled.Sort,
                     )
                 }
-                ViewModeToggle(uiState.viewMode, state::toggleViewMode, Modifier.size(40.dp))
             }
             val filters = uiState.facets.filterNot { it.isSort }
             if (filters.isNotEmpty()) FacetFiltersChip(filters, state::onFacetSelected)
-            trailing()
+            // issue #451 — the library picker, then the grid/list toggle closing the row; the two
+            // stay side by side, wrapping together if they must.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                trailing()
+                ViewModeToggle(uiState.viewMode, state::toggleViewMode, Modifier.size(40.dp))
+            }
         }
 
         PullToRefreshBox(

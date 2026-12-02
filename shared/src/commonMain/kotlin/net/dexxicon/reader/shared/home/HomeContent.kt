@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -160,40 +159,31 @@ fun HomeContent(
             SnackbarHost(snackbarHostState, Modifier.padding(bottom = FloatingNavClearance))
         },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Home", style = MaterialTheme.typography.headlineMedium)
-                        // issue #132 — this used to be its own full-width bar docked above the
-                        // bottom nav; moved into the app bar once the nav started floating over
-                        // content instead of reserving space for a strip like this to sit in.
-                        if (syncVisible) {
-                            val color = if (syncHasFailure) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Text(
-                                text = when {
-                                    uiState.refreshing -> "Updating…"
-                                    syncHasFailure -> syncFailureText(uiState.syncFailures) + " · Retry"
-                                    uiState.lastSyncedAt != null -> "Updated ${relativeTime(uiState.lastSyncedAt!!)}"
-                                    else -> "Not synced yet"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = color,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = if (syncHasFailure) {
-                                    Modifier.clickable { state.refresh() }
-                                } else {
-                                    Modifier
-                                },
-                            )
-                        }
-                    }
-                },
-            )
+            // issue #450 — no "Home" title: the menu pill already names the screen. The sync
+            // line (issue #132) stays, on its own and only while it has something to say.
+            if (syncVisible) {
+                val color = if (syncHasFailure) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Text(
+                    text = when {
+                        uiState.refreshing -> "Updating…"
+                        syncHasFailure -> syncFailureText(uiState.syncFailures) + " · Retry"
+                        uiState.lastSyncedAt != null -> "Updated ${relativeTime(uiState.lastSyncedAt!!)}"
+                        else -> "Not synced yet"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (syncHasFailure) Modifier.clickable { state.refresh() } else Modifier)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
         },
         // The app shell already accounts for the top status-bar inset; without this the
         // Scaffold reserves it again and leaves a dead strip above the title.
