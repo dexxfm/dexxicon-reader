@@ -24,6 +24,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.common.truth.Truth.assertThat
+import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.designsystem.theme.rememberReaderFullscreen
 import net.dexxicon.reader.shared.reader.comic.ComicReaderScreen
 import net.dexxicon.reader.shared.reader.comic.ComicReaderUiState
@@ -137,10 +138,16 @@ class ReaderFullscreenTest {
                     when (reader) {
                         0 -> EpubReaderScreen(
                             state = EpubReaderUiState.Ready("Book", emptyList()),
+                            preferences = ReaderDisplayPreferences(
+                                epubMarginTop = 0,
+                                epubMarginBottom = 0,
+                                epubMarginLeft = 0,
+                                epubMarginRight = 0,
+                            ),
                             onBack = {},
                             fullscreen = fullscreen,
                             chromeVisible = chromeVisible,
-                            readerContent = content,
+                            readerContent = { content() },
                         )
                         1 -> PdfReaderScreen(
                             state = PdfReaderUiState.Ready("Book", emptyList(), 2),
