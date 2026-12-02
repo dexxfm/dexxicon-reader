@@ -1,5 +1,7 @@
 package net.dexxicon.reader.core.media
 
+import kotlin.coroutines.cancellation.CancellationException
+
 /** The type given a Cast item whose own isn't known: a Cast player rejects an item without one. */
 internal const val FALLBACK_CAST_MIME_TYPE = "audio/mp4"
 
@@ -25,6 +27,20 @@ internal fun castRefusalMessage(block: CastBlock): String = when (block) {
     CastBlock.NO_PERMISSION -> "To cast, allow Nearby devices for Dexxicon Reader in the phone's settings."
     CastBlock.UNAVAILABLE -> "This book can't be cast right now, so it plays on your phone."
 }
+
+/**
+ * issue #434 — [lookUp]'s answer, or null if it failed. A cancelled lookup stays cancelled: taken
+ * for a failure, it ended the Cast session with "can't be cast right now" whenever a second
+ * report of the same session cut the first handover short.
+ */
+internal suspend fun <T : Any> lookUpForCast(lookUp: suspend () -> T?): T? =
+    try {
+        lookUp()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
 
 /** What a player is to load for a book. */
 internal data class StreamChoice(

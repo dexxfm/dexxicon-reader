@@ -226,10 +226,13 @@ class PlaybackService : MediaLibraryService() {
             return
         }
         if (session.player === cast) return
+        // issue #434 — a new session is reported twice (CastPlayer's listener and the
+        // SessionManager's): the handover already under way carries on.
+        if (castHandover?.isActive == true) return
         // issue #423 — look the book up before leaving the phone's player: it may not be castable.
         castHandover = serviceScope.launch {
             val mediaId = session.player.currentMediaItem?.mediaId
-            val playable = mediaId?.let { runCatching { contentSource.resolve(it) }.getOrNull() }
+            val playable = mediaId?.let { lookUpForCast { contentSource.resolve(it) } }
             // A session that ended meanwhile leaves nothing to cast to.
             if (!cast.isCastSessionAvailable) return@launch
             val refusal = when {
@@ -265,7 +268,7 @@ class PlaybackService : MediaLibraryService() {
         if (mediaId == null) return
         serviceScope.launch {
             val playable = resolved?.takeIf { it.mediaId == mediaId }
-                ?: runCatching { contentSource.resolve(mediaId) }.getOrNull()
+                ?: lookUpForCast { contentSource.resolve(mediaId) }
                 ?: return@launch
             // Swapped away meanwhile: asking the relay now would start it with no session.
             if (session.player !== to) return@launch
