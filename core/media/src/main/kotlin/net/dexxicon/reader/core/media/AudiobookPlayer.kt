@@ -102,14 +102,22 @@ class AudiobookPlayer @Inject constructor(
     /**
      * When a Bluetooth headset/speaker or an Android Auto / car output connects, move
      * playback onto it — even if the user had pinned the phone speaker. A pin only lasts
-     * until the next output device change.
+     * until the next output device change. Outputs connected before the app started aren't
+     * followed (issue #443).
      */
+    private val follower = OutputFollower(
+        audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty().map { it.id },
+    )
+
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) {
-            added?.firstOrNull { it.isFollowable() }?.let { setAudioOutput(it.id) }
+            val devices = added.orEmpty().associateBy { it.id }
+            follower.toFollow(devices.keys.toList()) { devices.getValue(it).isFollowable() }
+                ?.let { setAudioOutput(it) }
         }
 
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) {
+            follower.removed(removed.orEmpty().map { it.id })
             if (removed?.any { it.id == preferredDeviceId } == true) setAudioOutput(null)
         }
     }
