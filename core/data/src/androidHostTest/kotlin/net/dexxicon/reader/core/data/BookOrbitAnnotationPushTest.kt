@@ -524,7 +524,7 @@ class BookOrbitAnnotationPushTest {
     )
 }
 
-private class FakeHighlightDao(vararg initial: HighlightEntity) : HighlightDao {
+internal class FakeHighlightDao(vararg initial: HighlightEntity) : HighlightDao {
     private val rows = initial.associateBy { it.id }.toMutableMap()
 
     override fun observeForBook(serverId: String, bookId: String): Flow<List<HighlightEntity>> =
