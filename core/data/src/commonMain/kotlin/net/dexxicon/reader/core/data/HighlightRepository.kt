@@ -50,6 +50,7 @@ class HighlightRepository(
 ) {
     private val mutationMutex = Mutex()
     private val bookOrbitSyncMutex = Mutex()
+    private val grimmorySyncMutex = Mutex()
     private val bookOrbitPush = BookOrbitAnnotationPush(dao, api, mutationMutex)
 
     /** The colours offered for this server's highlights ([HighlightColor.palette]). */
@@ -176,86 +177,24 @@ class HighlightRepository(
         // issue #291 — an OPDS catalog has no annotations API; its highlights stay on the device.
         if (!server.type.syncsAnnotations) return@withContext
         if (server.type == ServerType.BOOKORBIT) {
-            bookOrbitSyncMutex.withLock { syncBook(server, bookId) }
+            bookOrbitSyncMutex.withLock {
+                bookOrbitPush.push(server)
+                pullLogged(server) { syncBookOrbitAnnotations(dao, api, mutationMutex, server, bookId) }
+            }
         } else {
-            syncBook(server, bookId)
+            // issue #453 — a pull removes highlights the server no longer has, so it mustn't
+            // overlap a push: one uploaded after the list was read would look deleted.
+            grimmorySyncMutex.withLock {
+                pushGrimmory(server)
+                pullLogged(server) { syncGrimmoryAnnotations(dao, api, mutationMutex, server, bookId) }
+            }
         }
     }
 
-    private suspend fun syncBook(server: Server, bookId: String) {
-        val serverId = server.id
-        if (server.type == ServerType.BOOKORBIT) {
-            bookOrbitPush.push(server)
-            runCatching { syncBookOrbitAnnotations(dao, api, mutationMutex, server, bookId) }
-                .onFailure { error ->
-                    if (error is CancellationException) throw error
-                    Logger.w("HighlightRepository", "Annotation pull failed for ${server.type}: ${error::class.simpleName}")
-                }
-            return
-        }
-        push(serverId)
-        val remote = runCatching {
-            api.listForBook(server.resolve("/api/v1/annotations/book/$bookId")).mapNotNull { dto ->
-                val (loc, prog) = unpackCfi(dto.cfi)
-                RemoteHighlight(
-                    remoteId = dto.id?.toString() ?: return@mapNotNull null,
-                    text = dto.text.orEmpty(),
-                    note = dto.note,
-                    color = HighlightColor.fromHex(dto.color),
-                    style = HighlightStyle.fromServer(dto.style),
-                    chapter = dto.chapterTitle,
-                    locatorJson = loc,
-                    progression = prog,
-                    cfi = dto.cfi?.takeIf { loc == null && it.isNotBlank() },
-                    pageNumber = null,
-                    createdAt = parseServerTime(dto.createdAt),
-                )
-            }
-        }.onFailure { error ->
+    private suspend fun pullLogged(server: Server, pull: suspend () -> Unit) {
+        runCatching { pull() }.onFailure { error ->
             if (error is CancellationException) throw error
             Logger.w("HighlightRepository", "Annotation pull failed for ${server.type}: ${error::class.simpleName}")
-        }.getOrNull() ?: return
-
-        mutationMutex.withLock {
-            val local = dao.forBookIncludingDeleted(serverId, bookId)
-            val byRemoteId = local.filter { it.remoteId != null }.associateBy { it.remoteId }
-            remote.forEach { r ->
-                val existing = byRemoteId[r.remoteId]
-                if (existing == null) {
-                    val now = currentTimeMillis()
-                    dao.upsert(
-                        HighlightEntity(
-                            id = Uuid.random().toString(),
-                            serverId = serverId,
-                            bookId = bookId,
-                            locatorJson = r.locatorJson ?: "{}",
-                            progression = r.progression,
-                            text = r.text,
-                            note = r.note,
-                            color = r.color.name,
-                            style = r.style.serverValue,
-                            chapterTitle = r.chapter,
-                            createdAt = r.createdAt ?: now,
-                            updatedAt = now,
-                            remoteId = r.remoteId,
-                            dirty = false,
-                            cfi = r.cfi,
-                            pageNumber = r.pageNumber,
-                        ),
-                    )
-                } else if (!existing.dirty && !existing.deleted) {
-                    val backfilled = existing.copy(
-                        color = r.color.name,
-                        style = r.style.serverValue,
-                        note = r.note,
-                        createdAt = r.createdAt ?: existing.createdAt,
-                        cfi = existing.cfi ?: r.cfi,
-                        pageNumber = existing.pageNumber ?: r.pageNumber,
-                        chapterTitle = existing.chapterTitle ?: r.chapter,
-                    )
-                    if (backfilled != existing) dao.upsert(backfilled)
-                }
-            }
         }
     }
 
@@ -266,6 +205,11 @@ class HighlightRepository(
             return
         }
         if (!server.type.syncsAnnotations) return // issue #291 — OPDS: nowhere to push to
+        grimmorySyncMutex.withLock { pushGrimmory(server) }
+    }
+
+    private suspend fun pushGrimmory(server: Server) {
+        val serverId = server.id
         val bookIdNum = { s: String -> s.toLongOrNull() }
         dao.pending().filter { it.serverId == serverId }.forEach { e ->
             runCatching {
@@ -311,32 +255,112 @@ class HighlightRepository(
             put("l", Json.parseToJsonElement(locatorJson))
             put("p", progression)
         }.toString()
+}
 
-    private fun unpackCfi(cfi: String?): Pair<String?, Double> {
-        if (cfi.isNullOrBlank()) return null to 0.0
-        return runCatching {
-            val obj = Json.parseToJsonElement(cfi).jsonObject
-            val locator = obj["l"]?.jsonObject?.toString()
-            val progression = obj["p"]?.jsonPrimitive?.double ?: 0.0
-            locator to progression
-        }.getOrDefault(null to 0.0)
+/**
+ * Pull a book's Grimmory annotations and merge them in. The server sends the whole list in one
+ * response, so (issue #453) a synced highlight missing from it was deleted on the server and is
+ * removed here too, unless it holds a local edit that hasn't been pushed. Highlights never
+ * uploaded (no remote ID) are left alone, and a failed pull throws before anything changes.
+ */
+@OptIn(ExperimentalUuidApi::class)
+internal suspend fun syncGrimmoryAnnotations(
+    dao: HighlightDao,
+    api: AnnotationApi,
+    mutationMutex: Mutex,
+    server: Server,
+    bookId: String,
+) {
+    val dtos = api.listForBook(server.resolve("/api/v1/annotations/book/$bookId"))
+    // An entry without an ID can't be matched to anything, so such a list can't vouch for
+    // what's missing from it: merge what it has, but remove nothing.
+    val complete = dtos.all { it.id != null }
+    val remote = dtos.mapNotNull { dto ->
+        val (loc, prog) = unpackCfi(dto.cfi)
+        RemoteHighlight(
+            remoteId = dto.id?.toString() ?: return@mapNotNull null,
+            text = dto.text.orEmpty(),
+            note = dto.note,
+            color = HighlightColor.fromHex(dto.color),
+            style = HighlightStyle.fromServer(dto.style),
+            chapter = dto.chapterTitle,
+            locatorJson = loc,
+            progression = prog,
+            // A CFI written by Grimmory's own web reader rather than this app's packed locator.
+            cfi = dto.cfi?.takeIf { loc == null && it.isNotBlank() },
+            createdAt = parseServerTime(dto.createdAt),
+        )
     }
 
-    private data class RemoteHighlight(
-        val remoteId: String,
-        val text: String,
-        val note: String?,
-        val color: HighlightColor,
-        val style: HighlightStyle,
-        val chapter: String?,
-        val locatorJson: String?,
-        val progression: Double,
-        val cfi: String?,
-        val pageNumber: Int?,
-        val createdAt: Long?,
-    )
-
+    mutationMutex.withLock {
+        val local = dao.forBookIncludingDeleted(server.id, bookId)
+        if (complete) {
+            val remoteIds = remote.map { it.remoteId }.toSet()
+            local.filter { it.remoteId != null && it.remoteId !in remoteIds && (!it.dirty || it.deleted) }
+                .forEach { dao.hardDelete(it.id) }
+        }
+        val byRemoteId = local.filter { it.remoteId != null }.associateBy { it.remoteId }
+        remote.forEach { r ->
+            val existing = byRemoteId[r.remoteId]
+            if (existing == null) {
+                val now = currentTimeMillis()
+                dao.upsert(
+                    HighlightEntity(
+                        id = Uuid.random().toString(),
+                        serverId = server.id,
+                        bookId = bookId,
+                        locatorJson = r.locatorJson ?: "{}",
+                        progression = r.progression,
+                        text = r.text,
+                        note = r.note,
+                        color = r.color.name,
+                        style = r.style.serverValue,
+                        chapterTitle = r.chapter,
+                        createdAt = r.createdAt ?: now,
+                        updatedAt = now,
+                        remoteId = r.remoteId,
+                        dirty = false,
+                        cfi = r.cfi,
+                        pageNumber = null,
+                    ),
+                )
+            } else if (!existing.dirty && !existing.deleted) {
+                val backfilled = existing.copy(
+                    color = r.color.name,
+                    style = r.style.serverValue,
+                    note = r.note,
+                    createdAt = r.createdAt ?: existing.createdAt,
+                    cfi = existing.cfi ?: r.cfi,
+                    chapterTitle = existing.chapterTitle ?: r.chapter,
+                )
+                if (backfilled != existing) dao.upsert(backfilled)
+            }
+        }
+    }
 }
+
+private fun unpackCfi(cfi: String?): Pair<String?, Double> {
+    if (cfi.isNullOrBlank()) return null to 0.0
+    return runCatching {
+        val obj = Json.parseToJsonElement(cfi).jsonObject
+        val locator = obj["l"]?.jsonObject?.toString()
+        val progression = obj["p"]?.jsonPrimitive?.double ?: 0.0
+        locator to progression
+    }.getOrDefault(null to 0.0)
+}
+
+private data class RemoteHighlight(
+    val remoteId: String,
+    val text: String,
+    val note: String?,
+    val color: HighlightColor,
+    val style: HighlightStyle,
+    val chapter: String?,
+    val locatorJson: String?,
+    val progression: Double,
+    val cfi: String?,
+    val createdAt: Long?,
+)
 
 internal fun bookOrbitFileId(server: Server, sourceUrl: String?): Long? {
     val prefix = server.resolve("/api/v1/books/files/")
