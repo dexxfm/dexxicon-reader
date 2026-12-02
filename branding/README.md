@@ -1,6 +1,6 @@
 # Branding
 
-The logo, and listing assets for the app stores (Amazon Appstore, Google Play). Regenerate
+The logo, and listing assets for the app stores (Amazon Appstore, Google Play, App Store). Regenerate
 whenever the icon or the UI changes materially. `concepts/` holds the original logo concepts
 (B became the logo). Moved here from `store/branding/` to match other projects (issue #326).
 
@@ -33,7 +33,37 @@ and a 1.25× fox would push the ears out of the adaptive-icon safe zone.
 | `icon-512x512.png` | 512×512 | Store icon (Amazon "512 x 512px", Play "hi-res icon"). PNG-32. |
 | `icon-114x114.png` | 114×114 | Amazon small icon. |
 | `promotional-1024x500.png` | 1024×500 | Amazon promotional image / Play feature graphic (landscape). |
-| `screenshot-1-continue.png` … `screenshot-5-comic-reader.png` | 2560×1600 | Tablet screenshots (Amazon's largest accepted size; landscape). Captured on the `Pixel_10_Pro_Fold` AVD forced to `wm size 2560x1600` / `wm density 400`. |
+| `screenshots/play-phone/` | 1280×2560 | Google Play phone screenshots (Play allows at most 2:1). |
+| `screenshots/play-tablet/` | 2560×1600 | Google Play tablet screenshots, landscape; also Amazon's largest accepted size. |
+| `screenshots/appstore-iphone-6.9/` | 1320×2868 | App Store 6.9" iPhone (iPhone 18 Pro Max simulator). |
+| `screenshots/appstore-ipad-13/` | 2064×2752 | App Store 13" iPad (iPad Pro 13-inch (M5) simulator), portrait. |
+| `screenshots/appstore-iphone-duo-cover/` | 1398×2034 | App Store iPhone Duo, cover screen. |
+| `screenshots/appstore-iphone-duo-inner/` | 2853×2007 | App Store iPhone Duo, inner screen, landscape. |
+
+## Store screenshots (issue #459)
+
+Plain screenshots of the dark theme, numbered in listing order: Home, Library, book details,
+reader, player, Settings (the tablet and iPad sets show the book details beside the Library, so
+they have no separate details shot). Taken with 1.5.0 against made-up content: a local
+`calibre-server` library of invented books (each with its own blurb) called "Home library", and a
+stand-in Audiobookshelf server with two audiobooks part-listened. Status bars use demo mode (9:41,
+full battery and signal, no notifications).
+
+- **Android:** `adb reverse tcp:8085 tcp:8085` (and 8086) so the app reaches the servers at
+  `127.0.0.1`; `adb shell settings put global sysui_demo_allowed 1` plus the `com.android.systemui.demo`
+  broadcasts for the status bar; `adb shell cmd uimode night yes`. The phone set comes from the
+  test phone AVD with `wm size 1280x2560`; the tablet set from a 2560×1600 tablet AVD.
+- **iOS:** the same replies replayed by a small server on the Mac (no calibre there), the app
+  built for the simulator, `xcrun simctl status_bar … override --time 9:41`, `simctl ui … appearance
+  dark`, the app's theme set to Dark, and `simctl io … screenshot`. On the iPad simulator, set
+  Settings › Multitasking & Gestures to Full Screen Apps first, or the app runs as a window with
+  its name in the status bar.
+- **iPhone Duo:** the simulator starts with the app on its cover screen, and simctl can't fold it
+  (`screenConfig … power` only blanks a screen). Unfold it by hand in the Simulator app, relaunch
+  the app (`simctl launch`) so it opens on the inner screen, and capture with
+  `--display=primary-1`. idb's taps still go to the cover screen, so someone has to open the inner
+  screen's views by hand. The inner set came from a loop that saved the inner screen every two
+  seconds whenever it changed, while the views were opened by hand.
 
 ## Regenerating
 
@@ -55,6 +85,5 @@ for the artwork. One intended difference (issue #314): the store icon shifts the
 units so it is vertically centred on the square, while the launcher keeps its original layout
 for Android's icon masks.
 
-Screenshots — `adb shell wm size 2560x1600 && adb shell wm density 400`, restart the app,
-`adb shell screencap -p /sdcard/x.png && adb pull …` per screen, then `adb shell wm size
-reset && adb shell wm density reset`.
+Screenshots — see "Store screenshots" above. On Android, `adb exec-out screencap -p > x.png`
+per screen, and `adb shell wm size reset` afterwards if the size was forced.
