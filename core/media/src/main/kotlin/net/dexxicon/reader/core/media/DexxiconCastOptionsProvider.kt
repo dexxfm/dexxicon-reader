@@ -16,6 +16,10 @@ class DexxiconCastOptionsProvider : OptionsProvider {
     override fun getCastOptions(context: Context): CastOptions =
         CastOptions.Builder()
             .setReceiverApplicationId(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID)
+            // issue #446 — a session that ends closes the player on the Cast device too. Left
+            // open, as when switching to another device, it waits on a book this phone has
+            // stopped passing on.
+            .setStopReceiverApplicationWhenEndingSession(true)
             .build()
 
     override fun getAdditionalSessionProviders(context: Context): List<SessionProvider>? = null

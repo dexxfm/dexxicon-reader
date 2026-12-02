@@ -23,6 +23,9 @@
 - **Fixed:** the Cast button and audio output picker are back in the Android player (#423).
 - **Changed:** while casting, your phone passes the book to the Cast device, so BookOrbit and
   downloaded books can be cast. Keep the phone on the same network (#432, #434).
+- **Fixed:** opening the app no longer switches audio to a Bluetooth device by itself, the audio
+  output list marks LE Audio earbuds and hearing aids correctly and hides while casting, and
+  switching Cast devices closes the player on the old one (#443, #444, #445, #446).
 
 ## 1.4.3 — 2026-11-29
 

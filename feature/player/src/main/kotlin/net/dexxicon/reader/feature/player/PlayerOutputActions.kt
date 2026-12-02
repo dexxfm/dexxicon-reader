@@ -1,9 +1,11 @@
 package net.dexxicon.reader.feature.player
 
 import android.Manifest
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -47,6 +49,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastContext
+import com.google.android.gms.cast.framework.CastState
+import com.google.android.gms.cast.framework.CastStateListener
 import net.dexxicon.reader.core.network.LocalNetworkAccess
 
 /**
@@ -62,12 +66,14 @@ fun PlayerOutputActions(
     onPickOutput: (Int?) -> Unit,
 ) {
     CastButton()
+    // issue #445 — while casting, the Cast device plays the book: the Cast button covers output.
+    if (rememberCasting()) return
     val outputs = rememberAudioOutputs()
     var picking by remember { mutableStateOf(false) }
     val activeId = activeOutputId(outputs, preferredDeviceId)
     IconButton(onClick = { picking = true }) {
         Icon(
-            outputs.devices.firstOrNull { it.id == activeId }?.icon ?: Icons.Filled.Speaker,
+            outputs.rows.firstOrNull { it.id == activeId }?.kind.icon(),
             contentDescription = "Audio output",
         )
     }
@@ -155,23 +161,49 @@ private fun CastButton() {
     )
 }
 
-private data class OutputDevice(
-    /** `AudioDeviceInfo.id`, or -1 for the built-in speaker when the system won't name one. */
-    val id: Int,
-    val label: String,
-    val icon: ImageVector,
-)
+/**
+ * Whether a Cast session is connected, kept up to date. False where Cast isn't available.
+ */
+@Composable
+private fun rememberCasting(): Boolean {
+    val context = LocalContext.current
+    var casting by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        var castContext: CastContext? = null
+        var disposed = false
+        val listener = CastStateListener { state -> casting = state == CastState.CONNECTED }
+        runCatching {
+            CastContext.getSharedInstance(context.applicationContext, ContextCompat.getMainExecutor(context))
+        }.getOrNull()?.addOnSuccessListener { cast ->
+            if (disposed) return@addOnSuccessListener
+            castContext = cast
+            casting = cast.castState == CastState.CONNECTED
+            cast.addCastStateListener(listener)
+        }
+        onDispose {
+            disposed = true
+            castContext?.removeCastStateListener(listener)
+        }
+    }
+    return casting
+}
+
+private fun OutputKind?.icon(): ImageVector = when (this) {
+    OutputKind.BLUETOOTH -> Icons.Filled.Bluetooth
+    OutputKind.WIRED, OutputKind.USB -> Icons.Filled.Headphones
+    OutputKind.SPEAKER, null -> Icons.Filled.Speaker
+}
 
 private data class AudioOutputs(
-    val devices: List<OutputDevice>,
-    /** `AudioDeviceInfo.id` of whatever is playing right now (best effort). */
-    val liveRouteId: Int?,
+    val rows: List<OutputRow>,
+    /** The row for wherever media is playing right now (best effort). */
+    val liveRowId: Int?,
 )
 
 /** The row to mark: the pinned device while it's connected, else wherever audio is coming out. */
 private fun activeOutputId(outputs: AudioOutputs, preferredDeviceId: Int?): Int? =
-    preferredDeviceId?.takeIf { pinned -> outputs.devices.any { it.id == pinned } }
-        ?: outputs.liveRouteId
+    preferredDeviceId?.takeIf { pinned -> outputs.rows.any { it.id == pinned } }
+        ?: outputs.liveRowId
 
 /** The available outputs and the live one, kept up to date as devices come and go. */
 @Composable
@@ -197,51 +229,27 @@ private fun rememberAudioOutputs(): AudioOutputs {
     return outputs
 }
 
-@Suppress("DEPRECATION") // isBluetoothA2dpOn / isWiredHeadsetOn: still the simplest "which route is live" read
 private fun readAudioOutputs(am: AudioManager?): AudioOutputs {
-    if (am == null) {
-        return AudioOutputs(listOf(OutputDevice(-1, "Phone speaker", Icons.Filled.Speaker)), -1)
+    if (am == null) return AudioOutputs(outputRows(emptyList()), -1)
+    val ports = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map {
+        OutputPort(it.id, it.type, it.address.orEmpty(), it.productName?.toString())
     }
-    val all = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-    fun firstOfType(vararg types: Int) = all.firstOrNull { it.type in types }
+    val rows = outputRows(ports)
+    return AudioOutputs(rows, liveRow(am, ports, rows)?.id)
+}
 
-    val speaker = firstOfType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-    val devices = mutableListOf(OutputDevice(speaker?.id ?: -1, "Phone speaker", Icons.Filled.Speaker))
-    val seenLabels = hashSetOf("Phone speaker")
-    // A2DP/BLE devices before SCO so a headset's media profile wins over its call profile
-    // (routing media to SCO drops to mono and can fall back to the earpiece).
-    for (d in all.sortedBy { if (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) 1 else 0 }) {
-        val (label, icon) = when (d.type) {
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER ->
-                (d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth") to Icons.Filled.Bluetooth
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET ->
-                "Wired headphones" to Icons.Filled.Headphones
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_DEVICE ->
-                "USB audio" to Icons.Filled.Headphones
-            else -> continue
-        }
-        if (seenLabels.add(label)) devices += OutputDevice(d.id, label, icon)
+/** issue #444 — where media is playing, as the system says on Android 13 and later. */
+@Suppress("DEPRECATION") // isBluetoothA2dpOn / isWiredHeadsetOn: all there is before Android 13
+private fun liveRow(am: AudioManager, ports: List<OutputPort>, rows: List<OutputRow>): OutputRow? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val media = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val route = runCatching { am.getAudioDevicesForAttributes(media).firstOrNull() }.getOrNull()
+        if (route != null) return rowForRoute(route.type, route.address.orEmpty(), ports, rows)
     }
-
-    val liveRouteId = when {
-        am.isBluetoothA2dpOn -> firstOfType(
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-        )?.id
-        am.isWiredHeadsetOn -> firstOfType(
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_DEVICE,
-        )?.id
-        else -> speaker?.id ?: -1
-    }
-    return AudioOutputs(devices, liveRouteId)
+    return rowForLegacyRoute(am.isBluetoothA2dpOn, am.isWiredHeadsetOn, rows)
 }
 
 @Composable
@@ -251,7 +259,7 @@ private fun AudioOutputList(
     onPick: (Int?) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        outputs.devices.forEach { device ->
+        outputs.rows.forEach { device ->
             val selected = device.id == activeId
             val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
             Row(
@@ -262,7 +270,7 @@ private fun AudioOutputList(
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(device.icon, contentDescription = null, tint = tint)
+                Icon(device.kind.icon(), contentDescription = null, tint = tint)
                 Text(
                     device.label,
                     Modifier.weight(1f).padding(start = 16.dp),
