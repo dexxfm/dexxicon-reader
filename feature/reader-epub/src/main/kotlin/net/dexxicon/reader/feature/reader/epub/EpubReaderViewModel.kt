@@ -47,6 +47,7 @@ import org.json.JSONObject
 import org.readium.r2.shared.util.mediatype.MediaType
 import kotlin.math.abs
 import javax.inject.Inject
+import kotlinx.coroutines.flow.flow
 
 sealed interface EpubReaderState {
     data object Loading : EpubReaderState
@@ -87,6 +88,11 @@ class EpubReaderViewModel @Inject constructor(
     val bookmarks: StateFlow<List<Bookmark>> =
         bookmarkRepository.observe(route.serverId, route.bookId)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The colours the highlight editor offers: BookOrbit's own palette on a BookOrbit book. */
+    val highlightColors: StateFlow<List<HighlightColor>> =
+        flow { emit(highlightRepository.colorChoices(route.serverId)) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, HighlightColor.palette(null))
 
     private val _state = MutableStateFlow<EpubReaderState>(EpubReaderState.Loading)
     val state: StateFlow<EpubReaderState> = _state.asStateFlow()

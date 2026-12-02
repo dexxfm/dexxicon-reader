@@ -63,6 +63,7 @@ import net.dexxicon.reader.shared.reader.pdf.pageFromLocatorJson
 import net.dexxicon.reader.shared.reader.pdf.progressionFromLocatorJson as pdfProgressionFromLocatorJson
 import platform.UIKit.UIViewController
 import kotlin.math.abs
+import androidx.compose.runtime.produceState
 
 /**
  * One process-lifetime [AppContainer] — hoisted out of `MainViewController`'s Compose content
@@ -359,6 +360,9 @@ fun EpubReaderViewController(
     val activeHighlightId by appContainer.epubActiveHighlightId.collectAsState()
     val bookmarks by appContainer.bookmarkRepository.observe(serverId, bookId).collectAsState(emptyList())
     val highlights by appContainer.highlightRepository.observe(serverId, bookId).collectAsState(emptyList())
+    val highlightColors by produceState(HighlightColor.palette(null), serverId) {
+        value = appContainer.highlightRepository.colorChoices(serverId)
+    }
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
     val actions = appContainer.epubReaderActions
     val scope = rememberCoroutineScope()
@@ -430,6 +434,7 @@ fun EpubReaderViewController(
             onSetNote = { id, note -> scope.launch { appContainer.highlightRepository.updateNote(id, note) } },
             onSetColor = { id, color: HighlightColor -> scope.launch { appContainer.highlightRepository.updateColor(id, color) } },
             onSetStyle = { id, style -> scope.launch { appContainer.highlightRepository.updateStyle(id, style) } },
+            highlightColors = highlightColors,
             onDeleteHighlight = { id, localOnly -> scope.launch { appContainer.highlightRepository.delete(id, localOnly) } },
             onRetryHighlightUpload = { id -> scope.launch { appContainer.highlightRepository.retryBookOrbitCreate(id) } },
             onJumpToRemoteResume = actions.jumpToRemoteResume,

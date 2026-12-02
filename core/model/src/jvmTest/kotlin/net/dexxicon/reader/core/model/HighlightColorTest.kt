@@ -54,4 +54,35 @@ class HighlightColorTest {
             assertThat(HighlightStyle.fromServer(value).serverValue).isEqualTo(value)
         }
     }
+
+    @Test
+    fun `BookOrbit books offer its own palette in order, other servers the original five`() {
+        assertThat(HighlightColor.palette(ServerType.BOOKORBIT).map { it.serverHex }).containsExactly(
+            "#FACC15", "#4ADE80", "#38BDF8", "#F472B6", "#FB923C",
+            "#F87171", "#84CC16", "#22D3EE", "#C084FC", "#9CA3AF",
+        ).inOrder()
+        val others: List<ServerType?> = ServerType.entries.filter { it != ServerType.BOOKORBIT } + null
+        for (type in others) {
+            assertThat(HighlightColor.palette(type)).containsExactly(
+                HighlightColor.YELLOW, HighlightColor.GREEN, HighlightColor.BLUE,
+                HighlightColor.PINK, HighlightColor.PURPLE,
+            ).inOrder()
+        }
+    }
+
+    @Test
+    fun `labels are plain names, unique within each palette`() {
+        for (type in listOf(ServerType.BOOKORBIT, null)) {
+            val labels = HighlightColor.palette(type).map { it.label }
+            assertThat(labels).containsNoDuplicates()
+            assertThat(labels.none { it.contains("BookOrbit", ignoreCase = true) }).isTrue()
+        }
+    }
+
+    @Test
+    fun `a colour from outside the palette stays selectable`() {
+        val bookOrbit = HighlightColor.palette(ServerType.BOOKORBIT)
+        assertThat(HighlightColor.choices(bookOrbit, HighlightColor.CYAN)).isEqualTo(bookOrbit)
+        assertThat(HighlightColor.choices(bookOrbit, HighlightColor.GREEN)).isEqualTo(bookOrbit + HighlightColor.GREEN)
+    }
 }

@@ -33,6 +33,11 @@ internal class BookOrbitAnnotationPush(
                 continue
             }
             val url = server.resolve("/api/v1/books/${snapshot.bookId}/annotations/$remoteId")
+            // An edit from before BookOrbit uploads (only notes and colours existed then) isn't
+            // known field by field, so both go up once. The pull already keeps both locally.
+            val legacy = snapshot.pendingUnclassified
+            val sendNote = snapshot.pendingNote || legacy
+            val sendColor = snapshot.pendingColor || legacy
             try {
                 if (snapshot.deleted) {
                     api.deleteBookOrbit(url)
@@ -40,32 +45,33 @@ internal class BookOrbitAnnotationPush(
                         val current = dao.find(snapshot.id)
                         if (current?.deleted == true && current.remoteId == remoteId) dao.hardDelete(snapshot.id)
                     }
-                } else if (snapshot.pendingNote || snapshot.pendingColor || snapshot.pendingStyle) {
+                } else if (sendNote || sendColor || snapshot.pendingStyle) {
                     api.updateBookOrbit(
                         url = url,
-                        updateNote = snapshot.pendingNote,
+                        updateNote = sendNote,
                         note = snapshot.note,
-                        color = if (snapshot.pendingColor) HighlightColor.valueOf(snapshot.color).serverHex else null,
+                        color = if (sendColor) HighlightColor.valueOf(snapshot.color).serverHex else null,
                         style = if (snapshot.pendingStyle) snapshot.style else null,
                     )
                     mutationMutex.withLock {
                         val current = dao.find(snapshot.id)
                         if (current != null && !current.deleted && current.remoteId == remoteId) {
-                            val pendingNote = current.pendingNote && !(snapshot.pendingNote && current.note == snapshot.note)
-                            val pendingColor = current.pendingColor && !(snapshot.pendingColor && current.color == snapshot.color)
+                            val pendingNote = current.pendingNote && !(sendNote && current.note == snapshot.note)
+                            val pendingColor = current.pendingColor && !(sendColor && current.color == snapshot.color)
                             val pendingStyle = current.pendingStyle && !(snapshot.pendingStyle && current.style == snapshot.style)
+                            val pendingUnclassified = current.pendingUnclassified &&
+                                !(legacy && current.note == snapshot.note && current.color == snapshot.color)
                             dao.upsert(
                                 current.copy(
                                     pendingNote = pendingNote,
                                     pendingColor = pendingColor,
                                     pendingStyle = pendingStyle,
-                                    dirty = pendingNote || pendingColor || pendingStyle || current.pendingUnclassified,
+                                    pendingUnclassified = pendingUnclassified,
+                                    dirty = pendingNote || pendingColor || pendingStyle || pendingUnclassified,
                                 ),
                             )
                         }
                     }
-                } else if (snapshot.pendingUnclassified) {
-                    warn("BookOrbit annotation has an unclassified older local edit")
                 }
             } catch (error: ResponseException) {
                 warn("BookOrbit annotation push failed: HTTP ${error.response.status.value}")

@@ -60,6 +60,7 @@ fun EpubReaderScreen(
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val highlights by viewModel.highlights.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val highlightColors by viewModel.highlightColors.collectAsStateWithLifecycle()
 
     when (val s = state) {
         is EpubReaderState.Loading -> SharedEpubReaderScreen(EpubReaderUiState.Loading, onBack)
@@ -80,6 +81,7 @@ fun EpubReaderScreen(
             onSetNote = viewModel::setNote,
             onSetColor = viewModel::setColor,
             onSetStyle = viewModel::setStyle,
+            highlightColors = highlightColors,
             onDeleteHighlight = viewModel::deleteHighlight,
             onRetryHighlightUpload = viewModel::retryHighlightUpload,
             onAddBookmark = viewModel::addBookmark,
@@ -102,6 +104,7 @@ private fun ReaderContent(
     onSetNote: (String, String?) -> Unit,
     onSetColor: (String, net.dexxicon.reader.core.model.HighlightColor) -> Unit,
     onSetStyle: (String, net.dexxicon.reader.core.model.HighlightStyle) -> Unit,
+    highlightColors: List<net.dexxicon.reader.core.model.HighlightColor>,
     onDeleteHighlight: (String, Boolean) -> Unit,
     onRetryHighlightUpload: (String) -> Unit,
     onAddBookmark: (Locator) -> Unit,
@@ -294,6 +297,7 @@ private fun ReaderContent(
         onSetNote = onSetNote,
         onSetColor = onSetColor,
         onSetStyle = onSetStyle,
+        highlightColors = highlightColors,
         onDeleteHighlight = onDeleteHighlight,
         onRetryHighlightUpload = onRetryHighlightUpload,
         onJumpToRemoteResume = { state.remoteResumeLocator?.let { navigator?.go(it, true) } },

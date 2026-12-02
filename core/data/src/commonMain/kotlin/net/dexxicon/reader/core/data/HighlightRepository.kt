@@ -52,6 +52,10 @@ class HighlightRepository(
     private val bookOrbitSyncMutex = Mutex()
     private val bookOrbitPush = BookOrbitAnnotationPush(dao, api, mutationMutex)
 
+    /** The colours offered for this server's highlights ([HighlightColor.palette]). */
+    suspend fun colorChoices(serverId: String): List<HighlightColor> =
+        HighlightColor.palette(serverRepository.get(serverId)?.type)
+
     fun observe(serverId: String, bookId: String): Flow<List<Highlight>> =
         dao.observeForBook(serverId, bookId).map { list -> list.map { it.toDomain() } }
 

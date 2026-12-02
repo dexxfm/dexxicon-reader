@@ -158,6 +158,8 @@ fun EpubReaderScreen(
     onSetNote: (String, String?) -> Unit = { _, _ -> },
     onSetColor: (String, HighlightColor) -> Unit = { _, _ -> },
     onSetStyle: (String, HighlightStyle) -> Unit = { _, _ -> },
+    /** The colours the highlight editor offers ([HighlightColor.palette]). */
+    highlightColors: List<HighlightColor> = HighlightColor.palette(null),
     onDeleteHighlight: (String, Boolean) -> Unit = { _, _ -> },
     onRetryHighlightUpload: (String) -> Unit = {},
     onJumpToRemoteResume: () -> Unit = {},
@@ -196,6 +198,7 @@ fun EpubReaderScreen(
             onSetNote = onSetNote,
             onSetColor = onSetColor,
             onSetStyle = onSetStyle,
+            highlightColors = highlightColors,
             onDeleteHighlight = onDeleteHighlight,
             onRetryHighlightUpload = onRetryHighlightUpload,
             onJumpToRemoteResume = onJumpToRemoteResume,
@@ -229,6 +232,7 @@ private fun ReaderContent(
     onSetNote: (String, String?) -> Unit,
     onSetColor: (String, HighlightColor) -> Unit,
     onSetStyle: (String, HighlightStyle) -> Unit,
+    highlightColors: List<HighlightColor>,
     onDeleteHighlight: (String, Boolean) -> Unit,
     onRetryHighlightUpload: (String) -> Unit,
     onJumpToRemoteResume: () -> Unit,
@@ -426,6 +430,7 @@ private fun ReaderContent(
                 onNote = { onSetNote(active.id, it) },
                 onColor = { onSetColor(active.id, it) },
                 onStyle = { onSetStyle(active.id, it) },
+                colors = HighlightColor.choices(highlightColors, active.color),
                 onDelete = { localOnly -> onDeleteHighlight(active.id, localOnly); onActiveHighlightChange(null) },
                 onRetryUpload = { onRetryHighlightUpload(active.id) },
             )
@@ -566,6 +571,7 @@ private fun HighlightEditor(
     onNote: (String?) -> Unit,
     onColor: (HighlightColor) -> Unit,
     onStyle: (HighlightStyle) -> Unit,
+    colors: List<HighlightColor>,
     onDelete: (Boolean) -> Unit,
     onRetryUpload: () -> Unit,
 ) {
@@ -630,7 +636,7 @@ private fun HighlightEditor(
             )
         }
         FlowRow(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            HighlightColor.entries.forEach { c ->
+            colors.forEach { c ->
                 val selected = c == highlight.color
                 Box(
                     Modifier
@@ -638,7 +644,7 @@ private fun HighlightEditor(
                         .size(30.dp)
                         .clip(CircleShape)
                         .background(Color(c.argb))
-                        .semantics { contentDescription = "${c.name.replace('_', ' ')} (${c.serverHex})" }
+                        .semantics { contentDescription = c.label }
                         .then(
                             if (selected) {
                                 Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)

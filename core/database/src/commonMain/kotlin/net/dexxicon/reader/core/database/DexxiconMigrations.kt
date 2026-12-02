@@ -215,11 +215,23 @@ internal val MIGRATION_17_18 = object : Migration(17, 18) {
     }
 }
 
+/**
+ * Highlights made on a BookOrbit book before uploads existed have no exact position, so they
+ * stay on the device. Mark them so the list says "Saved on this device only".
+ */
+internal val MIGRATION_18_19 = object : Migration(18, 19) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "UPDATE `highlights` SET `bookOrbitUploadUnavailable` = 1 WHERE `remoteId` IS NULL AND `deleted` = 0 AND `bookOrbitCreatePending` = 0 AND (`cfi` IS NULL OR `bookOrbitFileId` IS NULL) AND `serverId` IN (SELECT `id` FROM `servers` WHERE `type` = 'BOOKORBIT')",
+        )
+    }
+}
+
 internal val ALL_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
     MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
     MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
-    MIGRATION_16_17, MIGRATION_17_18,
+    MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
 )
 
 /**

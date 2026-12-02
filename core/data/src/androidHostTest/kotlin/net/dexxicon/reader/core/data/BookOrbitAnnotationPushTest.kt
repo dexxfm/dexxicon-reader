@@ -141,20 +141,39 @@ class BookOrbitAnnotationPushTest {
     }
 
     @Test
-    fun `a classified edit does not clear an older unclassified edit`() = runBlocking {
-        val dao = FakeHighlightDao(row(pendingNote = true).copy(pendingUnclassified = true))
-        val warnings = mutableListOf<String>()
-        val api = api(MockEngine {
+    fun `an older unclassified edit uploads its note and color once`() = runBlocking {
+        val dao = FakeHighlightDao(row(note = "local").copy(color = "ORANGE", pendingUnclassified = true))
+        val bodies = mutableListOf<String>()
+        val api = api(MockEngine { request ->
+            assertThat(request.method).isEqualTo(HttpMethod.Patch)
+            bodies += request.body.toByteArray().decodeToString()
             respond("{}", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
         })
-        val push = BookOrbitAnnotationPush(dao, api, Mutex(), warnings::add)
+        val push = BookOrbitAnnotationPush(dao, api, Mutex())
 
         push.push(server)
-        assertThat(dao.find("h")!!.pendingNote).isFalse()
-        assertThat(dao.find("h")!!.pendingUnclassified).isTrue()
-        assertThat(dao.find("h")!!.dirty).isTrue()
         push.push(server)
-        assertThat(warnings.single()).contains("unclassified")
+
+        assertThat(bodies).hasSize(1)
+        assertThat(json.parseToJsonElement(bodies.single()).toString())
+            .isEqualTo("""{"note":"local","color":"#FB923C"}""")
+        assertThat(dao.find("h")!!.pendingUnclassified).isFalse()
+        assertThat(dao.find("h")!!.dirty).isFalse()
+    }
+
+    @Test
+    fun `an edit made during an unclassified upload stays pending`() = runBlocking {
+        val dao = FakeHighlightDao(row(note = "local").copy(pendingUnclassified = true))
+        val api = api(MockEngine {
+            dao.upsert(dao.find("h")!!.copy(note = "newer", pendingNote = true, dirty = true))
+            respond("{}", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+
+        BookOrbitAnnotationPush(dao, api, Mutex()).push(server)
+
+        assertThat(dao.find("h")!!.note).isEqualTo("newer")
+        assertThat(dao.find("h")!!.pendingNote).isTrue()
+        assertThat(dao.find("h")!!.dirty).isTrue()
     }
 
     @Test
