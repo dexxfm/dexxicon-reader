@@ -15,6 +15,10 @@ Enter it as you would in a browser, with the port if there is one, such as
 app tries HTTPS first, then HTTP. Plain HTTP is allowed, and the app tells you when a connection
 isn't encrypted.
 
+On **Android 17** and later, a server on your local network also needs the **Nearby devices**
+permission. The app asks when you test such a server, or at launch for one you already have.
+If you said no, allow it in the phone's settings for Dexxicon Reader.
+
 If the address turns out to belong to a different kind of server from the one you picked, the app
 switches the server type to match.
 

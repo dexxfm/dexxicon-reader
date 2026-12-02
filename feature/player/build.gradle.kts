@@ -40,6 +40,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
     implementation(project(":core:media"))
+    implementation(project(":core:network"))
     implementation(libs.media3.session)
     implementation(libs.media3.ui.compose)
     // Cast device discovery + selection (custom picker sheet).

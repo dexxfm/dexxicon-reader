@@ -17,6 +17,8 @@
   #411, #414, #415).
 - **Fixed:** a finished audiobook closes the player, and playing it again starts from the
   beginning (#394, #397).
+- **Fixed:** Android 17 couldn't reach servers on a local network; the app now asks for the
+  permission (#430).
 - **Fixed:** the audiobook settings now work on iOS (#425).
 - **Fixed:** the Cast button and audio output picker are back in the Android player (#423).
 - **Changed:** while casting, your phone passes the book to the Cast device, so BookOrbit and

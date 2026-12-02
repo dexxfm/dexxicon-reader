@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.media.relay.CastRelay
 import net.dexxicon.reader.core.network.DexxiconHttpClient
+import net.dexxicon.reader.core.network.LocalNetworkAccess
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -316,7 +317,8 @@ class PlaybackService : MediaLibraryService() {
 
     /** issue #434 — serves [uri] from this phone, for the Cast device of the current session. */
     private fun relayed(uri: String, mimeType: String?): Relayed {
-        if (!mayServeLocalNetwork()) return Relayed.No(CastBlock.NO_PERMISSION)
+        // Android 17 blocks connections from the local network too until the user allows them.
+        if (LocalNetworkAccess.isMissing(this)) return Relayed.No(CastBlock.NO_PERMISSION)
         val device = castContext?.sessionManager?.currentCastSession?.castDevice?.inetAddress
         val url = castRelay?.urlFor(uri, mimeType, device) ?: return Relayed.No(CastBlock.NO_NETWORK)
         return Relayed.At(url)
@@ -325,11 +327,6 @@ class PlaybackService : MediaLibraryService() {
     /** The cover for the receiver, which can't sign in to fetch it either. */
     private fun castArtworkUri(url: String): Uri? =
         (relayed(url, mimeType = null) as? Relayed.At)?.url?.let(Uri::parse)
-
-    /** Android 17 blocks connections from the local network too until the user allows them. */
-    private fun mayServeLocalNetwork(): Boolean =
-        android.os.Build.VERSION.SDK_INT < ANDROID_17 ||
-            checkSelfPermission(LOCAL_NETWORK_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession
@@ -402,8 +399,6 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private companion object {
-        const val ANDROID_17 = 37
-        const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
 
         /** Longest edge of the embedded now-playing cover, in px. */
         const val ARTWORK_MAX_PX = 1024

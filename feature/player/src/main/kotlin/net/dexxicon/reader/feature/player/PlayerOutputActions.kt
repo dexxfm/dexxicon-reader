@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastContext
+import net.dexxicon.reader.core.network.LocalNetworkAccess
 
 /**
  * The player's Android-only top-bar controls (issue #423): Google Cast, and where on this phone
@@ -102,11 +103,11 @@ private fun CastButton() {
         }.isSuccess
     }
     if (!available) return
-    var mustAsk by remember { mutableStateOf(mustAskForLocalNetwork(context)) }
+    var mustAsk by remember { mutableStateOf(LocalNetworkAccess.isMissing(context)) }
     var openChooser by remember { mutableStateOf(false) }
     // It may also be allowed, or taken back, in the phone's settings.
     LifecycleResumeEffect(Unit) {
-        mustAsk = mustAskForLocalNetwork(context)
+        mustAsk = LocalNetworkAccess.isMissing(context)
         onPauseOrDispose {}
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -121,7 +122,10 @@ private fun CastButton() {
         }
     }
     if (mustAsk) {
-        IconButton(onClick = { ask.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }) {
+        IconButton(onClick = {
+            LocalNetworkAccess.askedThisLaunch = true
+            ask.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }) {
             Icon(Icons.Filled.Cast, contentDescription = "Cast")
         }
         return

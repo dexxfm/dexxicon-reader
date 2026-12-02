@@ -181,6 +181,15 @@ jobs:
             echo "Signed with the shared CI debug key: it updates earlier PR builds, but not a debug build made on your own machine (uninstall that first)."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # issue #436 — Robolectric fetches its Android jar from Maven while the tests run, outside
+      # the Gradle cache. Keeping it means one failed download can't fail an otherwise good run.
+      - name: Cache Robolectric's Android jars
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
       # Every unit test in the repo, by task name, so a new module's tests are picked up on their
       # own. --continue: one failing module doesn't stop the others. (iOS tests need macOS.)
       - name: Unit tests
@@ -361,6 +370,15 @@ jobs:
             echo
             echo "A throwaway preview of the open PRs together; rebuilt (force-pushed) each run. A build failure with nothing skipped means two PRs don't compile together."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # issue #436 — Robolectric fetches its Android jar from Maven while the tests run, outside
+      # the Gradle cache. Keeping it means one failed download can't fail an otherwise good run.
+      - name: Cache Robolectric's Android jars
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
 
       # Every unit test in the repo, by task name, so a new module's tests are picked up on their
       # own. --continue: one failing module doesn't stop the others. (iOS tests need macOS.)

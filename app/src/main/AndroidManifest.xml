@@ -9,8 +9,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Android 17+: finding Cast devices on the local network (issue #423). Asked for when
-         the player's Cast button is first tapped. -->
+    <!-- Android 17+: reaching anything on the local network, a home server (issue #430) or a
+         Cast device (issue #423). Asked for when a local server is tested, at launch for one
+         already saved, or when the Cast button is first tapped. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <application
