@@ -72,14 +72,9 @@ data class PlayableAudiobook(
     val artworkUri: String?,
     val startPositionMs: Long,
     val durationMs: Long,
-    /**
-     * A URL a Google Cast receiver can fetch on its own (auth as a `?token=` query param),
-     * or null when the source can't be cast — a local `file://` copy, or no token available.
-     */
-    val castUri: String? = null,
-    /** Why there is no [castUri], where that's known (issue #432). */
+    /** Why the book itself can't be cast, or null if it can (issue #432). */
     val castBlock: CastBlock? = null,
-    /** MIME type for the Cast receiver; null lets it sniff. */
+    /** MIME type for the Cast receiver; null where it isn't known. */
     val mimeType: String? = null,
     /** issue #352 — the files of a multi-file book ([uri] is the first); empty otherwise. */
     val tracks: List<AudioTrack> = emptyList(),

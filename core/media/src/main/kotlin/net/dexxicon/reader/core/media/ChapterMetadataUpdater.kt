@@ -16,8 +16,9 @@ import net.dexxicon.reader.core.model.Chapter
  * [putChapters] wherever the item is built — see `PlaybackService.playableItem`), so this
  * needs no second lookup of its own.
  *
- * [Player.replaceMediaItem] swaps the item's metadata without interrupting playback or
- * restarting the current position — that's what keeps this update seamless.
+ * On ExoPlayer, [Player.replaceMediaItem] swaps the item's metadata without interrupting playback
+ * or restarting the current position — that's what keeps this update seamless. A Cast player
+ * reloads the item from the start instead, so this is for the phone's player only (issue #442).
  */
 internal class ChapterMetadataUpdater(
     private val player: Player,
@@ -87,6 +88,8 @@ internal class ChapterMetadataUpdater(
         if (index == appliedChapterIndex) return
         appliedChapterIndex = index
         val item = player.currentMediaItem ?: return
+        // issue #441 — an item without an address can't be handed back to a player.
+        if (item.localConfiguration == null) return
         val updated = item.buildUpon()
             .setMediaMetadata(
                 item.mediaMetadata.buildUpon()

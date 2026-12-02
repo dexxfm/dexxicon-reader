@@ -9,9 +9,8 @@ import com.google.android.gms.cast.framework.SessionProvider
 /**
  * Wired to the Cast framework via the `OPTIONS_PROVIDER_CLASS_NAME` manifest meta-data.
  * We use the Default Media Receiver — the app has no custom Cast receiver — so the Cast
- * device fetches the stream URL itself. Authenticated streams are handed a `?token=` in
- * the URL (see [MediaLibraryContentSource]); servers that don't accept that will fail to
- * load on the receiver, surfaced as a playback error.
+ * device fetches the stream URL itself. That URL points back at this phone, which passes the
+ * book on from the server or from a downloaded copy (issue #434).
  */
 class DexxiconCastOptionsProvider : OptionsProvider {
     override fun getCastOptions(context: Context): CastOptions =
