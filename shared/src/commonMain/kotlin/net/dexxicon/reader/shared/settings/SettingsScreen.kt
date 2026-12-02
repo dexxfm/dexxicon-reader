@@ -147,8 +147,7 @@ fun SettingsScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = FloatingNavClearance),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Text("Settings", style = MaterialTheme.typography.headlineSmall)
-
+            // issue #450 — no "Settings" title: the menu pill already names the screen.
             SettingsSection("Servers") {
                 NavRow(
                     title = "Manage servers",
