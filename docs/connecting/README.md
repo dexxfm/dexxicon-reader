@@ -34,7 +34,7 @@ switches the server type to match.
 | OPDS catalog | Password, or none | [Guide](opds.md) |
 | Project Gutenberg, Open Library | None | [Guide](opds.md) |
 
-¹ New in 1.5.0, which isn't released yet.
+¹ New in 1.5.0.
 
 ## What each one supports
 
@@ -50,7 +50,7 @@ switches the server type to match.
 | Read and unread | Yes | Yes | Yes | Yes | Yes | No | No |
 | Other statuses and ratings | Yes | Yes | No | No | No | No | No |
 | Bookmarks sync | Yes | Yes | No | No | No | No | No |
-| Highlights sync | From the server only | Both ways | No | No | No | No | No |
+| Highlights sync | Both ways | Both ways | No | No | No | No | No |
 | Offline downloads | Yes | Yes | Most books | Yes | Not multi-file audiobooks | Yes | No |
 
 Where bookmarks and highlights don't sync, they are kept on your device.

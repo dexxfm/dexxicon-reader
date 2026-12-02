@@ -1,6 +1,6 @@
 # Audiobookshelf
 
-*New in 1.5.0, which isn't released yet.*
+*New in 1.5.0.*
 
 Choose **Audiobookshelf** as the server type.
 

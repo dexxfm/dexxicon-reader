@@ -1,6 +1,6 @@
 # Calibre content server
 
-*New in 1.5.0, which isn't released yet.*
+*New in 1.5.0.*
 
 This is the server built into the Calibre desktop app. For **Calibre-Web**, add it as an
 [OPDS catalog](opds.md) instead.

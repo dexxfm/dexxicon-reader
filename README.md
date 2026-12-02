@@ -33,7 +33,7 @@ Android Auto and Apple CarPlay.
 
 | Server | Connects through | Your place syncs |
 |---|---|---|
-| [BookOrbit](docs/connecting/bookorbit-grimmory.md) | its own API | Yes, with ratings, statuses and bookmarks |
+| [BookOrbit](docs/connecting/bookorbit-grimmory.md) | its own API | Yes, with ratings, statuses, bookmarks and highlights |
 | [Grimmory / BookLore](docs/connecting/bookorbit-grimmory.md) | its own API | Yes, with ratings, statuses, bookmarks and highlights |
 | [Kavita](docs/connecting/kavita.md) | its own API | Yes |
 | [Komga](docs/connecting/komga.md) | its own API | Yes |
@@ -41,7 +41,7 @@ Android Auto and Apple CarPlay.
 | [Calibre content server](docs/connecting/calibre.md) ¹ | its own API | Yes, when signed in |
 | [OPDS catalogs](docs/connecting/opds.md), including Project Gutenberg and Open Library | OPDS 2.0 / 1.2 | With a KOReader sync account |
 
-¹ New in 1.5.0, which isn't released yet.
+¹ New in 1.5.0.
 
 You can add several servers at once. Their books appear together in one library.
 
@@ -61,7 +61,8 @@ sign-on.
 
 - **Reads** EPUB, PDF and comics (CBZ and CBR), streamed from your server or kept offline.
   [Reading](docs/guide/reading.md)
-- **Plays** audiobooks in the background, with chapters, speed and a sleep timer, and in the car.
+- **Plays** audiobooks in the background, with chapters, speed and a sleep timer, in the car,
+  and on a Cast device.
   [Audiobooks and the car](docs/guide/audiobooks.md)
 - **Organises** every server's books into one searchable library, with series, collections and a
   Home screen you can arrange. [Home and Library](docs/guide/library.md)
