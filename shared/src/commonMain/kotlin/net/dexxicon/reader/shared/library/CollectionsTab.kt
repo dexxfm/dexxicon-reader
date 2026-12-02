@@ -100,6 +100,12 @@ class CollectionsState(
         load()
     }
 
+    /** issue #341 — after a failure, load again from scratch. */
+    fun retry() {
+        _uiState.update { it.copy(loading = true, error = null) }
+        load()
+    }
+
     private fun load() {
         scope.launch {
             val collections = async { container.catalogRepository.groups(BookGroupKind.COLLECTION) }
@@ -145,7 +151,7 @@ internal fun CollectionsPane(
             when {
                 uiState.loading -> PaneMessage { CircularProgressIndicator() }
                 uiState.error != null -> PaneMessage {
-                    Text(uiState.error ?: "", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                    LoadFailed(uiState.error ?: "", onRetry = state::retry)
                 }
                 uiState.collections.isEmpty() && uiState.smart.isEmpty() -> PaneMessage {
                     Text(

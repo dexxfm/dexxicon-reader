@@ -77,7 +77,7 @@ class LibrarySeeder(
             }
         } catch (e: IOException) {
             Logger.w(TAG, "continue lists ${server.type} ${server.displayName}: ${e.message}")
-            Outcome.Failure(DexxiconError.Network(e.message ?: "Network error"))
+            Outcome.Failure(DexxiconError.Network(e.message ?: "Network error", cause = e))
         } catch (e: Exception) {
             // issue #283 — this surfaced only as Home's "didn't respond properly" banner, with
             // nothing in the log to say what the server actually sent.

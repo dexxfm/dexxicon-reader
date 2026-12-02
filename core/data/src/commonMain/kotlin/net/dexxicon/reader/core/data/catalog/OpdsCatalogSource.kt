@@ -236,7 +236,7 @@ class OpdsCatalogSource(private val client: OpdsClient) : CatalogSource {
     } catch (e: OpdsFormatException) {
         Outcome.Failure(DexxiconError.Parse(e.message))
     } catch (e: IOException) {
-        Outcome.Failure(DexxiconError.Network(e.message ?: "Network error"))
+        Outcome.Failure(DexxiconError.Network(e.message ?: "Network error", cause = e))
     } catch (e: Exception) {
         Outcome.Failure(DexxiconError.Unknown(e.message, e))
     }

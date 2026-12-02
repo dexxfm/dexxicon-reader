@@ -26,6 +26,8 @@
 - **Fixed:** opening the app no longer switches audio to a Bluetooth device by itself, the audio
   output list marks LE Audio earbuds and hearing aids correctly and hides while casting, and
   switching Cast devices closes the player on the old one (#443, #444, #445, #446).
+- **Fixed:** when a server can't be reached, the Library says which one and offers Try again,
+  instead of showing the system's network error (#341).
 
 ## 1.4.3 — 2026-11-29
 

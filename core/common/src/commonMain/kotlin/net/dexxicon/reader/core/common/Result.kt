@@ -16,8 +16,18 @@ inline fun <T> Outcome<T>.getOrElse(fallback: (DexxiconError) -> T): T = when (t
     is Outcome.Failure -> fallback(error)
 }
 
+/**
+ * issue #341 — the request never reached the server (refused, timed out, no network), as
+ * opposed to a server that answered with an error. Its message is the system's own text.
+ */
+val DexxiconError.isUnreachable: Boolean get() = this is DexxiconError.Network && cause != null
+
 sealed class DexxiconError(open val message: String?) {
-    data class Network(override val message: String?) : DexxiconError(message)
+    data class Network(
+        override val message: String?,
+        /** The exception when the server couldn't be reached at all (issue #341). */
+        val cause: Throwable? = null,
+    ) : DexxiconError(message)
     data class Unauthorized(override val message: String?) : DexxiconError(message)
     data class NotFound(override val message: String?) : DexxiconError(message)
     data class Parse(override val message: String?) : DexxiconError(message)

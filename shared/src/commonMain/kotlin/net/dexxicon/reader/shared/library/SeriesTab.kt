@@ -1,6 +1,7 @@
 package net.dexxicon.reader.shared.library
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -185,7 +187,7 @@ internal fun SeriesPane(
             when {
                 uiState.loading -> PaneMessage { CircularProgressIndicator() }
                 uiState.error != null && uiState.series.isEmpty() -> PaneMessage {
-                    Text(uiState.error ?: "", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                    LoadFailed(uiState.error ?: "", onRetry = state::reload)
                 }
                 uiState.series.isEmpty() -> PaneMessage {
                     Text(
@@ -235,4 +237,13 @@ internal fun PaneMessage(content: @Composable () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
         contentAlignment = Alignment.Center,
     ) { content() }
+}
+
+/** issue #341 — why a list didn't load, and a way to ask again. */
+@Composable
+internal fun LoadFailed(message: String, onRetry: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(message, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+        TextButton(onClick = onRetry) { Text("Try again") }
+    }
 }
