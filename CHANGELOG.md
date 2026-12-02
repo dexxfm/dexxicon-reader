@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0 — unreleased
+## 1.5.0 — 2026-12-01
 
 - **New: Audiobookshelf** (#352), through its own API, with single sign-on and audiobooks made of
   several files.
@@ -8,8 +8,14 @@
 - **New design** (#395): book covers colour their screens, the menu is a floating pill, the type
   is Figtree, the Library puts search on top with one row of menus (#405), and Home opens on a
   card for the book you are reading (#421).
-- **New:** a full-screen cover viewer with pinch-zoom (#382) and a fullscreen button in the
-  readers (#362), both by RobinD42.
+- **New: BookOrbit highlight sync** (#383, #385, #438), by RobinD42: EPUB highlights and notes
+  sync both ways in all of BookOrbit's colours and styles, and land on the exact words. This also
+  fixes pulling highlights from BookOrbit 3.11.
+- **New:** a full-screen cover viewer with pinch-zoom (#382), a fullscreen button in the
+  readers (#362), and see-all links on Home's shelves (#378), all by RobinD42.
+- **Changed:** Home, Library and Settings no longer repeat the screen's name above it, since the
+  menu pill shows it, and the Library's All libraries menu comes before the grid/list button
+  (#450, #451).
 - **New:** the app asks before Back closes it on Android (#409), and now and then asks for a store
   rating (#408).
 - **Fixed:** audiobook positions are saved on pause, rewind and stop, opening a book no longer
@@ -28,6 +34,7 @@
   switching Cast devices closes the player on the old one (#443, #444, #445, #446).
 - **Fixed:** when a server can't be reached, the Library says which one and offers Try again,
   instead of showing the system's network error (#341).
+- **Fixed:** highlights deleted on a Grimmory server now leave the app too (#453).
 
 ## 1.4.3 — 2026-11-29
 
