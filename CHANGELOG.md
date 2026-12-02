@@ -21,6 +21,7 @@
   permission (#430).
 - **Fixed:** the audiobook settings now work on iOS (#425).
 - **Fixed:** the Cast button and audio output picker are back in the Android player (#423).
+  Downloaded books can be cast; BookOrbit books can't, and the app says so (#432).
 
 ## 1.4.3 — 2026-11-29
 

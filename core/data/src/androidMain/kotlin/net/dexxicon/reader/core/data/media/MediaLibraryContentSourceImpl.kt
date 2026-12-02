@@ -12,6 +12,7 @@ import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.model.AuthMode
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.media.AudiobookCard
+import net.dexxicon.reader.core.media.CastBlock
 import net.dexxicon.reader.core.media.LibraryNode
 import net.dexxicon.reader.core.media.MediaLibraryContentSource
 import net.dexxicon.reader.core.media.MediaPage
@@ -211,6 +212,9 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             localMs = localMs,
         )
 
+        val castBlock = castBlockFor(serverRepository.get(serverId)?.type, detail.audio?.tracks.orEmpty().size)
+        val castUri = if (castBlock == null) castUrlFor(serverId, acquisition.href) else null
+
         return PlayableAudiobook(
             mediaId = mediaId,
             uri = uri,
@@ -219,15 +223,11 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             artworkUri = detail.summary.coverUrl,
             startPositionMs = audiobookStartMs(startMs, durationMs),
             durationMs = durationMs,
-            // Local copies can't be cast; a remote stream is cast with the token in the URL
-            // (the Cast receiver can't send our Authorization header).
-            // issue #352 — nor can a multi-file book: the receiver would only play the first.
-            castUri = if (localFile == null && detail.audio?.tracks.isNullOrEmpty()) {
-                castUrlFor(serverId, acquisition.href)
-            } else {
-                null
-            },
-            mimeType = castMimeType(acquisition.mediaType),
+            // The receiver fetches the book itself, with the token in the address (it can't send
+            // our Authorization header), whether or not there is a copy on this phone (issue #432).
+            castUri = castUri,
+            castBlock = castBlock ?: CastBlock.UNAVAILABLE.takeIf { castUri == null },
+            mimeType = castMimeType(acquisition.mediaType, detail.fileExtension),
             chapters = detail.audio?.chapters ?: emptyList(),
             tracks = if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty(),
         )
@@ -241,17 +241,6 @@ class MediaLibraryContentSourceImpl @Inject constructor(
         val token = (tokenManager.bearerToken(server) as? Outcome.Success)?.value ?: return null
         val sep = if ('?' in href) '&' else '?'
         return "$href${sep}token=${Uri.encode(token)}"
-    }
-
-    private fun castMimeType(mediaType: String?): String? = when {
-        mediaType.isNullOrBlank() -> null
-        mediaType.contains("m4b", true) || mediaType.contains("m4a", true) ||
-            mediaType.contains("mp4", true) || mediaType.contains("aac", true) -> "audio/mp4"
-        mediaType.contains("mpeg", true) || mediaType.contains("mp3", true) -> "audio/mpeg"
-        mediaType.contains("ogg", true) || mediaType.contains("opus", true) -> "audio/ogg"
-        mediaType.contains("flac", true) -> "audio/flac"
-        mediaType.startsWith("audio/") -> mediaType
-        else -> null
     }
 
     /** Build a playable straight from the downloaded file + locally-saved metadata/position. */
