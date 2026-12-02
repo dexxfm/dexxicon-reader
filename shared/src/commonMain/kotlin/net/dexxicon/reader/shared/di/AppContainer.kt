@@ -501,8 +501,15 @@ class AppContainer(
         progression: Double,
         text: String,
         chapterTitle: String?,
+        cfi: String?,
+        sourceUrl: String?,
     ) {
         scope.launch {
+            val acquisition = if (sourceUrl?.startsWith("file:") == true) {
+                downloadRepository.get(serverId, bookId)?.sourceUrl
+            } else {
+                sourceUrl
+            }
             highlightRepository.add(
                 serverId = serverId,
                 bookId = bookId,
@@ -511,6 +518,8 @@ class AppContainer(
                 text = text,
                 color = HighlightColor.YELLOW,
                 chapterTitle = chapterTitle,
+                cfi = cfi,
+                sourceUrl = acquisition,
             )
         }
     }

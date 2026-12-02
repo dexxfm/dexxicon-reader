@@ -37,7 +37,10 @@ Without it you'll be asked to sign in again each time the short session runs out
 - Reading status and your 1 to 5 star rating.
 - Position sync for ebooks, PDFs, comics and audiobooks, matching the web reader.
 - Bookmarks, both ways.
-- Highlights: **Grimmory** both ways; **BookOrbit** from the server to the app only.
+- Highlights and notes sync both ways with **Grimmory** and **BookOrbit**. The EPUB highlight
+  editor includes BookOrbit's colors and styles. BookOrbit uploads require a verified EPUB
+  position and source file; otherwise the highlight remains on the device. Existing local-only
+  highlights are not automatically retried with a newly inferred position.
 - A **Highlights** list for each EPUB, and **View on server** on a book's details.
 
 ## Limits

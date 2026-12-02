@@ -10,6 +10,7 @@ apply(from = "$rootDir/gradle/android-common.gradle")
 
 android {
     namespace = "net.dexxicon.reader.feature.reader.epub"
+    defaultConfig { testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     buildFeatures { compose = true }
     testOptions.unitTests.isIncludeAndroidResources = true
 }
@@ -19,6 +20,7 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:data"))
+    implementation(project(":core:serverapi"))
     implementation(project(":core:network"))
     implementation(project(":core:reader"))
     implementation(project(":core:datastore"))
@@ -57,4 +59,6 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.androidx.compose.ui.test.manifest)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

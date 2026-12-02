@@ -28,6 +28,8 @@ import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
+import net.dexxicon.reader.core.serverapi.annotation.EpubPackage
+import net.dexxicon.reader.core.serverapi.annotation.epubSelectionCfiScript
 import net.dexxicon.reader.shared.carplay.CarPlayLibraryBridge
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.di.PlatformContext
@@ -61,6 +63,7 @@ import net.dexxicon.reader.shared.reader.pdf.pageFromLocatorJson
 import net.dexxicon.reader.shared.reader.pdf.progressionFromLocatorJson as pdfProgressionFromLocatorJson
 import platform.UIKit.UIViewController
 import kotlin.math.abs
+import androidx.compose.runtime.produceState
 
 /**
  * One process-lifetime [AppContainer] — hoisted out of `MainViewController`'s Compose content
@@ -317,9 +320,19 @@ fun epubReaderAddHighlight(
     progression: Double,
     text: String,
     chapterTitle: String?,
+    cfi: String?,
+    sourceUrl: String?,
 ) {
-    appContainer.addEpubHighlight(serverId, bookId, locatorJson, progression, text, chapterTitle)
+    appContainer.addEpubHighlight(serverId, bookId, locatorJson, progression, text, chapterTitle, cfi, sourceUrl)
 }
+
+fun epubRootFilePath(containerXml: String): String? = EpubPackage.rootFilePath(containerXml)
+
+fun epubSpineStep(packageXml: String, packagePath: String, chapterHref: String): Int? =
+    EpubPackage.spineStep(packageXml, packagePath, chapterHref)
+
+fun epubCfiScript(chapterXml: String, spineStep: Int, expectedText: String, selectionKey: String): String =
+    epubSelectionCfiScript(chapterXml, spineStep, expectedText, selectionKey)
 
 /**
  * Third Compose root for iOS (issue #183) — same shape as [PlayerViewController], but the
@@ -347,6 +360,9 @@ fun EpubReaderViewController(
     val activeHighlightId by appContainer.epubActiveHighlightId.collectAsState()
     val bookmarks by appContainer.bookmarkRepository.observe(serverId, bookId).collectAsState(emptyList())
     val highlights by appContainer.highlightRepository.observe(serverId, bookId).collectAsState(emptyList())
+    val highlightColors by produceState(HighlightColor.palette(null), serverId) {
+        value = appContainer.highlightRepository.colorChoices(serverId)
+    }
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
     val actions = appContainer.epubReaderActions
     val scope = rememberCoroutineScope()
@@ -417,7 +433,10 @@ fun EpubReaderViewController(
             onGoToHighlight = actions.goToHighlight,
             onSetNote = { id, note -> scope.launch { appContainer.highlightRepository.updateNote(id, note) } },
             onSetColor = { id, color: HighlightColor -> scope.launch { appContainer.highlightRepository.updateColor(id, color) } },
-            onDeleteHighlight = { id -> scope.launch { appContainer.highlightRepository.delete(id) } },
+            onSetStyle = { id, style -> scope.launch { appContainer.highlightRepository.updateStyle(id, style) } },
+            highlightColors = highlightColors,
+            onDeleteHighlight = { id, localOnly -> scope.launch { appContainer.highlightRepository.delete(id, localOnly) } },
+            onRetryHighlightUpload = { id -> scope.launch { appContainer.highlightRepository.retryBookOrbitCreate(id) } },
             onJumpToRemoteResume = actions.jumpToRemoteResume,
             onDismissRemoteResume = {},
             onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },

@@ -60,6 +60,7 @@ fun EpubReaderScreen(
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val highlights by viewModel.highlights.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val highlightColors by viewModel.highlightColors.collectAsStateWithLifecycle()
 
     when (val s = state) {
         is EpubReaderState.Loading -> SharedEpubReaderScreen(EpubReaderUiState.Loading, onBack)
@@ -79,7 +80,10 @@ fun EpubReaderScreen(
             onAddHighlight = viewModel::addHighlight,
             onSetNote = viewModel::setNote,
             onSetColor = viewModel::setColor,
+            onSetStyle = viewModel::setStyle,
+            highlightColors = highlightColors,
             onDeleteHighlight = viewModel::deleteHighlight,
+            onRetryHighlightUpload = viewModel::retryHighlightUpload,
             onAddBookmark = viewModel::addBookmark,
             onDeleteBookmark = viewModel::deleteBookmark,
         )
@@ -96,10 +100,13 @@ private fun ReaderContent(
     onBack: () -> Unit,
     onLocator: (Locator) -> Unit,
     onUpdatePreferences: suspend ((net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> Unit,
-    onAddHighlight: (Locator) -> Unit,
+    onAddHighlight: (Locator, String?) -> Unit,
     onSetNote: (String, String?) -> Unit,
     onSetColor: (String, net.dexxicon.reader.core.model.HighlightColor) -> Unit,
-    onDeleteHighlight: (String) -> Unit,
+    onSetStyle: (String, net.dexxicon.reader.core.model.HighlightStyle) -> Unit,
+    highlightColors: List<net.dexxicon.reader.core.model.HighlightColor>,
+    onDeleteHighlight: (String, Boolean) -> Unit,
+    onRetryHighlightUpload: (String) -> Unit,
     onAddBookmark: (Locator) -> Unit,
     onDeleteBookmark: (String) -> Unit,
 ) {
@@ -167,7 +174,8 @@ private fun ReaderContent(
                     selectionActionModeCallback = HighlightSelectionCallback(
                         activity = activity,
                         navigator = { navHolder[0] },
-                        onHighlight = { addHighlight(it) },
+                        publication = state.publication,
+                        onHighlight = { locator, cfi -> addHighlight(locator, cfi) },
                     )
                 },
             )
@@ -228,7 +236,7 @@ private fun ReaderContent(
             Decoration(
                 id = h.id,
                 locator = locator,
-                style = highlightStyle(h.color.argb, darkPage),
+                style = highlightStyle(h.color.argb, darkPage, h.style),
             )
         }
         runCatching { nav.applyDecorations(decorations, "highlights") }
@@ -288,7 +296,10 @@ private fun ReaderContent(
         onGoToHighlight = { h -> state.publication.locatorOf(h)?.let { navigator?.go(it, true) } },
         onSetNote = onSetNote,
         onSetColor = onSetColor,
+        onSetStyle = onSetStyle,
+        highlightColors = highlightColors,
         onDeleteHighlight = onDeleteHighlight,
+        onRetryHighlightUpload = onRetryHighlightUpload,
         onJumpToRemoteResume = { state.remoteResumeLocator?.let { navigator?.go(it, true) } },
         onDismissRemoteResume = {},
         onUpdatePreferences = onUpdatePreferences,
