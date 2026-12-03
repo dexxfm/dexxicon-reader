@@ -2,9 +2,8 @@ package net.dexxicon.reader.shared.settings
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,10 +13,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -40,10 +41,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.round
 import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.datastore.CoverTapAction
+import net.dexxicon.reader.core.designsystem.component.ChoiceRow
 import net.dexxicon.reader.core.designsystem.component.FormatLegend
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.model.BookSort
@@ -110,7 +113,7 @@ private fun formatGigabytes(bytes: Long): String {
  * **Servers**: Stage D (issue #133) relocated [net.dexxicon.reader.shared.servers]'s server
  * list here — [onManageServers] just navigates to it.
  */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     container: AppContainer,
@@ -138,92 +141,76 @@ fun SettingsScreen(
             onRefresh = state::refreshAllSync,
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                // issue #132 — bottom clears the floating nav, which now overlays content
-                // instead of reserving space for it.
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = FloatingNavClearance),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            // issue #450 — no "Settings" title: the menu pill already names the screen.
-            SettingsSection("Servers") {
+        // issue #474 — no cards: the sections stand on the ground under big headings, the way
+        // Home's shelves do, with a rule between them; two columns once there's room.
+        val servers: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("Servers", first) {
                 NavRow(
                     title = "Manage servers",
                     subtitle = "Add, edit, remove, or reorder your servers.",
                     onClick = onManageServers,
                 )
             }
-
-            SettingsSection("Home screen") {
+        }
+        val homeScreen: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("Home Screen", first) {
                 NavRow(
                     title = "Arrange Home",
                     subtitle = "Reorder or hide Continue reading, On Deck, Downloaded and the rest.",
                     onClick = onOpenHomeLayout,
                 )
             }
-
-            SettingsSection("Appearance") {
+        }
+        val appearance: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("Appearance", first) {
                 SettingGroup("Theme") {
-                    ChipRow {
-                        AppTheme.entries.forEach { theme ->
-                            FilterChip(
-                                selected = prefs.theme == theme,
-                                onClick = { state.setTheme(theme) },
-                                label = { Text(theme.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                            )
-                        }
-                    }
+                    ChoiceRow(
+                        options = AppTheme.entries,
+                        selected = prefs.theme,
+                        label = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = state::setTheme,
+                    )
                 }
                 SettingGroup(
                     "Book layout",
                     "The default for the Library and a server's catalog. Each screen keeps " +
                         "its own grid/list toggle; changing this here resets them all.",
                 ) {
-                    ChipRow {
-                        BookViewMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = prefs.bookViewDefault == mode,
-                                onClick = { state.setBookViewDefault(mode) },
-                                label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                            )
-                        }
-                    }
+                    ChoiceRow(
+                        options = BookViewMode.entries,
+                        selected = prefs.bookViewDefault,
+                        label = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = state::setBookViewDefault,
+                    )
                 }
                 SettingGroup(
                     "Default sort",
                     "The order new lists start in for the Library and a server's catalog. Each " +
                         "screen keeps its own sort; changing this here resets them all.",
                 ) {
-                    ChipRow {
-                        BookSort.entries.forEach { sort ->
-                            FilterChip(
-                                selected = prefs.bookSortDefault == sort,
-                                onClick = { state.setBookSortDefault(sort) },
-                                label = { Text(sort.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                            )
-                        }
-                    }
+                    ChoiceRow(
+                        options = BookSort.entries,
+                        selected = prefs.bookSortDefault,
+                        label = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = state::setBookSortDefault,
+                    )
                 }
                 SettingGroup(
                     "Tapping a cover",
                     "In the catalog and Library — Home's Continue/On Deck shelves always jump " +
                         "straight into the reader either way.",
                 ) {
-                    ChipRow {
-                        CoverTapAction.entries.forEach { action ->
-                            FilterChip(
-                                selected = prefs.coverTapAction == action,
-                                onClick = { state.setCoverTapAction(action) },
-                                label = { Text(action.label) },
-                            )
-                        }
-                    }
+                    ChoiceRow(
+                        options = CoverTapAction.entries,
+                        selected = prefs.coverTapAction,
+                        label = { it.label },
+                        onSelect = state::setCoverTapAction,
+                    )
                 }
             }
-
-            SettingsSection("Book Defaults") {
+        }
+        val bookDefaults: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("Book Defaults", first) {
                 SettingDescription("The look, page-turn feel and playback options each format opens with.")
                 NavRow(
                     title = "Audiobooks",
@@ -236,8 +223,9 @@ fun SettingsScreen(
                     onClick = onOpenBookDefaults,
                 )
             }
-
-            SettingsSection("Downloads") {
+        }
+        val downloads: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("Downloads", first) {
                 SettingRow(
                     title = "Download over Wi-Fi only",
                     subtitle = "Queued downloads wait for an unmetered connection",
@@ -252,15 +240,12 @@ fun SettingsScreen(
                         append(". A download that would go over is skipped.")
                     },
                 ) {
-                    ChipRow {
-                        DOWNLOAD_LIMIT_OPTIONS.forEach { (label, bytes) ->
-                            FilterChip(
-                                selected = prefs.downloadLimitBytes == bytes,
-                                onClick = { state.setDownloadLimit(bytes) },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
+                    ChoiceRow(
+                        options = DOWNLOAD_LIMIT_OPTIONS,
+                        selected = DOWNLOAD_LIMIT_OPTIONS.firstOrNull { it.second == prefs.downloadLimitBytes },
+                        label = { it.first },
+                        onSelect = { state.setDownloadLimit(it.second) },
+                    )
                 }
 
                 if (onPickSaveFolder != null && state.canSaveCopies) {
@@ -291,8 +276,9 @@ fun SettingsScreen(
                     }
                 }
             }
-
-            SettingsSection("Reading sync") {
+        }
+        val readingSync: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("Reading Sync", first) {
                 SettingDescription(
                     "Reading & listening position syncs with BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf and Calibre " +
                         "through their own library API (same as the web reader). A custom OPDS catalog can sync with " +
@@ -320,8 +306,9 @@ fun SettingsScreen(
                     }
                 }
             }
-
-            SettingsSection("Cover badges") {
+        }
+        val coverBadges: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("Cover Badges", first) {
                 SettingRow(
                     title = "Show series number",
                     subtitle = "A book's place in its series (#3) on the cover's top-left corner, " +
@@ -337,9 +324,10 @@ fun SettingsScreen(
                 }
                 if (prefs.showFormatBadges) FormatLegend()
             }
-
+        }
+        val feedback: @Composable (Boolean) -> Unit = { first ->
             if (onReportProblem != null || onRateApp != null) {
-                SettingsSection("Feedback") {
+                SettingsSection("Feedback", first) {
                     if (onRateApp != null) {
                         NavRow(
                             title = "Rate Dexxicon Reader",
@@ -357,10 +345,59 @@ fun SettingsScreen(
                     }
                 }
             }
-
-            SettingsSection("About") {
+        }
+        val about: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("About", first) {
                 SettingRow(title = "Dexxicon Reader", subtitle = "Version ${state.versionName}") {}
                 SettingRow(title = "Source code", subtitle = "github.com/dexxfm/dexxicon-reader") {}
+            }
+        }
+
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth >= TWO_COLUMNS
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    // issue #132 — bottom clears the floating nav, which now overlays content
+                    // instead of reserving space for it.
+                    .padding(
+                        start = if (wide) 24.dp else 16.dp,
+                        end = if (wide) 24.dp else 16.dp,
+                        top = 16.dp,
+                        bottom = FloatingNavClearance,
+                    ),
+            ) {
+                // issue #450 — no "Settings" title: the menu pill already names the screen.
+                if (wide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SECTION_GAP)) {
+                            servers(true)
+                            homeScreen(false)
+                            appearance(false)
+                            readingSync(false)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SECTION_GAP)) {
+                            bookDefaults(true)
+                            downloads(false)
+                            coverBadges(false)
+                            feedback(false)
+                            about(false)
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(SECTION_GAP)) {
+                        servers(true)
+                        homeScreen(false)
+                        appearance(false)
+                        bookDefaults(false)
+                        downloads(false)
+                        readingSync(false)
+                        coverBadges(false)
+                        feedback(false)
+                        about(false)
+                    }
+                }
             }
         }
         }
@@ -398,7 +435,8 @@ private fun KoSyncServerCard(
     var useCustom by remember(row.serverId) { mutableStateOf(row.customUrl.isNotBlank()) }
     var expanded by remember(row.serverId) { mutableStateOf(false) }
 
-    Card(Modifier.fillMaxWidth()) {
+    // issue #474 — outlined, not filled: the sections around it stand on the ground.
+    OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -440,18 +478,13 @@ private fun KoSyncServerCard(
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(top = 12.dp),
                 )
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !useCustom,
-                        onClick = { useCustom = false },
-                        label = { Text("Assumed") },
-                    )
-                    FilterChip(
-                        selected = useCustom,
-                        onClick = { useCustom = true },
-                        label = { Text("Custom") },
-                    )
-                }
+                ChoiceRow(
+                    options = listOf(false, true),
+                    selected = useCustom,
+                    label = { if (it) "Custom" else "Assumed" },
+                    onSelect = { useCustom = it },
+                    modifier = Modifier.padding(top = 4.dp),
+                )
                 if (!useCustom) {
                     Text(
                         row.assumedUrl,
@@ -521,31 +554,41 @@ private fun KoSyncServerCard(
  */
 private val SETTING_GAP = 16.dp
 
+/** issue #474 — between one section and the rule above the next. */
+private val SECTION_GAP = 24.dp
+
+/** issue #474 — from this width the sections sit in two columns. */
+private val TWO_COLUMNS = 720.dp
+
+/**
+ * issue #474 — a section's heading in Home's heavy type, big enough to read as the level above
+ * its settings' titles, with a rule above it unless it's the [first] in its column.
+ */
 @Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(SETTING_GAP)) { content() }
+private fun SettingsSection(title: String, first: Boolean, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        if (!first) {
+            HorizontalDivider(Modifier.padding(bottom = 22.dp), color = MaterialTheme.colorScheme.outlineVariant)
         }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp),
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(SETTING_GAP)) { content() }
     }
 }
 
 @Composable
 private fun SettingTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyLarge)
+    Text(text, style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable
 private fun SettingDescription(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier,
     )
@@ -557,29 +600,22 @@ private fun SettingGroup(title: String, description: String? = null, content: @C
     Column(Modifier.fillMaxWidth()) {
         SettingTitle(title)
         description?.let { SettingDescription(it, Modifier.padding(top = 2.dp)) }
-        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
+        Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
     }
-}
-
-/** A setting's choice chips, wrapping onto more lines on a narrow screen. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ChipRow(content: @Composable () -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 }
 
 /** A Settings row that navigates elsewhere — the Servers and Book Defaults entries. */
 @Composable
 private fun NavRow(title: String, subtitle: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             SettingTitle(title)
             SettingDescription(subtitle)
         }
-        Text("›", style = MaterialTheme.typography.titleLarge)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
     }
 }
 
