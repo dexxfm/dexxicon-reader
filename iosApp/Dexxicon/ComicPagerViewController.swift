@@ -150,7 +150,7 @@ final class ComicPagerViewController: UIViewController {
                 let index = Int(page.int32Value) - 1
                 Task {
                     let data = await self?.pageData(at: index)
-                    _ = completion(data as NSData?)
+                    _ = completion(data)
                 }
             },
             serverId: serverId,
