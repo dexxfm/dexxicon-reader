@@ -17,6 +17,9 @@ kotlin {
         // Match the rest of the project — the AGP KMP plugin otherwise targets the
         // running JDK (25), which can't be inlined into the target-17 modules.
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+        // commonTest runs here as plain host unit tests (issue #465's panel finder), and as
+        // iosSimulatorArm64Test on a Mac.
+        withHostTestBuilder {}.configure {}
     }
     // No jvm() target: every consumer takes the Android or iOS variant, and Logger and
     // currentTimeMillis have no plain-JVM actuals.
@@ -29,6 +32,9 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.hilt.android)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
         }
     }
 }
