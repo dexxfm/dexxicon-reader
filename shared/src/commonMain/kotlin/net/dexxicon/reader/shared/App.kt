@@ -139,6 +139,8 @@ import net.dexxicon.reader.shared.settings.BookDefaultsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
 import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
+import net.dexxicon.reader.shared.stats.StatsScreen
+import net.dexxicon.reader.shared.stats.StatsState
 
 // Phase 2: the real app shell — a servers list (with a "no servers yet" empty state, now
 // reached from Settings — issue #133) behind a NavHost, an add-server form (native login,
@@ -156,6 +158,7 @@ import net.dexxicon.reader.shared.sso.SsoWebViewScreen
 @Serializable private object HomeRoute
 @Serializable private data class HomeSectionRoute(val section: String)
 @Serializable private object SettingsRoute
+@Serializable private object StatsRoute
 @Serializable private object AudiobookDefaultsRoute
 @Serializable private object BookDefaultsRoute
 @Serializable private object HomeLayoutRoute
@@ -207,6 +210,7 @@ private val LIBRARY_PANE_WIDTH = 360.dp
 private fun TopLevelDestination.toRoute(): Any = when (this) {
     TopLevelDestination.HOME -> HomeRoute
     TopLevelDestination.LIBRARY -> LibraryRoute
+    TopLevelDestination.STATS -> StatsRoute
     TopLevelDestination.SETTINGS -> SettingsRoute
 }
 
@@ -245,6 +249,8 @@ fun App(
     val appScope = rememberCoroutineScope()
     val libraryState = remember { lazy { LibraryState(container, appScope) } }
     val homeState = remember { lazy { HomeState(container, appScope) } }
+    // issue #455 — kept for the session, like Library's, so switching tabs doesn't reload it.
+    val statsState = remember { lazy { StatsState(container.statsRepository, appScope) } }
     // Declared cover shapes outlive the process so Home can frame covers before any re-fetch.
     LaunchedEffect(Unit) {
         snapshotFlow { CoverAspects.declaredSnapshot() }.drop(1).collectLatest { shapes ->
@@ -453,6 +459,9 @@ fun App(
                                 onEditServer = { serverId -> nav.navigate(EditServerRoute(serverId)) },
                                 onOpenServer = { serverId -> nav.navigate(BooksRoute(serverId)) },
                             )
+                        }
+                        composable<StatsRoute> {
+                            StatsScreen(state = statsState.value)
                         }
                         composable<SettingsRoute> {
                             SettingsScreen(
