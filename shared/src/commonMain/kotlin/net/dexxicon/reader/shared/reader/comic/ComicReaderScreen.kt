@@ -414,8 +414,9 @@ private fun ComicSettings(
             Column(Modifier.weight(1f)) {
                 Text("Smart zoom")
                 Text(
-                    "Step through each panel in order, across both pages in Two-page layout. " +
-                        "Falls back to the full page when panels can't be detected.",
+                    "Step through each panel in order, across both pages in Two-page layout, or " +
+                        "double-tap a panel to zoom to it. Falls back to the full page when panels " +
+                        "can't be detected.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
