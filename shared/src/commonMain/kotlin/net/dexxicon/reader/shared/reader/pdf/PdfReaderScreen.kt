@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
 import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
@@ -184,6 +185,8 @@ private fun ReaderContent(
         contentColor = if (surface.luminance() < 0.5f) Color(0xFFE6E7EA) else Color(0xFF1B1C1F),
         topBar = {
             if (chromeVisible && sideControls == null) TopAppBar(
+                // issue #496 — as tall as the pills' tap rows, so they sit close under the status bar.
+                expandedHeight = PillTopBarHeight,
                 // issue #488 — clear of the Back pill, and cut short with an ellipsis.
                 title = { Text(state.title, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackPill(onBack) },
