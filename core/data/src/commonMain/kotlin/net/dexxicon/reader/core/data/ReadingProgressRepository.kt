@@ -40,6 +40,7 @@ import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
+import net.dexxicon.reader.core.serverapi.annotation.epubCfiStartKey
 
 /** issue #154 — [ReadingProgressRepository.syncProgress] reconciles every locally-tracked row
  * against its server; a library with hundreds of read/finished books used to do that one row
@@ -81,6 +82,8 @@ internal fun mergedRow(
     now: Long,
 ): ReadingProgressEntity {
     val savesPosition = progress.percent != null || progress.locator != null
+    val changedFile = progress.digestUrl != null && existing?.digestUrl != null &&
+        progress.digestUrl != existing.digestUrl
     return ReadingProgressEntity.fromDomain(
         progress.copy(
             updatedAt = now,
@@ -96,6 +99,8 @@ internal fun mergedRow(
             locator = progress.locator ?: existing?.locator,
             // issue #414 — "Remove from Continue" holds until the book moves on from there.
             hiddenAtPercent = progress.hiddenAtPercent ?: existing?.hiddenAtPercent,
+            epubCfi = if (savesPosition || changedFile) progress.epubCfi else existing?.epubCfi,
+            syncFromPercent = if (savesPosition || changedFile) null else existing?.syncFromPercent,
         ),
     ).copy(dirty = savesPosition || existing?.dirty == true)
 }
@@ -120,7 +125,13 @@ internal fun adoptedRow(
     val timeMoved = audioMs != null &&
         audiobookLocatorMs(row.locator)?.let { abs(audioMs - it) > SAME_AUDIO_SPOT_MS } != false
     val percentMoved = row.percent?.let { abs(native.percent - it) > 0.005 } != false
-    if (!percentMoved && !timeMoved) return null
+    val cfi = native.epubCfi?.takeIf { format == ContentFormat.EPUB }
+    val localCfi = row.epubCfi
+    val sameCfi = cfi != null && localCfi != null &&
+        (cfi == localCfi || epubCfiStartKey(cfi)?.let { it == epubCfiStartKey(localCfi) } == true)
+    val cfiMoved = cfi != null && !sameCfi
+    if (!percentMoved && !timeMoved && !cfiMoved) return null
+    if (sameCfi && !timeMoved) return null
     // Comics and PDFs: the server's exact page, when it sent one.
     val page = native.page?.takeIf { format == ContentFormat.COMIC || format == ContentFormat.PDF }
     return row.copy(
@@ -128,10 +139,30 @@ internal fun adoptedRow(
         locator = when {
             audioMs != null -> audiobookLocator(audioMs)
             page != null -> locatorAtPage(page, native.percent, format)
+            cfiMoved -> null
             else -> row.locator
         },
+        epubCfi = if (format == ContentFormat.EPUB) cfi else row.epubCfi,
+        syncFromPercent = if (format == ContentFormat.EPUB &&
+            (percentMoved || (cfiMoved && row.epubCfi != null))) {
+            row.syncFromPercent ?: row.percent
+        } else row.syncFromPercent,
         updatedAt = native.updatedAtMillis ?: row.updatedAt,
     )
+}
+
+internal fun adoptedBookOrbitEpubOnOpen(
+    snapshot: ReadingProgressEntity,
+    current: ReadingProgressEntity?,
+    sourceUrl: String,
+    native: NativeProgress,
+): ReadingProgressEntity? {
+    if (current == null || snapshot.dirty || current.dirty ||
+        (snapshot.digestUrl != null && snapshot.digestUrl != sourceUrl) ||
+        current.percent != snapshot.percent || current.locator != snapshot.locator ||
+        current.epubCfi != snapshot.epubCfi || current.digestUrl != snapshot.digestUrl
+    ) return null
+    return adoptedRow(current, ContentFormat.EPUB, native)?.copy(digestUrl = sourceUrl)
 }
 
 /** The audiobook shape of a row's locator. */
@@ -234,6 +265,54 @@ class ReadingProgressRepository(
 
     suspend fun get(serverId: String, bookId: String): ReadingProgress? = withContext(io) {
         dao.find(key(serverId, bookId))?.toDomain()
+    }
+
+    suspend fun usesBookOrbitEpubCfi(serverId: String): Boolean =
+        serverRepository.get(serverId)?.type == ServerType.BOOKORBIT
+
+    suspend fun epubSourceUrl(serverId: String, bookId: String, readerUrl: String?): String? =
+        if (readerUrl?.startsWith("file:") == true) {
+            downloadRepository.get(serverId, bookId)?.sourceUrl
+        } else {
+            readerUrl
+        }
+
+    /** Refresh a clean BookOrbit EPUB position before opening, without pushing local progress. */
+    suspend fun refreshBookOrbitEpubOnOpen(serverId: String, bookId: String, sourceUrl: String?): ReadingProgress? =
+        withContext(io) {
+            val progressKey = key(serverId, bookId)
+            val row = dao.find(progressKey)
+            val server = serverRepository.get(serverId)
+            if (server?.type != ServerType.BOOKORBIT || sourceUrl == null || row?.dirty == true ||
+                (row?.digestUrl != null && row.digestUrl != sourceUrl)
+            ) return@withContext row?.toDomain()
+
+            val native = nativeSync.pull(server, bookId, ContentFormat.EPUB, sourceUrl)
+                ?: return@withContext dao.find(progressKey)?.toDomain()
+            saves.withLock {
+                val current = dao.find(progressKey)
+                if (row == null && current == null && (native.percent > 0.0 || native.epubCfi != null)) {
+                    dao.upsert(ReadingProgressEntity(
+                        key = progressKey,
+                        serverId = serverId,
+                        bookId = bookId,
+                        percent = native.percent,
+                        locator = null,
+                        updatedAt = native.updatedAtMillis ?: currentTimeMillis(),
+                        format = ContentFormat.EPUB.name,
+                        digestUrl = sourceUrl,
+                        epubCfi = native.epubCfi,
+                    ))
+                } else if (row != null) {
+                    adoptedBookOrbitEpubOnOpen(row, current, sourceUrl, native)?.let { dao.upsert(it) }
+                }
+                dao.find(progressKey)?.toDomain()
+            }
+        }
+
+    suspend fun consumeSyncNotice(progress: ReadingProgress) = saves.withLock {
+        val from = progress.syncFromPercent ?: return@withLock
+        dao.clearSyncNoticeIfUnchanged(progress.key, progress.percent, progress.epubCfi, from)
     }
 
     /** True when [server] syncs progress through its native API rather than kosync. */
@@ -488,22 +567,26 @@ class ReadingProgressRepository(
         format: ContentFormat,
         digestUrl: String?,
         localPercent: Double?,
-    ): Double? = withContext(io) {
+    ): Double? = remoteResumeProgress(serverId, bookId, format, digestUrl, localPercent)?.percent
+
+    suspend fun remoteResumeProgress(
+        serverId: String,
+        bookId: String,
+        format: ContentFormat,
+        digestUrl: String?,
+        localPercent: Double?,
+    ): NativeProgress? = withContext(io) {
         val server = serverRepository.get(serverId) ?: return@withContext null
         val local = localPercent ?: 0.0
-        var best: Double? = null
-
-        if (usesNative(server)) {
-            nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))?.percent?.let { p ->
-                if (p - local > 0.01 && p <= 1.0) best = p
-            }
+        val remote = if (usesNative(server)) {
+            nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))
         } else if (usesKoSync(server)) {
             digestSourceFor(serverId, bookId, digestUrl)?.let { source ->
                 runCatching { koSync.pull(server, key(serverId, bookId), source) }.getOrNull()
-                    ?.percentage?.let { p -> if (p - local > 0.01 && p <= 1.0) best = p }
+                    ?.percentage?.let { NativeProgress(percent = it) }
             }
-        }
-        best
+        } else null
+        remote?.takeIf { it.percent - local > 0.01 && it.percent <= 1.0 }
     }
 
     /**
@@ -585,12 +668,20 @@ class ReadingProgressRepository(
             // (nothing unconfirmed here) simply trusts whatever the server currently says.
             if (row.dirty) {
                 val pushed = nativeSync.push(
-                    server, row.bookId, format, row.digestUrl, localPercent, positionMsOf(domain), pageOf(domain),
+                    server, row.bookId, format, row.digestUrl, localPercent, positionMsOf(domain),
+                    positionOf(domain, server),
                 )
                 if (pushed) confirmPushed(domain)
             } else {
                 val native = nativeSync.pull(server, row.bookId, format, row.digestUrl)
-                native?.let { adoptedRow(row, format, it) }?.let { dao.upsert(it) }
+                if (native != null) saves.withLock {
+                    val current = dao.find(row.key)
+                    if (current != null && !current.dirty && current.percent == row.percent &&
+                        current.locator == row.locator && current.epubCfi == row.epubCfi &&
+                        current.digestUrl == row.digestUrl) {
+                        adoptedRow(current, format, native)?.let { dao.upsert(it) }
+                    }
+                }
             }
         } else if (usesKoSync(server)) {
             val source = digestSourceFor(row.serverId, row.bookId, row.digestUrl) ?: return
@@ -602,7 +693,19 @@ class ReadingProgressRepository(
                 val remoteAhead = remote.percentage - localPercent > 0.001
                 when {
                     remoteMillis > row.updatedAt && remoteAhead && remote.percentage in 0.0..1.0 ->
-                        dao.upsert(row.copy(percent = remote.percentage, updatedAt = remoteMillis))
+                        saves.withLock {
+                            val current = dao.find(row.key)
+                            if (current != null && current.percent == row.percent && current.locator == row.locator &&
+                                current.updatedAt == row.updatedAt) {
+                                dao.upsert(current.copy(
+                                    percent = remote.percentage,
+                                    updatedAt = remoteMillis,
+                                    syncFromPercent = if (format == ContentFormat.EPUB) {
+                                        current.syncFromPercent ?: current.percent
+                                    } else current.syncFromPercent,
+                                ))
+                            }
+                        }
                     localPercent - remote.percentage > 0.001 ->
                         runCatching { koSync.push(server, row.key, source, localPercent.coerceIn(0.0, 1.0)) }
                 }
@@ -632,7 +735,7 @@ class ReadingProgressRepository(
         val pushed = if (usesNative(server)) {
             nativeSync.push(
                 server, progress.bookId, format, progress.digestUrl,
-                percent, positionMsOf(progress), pageOf(progress),
+                percent, positionMsOf(progress), positionOf(progress, server),
             )
         } else if (usesKoSync(server)) {
             digestSourceFor(progress.serverId, progress.bookId, progress.digestUrl)?.let { source ->
@@ -647,13 +750,20 @@ class ReadingProgressRepository(
     /** Takes turns with [save], so a save that read the row while it was still dirty can't write
      *  that back after this. */
     private suspend fun confirmPushed(pushed: ReadingProgress) = saves.withLock {
-        dao.clearDirtyIfUnchanged(pushed.key, pushed.percent, pushed.locator)
+        dao.clearDirtyIfUnchanged(pushed.key, pushed.percent, pushed.locator, pushed.epubCfi)
     }
 
     /** Audiobook position in ms, parsed from the `{"position":<ms>}` locator. */
     private fun positionMsOf(progress: ReadingProgress): Long? =
         // 0 is a position too: a skip back to the start has to reach the server (#398).
         if (progress.format == ContentFormat.AUDIOBOOK) audiobookLocatorMs(progress.locator) else null
+
+    private fun positionOf(progress: ReadingProgress, server: Server): String? =
+        if (progress.format == ContentFormat.EPUB && server.type == ServerType.BOOKORBIT) {
+            progress.epubCfi
+        } else {
+            pageOf(progress)
+        }
 
     /**
      * Comic / PDF 1-based page as a plain string, parsed from the Readium locator's

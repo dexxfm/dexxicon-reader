@@ -36,6 +36,10 @@ Without it you'll be asked to sign in again each time the short session runs out
 - Continue reading and listening, and On Deck (your *Want to read* books).
 - Reading status and your 1 to 5 star rating.
 - Position sync for ebooks, PDFs, comics and audiobooks, matching the web reader.
+  BookOrbit EPUB positions use a location mapped to the original book when available, falling
+  back to percentage when the location cannot be mapped. Readium may still position
+  approximately if the displayed text differs from the original book. A brief message appears
+  when an adopted synced position changes where the EPUB opens.
 - Bookmarks, both ways.
 - Highlights and notes sync both ways with **Grimmory** and **BookOrbit**. The EPUB highlight
   editor includes BookOrbit's colors and styles. BookOrbit uploads require a verified EPUB

@@ -15,13 +15,14 @@ class ReaderLocatorStore @Inject constructor(
         progressRepository.get(serverId, bookId)?.locator
             ?.let { runCatching { Locator.fromJSON(JSONObject(it)) }.getOrNull() }
 
-    suspend fun save(serverId: String, bookId: String, locator: Locator) {
+    suspend fun save(serverId: String, bookId: String, locator: Locator, epubCfi: String? = null) {
         progressRepository.save(
             ReadingProgress(
                 serverId = serverId,
                 bookId = bookId,
                 percent = locator.locations.totalProgression,
                 locator = locator.toJSON().toString(),
+                epubCfi = epubCfi,
             ),
         )
     }

@@ -80,4 +80,71 @@ class AdoptedProgressRowTest {
         val epub = adoptedRow(row(locator = "x"), ContentFormat.EPUB, NativeProgress(0.75, positionMs = 5))!!
         assertThat(epub.locator).isEqualTo("x")
     }
+
+    @Test
+    fun `a changed EPUB CFI is adopted even when the percentage barely moved`() {
+        val local = row(percent = 0.46, locator = "old").copy(epubCfi = "epubcfi(/6/2!/4/2)")
+        val taken = adoptedRow(local, ContentFormat.EPUB, NativeProgress(
+            0.461, epubCfi = "epubcfi(/6/4!/4/2)",
+        ))!!
+        assertThat(taken.locator).isNull()
+        assertThat(taken.epubCfi).isEqualTo("epubcfi(/6/4!/4/2)")
+        assertThat(taken.syncFromPercent).isEqualTo(0.46)
+        assertThat(taken.toDomain().resumeStart().epubCfi).isEqualTo(taken.epubCfi)
+    }
+
+    @Test
+    fun `the same EPUB CFI does not jump because servers compute different percentages`() {
+        val local = row(percent = 0.46, locator = "old").copy(epubCfi = "epubcfi(/6/2!/4/2/1:0)")
+        assertThat(adoptedRow(local, ContentFormat.EPUB, NativeProgress(0.55, epubCfi = local.epubCfi))).isNull()
+        assertThat(adoptedRow(local, ContentFormat.EPUB, NativeProgress(
+            0.55, epubCfi = "epubcfi(/6/2!/4/2,/1:0,/1:10)",
+        ))).isNull()
+    }
+
+    @Test
+    fun `percent fallback does not keep a stale EPUB CFI`() {
+        val local = row(percent = 0.46, locator = "old").copy(epubCfi = "epubcfi(/6/2!/4/2)")
+        val taken = adoptedRow(local, ContentFormat.EPUB, NativeProgress(0.75))!!
+        assertThat(taken.epubCfi).isNull()
+        assertThat(taken.syncFromPercent).isEqualTo(0.46)
+    }
+
+    @Test
+    fun `opening adopts a changed BookOrbit CFI even when the percentage moved backwards`() {
+        val source = "https://orbit.test/api/v1/books/files/7/serve"
+        val local = row(percent = 0.46, locator = "old").copy(
+            digestUrl = source,
+            epubCfi = "epubcfi(/6/4!/4/2/1:5)",
+        )
+        val taken = adoptedBookOrbitEpubOnOpen(
+            local, local, source, NativeProgress(0.459, epubCfi = "epubcfi(/6/2!/4/2/1:0)"),
+        )!!
+        assertThat(taken.locator).isNull()
+        assertThat(taken.epubCfi).isEqualTo("epubcfi(/6/2!/4/2/1:0)")
+        assertThat(taken.syncFromPercent).isEqualTo(0.46)
+        assertThat(taken.toDomain().resumeStart().epubCfi).isEqualTo(taken.epubCfi)
+    }
+
+    @Test
+    fun `opening associates a seeded position with the requested file`() {
+        val local = row(percent = 0.2, locator = null)
+        val source = "https://orbit.test/api/v1/books/files/7/serve"
+        val taken = adoptedBookOrbitEpubOnOpen(
+            local, local, source, NativeProgress(0.2, epubCfi = "epubcfi(/6/2!/4/2/1:0)"),
+        )!!
+        assertThat(taken.digestUrl).isEqualTo(source)
+        assertThat(taken.epubCfi).isNotNull()
+    }
+
+    @Test
+    fun `opening does not overwrite unsynced or concurrently changed positions or another file`() {
+        val source = "https://orbit.test/api/v1/books/files/7/serve"
+        val local = row(percent = 0.46, locator = "old").copy(digestUrl = source)
+        val remote = NativeProgress(0.7, epubCfi = "epubcfi(/6/2!/4/2/1:0)")
+        assertThat(adoptedBookOrbitEpubOnOpen(local.copy(dirty = true), local, source, remote)).isNull()
+        assertThat(adoptedBookOrbitEpubOnOpen(local, local.copy(dirty = true), source, remote)).isNull()
+        assertThat(adoptedBookOrbitEpubOnOpen(local, local.copy(locator = "new"), source, remote)).isNull()
+        assertThat(adoptedBookOrbitEpubOnOpen(local, local, "$source-other", remote)).isNull()
+    }
 }

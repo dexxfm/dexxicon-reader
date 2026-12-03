@@ -30,7 +30,27 @@ object EpubPackage {
         null
     }
 
+    fun spineHref(packageXml: String, packagePath: String, step: Int): String? = try {
+        if (step < 2 || step % 2 != 0) null
+        else spinePaths(packageXml, packagePath)?.let { paths ->
+            paths.getOrNull(step / 2 - 1)?.takeIf { path -> paths.count { it == path } == 1 }?.removePrefix("/")
+        }
+    } catch (error: XmlException) {
+        null
+    } catch (error: OpdsFormatException) {
+        null
+    } catch (error: IllegalArgumentException) {
+        null
+    }
+
     private fun resolveSpineStep(packageXml: String, packagePath: String, chapterHref: String): Int? {
+        val spinePaths = spinePaths(packageXml, packagePath) ?: return null
+        val selected = normalizedPath("", chapterHref)
+        val matches = spinePaths.mapIndexedNotNull { index, path -> index.takeIf { path == selected } }
+        return matches.singleOrNull()?.let { (it + 1) * 2 }
+    }
+
+    private fun spinePaths(packageXml: String, packagePath: String): List<String>? {
         val root = XmlTree.parse(packageXml)
         val manifest = root.child("manifest") ?: return null
         val spine = root.child("spine") ?: return null
@@ -44,12 +64,9 @@ object EpubPackage {
         }
         if (paths.map { it.first }.distinct().size != paths.size) return null
         val byId = paths.toMap()
-        val spinePaths = spine.children.map { item ->
+        return spine.children.map { item ->
             byId[item.attr("idref")] ?: return null
         }
-        val selected = normalizedPath("", chapterHref)
-        val matches = spinePaths.mapIndexedNotNull { index, path -> index.takeIf { path == selected } }
-        return matches.singleOrNull()?.let { (it + 1) * 2 }
     }
 
     private fun normalizedPath(basePath: String, href: String): String {

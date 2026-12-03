@@ -7,13 +7,19 @@ import kotlinx.serialization.json.Json
  * Maps a Readium selection back to the original chapter only when their body text matches
  * exactly. The source DOM, not the potentially modified display DOM, determines CFI steps.
  */
-fun epubSelectionCfiScript(chapterXml: String, spineStep: Int, expectedText: String, selectionKey: String? = null): String {
+fun epubSelectionCfiScript(
+    chapterXml: String,
+    spineStep: Int,
+    expectedText: String,
+    selectionKey: String? = null,
+    point: Boolean = false,
+): String {
     require(spineStep > 0 && spineStep % 2 == 0)
     val chapter = Json.encodeToString(chapterXml)
     val expected = Json.encodeToString(expectedText)
     val key = Json.encodeToString(selectionKey)
     return """
-        (function(original, spineStep, expected, key) {
+        (function(original, spineStep, expected, key, point) {
             const selection = window.getSelection();
             const range = key === null
                 ? (selection && selection.rangeCount === 1 && !selection.isCollapsed ? selection.getRangeAt(0) : null)
@@ -86,6 +92,10 @@ fun epubSelectionCfiScript(chapterXml: String, spineStep: Int, expectedText: Str
             const start = parts(sourceStart.node, sourceStart.offset);
             const end = parts(sourceEnd.node, sourceEnd.offset);
             if (!start || !end) return null;
+            if (point) {
+                const cfi = "epubcfi(/6/" + spineStep + "!" + start.join("") + ")";
+                return cfi.length <= 2000 ? cfi : null;
+            }
             const common = [];
             while (start.length && end.length && start[0] === end[0] && !start[0].includes(":")) {
                 common.push(start.shift());
@@ -93,6 +103,55 @@ fun epubSelectionCfiScript(chapterXml: String, spineStep: Int, expectedText: Str
             }
             const cfi = "epubcfi(/6/" + spineStep + "!" + common.join("") + "," + start.join("") + "," + end.join("") + ")";
             return cfi.length <= 2000 ? cfi : null;
-        })($chapter, $spineStep, $expected, $key)
+        })($chapter, $spineStep, $expected, $key, $point)
+    """.trimIndent()
+}
+
+/**
+ * Saves a range at the first visible non-whitespace character in reading order. Its text is
+ * returned for [epubSelectionCfiScript] to verify against the original EPUB document.
+ */
+fun epubVisibleTextRangeScript(selectionKey: String): String {
+    val key = Json.encodeToString(selectionKey)
+    return """
+        (function(key) {
+            if (!document.body) return null;
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            const visible = range => Array.from(range.getClientRects()).some(rect =>
+                rect.width > 0 && rect.height > 0 &&
+                rect.right > 0 && rect.left < innerWidth &&
+                rect.bottom > 0 && rect.top < innerHeight);
+            let node;
+            while ((node = walker.nextNode())) {
+                if (!node.nodeValue || !/\S/.test(node.nodeValue)) continue;
+                const style = getComputedStyle(node.parentElement);
+                if (style.visibility !== "visible" || style.display === "none" || style.opacity === "0") continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                if (!visible(range)) continue;
+                let low = 0, high = node.length;
+                while (low < high) {
+                    const mid = Math.floor((low + high) / 2);
+                    range.setStart(node, 0);
+                    range.setEnd(node, mid + 1);
+                    if (visible(range)) high = mid;
+                    else low = mid + 1;
+                }
+                if (low > 0 && low < node.length &&
+                    /[\uDC00-\uDFFF]/.test(node.nodeValue[low]) &&
+                    /[\uD800-\uDBFF]/.test(node.nodeValue[low - 1])) low--;
+                for (let offset = low; offset < node.length; offset++) {
+                    if (/\s/.test(node.nodeValue[offset])) continue;
+                    const length = node.nodeValue.codePointAt(offset) > 0xffff ? 2 : 1;
+                    range.setStart(node, offset);
+                    range.setEnd(node, Math.min(offset + length, node.length));
+                    if (!visible(range)) break;
+                    window.__dexxiconHighlightRanges ||= {};
+                    window.__dexxiconHighlightRanges[key] = range.cloneRange();
+                    return range.toString();
+                }
+            }
+            return null;
+        })($key)
     """.trimIndent()
 }

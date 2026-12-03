@@ -11,10 +11,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.data.BookmarkRepository
 import net.dexxicon.reader.core.data.CatalogRepository
 import net.dexxicon.reader.core.data.HighlightRepository
@@ -32,6 +34,7 @@ import net.dexxicon.reader.core.model.AcquisitionRelation
 import java.io.File
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
+import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.reader.PublicationStreamer
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.reader.ReaderLocatorStore
@@ -40,6 +43,7 @@ import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 
 import net.dexxicon.reader.feature.reader.epub.navigation.EpubReaderRoute
 import org.readium.r2.shared.publication.Locator
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.locateProgression
 import org.readium.r2.shared.publication.services.positions
@@ -59,6 +63,7 @@ sealed interface EpubReaderState {
         /** A newer position from KOReader sync / another device, if any (0.0–1.0). */
         val remoteResumePercent: Double? = null,
         val remoteResumeLocator: Locator? = null,
+        val syncNotice: ReadingProgress? = null,
     ) : EpubReaderState
 }
 
@@ -100,8 +105,10 @@ class EpubReaderViewModel @Inject constructor(
     val preferences: StateFlow<ReaderDisplayPreferences> = preferencesStore.preferences
         .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderDisplayPreferences())
 
-    private val locatorUpdates = MutableSharedFlow<Locator>(extraBufferCapacity = 1)
+    private val locatorUpdates = MutableSharedFlow<Pair<Locator, EpubNavigatorFragment>>(extraBufferCapacity = 1)
     private var publication: Publication? = null
+    private var positionMapper: EpubPosition? = null
+    private var captureBookOrbitPosition = false
 
     /** issues #266/#275 — the spot this reader opened at isn't saved until the user moves. */
     private val positionHold = OpeningPositionHold()
@@ -119,11 +126,17 @@ class EpubReaderViewModel @Inject constructor(
         }
         viewModelScope.launch {
             // locatorStore.save persists the position and pushes it to KOReader sync.
-            locatorUpdates.debounce(1_500).collect { locator ->
+            locatorUpdates.debounce(1_500).collectLatest { (locator, navigator) ->
                 if (!positionHold.shouldSave(locator.href.toString(), locator.locations.progression ?: 0.0)) {
-                    return@collect
+                    return@collectLatest
                 }
-                locatorStore.save(route.serverId, route.bookId, locator)
+                val cfi = if (captureBookOrbitPosition) positionMapper?.capture(navigator, locator) else null
+                if (captureBookOrbitPosition && cfi == null) {
+                    Logger.w("EpubReader", "Could not verify the visible EPUB position; syncing percentage")
+                }
+                if (navigator.currentLocator.value == locator) {
+                    locatorStore.save(route.serverId, route.bookId, locator, cfi)
+                }
             }
         }
     }
@@ -180,6 +193,9 @@ class EpubReaderViewModel @Inject constructor(
         when (opened) {
             is Outcome.Success -> {
                 publication = opened.value
+                positionMapper = EpubPosition(opened.value)
+                captureBookOrbitPosition = highlightSourceUrl != null &&
+                    progressRepository.usesBookOrbitEpubCfi(route.serverId)
                 // issue #266 — opened from a tapped highlight: go there instead of the saved
                 // position, and skip the "continue from NN% (synced)" offer — the user asked
                 // for this exact spot.
@@ -187,20 +203,37 @@ class EpubReaderViewModel @Inject constructor(
                     ?.let { opened.value.locate(it.toStart()) }
                 // issue #275 — else resume: the saved locator, or the row's percent when that's
                 // newer (seeded/synced from the server, or reset) — see [resumeStart].
-                val initial = jump
-                    ?: opened.value.locate(progressRepository.get(route.serverId, route.bookId).resumeStart())
+                val progress = if (jump == null && captureBookOrbitPosition) {
+                    progressRepository.refreshBookOrbitEpubOnOpen(route.serverId, route.bookId, highlightSourceUrl)
+                } else {
+                    progressRepository.get(route.serverId, route.bookId)
+                }
+                val changedFile = progress?.digestUrl != null && highlightSourceUrl != null &&
+                    progress.digestUrl != highlightSourceUrl
+                val start = progress.resumeStart().let {
+                    if (!captureBookOrbitPosition || progress?.digestUrl != highlightSourceUrl) {
+                        it.copy(epubCfi = null)
+                    } else it
+                }
+                val initial = jump ?: opened.value.locate(start)
                 val remote = if (jump != null) {
                     null
                 } else {
-                    progressRepository.remoteResumePercent(
-                        route.serverId, route.bookId, ContentFormat.EPUB, remoteHref,
+                    progressRepository.remoteResumeProgress(
+                        route.serverId, route.bookId, ContentFormat.EPUB, highlightSourceUrl ?: remoteHref,
                         initial?.locations?.totalProgression,
                     )
                 }
                 val remoteLocator = remote?.let { target ->
-                    runCatching {
+                    target.epubCfi?.takeIf { captureBookOrbitPosition }?.let { cfi ->
+                        positionMapper?.locate(cfi).also {
+                            if (it == null) Logger.w("EpubReader", "Could not resolve remote EPUB CFI; using percentage")
+                        }
+                    }?.let {
+                        it.copy(locations = it.locations.copy(totalProgression = target.percent))
+                    } ?: runCatching {
                         opened.value.positions().minByOrNull {
-                            abs((it.locations.totalProgression ?: 0.0) - target)
+                            abs((it.locations.totalProgression ?: 0.0) - target.percent)
                         }
                     }.getOrNull()
                 }
@@ -208,8 +241,11 @@ class EpubReaderViewModel @Inject constructor(
                     publication = opened.value,
                     initialLocator = initial,
                     title = detail?.summary?.title ?: downloadTitle ?: "",
-                    remoteResumePercent = remote,
+                    remoteResumePercent = remote?.percent,
                     remoteResumeLocator = remoteLocator,
+                    syncNotice = progress?.takeIf {
+                        !changedFile && jump == null && it.syncFromPercent != null && it.percent != null
+                    },
                 )
                 locatorStore.noteOpened(
                     serverId = route.serverId,
@@ -218,7 +254,7 @@ class EpubReaderViewModel @Inject constructor(
                     author = detail?.summary?.authorLine,
                     coverUrl = detail?.summary?.coverUrl,
                     format = ContentFormat.EPUB,
-                    digestUrl = remoteHref ?: (digestSource as? DigestSource.Remote)?.url,
+                    digestUrl = highlightSourceUrl ?: remoteHref ?: (digestSource as? DigestSource.Remote)?.url,
                 )
             }
             is Outcome.Failure ->
@@ -229,6 +265,13 @@ class EpubReaderViewModel @Inject constructor(
     /** issues #266/#275 — see [ReaderStart] for the order these are tried in. */
     private suspend fun Publication.locate(start: ReaderStart): Locator? =
         start.locatorJson?.let { json -> runCatching { Locator.fromJSON(JSONObject(json)) }.getOrNull() }
+            ?: start.epubCfi?.let { cfi ->
+                positionMapper?.locate(cfi)?.let {
+                    it.copy(locations = it.locations.copy(totalProgression = start.progression))
+                }.also {
+                    if (it == null) Logger.w("EpubReader", "Could not resolve synced EPUB CFI; using percentage")
+                }
+            }
             ?: start.spineIndex?.let { chapterLocator(it, start.text) }
             ?: start.progression?.let { locateProgression(it) }
 
@@ -241,9 +284,16 @@ class EpubReaderViewModel @Inject constructor(
      *  resume point. */
     fun resumeLocator(): Locator? = lastLocator ?: (state.value as? EpubReaderState.Ready)?.initialLocator
 
-    fun onLocatorChanged(locator: Locator) {
+    fun onLocatorChanged(locator: Locator, navigator: EpubNavigatorFragment) {
         lastLocator = locator
-        locatorUpdates.tryEmit(locator)
+        locatorUpdates.tryEmit(locator to navigator)
+    }
+
+    fun dismissSyncNotice(progress: ReadingProgress) {
+        val ready = state.value as? EpubReaderState.Ready ?: return
+        if (ready.syncNotice != progress) return
+        _state.value = ready.copy(syncNotice = null)
+        viewModelScope.launch { progressRepository.consumeSyncNotice(progress) }
     }
 
     fun addHighlight(locator: Locator, cfi: String?) {

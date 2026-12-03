@@ -87,36 +87,56 @@ class EpubProgressBridge(
      * saved locator, or the row's percent when that's newer (issue #275, see [resumeStart]).
      * [EpubStart.isJump] tells Swift to skip the "Continue from NN%" offer.
      */
-    fun initialStart(serverId: String, bookId: String, onResolved: (EpubStart) -> Unit) {
+    fun initialStart(serverId: String, bookId: String, digestUrl: String?, onResolved: (EpubStart) -> Unit) {
         scope.launch {
             positionHolds["$serverId::$bookId"] = OpeningPositionHold()
             val jump = PendingReaderJump.take(serverId, bookId)?.toStart()?.takeUnless { it.isEmpty }
-            val start = jump ?: progressRepository.get(serverId, bookId).resumeStart()
-            val result = EpubStart(start.locatorJson, start.spineIndex, start.progression, start.text, isJump = jump != null)
+            val bookOrbit = progressRepository.usesBookOrbitEpubCfi(serverId)
+            val sourceUrl = progressRepository.epubSourceUrl(serverId, bookId, digestUrl)
+            val progress = if (jump == null && bookOrbit && sourceUrl != null) {
+                progressRepository.refreshBookOrbitEpubOnOpen(serverId, bookId, sourceUrl)
+            } else {
+                progressRepository.get(serverId, bookId)
+            }
+            val changedFile = bookOrbit && progress?.digestUrl != null &&
+                sourceUrl != null && progress.digestUrl != sourceUrl
+            val start = (jump ?: progress.resumeStart()).let {
+                if (bookOrbit && (sourceUrl == null || progress?.digestUrl != sourceUrl)) {
+                    it.copy(epubCfi = null)
+                } else it
+            }
+            if (changedFile) {
+                progressRepository.save(ReadingProgress(serverId = serverId, bookId = bookId, digestUrl = sourceUrl))
+            }
+            val result = EpubStart(
+                start.locatorJson, start.spineIndex, start.progression, start.text, jump != null,
+                start.epubCfi, bookOrbit && sourceUrl != null,
+                progress?.takeIf { !changedFile && jump == null && it.syncFromPercent != null && it.percent != null },
+                sourceUrl,
+            )
             withContext(Dispatchers.Main) { onResolved(result) }
         }
     }
 
     /** A resume percentage the server has that's meaningfully ahead of [localPercent] — same
      * "Continue from NN% (synced)" banner Android's reader shows. Null on any failure. */
-    fun remoteResumePercent(
+    fun remoteResume(
         serverId: String,
         bookId: String,
         digestUrl: String?,
         localPercent: Double?,
-        onResolved: (Double?) -> Unit,
+        onResolved: (EpubRemoteResume?) -> Unit,
     ) {
         scope.launch {
-            val percent = runCatching {
-                progressRepository.remoteResumePercent(serverId, bookId, ContentFormat.EPUB, digestUrl, localPercent)
-            }.getOrNull()
-            withContext(Dispatchers.Main) { onResolved(percent) }
+            val remote = progressRepository.remoteResumeProgress(serverId, bookId, ContentFormat.EPUB, digestUrl, localPercent)
+                ?.let { EpubRemoteResume(it.percent, it.epubCfi) }
+            withContext(Dispatchers.Main) { onResolved(remote) }
         }
     }
 
     /** Saves the current position — fire-and-forget, called on every (debounced, Swift-side)
      * `locationDidChange`, same cadence as Android's `locatorUpdates.debounce(1_500)`. */
-    fun save(serverId: String, bookId: String, locatorJson: String, percent: Double?) {
+    fun save(serverId: String, bookId: String, locatorJson: String, percent: Double?, epubCfi: String?) {
         // issues #266/#275 — same "don't save the spot it merely opened at" rule as Android.
         val hold = positionHolds["$serverId::$bookId"]
         if (hold != null) {
@@ -125,9 +145,13 @@ class EpubProgressBridge(
         }
         scope.launch {
             progressRepository.save(
-                ReadingProgress(serverId = serverId, bookId = bookId, percent = percent, locator = locatorJson),
+                ReadingProgress(serverId = serverId, bookId = bookId, percent = percent, locator = locatorJson, epubCfi = epubCfi),
             )
         }
+    }
+
+    fun consumeSyncNotice(progress: ReadingProgress) {
+        scope.launch { progressRepository.consumeSyncNotice(progress) }
     }
 }
 
@@ -143,7 +167,13 @@ class EpubStart(
     val progression: Double?,
     val text: String?,
     val isJump: Boolean,
+    val epubCfi: String?,
+    val captureBookOrbitPosition: Boolean,
+    val syncNotice: ReadingProgress?,
+    val sourceUrl: String?,
 )
+
+class EpubRemoteResume(val percent: Double, val epubCfi: String?)
 
 /** issue #278 — the reading-order index a BookOrbit (CFI-only) highlight sits in, for Swift to
  *  build its locator from; null for a highlight with its own locator, or no usable CFI. */

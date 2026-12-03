@@ -66,4 +66,28 @@ class MergedProgressRowTest {
 
         positions.forEach { assertThat(mergedRow(row(dirty = false), it, now = 2_000L).dirty).isTrue() }
     }
+
+    @Test
+    fun `opening keeps a synced EPUB notice but a new position clears the old CFI`() {
+        val existing = row(false).copy(epubCfi = "epubcfi(/6/2!/4/2)", syncFromPercent = 0.3)
+        val metadata = mergedRow(existing, opened.copy(digestUrl = null), now = 2_000L)
+        assertThat(metadata.epubCfi).isEqualTo(existing.epubCfi)
+        assertThat(metadata.syncFromPercent).isEqualTo(0.3)
+
+        val moved = mergedRow(existing, ReadingProgress("s", "b", percent = 0.7), now = 2_000L)
+        assertThat(moved.epubCfi).isNull()
+        assertThat(moved.syncFromPercent).isNull()
+    }
+
+    @Test
+    fun `a different source file invalidates its old CFI and notification`() {
+        val existing = row(false).copy(
+            digestUrl = "https://orbit.test/api/v1/books/files/1/serve",
+            epubCfi = "epubcfi(/6/2!/4/2)",
+            syncFromPercent = 0.3,
+        )
+        val merged = mergedRow(existing, opened.copy(digestUrl = "https://orbit.test/api/v1/books/files/2/serve"), 2_000L)
+        assertThat(merged.epubCfi).isNull()
+        assertThat(merged.syncFromPercent).isNull()
+    }
 }

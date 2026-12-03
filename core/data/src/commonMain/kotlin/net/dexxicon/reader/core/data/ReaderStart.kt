@@ -20,8 +20,9 @@ data class ReaderStart(
     val spineIndex: Int?,
     val progression: Double?,
     val text: String? = null,
+    val epubCfi: String? = null,
 ) {
-    val isEmpty: Boolean get() = locatorJson == null && spineIndex == null && progression == null
+    val isEmpty: Boolean get() = locatorJson == null && spineIndex == null && progression == null && epubCfi == null
 
     companion object {
         val BookStart = ReaderStart(null, null, null)
@@ -52,7 +53,7 @@ fun ReadingProgress?.resumeStart(): ReaderStart {
     return if (agrees) {
         ReaderStart(saved, null, null)
     } else {
-        ReaderStart(null, null, rowPercent?.takeIf { it > 0.0 })
+        ReaderStart(null, null, rowPercent?.takeIf { it > 0.0 || epubCfi != null }, epubCfi = epubCfi)
     }
 }
 

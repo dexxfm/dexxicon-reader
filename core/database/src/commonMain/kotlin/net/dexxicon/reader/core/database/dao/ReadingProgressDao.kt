@@ -57,7 +57,13 @@ interface ReadingProgressDao {
      *  that, which left a delivered position dirty, to be pushed again by a later sync. */
     @Query(
         "UPDATE reading_progress SET dirty = 0 " +
-            "WHERE key = :key AND percent IS :percent AND locator IS :locator",
+            "WHERE key = :key AND percent IS :percent AND locator IS :locator AND epubCfi IS :epubCfi",
     )
-    suspend fun clearDirtyIfUnchanged(key: String, percent: Double?, locator: String?)
+    suspend fun clearDirtyIfUnchanged(key: String, percent: Double?, locator: String?, epubCfi: String?)
+
+    @Query(
+        "UPDATE reading_progress SET syncFromPercent = NULL " +
+            "WHERE key = :key AND percent IS :percent AND epubCfi IS :epubCfi AND syncFromPercent IS :from",
+    )
+    suspend fun clearSyncNoticeIfUnchanged(key: String, percent: Double?, epubCfi: String?, from: Double)
 }

@@ -47,6 +47,9 @@ final class EpubReaderViewController: UIViewController {
     private var tocEntries: [TocEntry] = []
     private var remoteResumePercentValue: Double?
     private var saveTask: Task<Void, Never>?
+    private var captureBookOrbitPosition = false
+    private var positionPackage: (path: String, xml: String)?
+    private var positionChapter: (href: String, xml: String)?
     /// issue #279: whether the page is dark (highlights then use `.strongHighlight`), and the
     /// last highlights applied, to re-apply them when the theme changes.
     private var darkPage = false
@@ -145,26 +148,34 @@ final class EpubReaderViewController: UIViewController {
         // — resolved here against the publication in the same order Android's
         // EpubReaderViewModel uses (see EpubProgressBridge.initialStart).
         let start = await withCheckedContinuation { (continuation: CheckedContinuation<EpubStart, Never>) in
-            MainViewControllerKt.epubProgressBridge().initialStart(serverId: serverId, bookId: bookId) { start in
+            MainViewControllerKt.epubProgressBridge().initialStart(serverId: serverId, bookId: bookId, digestUrl: digestUrl) { start in
                 continuation.resume(returning: start)
             }
         }
-        let initialLocator = await Self.locate(start, in: publication)
+        captureBookOrbitPosition = start.captureBookOrbitPosition
+        let initialLocator = await locate(start, in: publication)
         let localPercent = initialLocator?.locations.totalProgression
 
         // A jump is a spot the user asked for — no "Continue from NN%" offer over it.
-        let remotePercent: Double? = start.isJump ? nil : await withCheckedContinuation { (continuation: CheckedContinuation<Double?, Never>) in
-            MainViewControllerKt.epubProgressBridge().remoteResumePercent(
+        let remote: EpubRemoteResume? = start.isJump ? nil : await withCheckedContinuation { (continuation: CheckedContinuation<EpubRemoteResume?, Never>) in
+            MainViewControllerKt.epubProgressBridge().remoteResume(
                 serverId: serverId,
                 bookId: bookId,
-                digestUrl: digestUrl,
+                digestUrl: start.sourceUrl,
                 localPercent: localPercent.map { KotlinDouble(double: $0) }
-            ) { percent in
-                continuation.resume(returning: percent?.doubleValue)
+            ) { remote in
+                continuation.resume(returning: remote)
             }
         }
+        let remotePercent = remote?.percent
         remoteResumePercentValue = remotePercent
-        if let target = remotePercent, case let .success(positions) = await publication.positions() {
+        if captureBookOrbitPosition, let remote, let cfi = remote.epubCfi {
+            remoteResumeLocator = await syncedLocator(cfi, progression: remote.percent, in: publication)
+            if remoteResumeLocator == nil {
+                NSLog("[EpubReader] Could not resolve remote EPUB CFI; using percentage")
+            }
+        }
+        if remoteResumeLocator == nil, let target = remotePercent, case let .success(positions) = await publication.positions() {
             remoteResumeLocator = positions.min { lhs, rhs in
                 abs((lhs.locations.totalProgression ?? 0) - target) < abs((rhs.locations.totalProgression ?? 0) - target)
             }
@@ -198,6 +209,11 @@ final class EpubReaderViewController: UIViewController {
             navigator = nav
             currentLocator = initialLocator
             embedChrome(nav)
+            if let notice = start.syncNotice, let from = notice.syncFromPercent?.doubleValue,
+               let to = notice.percent?.doubleValue {
+                showSyncNotice(from: from, to: to)
+                MainViewControllerKt.epubProgressBridge().consumeSyncNotice(progress: notice)
+            }
         } catch {
             NSLog("[EpubReader] EPUBNavigatorViewController init threw: \(error)")
             showError("Couldn't open this book.")
@@ -544,6 +560,82 @@ final class EpubReaderViewController: UIViewController {
         }
     }
 
+    private func positionPackage(in publication: Publication) async -> (path: String, xml: String)? {
+        if let positionPackage { return positionPackage }
+        guard let container = await readEpubResource("META-INF/container.xml", publication: publication),
+              let path = MainViewControllerKt.epubRootFilePath(containerXml: container),
+              let xml = await readEpubResource(path, publication: publication) else { return nil }
+        positionPackage = (path, xml)
+        return positionPackage
+    }
+
+    private func positionChapter(_ href: String, in publication: Publication) async -> String? {
+        if let positionChapter, positionChapter.href == href { return positionChapter.xml }
+        guard let xml = await readEpubResource(href, publication: publication) else { return nil }
+        positionChapter = (href, xml)
+        return xml
+    }
+
+    private func syncedLocator(_ cfi: String, progression: Double?, in publication: Publication) async -> Locator? {
+        guard let package = await positionPackage(in: publication),
+              let prefix = cfi.range(of: #"^epubcfi\(/6/(\d+)"#, options: .regularExpression),
+              let step = Int32(cfi[prefix].split(separator: "/").last ?? ""),
+              let href = MainViewControllerKt.epubSpineHref(packageXml: package.xml, packagePath: package.path, step: step),
+              let link = publication.readingOrder.first(where: { $0.href.components(separatedBy: "#").first == href }),
+              let xml = await positionChapter(href, in: publication),
+              let anchor = MainViewControllerKt.epubCfiAnchor(cfi: cfi, chapterXml: xml),
+              let locator = await publication.locate(link) else { return nil }
+        return locator.copy(locations: { $0.totalProgression = progression }, text: {
+            $0.highlight = anchor.text
+            $0.before = anchor.before
+            $0.after = anchor.after
+        })
+    }
+
+    private func capturePosition(_ locator: Locator, in publication: Publication, navigator: EPUBNavigatorViewController) async -> String? {
+        let href = locator.href.string
+        guard let package = await positionPackage(in: publication),
+              let step = MainViewControllerKt.epubSpineStep(packageXml: package.xml, packagePath: package.path, chapterHref: href),
+              let chapter = await positionChapter(href, in: publication),
+              !Task.isCancelled, currentLocator == locator else { return nil }
+        let key = UUID().uuidString
+        let result = await navigator.evaluateJavaScript(MainViewControllerKt.epubVisibleRangeScript(key: key))
+        var cfi: String?
+        if case let .success(value) = result, let text = value as? String {
+            let script = MainViewControllerKt.epubPositionScript(
+                chapterXml: chapter, spineStep: step.int32Value, text: text, key: key
+            )
+            if case let .success(value) = await navigator.evaluateJavaScript(script) {
+                cfi = value as? String
+            }
+        }
+        await navigator.evaluateJavaScript("delete window.__dexxiconHighlightRanges?.['\(key)']")
+        guard !Task.isCancelled, currentLocator == locator else { return nil }
+        return cfi
+    }
+
+    private func showSyncNotice(from: Double, to: Double) {
+        let label = UILabel()
+        label.text = String(format: "Jumping from %.1f%% to %.1f%% due to position sync.", from * 100, to * 100)
+        label.textColor = .white
+        label.backgroundColor = UIColor.black.withAlphaComponent(0.85)
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        label.layer.cornerRadius = 8
+        label.clipsToBounds = true
+        label.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            label.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -32),
+            label.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -32),
+            label.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        ])
+        UIView.animate(withDuration: 0.3, delay: 3, options: [], animations: { label.alpha = 0 }) { _ in
+            label.removeFromSuperview()
+        }
+    }
+
     private func showError(_ message: String) {
         loadingIndicator.stopAnimating()
         loadingIndicator.removeFromSuperview()
@@ -573,12 +665,18 @@ extension EpubReaderViewController {
     /// `BackPill` as part of its Compose content, same reason the player screen passes it.
     /// issues #274/#275: the first usable of the start's locator, reading-order item (a
     /// BookOrbit CFI highlight's chapter) and whole-book progression; nil opens the book's start.
-    private static func locate(_ start: EpubStart, in publication: Publication) async -> Locator? {
+    private func locate(_ start: EpubStart, in publication: Publication) async -> Locator? {
         if let json = start.locatorJson, let locator = try? Locator(jsonString: json) {
             return locator
         }
+        if let cfi = start.epubCfi {
+            if let locator = await syncedLocator(cfi, progression: start.progression?.doubleValue, in: publication) {
+                return locator
+            }
+            NSLog("[EpubReader] Could not resolve synced EPUB CFI; using percentage")
+        }
         if let index = start.spineIndex?.intValue,
-           let locator = await chapterLocator(index, text: start.text, in: publication) {
+           let locator = await Self.chapterLocator(index, text: start.text, in: publication) {
             return locator
         }
         if let progression = start.progression?.doubleValue {
@@ -646,11 +744,22 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
         saveTask = Task { [serverId, bookId] in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             guard !Task.isCancelled, let json = try? locator.jsonString() else { return }
+            let cfi: String?
+            if captureBookOrbitPosition, let publication, let navigator = self.navigator {
+                cfi = await capturePosition(locator, in: publication, navigator: navigator)
+                if cfi == nil && !Task.isCancelled {
+                    NSLog("[EpubReader] Could not verify the visible EPUB position; syncing percentage")
+                }
+            } else {
+                cfi = nil
+            }
+            guard !Task.isCancelled, currentLocator == locator else { return }
             MainViewControllerKt.epubProgressBridge().save(
                 serverId: serverId,
                 bookId: bookId,
                 locatorJson: json,
-                percent: locator.locations.totalProgression.map { KotlinDouble(double: $0) }
+                percent: locator.locations.totalProgression.map { KotlinDouble(double: $0) },
+                epubCfi: cfi
             )
         }
     }
