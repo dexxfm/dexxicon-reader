@@ -107,7 +107,12 @@ final class PdfReaderViewController: UIViewController {
             openURL = localURL
         }
 
-        guard case let .success(asset) = await assetRetriever.retrieve(url: openURL) else {
+        // issue #499 — told it's a PDF, rather than left to guess from the server's Content-Type
+        // and the bytes. Guessing, a small ZIP answered for a PDF was opened as an archive, and
+        // Readium 3.11.0's remote-ZIP setup underflows on a ZIP under 64 KB when memory is low
+        // (always, on the simulator) and crashes. Now anything that isn't a PDF just fails to open.
+        let pdf = Format(specifications: .pdf, mediaType: .pdf, fileExtension: "pdf")
+        guard case let .success(asset) = await assetRetriever.retrieve(url: openURL, format: pdf) else {
             showError("Couldn't open this PDF.")
             return
         }
