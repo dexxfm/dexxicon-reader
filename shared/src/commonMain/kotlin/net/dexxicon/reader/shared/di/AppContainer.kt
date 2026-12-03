@@ -55,6 +55,11 @@ import net.dexxicon.reader.core.data.auth.TokenManager
 import net.dexxicon.reader.core.data.catalog.BookOrbitCatalogSource
 import net.dexxicon.reader.core.data.catalog.GrimmoryCatalogSource
 import net.dexxicon.reader.core.data.catalog.OpdsCatalogSource
+import net.dexxicon.reader.core.data.stats.BookOrbitStatsSource
+import net.dexxicon.reader.core.data.stats.GrimmoryStatsSource
+import net.dexxicon.reader.core.data.stats.StatsRepository
+import net.dexxicon.reader.core.serverapi.stats.BookOrbitStatsApi
+import net.dexxicon.reader.core.serverapi.stats.GrimmoryStatsApi
 import net.dexxicon.reader.core.serverapi.opds.OpdsClient
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.data.sync.KoSyncRepository
@@ -331,6 +336,13 @@ class AppContainer(
         opdsSource = OpdsCatalogSource(opdsClient),
         io = io,
         calibreSource = CalibreCatalogSource(calibreBrowseApi),
+    )
+    /** issue #455 — the Stats screen. */
+    val statsRepository: StatsRepository = StatsRepository(
+        servers = serverRepository.servers,
+        bookOrbit = BookOrbitStatsSource(BookOrbitStatsApi(httpClient)),
+        grimmory = GrimmoryStatsSource(GrimmoryStatsApi(httpClient)),
+        io = io,
     )
     val bookActions: BookActions = BookActions(
         catalogRepository = catalogRepository,
