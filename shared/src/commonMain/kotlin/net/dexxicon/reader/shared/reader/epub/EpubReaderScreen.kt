@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader.epub
 
+import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import net.dexxicon.reader.shared.reader.TocList
@@ -59,6 +60,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,7 +90,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
@@ -709,7 +713,7 @@ private fun DisplaySettings(
             expanded = pageExpanded,
             onToggle = { pageExpanded = !pageExpanded },
         ) {
-            SettingChips(
+            ReaderChoice(
                 title = "Page fit",
                 entries = ReaderFitMode.entries,
                 selected = preferences.fitMode,
@@ -717,7 +721,7 @@ private fun DisplaySettings(
                 onSelect = { fit -> onChange { it.copy(fitMode = fit) } },
             )
 
-            SettingChips(
+            ReaderChoice(
                 title = "Page layout",
                 entries = ReaderPageLayout.entries,
                 selected = preferences.pageLayout,
@@ -725,7 +729,7 @@ private fun DisplaySettings(
                 onSelect = { layout -> onChange { it.copy(pageLayout = layout) } },
             )
 
-            SettingChips(
+            ReaderChoice(
                 title = "Reading mode",
                 // CONTINUOUS is scaffolding — kept out of the picker until a navigator honours it.
                 entries = listOf(ReaderScrollMode.PAGED, ReaderScrollMode.SCROLL),
@@ -742,7 +746,7 @@ private fun DisplaySettings(
                 Modifier.fillMaxWidth().padding(top = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Tap edges to turn pages", Modifier.weight(1f))
+                Text("Tap edges to turn pages", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Switch(
                     checked = preferences.tapNavigation,
                     onCheckedChange = { on -> onChange { it.copy(tapNavigation = on) } },
@@ -750,6 +754,8 @@ private fun DisplaySettings(
             }
         }
 
+        // issue #485 — a rule between the sections, as between Settings' own.
+        HorizontalDivider(Modifier.padding(top = 20.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
         SettingSection(
             title = "Text",
             expanded = textExpanded,
@@ -878,58 +884,30 @@ private fun SettingSection(
     content: @Composable () -> Unit,
 ) {
     Column {
-        TextButton(
-            onClick = onToggle,
-            modifier = Modifier
+        // issue #485 — Settings' section heading, in the text colour and flush with the rows
+        // below (a TextButton tinted it teal and indented it).
+        Row(
+            Modifier
                 .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(top = 14.dp, bottom = 6.dp)
                 .semantics {
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
                 },
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    title,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Start,
-                )
-                Icon(
-                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = null,
-                )
-            }
-        }
-        if (expanded) content()
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun <T> SettingChips(
-    title: String,
-    entries: List<T>,
-    selected: T,
-    label: (T) -> String,
-    onSelect: (T) -> Unit,
-    leadingIcon: (@Composable (T) -> Unit)? = null,
-) {
-    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
-    FlowRow(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        entries.forEach { entry ->
-            FilterChip(
-                selected = selected == entry,
-                onClick = { onSelect(entry) },
-                label = { Text(label(entry)) },
-                leadingIcon = leadingIcon?.let { icon -> { icon(entry) } },
-                shape = Pill,
+            Text(
+                title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp),
+                textAlign = TextAlign.Start,
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = null,
             )
         }
+        if (expanded) content()
     }
 }
 
