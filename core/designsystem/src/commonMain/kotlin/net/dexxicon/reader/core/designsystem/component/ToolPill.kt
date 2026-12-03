@@ -22,6 +22,12 @@ private val TrackHeight = 38.dp
 private val TrackPadding = 4.dp
 
 /**
+ * issue #496 — the height of a top bar that holds the Back and tools pills: their 48dp tap rows
+ * and no more, rather than Material's 64dp, so the pills sit close under the status bar.
+ */
+val PillTopBarHeight = 48.dp
+
+/**
  * issue #488 — a top bar's tools in one pill, the same grey as the [BackPill] beside it, so the
  * bar reads as two pills rather than a filled Back and loose icons. The track is drawn 38dp tall
  * inside a 48dp row, so the [androidx.compose.material3.IconButton]s it holds keep their full

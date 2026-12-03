@@ -64,6 +64,7 @@ import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
 import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.shared.reader.ReaderFullscreenButton
 
@@ -183,6 +184,8 @@ private fun ReaderContent(
         topBar = {
             if (chromeVisible && sideControls == null) {
                 TopAppBar(
+                    // issue #496 — as tall as the pills' tap rows, so they sit close under the status bar.
+                    expandedHeight = PillTopBarHeight,
                     // issue #488 — clear of the Back pill, and cut short with an ellipsis.
                     title = { Text(state.title, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = { BackPill(onBack) },

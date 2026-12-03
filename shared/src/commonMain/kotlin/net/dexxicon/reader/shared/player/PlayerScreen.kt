@@ -76,6 +76,7 @@ import coil3.compose.AsyncImage
 import kotlin.math.abs
 import net.dexxicon.reader.core.datastore.PLAYBACK_SPEEDS
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
 import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.core.designsystem.component.PillButton
 import net.dexxicon.reader.core.designsystem.theme.CoverShapeLarge
@@ -162,6 +163,8 @@ private fun PlayerBody(
     Scaffold(
         topBar = {
             if (sideColumn == null) TopAppBar(
+                // issue #496 — as tall as the pills' tap rows, so they sit close under the status bar.
+                expandedHeight = PillTopBarHeight,
                 // No title here — it's already on the cover art and repeated again in
                 // TrackInfo below it, so a third copy in the app bar is just noise (#116).
                 title = {},

@@ -100,6 +100,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
 import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
@@ -273,6 +274,8 @@ private fun ReaderContent(
                         Modifier
                     }
                     TopAppBar(
+                        // issue #496 — as tall as the pills' tap rows, so they sit close under the status bar.
+                        expandedHeight = PillTopBarHeight,
                         title = {},
                         navigationIcon = {
                             // issue #488 — round, with the arrow alone, when six tools leave no
