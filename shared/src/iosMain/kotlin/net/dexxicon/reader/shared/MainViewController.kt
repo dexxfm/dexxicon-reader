@@ -34,7 +34,9 @@ import net.dexxicon.reader.shared.carplay.CarPlayLibraryBridge
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.di.PlatformContext
 import net.dexxicon.reader.shared.di.createAppContainer
+import net.dexxicon.reader.shared.player.AirPlayButton
 import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
+import net.dexxicon.reader.shared.player.SideColumnAirPlayButton
 import net.dexxicon.reader.shared.player.NowPlaying
 import net.dexxicon.reader.shared.player.PlayerActions
 import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
@@ -258,7 +260,14 @@ fun PlayerViewController(onBack: () -> Unit): UIViewController = ComposeUIViewCo
     if (actions != null) {
         DexxiconTheme(darkTheme = darkTheme) {
             Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
-                PlayerScreen(state = state, actions = actions, onBack = onBack)
+                PlayerScreen(
+                    state = state,
+                    actions = actions,
+                    onBack = onBack,
+                    // issue #469 — AirPlay, iOS's audio output picker.
+                    topBarActions = { AirPlayButton() },
+                    sideColumnActions = { SideColumnAirPlayButton() },
+                )
             }
         }
         CloseWhenBookFinishes(appContainer, onBack)
