@@ -76,6 +76,7 @@ import coil3.compose.AsyncImage
 import kotlin.math.abs
 import net.dexxicon.reader.core.datastore.PLAYBACK_SPEEDS
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.core.designsystem.component.PillButton
 import net.dexxicon.reader.core.designsystem.theme.CoverShapeLarge
 import net.dexxicon.reader.core.designsystem.theme.CoverTheme
@@ -166,10 +167,13 @@ private fun PlayerBody(
                 title = {},
                 navigationIcon = { BackPill(onBack) },
                 actions = {
-                    if (state != null) topBarActions()
-                    if (state != null && state.chapters.isNotEmpty()) {
-                        IconButton(onClick = { showChapters = true }) {
-                            Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Chapters")
+                    // issue #488 — Cast and audio output (Android) and Chapters, in one pill.
+                    if (state != null) ToolPill {
+                        topBarActions()
+                        if (state.chapters.isNotEmpty()) {
+                            IconButton(onClick = { showChapters = true }) {
+                                Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Chapters")
+                            }
                         }
                     }
                 },

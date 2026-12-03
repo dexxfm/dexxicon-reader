@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
@@ -63,6 +64,7 @@ import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.shared.reader.ReaderFullscreenButton
 
 /**
@@ -181,14 +183,17 @@ private fun ReaderContent(
         topBar = {
             if (chromeVisible && sideControls == null) {
                 TopAppBar(
-                    title = { Text(state.title, maxLines = 1) },
+                    // issue #488 — clear of the Back pill, and cut short with an ellipsis.
+                    title = { Text(state.title, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = { BackPill(onBack) },
                     actions = {
-                        if (onToggleFullscreen != null) {
-                            ReaderFullscreenButton(fullscreen, onToggleFullscreen)
-                        }
-                        IconButton(onClick = { showSettings = true }) {
-                            Icon(Icons.Filled.Tune, contentDescription = "Reading settings")
+                        ToolPill {
+                            if (onToggleFullscreen != null) {
+                                ReaderFullscreenButton(fullscreen, onToggleFullscreen)
+                            }
+                            IconButton(onClick = { showSettings = true }) {
+                                Icon(Icons.Filled.Tune, contentDescription = "Reading settings")
+                            }
                         }
                     },
                 )
