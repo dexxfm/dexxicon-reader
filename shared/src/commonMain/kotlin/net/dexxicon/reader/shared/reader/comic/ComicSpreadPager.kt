@@ -73,8 +73,10 @@ private const val PANEL_SWIPE_VELOCITY = 450f
  *
  * With Smart zoom on (issue #465), the panels of both pages are framed one at a time in
  * reading order; a swipe steps to the next panel, and past the last one turns the page (arriving
- * on the previous spread's last panel when going back). A pinch leaves the panel view for free
- * zoom until the next page.
+ * on the previous spread's last panel when going back). Double-tapping a panel frames it, and
+ * stepping carries on from there; double-tapping the framed panel (or a gutter) shows the whole
+ * spread again. A pinch leaves the panel view for free zoom until the next page or the next
+ * double-tap on a panel.
  *
  * [onSpreadChanged] reports the spread showing whenever it changes (its leading page is the
  * reading position). [jumpRequest] moves straight to a page (the page slider).
@@ -256,12 +258,20 @@ fun ComicSpreadPager(
                     }
                 },
                 onDoubleTap = { position ->
-                    if (framed) {
-                        panelIndex = -1
-                        zoom.animateTo(null, base, viewport)
-                    } else {
-                        val target = zoom.current(base, viewport).doubleTapped(position, base, viewport)
-                        zoom.animateTo(target.takeIf { it.isZoomed }, base, viewport)
+                    val now = zoom.current(base, viewport)
+                    val hit = if (smartZoom) panelAt(position, panels, now.drawnRect(base)) else -1
+                    when {
+                        // Smart zoom: frame the panel under the finger; stepping carries on from it.
+                        hit >= 0 && hit != panelIndex -> panelIndex = hit
+                        // The framed panel again, or a gutter while framed: back to the whole spread.
+                        framed -> {
+                            panelIndex = -1
+                            zoom.animateTo(null, base, viewport)
+                        }
+                        else -> {
+                            val target = now.doubleTapped(position, base, viewport)
+                            zoom.animateTo(target.takeIf { it.isZoomed }, base, viewport)
+                        }
                     }
                 },
             ),

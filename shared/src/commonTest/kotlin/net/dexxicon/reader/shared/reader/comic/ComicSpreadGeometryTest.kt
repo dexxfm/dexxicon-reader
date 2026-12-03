@@ -179,6 +179,39 @@ class ComicSpreadGeometryTest {
     }
 
     @Test
+    fun aDoubleTapFindsThePanelUnderTheFinger() {
+        val panels = listOf(Rect(0f, 0f, 0.5f, 0.5f), Rect(0.5f, 0f, 1f, 0.5f), Rect(0f, 0.5f, 1f, 1f))
+        val drawn = Rect(100f, 0f, 1100f, 1000f) // a spread drawn 1000 wide, 100 in from the left
+        assertEquals(0, panelAt(Offset(200f, 200f), panels, drawn))
+        assertEquals(1, panelAt(Offset(900f, 200f), panels, drawn))
+        assertEquals(2, panelAt(Offset(600f, 900f), panels, drawn))
+    }
+
+    @Test
+    fun aDoubleTapOffEveryPanelFindsNone() {
+        val panels = listOf(Rect(0.1f, 0.1f, 0.45f, 0.9f), Rect(0.55f, 0.1f, 0.9f, 0.9f))
+        val drawn = Rect(0f, 0f, 1000f, 1000f)
+        assertEquals(-1, panelAt(Offset(500f, 500f), panels, drawn), "the gutter")
+        assertEquals(-1, panelAt(Offset(-50f, 500f), panels, drawn), "off the page")
+        assertEquals(-1, panelAt(Offset(500f, 500f), emptyList(), drawn), "no panels found")
+        assertEquals(-1, panelAt(Offset(500f, 500f), panels, Rect.Zero), "nothing drawn yet")
+    }
+
+    @Test
+    fun aDoubleTapFollowsTheZoomedSpread() {
+        val panels = listOf(Rect(0f, 0f, 0.5f, 1f), Rect(0.5f, 0f, 1f, 1f))
+        // Zoomed so the right half of the spread fills the screen.
+        val drawn = Rect(-1000f, 0f, 1000f, 2000f)
+        assertEquals(1, panelAt(Offset(100f, 500f), panels, drawn))
+    }
+
+    @Test
+    fun whereADoubleTapLandsOnOverlappingPanelsTheSmallestWins() {
+        val panels = listOf(Rect(0f, 0f, 1f, 1f), Rect(0.4f, 0.4f, 0.6f, 0.6f))
+        assertEquals(1, panelAt(Offset(500f, 500f), panels, Rect(0f, 0f, 1000f, 1000f)))
+    }
+
+    @Test
     fun pagesOfDifferentWidthsTakeTheirShareOfTheSpread() {
         val whole = PanelRect(0f, 0f, 1f, 1f)
         val panels = spreadPanels(

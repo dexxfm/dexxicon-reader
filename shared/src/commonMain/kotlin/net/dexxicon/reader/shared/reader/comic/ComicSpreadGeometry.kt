@@ -135,3 +135,17 @@ fun frameTransform(target: Rect, base: Rect, viewport: Size): SpreadTransform {
 
 private const val PANEL_MARGIN = 0.94f
 private const val MAX_PANEL_ZOOM = 3f
+
+/**
+ * Which of a spread's [panels] (fractions of the whole spread, as [spreadPanels] gives them) is
+ * under [point] on screen, with the spread drawn at [drawn] — or -1 for none (a gutter, the
+ * margin, off the page). Where panels overlap, the smallest wins: it's the one being pointed at.
+ */
+fun panelAt(point: Offset, panels: List<Rect>, drawn: Rect): Int {
+    if (drawn.width <= 0f || drawn.height <= 0f) return -1
+    val at = Offset((point.x - drawn.left) / drawn.width, (point.y - drawn.top) / drawn.height)
+    return panels.indices
+        .filter { panels[it].contains(at) }
+        .minByOrNull { panels[it].width * panels[it].height }
+        ?: -1
+}
