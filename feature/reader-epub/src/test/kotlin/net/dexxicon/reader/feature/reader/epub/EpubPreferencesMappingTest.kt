@@ -8,6 +8,7 @@ import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.core.datastore.ReaderScrollMode
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import org.readium.r2.navigator.preferences.ColumnCount
+import org.readium.r2.navigator.preferences.Spread
 import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.navigator.preferences.TextAlign
 import org.junit.Test
@@ -26,6 +27,16 @@ class EpubPreferencesMappingTest {
         assertThat(layout(ReaderPageLayout.AUTO)).isEqualTo(ColumnCount.AUTO)
         assertThat(layout(ReaderPageLayout.SINGLE)).isEqualTo(ColumnCount.ONE)
         assertThat(layout(ReaderPageLayout.DOUBLE)).isEqualTo(ColumnCount.TWO)
+    }
+
+    @Test fun `page layout also picks spreads for fixed-layout books`() {
+        fun spread(l: ReaderPageLayout, wide: Boolean) =
+            ReaderDisplayPreferences(pageLayout = l).toEpubPreferences(systemInDark = false, wideViewport = wide).spread
+
+        assertThat(spread(ReaderPageLayout.SINGLE, wide = true)).isEqualTo(Spread.NEVER)
+        assertThat(spread(ReaderPageLayout.DOUBLE, wide = false)).isEqualTo(Spread.ALWAYS)
+        assertThat(spread(ReaderPageLayout.AUTO, wide = true)).isEqualTo(Spread.ALWAYS)
+        assertThat(spread(ReaderPageLayout.AUTO, wide = false)).isNull()
     }
 
     @Test fun `fit mode adjusts page margins, widest for page width`() {

@@ -9,6 +9,7 @@ import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.preferences.Color
 import org.readium.r2.navigator.preferences.ColumnCount
 import org.readium.r2.navigator.preferences.FontFamily
+import org.readium.r2.navigator.preferences.Spread
 import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.navigator.preferences.TextAlign
 
@@ -87,6 +88,15 @@ fun ReaderDisplayPreferences.toEpubPreferences(systemInDark: Boolean, wideViewpo
             ReaderPageLayout.AUTO -> if (wideViewport) ColumnCount.TWO else ColumnCount.AUTO
             ReaderPageLayout.SINGLE -> ColumnCount.ONE
             ReaderPageLayout.DOUBLE -> ColumnCount.TWO
+        },
+        // issue #467: the same choice for fixed-layout books, which Readium lays out as spreads
+        // of whole pages rather than columns. Readium Android's own default is never, so Two-page
+        // had no effect on them; a spread there starts with the cover on its own, then 1+2, 3+4.
+        // Readium Android accepts only never or always here (Spread.AUTO fails its requirement).
+        spread = when (pageLayout) {
+            ReaderPageLayout.AUTO -> if (wideViewport) Spread.ALWAYS else null
+            ReaderPageLayout.SINGLE -> Spread.NEVER
+            ReaderPageLayout.DOUBLE -> Spread.ALWAYS
         },
         // Reflowable text has no literal "fit"; approximate it with the margin width.
         pageMargins = when (fitMode) {
