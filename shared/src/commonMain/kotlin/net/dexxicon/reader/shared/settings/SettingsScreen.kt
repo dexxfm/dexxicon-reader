@@ -360,11 +360,13 @@ fun SettingsScreen(
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     // issue #132 — bottom clears the floating nav, which now overlays content
-                    // instead of reserving space for it.
+                    // instead of reserving space for it. issue #476 — 4dp at the top: the first
+                    // heading's own line height then starts it about 8dp under the status bar, in
+                    // line with Library's search and Stats' tabs.
                     .padding(
                         start = if (wide) 24.dp else 16.dp,
                         end = if (wide) 24.dp else 16.dp,
-                        top = 16.dp,
+                        top = 4.dp,
                         bottom = FloatingNavClearance,
                     ),
             ) {
