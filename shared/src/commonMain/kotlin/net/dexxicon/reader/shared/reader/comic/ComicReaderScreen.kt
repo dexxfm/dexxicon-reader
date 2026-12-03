@@ -322,7 +322,7 @@ private fun ComicSettings(
         }
         if (isDoubleSpread) {
             Text(
-                "Always fills height in Two-page layout, edge-to-edge with no seam.",
+                "Two-page layout always fits the whole spread — pinch or double-tap to zoom in.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
