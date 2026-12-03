@@ -239,6 +239,23 @@ fun setPlayerActions(
 }
 
 /**
+ * The app's theme, as chosen in Settings, for a Compose root of its own: the player (issue #395)
+ * and each reader (issue #460). Each is a separate `ComposeUIViewController`, so none of them is
+ * inside the main root's theme, and without this one they fall back to Material's default light
+ * colours whatever the app is set to. Android's `ReaderActivity` does the same.
+ */
+@Composable
+private fun AppThemed(content: @Composable () -> Unit) {
+    val preferences by appContainer.appPreferences.preferences.collectAsState(initial = AppPreferences())
+    val darkTheme = when (preferences.theme) {
+        AppTheme.LIGHT -> false
+        AppTheme.DARK -> true
+        AppTheme.SYSTEM -> isSystemInDarkTheme()
+    }
+    DexxiconTheme(darkTheme = darkTheme, content = content)
+}
+
+/**
  * Second Compose root for iOS (issue #183) — mirrors [MainViewController] itself: a plain
  * top-level function returning a real `UIViewController` via `ComposeUIViewController`, ready
  * for Swift to present modally (via `FullScreenReaderPresentation`) exactly like every other
@@ -250,15 +267,9 @@ fun setPlayerActions(
 fun PlayerViewController(onBack: () -> Unit): UIViewController = ComposeUIViewController {
     val state by appContainer.playerState.collectAsState()
     val actions = appContainer.playerActions
-    // issue #395 — a root of its own, so it needs the app's theme (as chosen in Settings) itself.
-    val preferences by appContainer.appPreferences.preferences.collectAsState(initial = AppPreferences())
-    val darkTheme = when (preferences.theme) {
-        AppTheme.LIGHT -> false
-        AppTheme.DARK -> true
-        AppTheme.SYSTEM -> isSystemInDarkTheme()
-    }
     if (actions != null) {
-        DexxiconTheme(darkTheme = darkTheme) {
+        // issue #395 — a root of its own, so it needs the app's theme itself.
+        AppThemed {
             Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
                 PlayerScreen(
                     state = state,
@@ -415,53 +426,56 @@ fun EpubReaderViewController(
         actions?.applyHighlights?.invoke(highlights)
     }
 
-    if (actions != null) Box(Modifier.fillMaxSize()) {
-        EpubReaderScreen(
-            state = screenState,
-            onBack = onBack,
-            preferences = preferences,
-            bookmarks = bookmarks,
-            highlights = highlights,
-            currentBookmark = currentBookmark,
-            chromeVisible = chromeVisible,
-            pageBackground = preferences.iosEpubBackground(isSystemInDarkTheme()),
-            fullscreen = fullscreen,
-            onToggleFullscreen = toggleFullscreen,
-            activeHighlightId = activeHighlightId,
-            onActiveHighlightChange = { appContainer.setEpubActiveHighlightId(it) },
-            onAddBookmark = {
-                currentLocatorJson?.let { json ->
-                    scope.launch {
-                        appContainer.bookmarkRepository.add(
-                            serverId = serverId,
-                            bookId = bookId,
-                            locatorJson = json,
-                            progression = progressionFromLocatorJson(json) ?: 0.0,
-                            title = titleFromLocatorJson(json).orEmpty(),
-                        )
+    // issue #460 — the toolbars in the app's theme, as on Android.
+    if (actions != null) AppThemed {
+        Box(Modifier.fillMaxSize()) {
+            EpubReaderScreen(
+                state = screenState,
+                onBack = onBack,
+                preferences = preferences,
+                bookmarks = bookmarks,
+                highlights = highlights,
+                currentBookmark = currentBookmark,
+                chromeVisible = chromeVisible,
+                pageBackground = preferences.iosEpubBackground(isSystemInDarkTheme()),
+                fullscreen = fullscreen,
+                onToggleFullscreen = toggleFullscreen,
+                activeHighlightId = activeHighlightId,
+                onActiveHighlightChange = { appContainer.setEpubActiveHighlightId(it) },
+                onAddBookmark = {
+                    currentLocatorJson?.let { json ->
+                        scope.launch {
+                            appContainer.bookmarkRepository.add(
+                                serverId = serverId,
+                                bookId = bookId,
+                                locatorJson = json,
+                                progression = progressionFromLocatorJson(json) ?: 0.0,
+                                title = titleFromLocatorJson(json).orEmpty(),
+                            )
+                        }
                     }
-                }
-            },
-            onDeleteBookmark = { id -> scope.launch { appContainer.bookmarkRepository.delete(id) } },
-            onGoToBookmark = actions.goToBookmark,
-            onGoToToc = actions.goToToc,
-            onGoToHighlight = actions.goToHighlight,
-            onSetNote = { id, note -> scope.launch { appContainer.highlightRepository.updateNote(id, note) } },
-            onSetColor = { id, color: HighlightColor -> scope.launch { appContainer.highlightRepository.updateColor(id, color) } },
-            onSetStyle = { id, style -> scope.launch { appContainer.highlightRepository.updateStyle(id, style) } },
-            highlightColors = highlightColors,
-            onDeleteHighlight = { id, localOnly -> scope.launch { appContainer.highlightRepository.delete(id, localOnly) } },
-            onRetryHighlightUpload = { id -> scope.launch { appContainer.highlightRepository.retryBookOrbitCreate(id) } },
-            onJumpToRemoteResume = actions.jumpToRemoteResume,
-            onDismissRemoteResume = {},
-            onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
-            readerContent = {
-                UIKitViewController(
-                    factory = { navigatorViewController },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            },
-        )
+                },
+                onDeleteBookmark = { id -> scope.launch { appContainer.bookmarkRepository.delete(id) } },
+                onGoToBookmark = actions.goToBookmark,
+                onGoToToc = actions.goToToc,
+                onGoToHighlight = actions.goToHighlight,
+                onSetNote = { id, note -> scope.launch { appContainer.highlightRepository.updateNote(id, note) } },
+                onSetColor = { id, color: HighlightColor -> scope.launch { appContainer.highlightRepository.updateColor(id, color) } },
+                onSetStyle = { id, style -> scope.launch { appContainer.highlightRepository.updateStyle(id, style) } },
+                highlightColors = highlightColors,
+                onDeleteHighlight = { id, localOnly -> scope.launch { appContainer.highlightRepository.delete(id, localOnly) } },
+                onRetryHighlightUpload = { id -> scope.launch { appContainer.highlightRepository.retryBookOrbitCreate(id) } },
+                onJumpToRemoteResume = actions.jumpToRemoteResume,
+                onDismissRemoteResume = {},
+                onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
+                readerContent = {
+                    UIKitViewController(
+                        factory = { navigatorViewController },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+            )
+        }
     }
 }
 
@@ -539,46 +553,49 @@ fun PdfReaderViewController(
         actions?.submitPreferences?.invoke(preferences)
     }
 
-    if (actions != null) Box(Modifier.fillMaxSize()) {
-        PdfReaderScreen(
-            state = screenState,
-            onBack = onBack,
-            preferences = preferences,
-            bookmarks = bookmarks,
-            currentBookmark = currentBookmark,
-            currentPage = currentPage,
-            chromeVisible = chromeVisible,
-            fullscreen = fullscreen,
-            onToggleFullscreen = toggleFullscreen,
-            onAddBookmark = {
-                currentLocatorJson?.let { json ->
-                    val page = pageFromLocatorJson(json)
-                    scope.launch {
-                        appContainer.bookmarkRepository.add(
-                            serverId = serverId,
-                            bookId = bookId,
-                            locatorJson = json,
-                            progression = pdfProgressionFromLocatorJson(json) ?: 0.0,
-                            title = page?.let { "Page $it" } ?: "Bookmark",
-                        )
+    // issue #460 — the toolbars in the app's theme, as on Android.
+    if (actions != null) AppThemed {
+        Box(Modifier.fillMaxSize()) {
+            PdfReaderScreen(
+                state = screenState,
+                onBack = onBack,
+                preferences = preferences,
+                bookmarks = bookmarks,
+                currentBookmark = currentBookmark,
+                currentPage = currentPage,
+                chromeVisible = chromeVisible,
+                fullscreen = fullscreen,
+                onToggleFullscreen = toggleFullscreen,
+                onAddBookmark = {
+                    currentLocatorJson?.let { json ->
+                        val page = pageFromLocatorJson(json)
+                        scope.launch {
+                            appContainer.bookmarkRepository.add(
+                                serverId = serverId,
+                                bookId = bookId,
+                                locatorJson = json,
+                                progression = pdfProgressionFromLocatorJson(json) ?: 0.0,
+                                title = page?.let { "Page $it" } ?: "Bookmark",
+                            )
+                        }
                     }
-                }
-            },
-            onDeleteBookmark = { id -> scope.launch { appContainer.bookmarkRepository.delete(id) } },
-            onGoToBookmark = { b ->
-                val page = pageFromLocatorJson(b.locatorJson)
-                if (page != null) actions.goToPage(page) else actions.goToLocatorJson(b.locatorJson)
-            },
-            onGoToToc = actions.goToToc,
-            onGoToPage = actions.goToPage,
-            onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
-            readerContent = {
-                UIKitViewController(
-                    factory = { navigatorViewController },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            },
-        )
+                },
+                onDeleteBookmark = { id -> scope.launch { appContainer.bookmarkRepository.delete(id) } },
+                onGoToBookmark = { b ->
+                    val page = pageFromLocatorJson(b.locatorJson)
+                    if (page != null) actions.goToPage(page) else actions.goToLocatorJson(b.locatorJson)
+                },
+                onGoToToc = actions.goToToc,
+                onGoToPage = actions.goToPage,
+                onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
+                readerContent = {
+                    UIKitViewController(
+                        factory = { navigatorViewController },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+            )
+        }
     }
 }
 
@@ -623,34 +640,37 @@ fun ComicReaderViewController(
     val scope = rememberCoroutineScope()
     var saveJob by remember { mutableStateOf<Job?>(null) }
 
-    ComicReader(
-        title = title,
-        pageCount = pageCount,
-        initialPage = initialPage,
-        loadPage = { page ->
-            suspendCancellableCoroutine { continuation ->
-                loadPage(page) { data -> continuation.resume(data?.toByteArray()) }
-            }
-        },
-        preferences = preferences,
-        onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
-        onPageChanged = { page ->
-            saveJob?.cancel()
-            saveJob = scope.launch {
-                delay(1_000)
-                appContainer.comicProgressBridge.save(
-                    serverId = serverId,
-                    bookId = bookId,
-                    page = page,
-                    percent = page.toDouble() / pageCount.coerceAtLeast(1),
-                )
-            }
-        },
-        onBack = onBack,
-        fullscreen = fullscreen,
-        onToggleFullscreen = toggleFullscreen,
-        pageBackground = if (fullscreen) Color.Black else null,
-    )
+    // issue #460 — the toolbar in the app's theme, as on Android.
+    AppThemed {
+        ComicReader(
+            title = title,
+            pageCount = pageCount,
+            initialPage = initialPage,
+            loadPage = { page ->
+                suspendCancellableCoroutine { continuation ->
+                    loadPage(page) { data -> continuation.resume(data?.toByteArray()) }
+                }
+            },
+            preferences = preferences,
+            onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
+            onPageChanged = { page ->
+                saveJob?.cancel()
+                saveJob = scope.launch {
+                    delay(1_000)
+                    appContainer.comicProgressBridge.save(
+                        serverId = serverId,
+                        bookId = bookId,
+                        page = page,
+                        percent = page.toDouble() / pageCount.coerceAtLeast(1),
+                    )
+                }
+            },
+            onBack = onBack,
+            fullscreen = fullscreen,
+            onToggleFullscreen = toggleFullscreen,
+            pageBackground = if (fullscreen) Color.Black else null,
+        )
+    }
 }
 
 /** Copies an `NSData`'s bytes into a Kotlin array. */
