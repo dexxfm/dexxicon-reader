@@ -181,7 +181,8 @@ fun HomeContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (syncHasFailure) Modifier.clickable { state.refresh() } else Modifier)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        // issue #476 — close under the status bar, like the other tabs' first line.
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
                 )
             }
         },
