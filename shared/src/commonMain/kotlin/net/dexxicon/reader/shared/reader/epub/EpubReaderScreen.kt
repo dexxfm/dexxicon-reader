@@ -100,6 +100,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFontFamily
@@ -274,35 +275,33 @@ private fun ReaderContent(
                     TopAppBar(
                         title = {},
                         navigationIcon = {
-                            if (onToggleFullscreen != null && maxWidth < 400.dp) {
-                                IconButton(onClick = onBack, modifier = actionModifier) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                                }
-                            } else {
-                                BackPill(onBack)
-                            }
+                            // issue #488 — round, with the arrow alone, when six tools leave no
+                            // room for the word.
+                            BackPill(onBack, compact = onToggleFullscreen != null && maxWidth < 400.dp)
                         },
                         actions = {
-                            if (onToggleFullscreen != null) {
-                                ReaderFullscreenButton(fullscreen, onToggleFullscreen, actionModifier)
-                            }
-                            IconButton(onClick = toggleBookmark, modifier = actionModifier) {
-                                Icon(
-                                    if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                                    contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
-                                )
-                            }
-                            IconButton(onClick = { showBookmarks = true }, modifier = actionModifier) {
-                                Icon(Icons.Filled.Bookmarks, contentDescription = "Bookmarks")
-                            }
-                            IconButton(onClick = { showHighlights = true }, modifier = actionModifier) {
-                                Icon(Icons.Filled.BorderColor, contentDescription = "Highlights")
-                            }
-                            IconButton(onClick = { showToc = true }, modifier = actionModifier) {
-                                Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Contents")
-                            }
-                            IconButton(onClick = { showSettings = true }, modifier = actionModifier) {
-                                Icon(Icons.Filled.TextFields, contentDescription = "Display settings")
+                            ToolPill {
+                                if (onToggleFullscreen != null) {
+                                    ReaderFullscreenButton(fullscreen, onToggleFullscreen, actionModifier)
+                                }
+                                IconButton(onClick = toggleBookmark, modifier = actionModifier) {
+                                    Icon(
+                                        if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                        contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
+                                    )
+                                }
+                                IconButton(onClick = { showBookmarks = true }, modifier = actionModifier) {
+                                    Icon(Icons.Filled.Bookmarks, contentDescription = "Bookmarks")
+                                }
+                                IconButton(onClick = { showHighlights = true }, modifier = actionModifier) {
+                                    Icon(Icons.Filled.BorderColor, contentDescription = "Highlights")
+                                }
+                                IconButton(onClick = { showToc = true }, modifier = actionModifier) {
+                                    Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Contents")
+                                }
+                                IconButton(onClick = { showSettings = true }, modifier = actionModifier) {
+                                    Icon(Icons.Filled.TextFields, contentDescription = "Display settings")
+                                }
                             }
                         },
                     )

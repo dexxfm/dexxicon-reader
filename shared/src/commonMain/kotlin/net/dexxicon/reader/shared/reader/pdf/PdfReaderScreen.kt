@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderScrollMode
@@ -183,28 +184,31 @@ private fun ReaderContent(
         contentColor = if (surface.luminance() < 0.5f) Color(0xFFE6E7EA) else Color(0xFF1B1C1F),
         topBar = {
             if (chromeVisible && sideControls == null) TopAppBar(
-                title = { Text(state.title, maxLines = 1) },
+                // issue #488 — clear of the Back pill, and cut short with an ellipsis.
+                title = { Text(state.title, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackPill(onBack) },
                 actions = {
-                    if (onToggleFullscreen != null) {
-                        ReaderFullscreenButton(fullscreen, onToggleFullscreen)
-                    }
-                    IconButton(onClick = toggleBookmark) {
-                        Icon(
-                            if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                            contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
-                        )
-                    }
-                    IconButton(onClick = { showBookmarks = true }) {
-                        Icon(Icons.Filled.Bookmarks, contentDescription = "Bookmarks")
-                    }
-                    if (state.toc.isNotEmpty()) {
-                        IconButton(onClick = { showToc = true }) {
-                            Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Contents")
+                    ToolPill {
+                        if (onToggleFullscreen != null) {
+                            ReaderFullscreenButton(fullscreen, onToggleFullscreen)
                         }
-                    }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Filled.Tune, contentDescription = "Display settings")
+                        IconButton(onClick = toggleBookmark) {
+                            Icon(
+                                if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
+                            )
+                        }
+                        IconButton(onClick = { showBookmarks = true }) {
+                            Icon(Icons.Filled.Bookmarks, contentDescription = "Bookmarks")
+                        }
+                        if (state.toc.isNotEmpty()) {
+                            IconButton(onClick = { showToc = true }) {
+                                Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Contents")
+                            }
+                        }
+                        IconButton(onClick = { showSettings = true }) {
+                            Icon(Icons.Filled.Tune, contentDescription = "Display settings")
+                        }
                     }
                 },
             )

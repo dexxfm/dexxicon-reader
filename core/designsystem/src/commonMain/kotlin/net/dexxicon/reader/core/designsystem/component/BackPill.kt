@@ -25,14 +25,23 @@ import net.dexxicon.reader.core.designsystem.theme.Pill
  * `TopAppBar` in favor of the pill design language. Originally local to Book Detail
  * (issue #121); promoted here (Stage E1 follow-up) so other back-navigable screens can match
  * it instead of each rendering their own plain `TextButton` "‹ Back".
+ *
+ * issue #488 — [compact] draws it as a round 38dp pill with the arrow alone, for a top bar
+ * with too many tools beside it for the word (the EPUB reader on a narrow phone).
  */
 @Composable
-fun BackPill(onBack: () -> Unit) {
+fun BackPill(onBack: () -> Unit, compact: Boolean = false) {
     Surface(
         onClick = onBack,
         shape = Pill,
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
+        if (compact) {
+            Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
+            }
+            return@Surface
+        }
         Row(
             Modifier.padding(start = 12.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
