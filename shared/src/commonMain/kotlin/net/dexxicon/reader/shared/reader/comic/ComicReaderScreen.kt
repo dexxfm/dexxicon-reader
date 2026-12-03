@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -81,16 +80,9 @@ import net.dexxicon.reader.shared.reader.ReaderFullscreenButton
  * margins, since neither engine can recolour an opaque bitmap page) rather than anything
  * comic-specific, so the settings sheet reuses PDF's own two-option "Fit"/"Width" reduction.
  *
- * Deliberately excludes Android's "Smart zoom" (guided-panel-view) setting and its whole
- * panel-stepping/zoom-transform machinery — that's fused to Android `Bitmap`/`PhotoView`
- * internals via reflection (see the original screen's own doc comments) and isn't a portable
- * feature. [extraSettings] is the escape hatch: Android appends its Smart Zoom row there so
- * the one settings sheet still shows every option, while iOS passes nothing.
- *
- * [tapNavigationEnabled]/[tapNavigationDisabledReason] exist only because Android disables
- * tap-navigation while Smart Zoom is on (edge-tap zones stop lining up with a zoomed panel) —
- * generic params here so `:shared` never has to know what "Smart zoom" is; iOS leaves both
- * at their default (always enabled, no caveat).
+ * Smart zoom (issue #465) is a setting here on both platforms now that the pages themselves
+ * are drawn in shared code ([ComicSpreadPager]); while it's on, edge taps are off (a swipe
+ * steps through the panels instead).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,8 +94,6 @@ fun ComicReaderScreen(
     onToggleFullscreen: (() -> Unit)? = null,
     preferences: ReaderDisplayPreferences = ReaderDisplayPreferences(),
     pageBackground: Color? = null,
-    tapNavigationEnabled: Boolean = true,
-    tapNavigationDisabledReason: String? = null,
     /** Whether the native embed is *actually* showing two pages side by side right now —
      *  resolved from [ReaderDisplayPreferences.pageLayout] plus (for [ReaderPageLayout.AUTO])
      *  its own viewport-width check, the same `>= 720dp/pt` threshold EPUB's own "Page layout"
@@ -119,9 +109,10 @@ fun ComicReaderScreen(
      *  Defaults `true` (permissive) so callers that don't care about this gating don't have to. */
     canUseDoubleSpread: Boolean = true,
     currentPage: Int = 1,
+    /** The last page on screen — [currentPage] itself unless a two-page spread is showing. */
+    lastVisiblePage: Int = currentPage,
     onGoToPage: (Int) -> Unit = {},
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit = {},
-    extraSettings: @Composable ColumnScope.() -> Unit = {},
     readerContent: @Composable () -> Unit = {},
 ) {
     when (state) {
@@ -142,14 +133,12 @@ fun ComicReaderScreen(
             onToggleFullscreen = onToggleFullscreen,
             preferences = preferences,
             pageBackground = pageBackground,
-            tapNavigationEnabled = tapNavigationEnabled,
-            tapNavigationDisabledReason = tapNavigationDisabledReason,
             isDoubleSpread = isDoubleSpread,
             canUseDoubleSpread = canUseDoubleSpread,
             currentPage = currentPage,
+            lastVisiblePage = lastVisiblePage,
             onGoToPage = onGoToPage,
             onUpdatePreferences = onUpdatePreferences,
-            extraSettings = extraSettings,
             readerContent = readerContent,
         )
     }
@@ -165,14 +154,12 @@ private fun ReaderContent(
     onToggleFullscreen: (() -> Unit)?,
     preferences: ReaderDisplayPreferences,
     pageBackground: Color?,
-    tapNavigationEnabled: Boolean,
-    tapNavigationDisabledReason: String?,
     isDoubleSpread: Boolean,
     canUseDoubleSpread: Boolean,
     currentPage: Int,
+    lastVisiblePage: Int,
     onGoToPage: (Int) -> Unit,
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
-    extraSettings: @Composable ColumnScope.() -> Unit,
     readerContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -212,8 +199,8 @@ private fun ReaderContent(
         },
         bottomBar = {
             if (chromeVisible && state.pageCount > 1) {
-                val pageLabel = if (isDoubleSpread && currentPage < state.pageCount) {
-                    "Page $currentPage–${currentPage + 1} of ${state.pageCount}"
+                val pageLabel = if (lastVisiblePage > currentPage) {
+                    "Page $currentPage–$lastVisiblePage of ${state.pageCount}"
                 } else {
                     "Page $currentPage of ${state.pageCount}"
                 }
@@ -270,11 +257,8 @@ private fun ReaderContent(
             ComicSettings(
                 preferences = preferences,
                 onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },
-                tapNavigationEnabled = tapNavigationEnabled,
-                tapNavigationDisabledReason = tapNavigationDisabledReason,
                 isDoubleSpread = isDoubleSpread,
                 canUseDoubleSpread = canUseDoubleSpread,
-                extraSettings = extraSettings,
             )
         }
     }
@@ -285,12 +269,12 @@ private fun ReaderContent(
 private fun ComicSettings(
     preferences: ReaderDisplayPreferences,
     onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
-    tapNavigationEnabled: Boolean,
-    tapNavigationDisabledReason: String?,
     isDoubleSpread: Boolean,
     canUseDoubleSpread: Boolean,
-    extraSettings: @Composable ColumnScope.() -> Unit,
 ) {
+    val tapNavigationEnabled = !preferences.comicSmartZoom
+    val tapNavigationDisabledReason =
+        if (preferences.comicSmartZoom) "Off while Smart zoom is on — swipe to step through panels instead." else null
     Column(
         Modifier
             .fillMaxWidth()
@@ -423,7 +407,24 @@ private fun ComicSettings(
                 onCheckedChange = { enabled -> onChange { it.copy(comicRightToLeft = enabled) } },
             )
         }
-        extraSettings()
+        Row(
+            Modifier.fillMaxWidth().padding(top = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Smart zoom")
+                Text(
+                    "Step through each panel in order, across both pages in Two-page layout. " +
+                        "Falls back to the full page when panels can't be detected.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = preferences.comicSmartZoom,
+                onCheckedChange = { enabled -> onChange { it.copy(comicSmartZoom = enabled) } },
+            )
+        }
     }
 }
 
