@@ -120,7 +120,11 @@ final class EpubReaderViewController: UIViewController {
             return
         }
 
-        let openResult = await publicationOpener.open(asset: asset, allowUserInteraction: true)
+        let openResult = await publicationOpener.open(
+            asset: asset,
+            allowUserInteraction: true,
+            onCreatePublication: Self.coverAlone
+        )
         guard case let .success(publication) = openResult else {
             if case let .failure(openError) = openResult {
                 NSLog("[EpubReader] publicationOpener.open failed: \(openError)")
@@ -393,6 +397,18 @@ final class EpubReaderViewController: UIViewController {
         } else if prefs.pageLayout == DatastoreReaderPageLayout.double_ {
             epubPrefs.columnCount = ColumnCount.two
         }
+        // issue #467: the same choice for fixed-layout books, which Readium lays out as spreads
+        // of whole pages rather than columns — its own default pairs pages in landscape only,
+        // so Two-page did nothing for them held upright. A spread there shows the cover on its
+        // own (centred), then 1+2, 3+4. Android's EpubPreferencesMapping maps it the same way,
+        // except that a narrow Auto there stays single pages (Readium Android has no "auto").
+        if prefs.pageLayout == DatastoreReaderPageLayout.auto_ {
+            epubPrefs.spread = view.bounds.width >= 720 ? .always : .auto
+        } else if prefs.pageLayout == DatastoreReaderPageLayout.single {
+            epubPrefs.spread = .never
+        } else if prefs.pageLayout == DatastoreReaderPageLayout.double_ {
+            epubPrefs.spread = .always
+        }
         if prefs.fitMode == DatastoreReaderFitMode.pageWidth {
             epubPrefs.pageMargins = 0.5
         } else if prefs.fitMode == DatastoreReaderFitMode.pageFit {
@@ -457,6 +473,31 @@ final class EpubReaderViewController: UIViewController {
     }
 
     /// issues #274/#278: the reading-order item at `index`, pinned to `text` when there is one.
+    /// issue #467: a reflowable EPUB's cover page keeps to one column, so two-page mode shows it
+    /// alone and centred rather than in the left half of a spread — the shared
+    /// `epubCoverAlone` rule, the same one Android's `PublicationStreamer` applies. Readium
+    /// already gives a fixed-layout book's cover a spread of its own.
+    private static func coverAlone(
+        manifest: inout Manifest,
+        container: inout Container,
+        services: inout PublicationServicesBuilder
+    ) async {
+        guard manifest.metadata.layout != .fixed,
+              let cover = manifest.readingOrder.first,
+              cover.mediaType?.isHTML == true
+        else { return }
+        let coverURL = cover.url()
+        container = TransformingContainer(container: container) { href, resource in
+            guard href.isEquivalentTo(coverURL) else { return resource }
+            return resource.map { data in
+                guard let html = String(data: data, encoding: .utf8),
+                      let alone = EpubReaderBridgeKt.epubCoverAloneHtml(html: html)
+                else { return data }
+                return Data(alone.utf8)
+            }
+        }
+    }
+
     private static func chapterLocator(_ index: Int, text: String?, in publication: Publication) async -> Locator? {
         guard publication.readingOrder.indices.contains(index),
               let chapter = await publication.locate(publication.readingOrder[index]) else {
