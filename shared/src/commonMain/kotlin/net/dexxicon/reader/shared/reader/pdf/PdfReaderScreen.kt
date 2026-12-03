@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader.pdf
 
+import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import net.dexxicon.reader.shared.reader.TocList
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -17,11 +18,8 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,7 +41,6 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -342,7 +339,6 @@ private fun BookmarkRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PdfDisplaySettings(
     preferences: ReaderDisplayPreferences,
@@ -357,7 +353,7 @@ private fun PdfDisplaySettings(
     ) {
         // issue #261 — the theme picker shared by every reader (and Book defaults).
         ReaderThemeSetting(preferences, onChange)
-        SettingChips(
+        ReaderChoice(
             title = "Page fit",
             // The engine only distinguishes fit-page from fit-width.
             entries = listOf(ReaderFitMode.PAGE_FIT, ReaderFitMode.PAGE_WIDTH),
@@ -369,7 +365,7 @@ private fun PdfDisplaySettings(
             label = ::readerFitLabel,
             onSelect = { fit -> onChange { it.copy(fitMode = fit) } },
         )
-        SettingChips(
+        ReaderChoice(
             title = "Reading mode",
             entries = listOf(ReaderScrollMode.PAGED, ReaderScrollMode.SCROLL),
             selected = if (preferences.scrollMode == ReaderScrollMode.PAGED) {
@@ -381,7 +377,7 @@ private fun PdfDisplaySettings(
             onSelect = { mode -> onChange { it.copy(scrollMode = mode) } },
         )
         if (preferences.scrollMode == ReaderScrollMode.PAGED) {
-            SettingChips(
+            ReaderChoice(
                 title = "Page-turn swipe",
                 entries = ReaderSwipeSensitivity.entries,
                 selected = preferences.swipeSensitivity,
@@ -396,30 +392,6 @@ private fun PdfDisplaySettings(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 16.dp),
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun <T> SettingChips(
-    title: String,
-    entries: List<T>,
-    selected: T,
-    label: (T) -> String,
-    onSelect: (T) -> Unit,
-) {
-    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
-    FlowRow(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        entries.forEach { entry ->
-            FilterChip(
-                selected = selected == entry,
-                onClick = { onSelect(entry) },
-                label = { Text(label(entry)) },
-            )
-        }
     }
 }
 

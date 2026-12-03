@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader.comic
 
+import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import net.dexxicon.reader.shared.sideControls
@@ -15,11 +16,8 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +31,6 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -264,7 +261,6 @@ private fun ReaderContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ComicSettings(
     preferences: ReaderDisplayPreferences,
@@ -290,36 +286,16 @@ private fun ComicSettings(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        Text(
-            "Page fit",
-            style = MaterialTheme.typography.titleSmall,
-            color = if (isDoubleSpread) {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            modifier = Modifier.padding(top = 16.dp),
+        // Same two-option reduction as PDF's own "Page fit" — the underlying engines don't
+        // distinguish anything finer than fit-page vs. fit-width.
+        ReaderChoice(
+            title = "Page fit",
+            entries = listOf(ReaderFitMode.PAGE_FIT, ReaderFitMode.PAGE_WIDTH),
+            selected = if (preferences.fitMode == ReaderFitMode.PAGE_WIDTH) ReaderFitMode.PAGE_WIDTH else ReaderFitMode.PAGE_FIT,
+            label = { if (it == ReaderFitMode.PAGE_WIDTH) "Width" else "Fit" },
+            onSelect = { fit -> onChange { it.copy(fitMode = fit) } },
+            enabled = !isDoubleSpread,
         )
-        FlowRow(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // Same two-option reduction as PDF's own "Page fit" — the underlying engines
-            // don't distinguish anything finer than fit-page vs. fit-width.
-            val fitWidth = preferences.fitMode == ReaderFitMode.PAGE_WIDTH
-            FilterChip(
-                selected = !fitWidth,
-                onClick = { onChange { it.copy(fitMode = ReaderFitMode.PAGE_FIT) } },
-                label = { Text("Fit") },
-                enabled = !isDoubleSpread,
-            )
-            FilterChip(
-                selected = fitWidth,
-                onClick = { onChange { it.copy(fitMode = ReaderFitMode.PAGE_WIDTH) } },
-                label = { Text("Width") },
-                enabled = !isDoubleSpread,
-            )
-        }
         if (isDoubleSpread) {
             Text(
                 "Two-page layout always fits the whole spread — pinch or double-tap to zoom in.",
@@ -328,20 +304,14 @@ private fun ComicSettings(
             )
         }
 
-        Text("Page layout", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
-        FlowRow(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ReaderPageLayout.entries.forEach { layout ->
-                FilterChip(
-                    selected = preferences.pageLayout == layout,
-                    onClick = { onChange { it.copy(pageLayout = layout) } },
-                    label = { Text(comicPageLayoutLabel(layout)) },
-                    enabled = layout != ReaderPageLayout.DOUBLE || canUseDoubleSpread,
-                )
-            }
-        }
+        ReaderChoice(
+            title = "Page layout",
+            entries = ReaderPageLayout.entries,
+            selected = preferences.pageLayout,
+            label = ::comicPageLayoutLabel,
+            onSelect = { layout -> onChange { it.copy(pageLayout = layout) } },
+            optionEnabled = { it != ReaderPageLayout.DOUBLE || canUseDoubleSpread },
+        )
         if (preferences.pageLayout == ReaderPageLayout.DOUBLE && !canUseDoubleSpread) {
             Text(
                 "Screen is too narrow for Two-page — showing Single instead.",
@@ -350,19 +320,13 @@ private fun ComicSettings(
             )
         }
 
-        Text("Page-turn swipe", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
-        FlowRow(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity.entries.forEach { s ->
-                FilterChip(
-                    selected = preferences.swipeSensitivity == s,
-                    onClick = { onChange { it.copy(swipeSensitivity = s) } },
-                    label = { Text(s.label) },
-                )
-            }
-        }
+        ReaderChoice(
+            title = "Page-turn swipe",
+            entries = net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity.entries,
+            selected = preferences.swipeSensitivity,
+            label = { it.label },
+            onSelect = { s -> onChange { it.copy(swipeSensitivity = s) } },
+        )
         Row(
             Modifier.fillMaxWidth().padding(top = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -370,6 +334,7 @@ private fun ComicSettings(
             Column(Modifier.weight(1f)) {
                 Text(
                     "Tap edges to turn pages",
+                    style = MaterialTheme.typography.titleMedium,
                     color = if (tapNavigationEnabled) {
                         MaterialTheme.colorScheme.onSurface
                     } else {
@@ -395,7 +360,7 @@ private fun ComicSettings(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Right-to-left (manga)")
+                Text("Right-to-left (manga)", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "On automatically for this book's genre — override just for now",
                     style = MaterialTheme.typography.bodySmall,
@@ -412,7 +377,7 @@ private fun ComicSettings(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Smart zoom")
+                Text("Smart zoom", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Step through each panel in order, across both pages in Two-page layout, or " +
                         "double-tap a panel to zoom to it. Falls back to the full page when panels " +

@@ -38,7 +38,9 @@ fun BackPill(onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
+            // issue #486 — 38dp, the height of the other pills since #481; a clickable Surface
+            // keeps its tap area at the 48dp minimum around it.
+            Box(Modifier.height(38.dp), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
             }
             Text(
