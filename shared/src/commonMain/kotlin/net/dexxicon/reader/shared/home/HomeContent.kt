@@ -436,9 +436,12 @@ private fun SectionHeader(text: String, count: Int?, onSeeAll: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        TextButton(onClick = onSeeAll) { Text(if (count == null) "See all >" else "See all $count >") }
+        TextButton(onClick = onSeeAll) { Text(seeAllLabel(count)) }
     }
 }
+
+/** issue #470 — "See all (5)": the count in brackets and no chevron; just "See all" with no count. */
+internal fun seeAllLabel(count: Int?): String = if (count == null) "See all" else "See all ($count)"
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
