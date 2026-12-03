@@ -3,22 +3,25 @@ package net.dexxicon.reader.core.designsystem.theme
 import androidx.compose.ui.graphics.Color
 
 // issue #395 — dark grounds ("ink"), light grounds ("paper") and the teal family.
-internal val Ink950 = Color(0xFF0C0C10)
-internal val Ink900 = Color(0xFF17161C)
-internal val Ink800 = Color(0xFF1D1C23)
-internal val Ink700 = Color(0xFF222129)
-internal val Ink600 = Color(0xFF26252D)
-internal val Ink400 = Color(0xFF77747F)
-internal val Ink200 = Color(0xFFB9B6C1)
-internal val Ink50 = Color(0xFFF5F4F7)
+// issue #475 — the greys are graphite: near-neutral with a faint lean toward the teal, so they
+// suit any cover (they were violet-biased, which read as a purple tint on cards and the mini
+// player). The steps and their roles are unchanged.
+internal val Ink950 = Color(0xFF0B0C0C)
+internal val Ink900 = Color(0xFF141716)
+internal val Ink800 = Color(0xFF1A1D1C)
+internal val Ink700 = Color(0xFF1F2322)
+internal val Ink600 = Color(0xFF242827)
+internal val Ink400 = Color(0xFF727977)
+internal val Ink200 = Color(0xFFB4BBB9)
+internal val Ink50 = Color(0xFFF3F4F4)
 
-internal val Paper50 = Color(0xFFFAF8FB)
-internal val Paper100 = Color(0xFFF4F1F6)
-internal val Paper200 = Color(0xFFEFECF2)
-internal val Paper300 = Color(0xFFE9E6ED)
-internal val Paper400 = Color(0xFFDEDAE3)
-internal val Paper500 = Color(0xFF7A7682)
-internal val Paper600 = Color(0xFF55525D)
+internal val Paper50 = Color(0xFFF9FAFA)
+internal val Paper100 = Color(0xFFF3F5F5)
+internal val Paper200 = Color(0xFFEDF0EF)
+internal val Paper300 = Color(0xFFE4E7E6)
+internal val Paper400 = Color(0xFFDCE0DF)
+internal val Paper500 = Color(0xFF6E7674)
+internal val Paper600 = Color(0xFF505856)
 
 internal val Teal900 = Color(0xFF00382E)
 internal val Teal800 = Color(0xFF16453B)
