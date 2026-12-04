@@ -411,7 +411,7 @@ private fun LibraryRow(
         if (series != null) append(if (isEmpty()) "" else " · ").append(series)
         append(if (isEmpty()) "" else " · ")
         append(book.format.name.lowercase())
-        book.opensGroup?.bookCount?.let { append(" · $it books") }
+        book.opensGroup?.bookCount?.let { append(" · ").append(bookCountText(it)) }
         if (libraries > 1) append(" · On $libraries libraries")
         if (pct != null) append(" · $pct% read")
     }
@@ -450,8 +450,7 @@ private fun LibraryGridCard(
     val secondary = when {
         book.copies.size > 1 -> "On ${book.copies.size} libraries"
         // issue #328 — a series card says how many books it opens onto.
-        book.opensGroup?.bookCount != null -> "${book.opensGroup?.bookCount} books"
-        else -> book.authorLine
+        else -> book.opensGroup?.bookCount?.let(::bookCountText) ?: book.authorLine
     }
     val series = seriesPositionText(book.series, book.seriesIndex)
         ?.takeIf { LocalCoverBadges.current.showSeriesNumber }
@@ -609,3 +608,6 @@ private fun CenterBox(content: @Composable () -> Unit) {
         contentAlignment = Alignment.Center,
     ) { content() }
 }
+
+/** issue #525 — "1 book", "12 books": how many books a series, collection or library card holds. */
+internal fun bookCountText(count: Int): String = if (count == 1) "1 book" else "$count books"

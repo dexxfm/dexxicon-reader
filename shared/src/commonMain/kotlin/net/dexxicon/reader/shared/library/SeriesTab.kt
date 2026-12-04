@@ -214,7 +214,7 @@ internal fun SeriesPane(
 @Composable
 private fun SeriesRow(entry: SeriesEntry, onClick: () -> Unit) {
     val subtitle = buildString {
-        entry.bookCount?.let { append(if (it == 1) "1 book" else "$it books") }
+        entry.bookCount?.let { append(bookCountText(it)) }
         if (entry.authors.isNotEmpty()) append(if (isEmpty()) "" else " · ").append(entry.authors.take(2).joinToString(", "))
         if (entry.groups.size > 1) append(" · On ${entry.groups.size} servers")
     }
