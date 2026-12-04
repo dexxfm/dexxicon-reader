@@ -701,7 +701,11 @@ private fun ColumnScope.TopBookCard(story: YearStory) {
         book.seconds?.takeIf { it > 0 }?.let { hoursShort(it) to if (book.audio) "listening" else "reading" },
         book.sittings?.let { formatCount(it) to if (it == 1) "sitting" else "sittings" },
     )
-    if (tiles.isNotEmpty()) {
+    if (tiles.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Narrow tiles (a card on a fold) shrink the number rather than cut it to "3 da…".
+        val room = (maxWidth - 8.dp * (tiles.size - 1)) / tiles.size - 24.dp
+        val longest = tiles.maxOf { it.first.length }
+        val size = minOf(22, (room.value / (longest * 0.62f)).toInt()).coerceAtLeast(13)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             tiles.forEach { (value, label) ->
                 Column(
@@ -709,7 +713,7 @@ private fun ColumnScope.TopBookCard(story: YearStory) {
                         .semantics(mergeDescendants = true) {},
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    StoryText(value, 22, FontWeight.ExtraBold, maxLines = 1)
+                    StoryText(value, size, FontWeight.ExtraBold, maxLines = 1)
                     StoryText(label, 12, color = TOP_BOOK_MUTED)
                 }
             }
@@ -867,15 +871,27 @@ private fun StoryCover(
             .background(bg),
     ) {
         Column(Modifier.fillMaxSize().padding(7.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            StoryText(book.title, fontSize, FontWeight.ExtraBold, color = ink, lineHeight = 1.05f, maxLines = 4)
+            val titleSize = coverTitleSize(book.title, width - 14.dp, fontSize)
+            StoryText(book.title, titleSize, FontWeight.ExtraBold, color = ink, lineHeight = 1.05f, maxLines = 4)
             book.authors.firstOrNull()?.let {
-                StoryText(it.uppercase(), maxOf(7, (fontSize * 0.55f).toInt()), FontWeight.SemiBold, color = ink, alpha = 0.85f, spacing = 0.3f, maxLines = 2)
+                StoryText(it.uppercase(), minOf(maxOf(7, (fontSize * 0.55f).toInt()), titleSize), FontWeight.SemiBold, color = ink, alpha = 0.85f, spacing = 0.3f, maxLines = 2)
             }
         }
         if (book.coverUrl != null) {
             AsyncImage(model = book.coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
     }
+}
+
+/**
+ * Shrinks a stand-in cover's title so its longest word fits on one line rather than breaking
+ * mid-word ("Persuasio / n"). Figtree ExtraBold runs about 0.62 em a letter. The banner's covers are
+ * tiny and only for looks, so the floor is low.
+ */
+private fun coverTitleSize(title: String, room: Dp, fontSize: Int): Int {
+    val longest = title.split(' ').maxOfOrNull { it.length } ?: 0
+    if (longest == 0) return fontSize
+    return minOf(fontSize, (room.value / (longest * 0.62f)).toInt()).coerceAtLeast(4)
 }
 
 /** Story text: Figtree like the rest of the app, sized as the mockups are. */
