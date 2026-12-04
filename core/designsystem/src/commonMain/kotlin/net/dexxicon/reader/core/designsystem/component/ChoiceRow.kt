@@ -50,11 +50,16 @@ private val PillHeight = 38.dp
 private val TrackInset = 1.dp
 private val HalfGap = 2.dp
 
+/** Space either side of an option's label inside its pill; tighter when that lets them all fit. */
+private val PillPadding = 14.dp
+private val TightPillPadding = 10.dp
+
 /**
  * issues #477 and #481 — one setting's choices as a single track, the chosen one filled with
  * the app's teal and ticked, so it stands out in both themes (a FilterChip's chosen colour was
- * the same as the card behind it: 1.0:1 in dark). The options share the width when they fit,
- * and the track scrolls sideways when they don't (seven playback speeds on a phone).
+ * the same as the card behind it: 1.0:1 in dark). The options share the width when they fit
+ * (with tighter padding in their pills if that's what it takes: five EPUB margin presets on an
+ * iPhone), and the track scrolls sideways when they don't (seven playback speeds on a phone).
  */
 @Composable
 fun <T> ChoiceRow(
@@ -108,8 +113,7 @@ fun <T> ChoiceRow(
                             Modifier
                                 .fillMaxSize()
                                 .clip(Pill)
-                                .background(if (on) chosen else Color.Transparent)
-                                .padding(horizontal = 14.dp),
+                                .background(if (on) chosen else Color.Transparent),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                         ) {
@@ -132,8 +136,14 @@ fun <T> ChoiceRow(
         ) { measurables, _ ->
             // The track's own side padding comes off what the options can share.
             val height = TapHeight.roundToPx()
-            val natural = measurables.map { it.maxIntrinsicWidth(height) }
-            val widths = choiceWidths(natural, available - (HalfGap * 2).roundToPx()) ?: natural
+            // Each option's label (and tick); the pill padding is added on top by fittedChoiceWidths.
+            val content = measurables.map { it.maxIntrinsicWidth(height) }
+            val widths = fittedChoiceWidths(
+                content,
+                available - (HalfGap * 2).roundToPx(),
+                padding = (PillPadding * 2).roundToPx(),
+                tightPadding = (TightPillPadding * 2).roundToPx(),
+            )
             val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixed(widths[i], height)) }
             layout(placeables.sumOf { it.width }, height) {
                 var x = 0
@@ -141,6 +151,18 @@ fun <T> ChoiceRow(
             }
         }
     }
+}
+
+/**
+ * The options' widths: [content] plus [padding] each, shared out by [choiceWidths]; failing that,
+ * plus the smaller [tightPadding]; failing that too, their natural widths with [padding], for the
+ * track to scroll.
+ */
+fun fittedChoiceWidths(content: List<Int>, available: Int, padding: Int, tightPadding: Int): List<Int> {
+    val natural = content.map { it + padding }
+    return choiceWidths(natural, available)
+        ?: choiceWidths(content.map { it + tightPadding }, available)
+        ?: natural
 }
 
 /**

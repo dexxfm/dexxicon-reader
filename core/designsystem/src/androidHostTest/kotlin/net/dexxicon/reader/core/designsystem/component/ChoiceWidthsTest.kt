@@ -31,4 +31,17 @@ class ChoiceWidthsTest {
     fun noOptionsIsAnEmptyRow() {
         assertThat(choiceWidths(emptyList(), 300)).isEmpty()
     }
+
+    @Test
+    fun optionsUseTighterPaddingBeforeScrolling() {
+        // Roomy: 5 × (60 + 28) = 440 > 400; tight: 5 × (60 + 20) = 400 fits exactly.
+        assertThat(fittedChoiceWidths(List(5) { 60 }, 400, padding = 28, tightPadding = 20))
+            .containsExactly(80, 80, 80, 80, 80).inOrder()
+        // Room for the roomy padding: it keeps it, and the spare is shared.
+        assertThat(fittedChoiceWidths(List(3) { 60 }, 300, padding = 28, tightPadding = 20))
+            .containsExactly(100, 100, 100).inOrder()
+        // Too many even when tight: natural widths with the roomy padding, to scroll.
+        assertThat(fittedChoiceWidths(List(7) { 60 }, 350, padding = 28, tightPadding = 20))
+            .containsExactly(88, 88, 88, 88, 88, 88, 88).inOrder()
+    }
 }
