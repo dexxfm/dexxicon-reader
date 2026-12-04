@@ -23,6 +23,7 @@ import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.CatalogRepository
 import net.dexxicon.reader.core.data.OpeningPositionHold
 import net.dexxicon.reader.core.data.ReadingProgressRepository
+import net.dexxicon.reader.core.data.resumePage
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.model.ContentFormat
 import kotlinx.coroutines.flow.SharingStarted
@@ -222,10 +223,12 @@ class ComicReaderViewModel @Inject constructor(
                 }.getOrNull()
                 // Resolve whichever page we should resume on to the right image resource — a
                 // page-only locator (from a cross-device sync) has no usable href otherwise.
-                val targetPage = remote?.page ?: local?.locations?.position
+                // issue #521 — the saved page only while it agrees with the row's percent:
+                // marked unread, the row is 0% beside its last page, and opens at the first.
+                val targetPage = remote?.page
+                    ?: progressRepository.get(route.serverId, route.bookId).resumePage(opened.value.readingOrder.size)
                 val resumeLocator = targetPage
                     ?.let { pg -> opened.value.readingOrder.getOrNull(pg - 1)?.let(opened.value::locatorFromLink) }
-                    ?: local
                 _state.value = ComicReaderState.Ready(
                     publication = opened.value,
                     initialLocator = resumeLocator,
