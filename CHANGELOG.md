@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.6.0 — 2026-12-04
+
+- **New: Stump** (#353), through its own API: libraries and series, Keep reading and On Deck,
+  EPUB, PDF and comics, position sync both ways, and read, unread and did not finish.
+- **New: Stats** (#455): a menu item with your own reading and your server's library, for
+  BookOrbit and Grimmory.
+- **New: downloaded books while offline** (#448): when no server can be reached, the Library
+  lists the books you've downloaded, so you can still open them.
+- **New: EPUB page margins** (#363, #364), by RobinD42: Default, Width, Height, Fit or Custom
+  margins, in place of the old Page Fit setting.
+- **New: BookOrbit font families** (#373, #374), by RobinD42: download BookOrbit's fonts and read
+  EPUBs in them, with a Fonts screen to manage them.
+- **Improved: BookOrbit position sync** (#462, #463), by RobinD42: EPUB positions land more
+  precisely, and a note tells you when a book jumps to a newer position from another device.
+- **New: comic reader smart zoom** (#464, #465): a two-page spread is one zoomable surface, and
+  double-tapping a panel zooms to it.
+- **Changed: EPUB two-page mode** shows the cover on its own (#467).
+- **Changed: design polish** (#470–#477, #481, #485, #486, #488, #496):
+  - graphite greys in place of the violet tint;
+  - Settings and the mini player match the rest of the app, and the mini player takes the playing
+    book's colours;
+  - the reader's tools sit in one pill beside a thinner Back pill, closer under the status bar,
+    and the reader settings use the new option bars;
+  - Home shows "See all (N)" and hides Continue reading when its only book is already in the
+    highlight.
+- **Fixed:** Android fixed-layout EPUB pages are no longer zoomed to width and cut off (#479).
+- **Fixed (iOS):** the reader toolbars follow the app theme (#460), the AirPlay picker is back in
+  the iPad audiobook player (#469), and a "PDF" that's really a ZIP no longer crashes the app
+  (#499).
+- **Fixed:** the Undo note after Remove from Continue goes away on its own (#508), and the book
+  menu says Reading status in both places (#509), both reported by RobinD42.
+
 ## 1.5.0 — 2026-12-01
 
 - **New: Audiobookshelf** (#352), through its own API, with single sign-on and audiobooks made of
