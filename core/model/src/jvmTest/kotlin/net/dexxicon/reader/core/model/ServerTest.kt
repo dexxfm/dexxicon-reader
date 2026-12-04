@@ -103,4 +103,15 @@ class ServerTest {
         val stump = Server(id = "s", displayName = "Stump", baseUrl = "https://stump.test/", type = ServerType.STUMP)
         assertThat(stump.webBookUrl("267e08db")).isEqualTo("https://stump.test/books/267e08db")
     }
+
+    /** issue #511 — Codex keeps read and unread (a finished flag), but no ratings or annotations. */
+    @Test
+    fun codexOffersOnlyWhatItStores() {
+        assertThat(ServerType.CODEX.supportsNativeApi).isTrue()
+        assertThat(ServerType.CODEX.readingStatuses).containsExactly(ReadingStatus.UNREAD, ReadingStatus.READ).inOrder()
+        assertThat(ServerType.CODEX.hasRatings).isFalse()
+        assertThat(ServerType.CODEX.syncsAnnotations).isFalse()
+        val codex = Server(id = "c", displayName = "Codex", baseUrl = "https://codex.test/codex/", type = ServerType.CODEX)
+        assertThat(codex.webBookUrl("12")).isEqualTo("https://codex.test/codex/read/12")
+    }
 }

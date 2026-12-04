@@ -32,27 +32,28 @@ switches the server type to match.
 | Audiobookshelf ¹ | Password or single sign-on | [Guide](audiobookshelf.md) |
 | Calibre content server ¹ | Password, or none | [Guide](calibre.md) |
 | Stump ² | Password | [Guide](stump.md) |
+| Codex ³ | Password | [Guide](codex.md) |
 | OPDS catalog | Password, or none | [Guide](opds.md) |
 | Project Gutenberg, Open Library | None | [Guide](opds.md) |
 
-¹ New in 1.5.0. ² New in 1.6.0.
+¹ New in 1.5.0. ² New in 1.6.0. ³ New in 1.7.0.
 
 ## What each one supports
 
-| | BookOrbit | Grimmory | Kavita | Komga | Audiobookshelf | Calibre | Stump | OPDS |
-|---|---|---|---|---|---|---|---|---|
-| Ebooks and comics | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Audiobooks | Yes | Yes | No | No | Yes | No | No | No |
-| Series | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No |
-| Collections or shelves | Yes | Yes | Yes | Yes | Yes | No | No | No |
-| Position sync | Yes | Yes | Yes | Yes | Yes | Signed in | Yes | KOReader |
-| Continue shelves from the server | Yes | Yes | Yes | Yes | Yes | No | Yes | No |
-| On Deck | Yes | Yes | Yes | Yes | No | No | Yes | No |
-| Read and unread | Yes | Yes | Yes | Yes | Yes | No | Yes | No |
-| Other statuses and ratings | Yes | Yes | No | No | No | No | Did not finish | No |
-| Bookmarks sync | Yes | Yes | No | No | No | No | No | No |
-| Highlights sync | Both ways | Both ways | No | No | No | No | No | No |
-| Offline downloads | Yes | Yes | Most books | Yes | Not multi-file audiobooks | Yes | With the Download files permission | No |
+| | BookOrbit | Grimmory | Kavita | Komga | Audiobookshelf | Calibre | Stump | Codex | OPDS |
+|---|---|---|---|---|---|---|---|---|---|
+| Ebooks and comics | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Comics and PDFs | Yes |
+| Audiobooks | Yes | Yes | No | No | Yes | No | No | No | No |
+| Series | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No |
+| Collections or shelves | Yes | Yes | Yes | Yes | Yes | No | No | No | No |
+| Position sync | Yes | Yes | Yes | Yes | Yes | Signed in | Yes | Yes | KOReader |
+| Continue shelves from the server | Yes | Yes | Yes | Yes | Yes | No | Yes | Yes | No |
+| On Deck | Yes | Yes | Yes | Yes | No | No | Yes | No | No |
+| Read and unread | Yes | Yes | Yes | Yes | Yes | No | Yes | Yes | No |
+| Other statuses and ratings | Yes | Yes | No | No | No | No | Did not finish | No | No |
+| Bookmarks sync | Yes | Yes | No | No | No | No | No | No | No |
+| Highlights sync | Both ways | Both ways | No | No | No | No | No | No | No |
+| Offline downloads | Yes | Yes | Most books | Yes | Not multi-file audiobooks | Yes | With the Download files permission | Not CB7 or CBT | No |
 
 Where bookmarks and highlights don't sync, they are kept on your device.
 

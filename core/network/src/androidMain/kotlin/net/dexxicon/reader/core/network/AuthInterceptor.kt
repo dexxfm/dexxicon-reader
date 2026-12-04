@@ -40,7 +40,7 @@ class AuthInterceptor @Inject constructor(
             header?.let { original.newBuilder().header(HEADER, it).build() } ?: original,
         )
 
-        if (response.code != HttpURLConnection.HTTP_UNAUTHORIZED) {
+        if (!headerProvider.isAuthRejection(ktorUrl, response.code)) {
             return response
         }
 
@@ -49,7 +49,7 @@ class AuthInterceptor @Inject constructor(
             ?.let { headerProvider.answerChallenge(ktorUrl, original.method, it) }
             ?: header?.let { headerProvider.refreshAuthHeader(ktorUrl, it) }
         if (next == null || next == header) {
-            if (header != null) Log.i(TAG, "401 on ${original.url.encodedPath} and no refreshed token")
+            if (header != null) Log.i(TAG, "${response.code} on ${original.url.encodedPath} and no refreshed token")
             return response
         }
         response.close()

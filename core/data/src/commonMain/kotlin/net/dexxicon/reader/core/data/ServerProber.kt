@@ -3,6 +3,7 @@ package net.dexxicon.reader.core.data
 import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.StumpApi
+import net.dexxicon.reader.core.serverapi.browse.CodexApi
 import net.dexxicon.reader.core.data.auth.AuthChallenge
 import net.dexxicon.reader.core.data.auth.challengeResponse
 import io.ktor.http.Url
@@ -43,6 +44,8 @@ class ServerProber(
     private val calibre: CalibreBrowseApi? = null,
     /** issue #353 — Stump names its version on a sign-in-free route, checked before Komga. */
     private val stump: StumpApi? = null,
+    /** issue #511 — so does Codex, also checked before Komga. */
+    private val codex: CodexApi? = null,
 ) {
     /**
      * issue #267 — a URL typed without a scheme used to become `https://` unconditionally, so a
@@ -75,6 +78,7 @@ class ServerProber(
         calibreProbe(url, username, password)?.let { return it }
         audiobookshelfProbe(url, username, password)?.let { return it }
         stumpProbe(url, username, password)?.let { return it }
+        codexProbe(url, username, password)?.let { return it }
         if (isKomga(url, username, password)) {
             return ServerProbeResult.Success(
                 detectedType = ServerType.KOMGA,
@@ -113,7 +117,7 @@ class ServerProber(
                     )
                 is DexxiconError.Parse ->
                     ServerProbeResult.NotAServer(
-                        "That URL responded, but not like BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf, Calibre or Stump",
+                        "That URL responded, but not like BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf, Calibre, Stump or Codex",
                     )
                 else -> ServerProbeResult.Unreachable(unreachableMessage(url, result.error.message))
             }
@@ -196,6 +200,32 @@ class ServerProber(
             )
             is Outcome.Failure -> if (login.error is DexxiconError.Unauthorized) {
                 ServerProbeResult.InvalidCredentials("Stump didn't accept that username and password")
+            } else {
+                ServerProbeResult.Unreachable(unreachableMessage(url, login.error.message))
+            }
+        }
+    }
+
+    /**
+     * issue #511 — Codex says its version at `GET /api/v4/version` without any credentials, so
+     * they're only sent once the server has said it's Codex. Null = it didn't (or didn't answer).
+     */
+    private suspend fun codexProbe(url: String, username: String, password: String): ServerProbeResult? {
+        val api = codex ?: return null
+        if (username.isBlank() || password.isBlank()) return null
+        val version = runCatching { api.version(url.trimEnd('/') + CodexApi.VERSION_PATH) }.getOrNull()
+        if (version?.installed.isNullOrBlank()) return null
+        val candidate = Server(id = "", displayName = url, baseUrl = url, type = ServerType.CODEX, authMode = AuthMode.NATIVE)
+        return when (val login = authClient.login(candidate, username, password)) {
+            is Outcome.Success -> ServerProbeResult.Success(
+                detectedType = ServerType.CODEX,
+                detectedAuthMode = AuthMode.NATIVE,
+                serverName = null,
+                serverVersion = version.installed,
+                baseUrl = url,
+            )
+            is Outcome.Failure -> if (login.error is DexxiconError.Unauthorized) {
+                ServerProbeResult.InvalidCredentials("Codex didn't accept that username and password")
             } else {
                 ServerProbeResult.Unreachable(unreachableMessage(url, login.error.message))
             }

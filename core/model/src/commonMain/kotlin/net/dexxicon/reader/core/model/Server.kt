@@ -47,6 +47,8 @@ data class Server(
             ServerType.CALIBRE -> "$normalizedBaseUrl/api/koreader"
             // issue #353 — Stump's KOReader sync needs an API key in the path; synced natively instead.
             ServerType.STUMP -> "$normalizedBaseUrl/koreader"
+            // issue #511 — Codex's KOReader sync takes a device key, not the account; synced natively instead.
+            ServerType.CODEX -> "$normalizedBaseUrl/koreader"
             ServerType.GENERIC -> defaultKoSyncUrlForCatalog(baseUrl)
         }
 
@@ -72,6 +74,8 @@ data class Server(
         }
         // issue #353 — Stump's web app routes a book as `/books/:id`.
         type == ServerType.STUMP -> resolve("/books/$bookId")
+        // issue #511 — Codex's web app has no book page; `/read/:pk` opens the comic in its reader.
+        type == ServerType.CODEX -> resolve("/read/$bookId")
         else -> resolve("/book/$bookId")
     }
 }
@@ -137,7 +141,13 @@ enum class ServerType {
     CALIBRE,
 
     /** issue #353 — Stump, through its GraphQL API with a JWT and refresh token from a password sign-in. */
-    STUMP;
+    STUMP,
+
+    /**
+     * issue #511 — Codex, a comic server, through its own REST API (`/api/v4`) and the session
+     * cookie a password sign-in sets.
+     */
+    CODEX;
 
     val supportsNativeApi: Boolean get() = this != GENERIC
 
@@ -155,12 +165,12 @@ enum class ServerType {
      * issue #327 — the reading statuses this server can store, in menu order. Komga only knows
      * read and unread (part-way is just progress), and so do Kavita and Audiobookshelf; a
      * catalog keeps none, and neither does Calibre (issue #329). Stump (issue #353) can also
-     * finish a book as "did not finish".
+     * finish a book as "did not finish". Codex (issue #511) keeps a finished flag and a page.
      */
     val readingStatuses: List<ReadingStatus>
         get() = when (this) {
             GENERIC, CALIBRE -> emptyList()
-            KOMGA, KAVITA, AUDIOBOOKSHELF -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ)
+            KOMGA, KAVITA, AUDIOBOOKSHELF, CODEX -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ)
             STUMP -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ, ReadingStatus.ABANDONED)
             BOOKORBIT, GRIMMORY -> ReadingStatus.entries
         }

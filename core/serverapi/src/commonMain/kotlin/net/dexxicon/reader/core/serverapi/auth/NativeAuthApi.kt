@@ -3,9 +3,12 @@ package net.dexxicon.reader.core.serverapi.auth
 import io.ktor.client.request.header
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
+import net.dexxicon.reader.core.network.NO_AUTH_HEADER
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import kotlinx.serialization.SerialName
@@ -68,7 +71,46 @@ class NativeAuthApi(private val client: HttpClient) {
             contentType(ContentType.Application.Json)
             setBody(body)
         }.body()
+
+    /**
+     * issue #511 — Codex: `GET /api/v4/auth/csrf`, a CSRF token for the next write (and the
+     * `csrftoken` cookie it pairs with). Sent bare: it's asked for while the session is being
+     * obtained, so it mustn't wait for that session itself.
+     */
+    suspend fun codexCsrf(url: String): String? =
+        client.get(url) { header(NO_AUTH_HEADER, "1") }.body<CodexEnvelope<CodexCsrf>>().data?.csrfToken
+
+    /**
+     * issue #511 — Codex: `POST /api/v4/auth/login`. The answer only says it worked; the session
+     * is the `sessionid` cookie it sets, so the whole response comes back for its headers. Codex
+     * checks CSRF here whenever the request still carries a live session (signing in again), so
+     * the token and the origin go along.
+     */
+    suspend fun codexLogin(url: String, body: CodexLoginRequest, csrfToken: String?, origin: String): HttpResponse =
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            csrfToken?.let { header(CODEX_CSRF_HEADER, it) }
+            header(HttpHeaders.Origin, origin)
+            header(HttpHeaders.Referrer, "$origin/")
+            setBody(body)
+        }
+
+    companion object {
+        /** Django's CSRF header. */
+        const val CODEX_CSRF_HEADER = "X-CSRFToken"
+    }
 }
+
+/** issue #511 — every Codex v4 answer is wrapped like this. */
+@Serializable
+data class CodexEnvelope<T>(val data: T? = null)
+
+@Serializable
+data class CodexCsrf(val csrfToken: String? = null)
+
+/** issue #511 — Codex signs in by `login` (a username or an email), not `username`. */
+@Serializable
+data class CodexLoginRequest(val login: String, val password: String)
 
 /** issue #352 — Audiobookshelf's answer to a login or a refresh: the account carries the tokens. */
 @Serializable
@@ -127,3 +169,14 @@ data class LoginUser(
     val username: String? = null,
     val name: String? = null,
 )
+
+/**
+ * issue #511 — `scheme://host[:port]` of [url], what a browser would send as `Origin`. Codex
+ * (Django) checks a write's `Origin`/`Referer` against its own host over HTTPS.
+ */
+fun serverOrigin(url: String): String {
+    val trimmed = url.trim()
+    val scheme = trimmed.substringBefore("://", "https")
+    val authority = trimmed.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+    return "$scheme://$authority"
+}
