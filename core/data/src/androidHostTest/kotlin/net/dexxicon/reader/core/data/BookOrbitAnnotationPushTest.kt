@@ -537,6 +537,8 @@ internal class FakeHighlightDao(vararg initial: HighlightEntity) : HighlightDao 
         rows.values.filter { it.serverId == serverId && it.bookId == bookId }
 
     override suspend fun find(id: String): HighlightEntity? = rows[id]
+    override suspend fun createdBetween(from: Long, to: Long): List<HighlightEntity> =
+        rows.values.filter { !it.deleted && it.createdAt >= from && it.createdAt < to }
     override suspend fun pending(): List<HighlightEntity> = rows.values.filter { it.dirty || it.deleted }
     override suspend fun upsert(entity: HighlightEntity) { rows[entity.id] = entity }
     override suspend fun markDeleted(id: String, now: Long) {

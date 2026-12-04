@@ -7,11 +7,16 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.todayIn
 import kotlinx.datetime.toLocalDateTime
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.stats.CombinedReading
 import net.dexxicon.reader.core.data.stats.StatsRepository
+import net.dexxicon.reader.core.data.stats.YearEverywhere
+import net.dexxicon.reader.core.data.stats.YearInReview
+import net.dexxicon.reader.core.data.stats.YearStory
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.stats.LibraryStats
 import kotlin.time.Clock
@@ -29,6 +34,9 @@ sealed interface Load<out T> {
 @OptIn(ExperimentalTime::class)
 private fun thisYear(): Int = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).year
 
+@OptIn(ExperimentalTime::class)
+private fun localToday(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
+
 /**
  * issue #455 — the Stats screen: the user's own reading across every server (Me), and one
  * server's library (My Server). Each loads the first time it's shown and is kept for the session;
@@ -38,6 +46,8 @@ class StatsState(
     private val repository: StatsRepository,
     private val scope: CoroutineScope,
     val year: Int = thisYear(),
+    /** issue #506 — decides whether Year in Review is on offer, and which year it covers. */
+    private val today: () -> LocalDate = ::localToday,
 ) {
     var tab by mutableStateOf(StatsTab.ME)
         private set
@@ -51,6 +61,19 @@ class StatsState(
         private set
     private val libraries = mutableStateMapOf<String, Load<LibraryStats>>()
     private var meJob: Job? = null
+
+    /** issue #506 — the year the story covers, or null outside 20 December – 20 January. */
+    var storyYear by mutableStateOf<Int?>(null)
+        private set
+
+    /** issue #506 — the year across every server; null while there's no story on offer. */
+    var review by mutableStateOf<Load<YearEverywhere>?>(null)
+        private set
+
+    /** The story on screen, if it's open. */
+    var shownStory by mutableStateOf<YearStory?>(null)
+        private set
+    private var reviewJob: Job? = null
 
     val selected: Server? get() = servers.firstOrNull { it.id == selectedId }
     val anyWithStats: Boolean get() = servers.any(StatsRepository::hasStats)
@@ -70,6 +93,7 @@ class StatsState(
                 if (ids != known) {
                     known = ids
                     loadMe(refresh = false)
+                    loadReview(refresh = false)
                     libraries.keys.retainAll(ids)
                     if (tab == StatsTab.SERVER) selectedId?.let { ensureLibrary(it) }
                 }
@@ -93,11 +117,39 @@ class StatsState(
         refreshing = true
         scope.launch {
             when (tab) {
-                StatsTab.ME -> loadMe(refresh = true).join()
+                StatsTab.ME -> {
+                    val review = loadReview(refresh = true)
+                    loadMe(refresh = true).join()
+                    review?.join()
+                }
                 StatsTab.SERVER -> selected?.let { loadLibrary(it, refresh = true) }
             }
             refreshing = false
         }
+    }
+
+    /** Opens the story, once the year has been added up. */
+    fun showStory() {
+        shownStory = (review as? Load.Ready)?.value?.story
+    }
+
+    fun closeStory() {
+        shownStory = null
+    }
+
+    private fun loadReview(refresh: Boolean): Job? {
+        reviewJob?.cancel()
+        val year = YearInReview.storyYear(today())
+        storyYear = year
+        if (year == null) {
+            review = null
+            return null
+        }
+        if (review !is Load.Ready) review = Load.Loading
+        val day = today()
+        return scope.launch {
+            review = Load.Ready(repository.yearEverywhere(year, day, refresh))
+        }.also { reviewJob = it }
     }
 
     private fun ensureLibrary(serverId: String) {

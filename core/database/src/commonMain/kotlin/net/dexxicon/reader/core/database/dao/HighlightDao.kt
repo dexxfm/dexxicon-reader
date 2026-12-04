@@ -21,6 +21,10 @@ interface HighlightDao {
     @Query("SELECT * FROM highlights WHERE id = :id")
     suspend fun find(id: String): HighlightEntity?
 
+    /** issue #506 — every book's highlights made in [from, to) (epoch millis), for Year in Review. */
+    @Query("SELECT * FROM highlights WHERE deleted = 0 AND createdAt >= :from AND createdAt < :to")
+    suspend fun createdBetween(from: Long, to: Long): List<HighlightEntity>
+
     @Query("SELECT * FROM highlights WHERE dirty = 1 OR deleted = 1")
     suspend fun pending(): List<HighlightEntity>
 

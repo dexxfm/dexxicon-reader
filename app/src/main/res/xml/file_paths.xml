@@ -4,4 +4,6 @@
     <cache-path name="crash-reports" path="crash-reports/" />
     <!-- The log archive attached to a crash report / problem report. -->
     <cache-path name="diagnostics" path="diagnostics/" />
+    <!-- Year in Review cards shared as pictures (issue #506). -->
+    <cache-path name="shared-images" path="shared-images/" />
 </paths>

@@ -142,6 +142,7 @@ import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
 import net.dexxicon.reader.shared.stats.StatsScreen
 import net.dexxicon.reader.shared.stats.StatsState
+import net.dexxicon.reader.shared.stats.YearStoryScreen
 
 // Phase 2: the real app shell — a servers list (with a "no servers yet" empty state, now
 // reached from Settings — issue #133) behind a NavHost, an add-server form (native login,
@@ -608,6 +609,14 @@ fun App(
                             },
                             modifier = Modifier.align(sideColumn.alignment).width(sideColumn.width),
                         )
+                    }
+                    // issue #506 — Year in Review covers the whole screen, nav and system bars too.
+                    if (statsState.isInitialized()) {
+                        val stats = statsState.value
+                        val story = stats.shownStory
+                        if (story != null) {
+                            YearStoryScreen(story = story, onClose = stats::closeStory)
+                        }
                     }
                 }
             }
