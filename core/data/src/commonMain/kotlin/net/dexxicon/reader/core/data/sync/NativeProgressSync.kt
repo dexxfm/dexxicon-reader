@@ -52,6 +52,8 @@ data class NativeProgress(
     val page: Int? = null,
     /** When the server last updated it (epoch millis), if known. */
     val updatedAtMillis: Long? = null,
+    /** EPUB position from the BookOrbit file being read. */
+    val epubCfi: String? = null,
 )
 
 /**
@@ -274,6 +276,10 @@ class NativeProgressSync(
         return NativeProgress(
             percent = (pct / 100.0).coerceIn(0.0, 1.0),
             page = dto.pageNumber?.takeIf { it > 0 },
+            epubCfi = dto.cfi?.takeIf {
+                format == ContentFormat.EPUB && it.length <= 2000 &&
+                    it.startsWith("epubcfi(") && it.endsWith(")")
+            },
         )
     }
 

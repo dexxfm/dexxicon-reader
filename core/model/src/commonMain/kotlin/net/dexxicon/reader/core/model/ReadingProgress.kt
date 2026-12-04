@@ -31,6 +31,10 @@ data class ReadingProgress(
     /** issue #251 — "Remove from Continue reading": the [percent] the book was at when the user
      *  hid it. It stays hidden until it moves on from there (read here or on another device). */
     val hiddenAtPercent: Double? = null,
+    /** Verified BookOrbit EPUB position, for the current file. */
+    val epubCfi: String? = null,
+    /** Local percentage before the latest unannounced remote position was adopted. */
+    val syncFromPercent: Double? = null,
 ) {
     val key: String get() = "$serverId::$bookId"
 

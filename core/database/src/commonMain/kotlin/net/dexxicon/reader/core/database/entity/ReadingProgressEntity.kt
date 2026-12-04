@@ -29,6 +29,8 @@ data class ReadingProgressEntity(
     val seriesIndex: Double? = null,
     /** issue #251 — see [ReadingProgress.hiddenAtPercent]. */
     val hiddenAtPercent: Double? = null,
+    val epubCfi: String? = null,
+    val syncFromPercent: Double? = null,
 ) {
     fun toDomain(): ReadingProgress = ReadingProgress(
         serverId = serverId,
@@ -44,6 +46,8 @@ data class ReadingProgressEntity(
         series = series,
         seriesIndex = seriesIndex,
         hiddenAtPercent = hiddenAtPercent,
+        epubCfi = epubCfi,
+        syncFromPercent = syncFromPercent,
     )
 
     companion object {
@@ -62,6 +66,8 @@ data class ReadingProgressEntity(
             series = progress.series,
             seriesIndex = progress.seriesIndex,
             hiddenAtPercent = progress.hiddenAtPercent,
+            epubCfi = progress.epubCfi,
+            syncFromPercent = progress.syncFromPercent,
         )
     }
 }

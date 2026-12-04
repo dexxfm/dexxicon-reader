@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
@@ -82,7 +83,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,7 +104,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -106,6 +114,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
@@ -234,6 +243,54 @@ fun EpubReaderScreen(
         )
     }
 }
+
+/**
+ * issue #462 — "Jumping from A% to B% due to position sync.": a pill in the app's own pill grey
+ * (as the Back and tool pills), shown for a few seconds when the reader opens at a position a
+ * sync brought in. Tapping it puts it away. Once per notice, even if the screen is recreated.
+ */
+@Composable
+private fun SyncNotice(text: String?, modifier: Modifier = Modifier) {
+    var shown by rememberSaveable { mutableStateOf<String?>(null) }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(text) {
+        if (text == null || text == shown) return@LaunchedEffect
+        shown = text
+        visible = true
+        delay(SYNC_NOTICE_MS)
+        visible = false
+    }
+    AnimatedVisibility(
+        visible = visible && text != null,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+    ) {
+        Surface(
+            shape = Pill,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .clickable(onClickLabel = "Dismiss") { visible = false }
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Row(
+                Modifier.padding(start = 14.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    text.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+private const val SYNC_NOTICE_MS = 4_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -388,6 +445,8 @@ private fun ReaderContent(
                     }
                 }
             }
+
+            SyncNotice(state.syncNotice, Modifier.align(Alignment.BottomCenter))
         }
     }
     // Issue #343 — the toolbar as round buttons in the side column: Back, then the actions.

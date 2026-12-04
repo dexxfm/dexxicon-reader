@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader.epub
 
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -9,7 +10,10 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import net.dexxicon.reader.core.common.Logger
+import net.dexxicon.reader.core.data.EpubOpenSync
 import net.dexxicon.reader.core.data.OpeningPositionHold
+import net.dexxicon.reader.core.data.syncNoticeText
 import net.dexxicon.reader.core.data.cfiSpineIndex
 import net.dexxicon.reader.core.data.PendingReaderJump
 import net.dexxicon.reader.core.data.resumeStart
@@ -17,7 +21,6 @@ import net.dexxicon.reader.core.data.toStart
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.model.Bookmark
-import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.epubCoverAlone
@@ -89,36 +92,48 @@ class EpubProgressBridge(
      * saved locator, or the row's percent when that's newer (issue #275, see [resumeStart]).
      * [EpubStart.isJump] tells Swift to skip the "Continue from NN%" offer.
      */
-    fun initialStart(serverId: String, bookId: String, onResolved: (EpubStart) -> Unit) {
+    fun initialStart(serverId: String, bookId: String, digestUrl: String?, onResolved: (EpubStart) -> Unit) {
         scope.launch {
             positionHolds["$serverId::$bookId"] = OpeningPositionHold()
             val jump = PendingReaderJump.take(serverId, bookId)?.toStart()?.takeUnless { it.isEmpty }
-            val start = jump ?: progressRepository.get(serverId, bookId).resumeStart()
-            val result = EpubStart(start.locatorJson, start.spineIndex, start.progression, start.text, isJump = jump != null)
+            val bookOrbit = progressRepository.usesBookOrbitEpubCfi(serverId)
+            val sourceUrl = progressRepository.epubSourceUrl(serverId, bookId, digestUrl)
+            // issue #462 — one request to the book's server, any type (see syncEpubOnOpen). A
+            // failure here mustn't leave Swift waiting for an answer: open at the local position.
+            val opening = if (jump == null) {
+                try {
+                    progressRepository.syncEpubOnOpen(serverId, bookId, sourceUrl)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(TAG, "Couldn't ask the server for the position: ${e.message}")
+                    null
+                }
+            } else null
+            val progress = opening?.progress ?: progressRepository.get(serverId, bookId)
+            val otherFile = bookOrbit && progress?.digestUrl != null &&
+                sourceUrl != null && progress.digestUrl != sourceUrl
+            val start = (jump ?: progress.resumeStart()).let {
+                if (bookOrbit && (sourceUrl == null || progress?.digestUrl != sourceUrl)) {
+                    it.copy(epubCfi = null)
+                } else it
+            }
+            if (otherFile) {
+                progressRepository.save(ReadingProgress(serverId = serverId, bookId = bookId, digestUrl = sourceUrl))
+            }
+            val noticed = progress?.takeIf { jump == null && !otherFile && it.syncFromPercent != null }
+            if (noticed != null) progressRepository.consumeSyncNotice(noticed)
+            val result = EpubStart(
+                start.locatorJson, start.spineIndex, start.progression, start.text, jump != null,
+                start.epubCfi, bookOrbit && sourceUrl != null, syncNoticeText(noticed), sourceUrl, opening,
+            )
             withContext(Dispatchers.Main) { onResolved(result) }
-        }
-    }
-
-    /** A resume percentage the server has that's meaningfully ahead of [localPercent] — same
-     * "Continue from NN% (synced)" banner Android's reader shows. Null on any failure. */
-    fun remoteResumePercent(
-        serverId: String,
-        bookId: String,
-        digestUrl: String?,
-        localPercent: Double?,
-        onResolved: (Double?) -> Unit,
-    ) {
-        scope.launch {
-            val percent = runCatching {
-                progressRepository.remoteResumePercent(serverId, bookId, ContentFormat.EPUB, digestUrl, localPercent)
-            }.getOrNull()
-            withContext(Dispatchers.Main) { onResolved(percent) }
         }
     }
 
     /** Saves the current position — fire-and-forget, called on every (debounced, Swift-side)
      * `locationDidChange`, same cadence as Android's `locatorUpdates.debounce(1_500)`. */
-    fun save(serverId: String, bookId: String, locatorJson: String, percent: Double?) {
+    fun save(serverId: String, bookId: String, locatorJson: String, percent: Double?, epubCfi: String?) {
         // issues #266/#275 — same "don't save the spot it merely opened at" rule as Android.
         val hold = positionHolds["$serverId::$bookId"]
         if (hold != null) {
@@ -127,9 +142,13 @@ class EpubProgressBridge(
         }
         scope.launch {
             progressRepository.save(
-                ReadingProgress(serverId = serverId, bookId = bookId, percent = percent, locator = locatorJson),
+                ReadingProgress(serverId = serverId, bookId = bookId, percent = percent, locator = locatorJson, epubCfi = epubCfi),
             )
         }
+    }
+
+    private companion object {
+        const val TAG = "EpubProgressBridge"
     }
 }
 
@@ -145,7 +164,20 @@ class EpubStart(
     val progression: Double?,
     val text: String?,
     val isJump: Boolean,
-)
+    val epubCfi: String?,
+    val captureBookOrbitPosition: Boolean,
+    /** issue #462 — "Jumping from A% to B% due to position sync.", for the chrome to show. */
+    val syncNotice: String?,
+    val sourceUrl: String?,
+    private val opening: EpubOpenSync?,
+) {
+    /** The "Continue from NN% (synced)" offer for a reader that opened at [localPercent]: the
+     *  position the server sent as the book opened, when it's meaningfully further on. */
+    fun resumeOffer(localPercent: Double?): EpubRemoteResume? =
+        opening?.resumeOffer(localPercent)?.let { EpubRemoteResume(it.percent, it.epubCfi) }
+}
+
+class EpubRemoteResume(val percent: Double, val epubCfi: String?)
 
 /** issue #278 — the reading-order index a BookOrbit (CFI-only) highlight sits in, for Swift to
  *  build its locator from; null for a highlight with its own locator, or no usable CFI. */

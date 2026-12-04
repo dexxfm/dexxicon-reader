@@ -34,8 +34,11 @@ import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
+import net.dexxicon.reader.core.serverapi.annotation.EPUB_SOURCE_NEEDED
 import net.dexxicon.reader.core.serverapi.annotation.EpubPackage
+import net.dexxicon.reader.core.serverapi.annotation.epubPositionAnchor
 import net.dexxicon.reader.core.serverapi.annotation.epubSelectionCfiScript
+import net.dexxicon.reader.core.serverapi.annotation.epubVisibleTextRangeScript
 import net.dexxicon.reader.shared.carplay.CarPlayLibraryBridge
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.di.PlatformContext
@@ -400,6 +403,23 @@ fun epubSpineStep(packageXml: String, packagePath: String, chapterHref: String):
 
 fun epubCfiScript(chapterXml: String, spineStep: Int, expectedText: String, selectionKey: String): String =
     epubSelectionCfiScript(chapterXml, spineStep, expectedText, selectionKey)
+
+/** issue #462 — a null [chapterXml] uses the copy the page already holds; see [epubPositionNeedsSource]. */
+fun epubPositionScript(chapterXml: String?, spineStep: Int, text: String, key: String): String =
+    epubSelectionCfiScript(chapterXml, spineStep, text, key, point = true)
+
+/** Whether [epubPositionScript] without a chapter answered that the page doesn't hold it yet. */
+fun epubPositionNeedsSource(result: String?): Boolean = result == EPUB_SOURCE_NEEDED
+
+fun epubVisibleRangeScript(key: String): String = epubVisibleTextRangeScript(key)
+
+fun epubSpineHref(packageXml: String, packagePath: String, step: Int): String? =
+    EpubPackage.spineHref(packageXml, packagePath, step)
+
+class EpubPositionAnchorBridge(val text: String, val before: String?, val after: String?)
+
+fun epubCfiAnchor(cfi: String, chapterXml: String): EpubPositionAnchorBridge? =
+    epubPositionAnchor(cfi, chapterXml)?.let { EpubPositionAnchorBridge(it.text, it.before, it.after) }
 
 /**
  * Third Compose root for iOS (issue #183) — same shape as [PlayerViewController], but the

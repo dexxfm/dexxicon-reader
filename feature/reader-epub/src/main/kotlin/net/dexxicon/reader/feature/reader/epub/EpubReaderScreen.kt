@@ -102,7 +102,7 @@ private fun ReaderContent(
     highlights: List<net.dexxicon.reader.core.model.Highlight>,
     bookmarks: List<net.dexxicon.reader.core.model.Bookmark>,
     onBack: () -> Unit,
-    onLocator: (Locator) -> Unit,
+    onLocator: (Locator, EpubNavigatorFragment) -> Unit,
     onUpdatePreferences: suspend ((net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> Unit,
     onAddHighlight: (Locator, String?) -> Unit,
     onSetNote: (String, String?) -> Unit,
@@ -221,9 +221,10 @@ private fun ReaderContent(
     }
 
     LaunchedEffect(navigator) {
-        navigator?.currentLocator?.collect {
+        val nav = navigator ?: return@LaunchedEffect
+        nav.currentLocator.collect {
             currentLocator = it
-            onLocator(it)
+            onLocator(it, nav)
         }
     }
 
@@ -295,6 +296,7 @@ private fun ReaderContent(
             toc = tocEntries,
             currentTocRef = currentTocRef,
             remoteResumePercent = state.remoteResumePercent,
+            syncNotice = state.syncNotice,
             isReflowable = isReflowable,
             isVerticalText = verticalText,
         ),
