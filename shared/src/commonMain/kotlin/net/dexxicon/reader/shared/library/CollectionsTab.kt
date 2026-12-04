@@ -211,7 +211,7 @@ private fun GroupRow(
     onTogglePin: () -> Unit,
 ) {
     val subtitle = listOfNotNull(
-        group.bookCount?.let { if (it == 1) "1 book" else "$it books" },
+        group.bookCount?.let(::bookCountText),
         group.serverName?.takeIf { showServer },
     ).joinToString(" · ")
     ListItem(
