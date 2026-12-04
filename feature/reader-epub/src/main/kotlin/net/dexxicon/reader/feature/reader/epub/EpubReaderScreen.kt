@@ -145,6 +145,7 @@ private fun ReaderContent(
     // ref = index into this list as a string) and this embed's own "go to ref" resolution —
     // built once per publication so both stay in lockstep.
     val flatToc = remember(state.publication) { flatten(state.publication.tableOfContents) }
+    val fixedLayout = state.publication.metadata.layout == Layout.FIXED
     val tocEntries = remember(flatToc) {
         flatToc.mapIndexed { index, (depth, link) -> TocEntry(depth, link.title ?: link.href.toString(), index.toString()) }
     }
@@ -360,6 +361,10 @@ private fun ReaderContent(
                                 FrameLayout.LayoutParams.MATCH_PARENT,
                                 FrameLayout.LayoutParams.MATCH_PARENT,
                             )
+                        }
+                        // issue #479 — fixed-layout pages narrowed to fit their slot's height.
+                        if (fixedLayout) {
+                            container.viewTreeObserver.addOnGlobalLayoutListener { fitFixedLayoutPages(container) }
                         }
                         if (fragmentManager.findFragmentByTag(NAV_FRAGMENT_TAG) == null &&
                             !fragmentManager.isStateSaved

@@ -181,7 +181,8 @@ fun HomeContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (syncHasFailure) Modifier.clickable { state.refresh() } else Modifier)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        // issue #476 — close under the status bar, like the other tabs' first line.
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
                 )
             }
         },
@@ -212,7 +213,7 @@ fun HomeContent(
             HomeSection.CONTINUE_LISTENING -> uiState.continueListening.firstOrNull()
             else -> null
         }
-        fun shelved(items: List<ContinueItem>) = items.filterNot { it == hero }
+        fun shelved(items: List<ContinueItem>) = besideHero(items, hero)
         Column(Modifier.fillMaxSize().padding(padding)) {
             PullToRefreshBox(
                 isRefreshing = uiState.refreshing,
@@ -400,6 +401,12 @@ private fun LazyGridScope.onDeckShelf(
     }
 }
 
+/**
+ * issue #395 — a Continue shelf's books beside the hero: the hero's book leads the page and leaves
+ * its shelf. issue #471 — when that was its only book, nothing is left and the shelf is hidden.
+ */
+internal fun <T> besideHero(items: List<T>, hero: T?): List<T> = if (hero == null) items else items.filterNot { it == hero }
+
 private fun LazyGridScope.continueShelf(
     title: String,
     items: List<ContinueItem>,
@@ -409,9 +416,10 @@ private fun LazyGridScope.continueShelf(
     count: Int,
     onSeeAll: () -> Unit,
 ) {
-    if (count == 0) return
+    // issue #471 — nothing left beside the hero (its only book leads the page): no shelf at all,
+    // rather than a header and "See all (1)" over an empty row.
+    if (count == 0 || items.isEmpty()) return
     fullWidthItem { SectionHeader(title, count, onSeeAll) }
-    if (items.isEmpty()) return
     fullWidthItem {
         val listState = rememberLazyListState()
         val slot = CoverAspects.slotOf(items.map { CoverAspects.shapeOf(it.coverUrl) })
@@ -435,9 +443,12 @@ private fun SectionHeader(text: String, count: Int?, onSeeAll: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        TextButton(onClick = onSeeAll) { Text(if (count == null) "See all >" else "See all $count >") }
+        TextButton(onClick = onSeeAll) { Text(seeAllLabel(count)) }
     }
 }
+
+/** issue #470 — "See all (5)": the count in brackets and no chevron; just "See all" with no count. */
+internal fun seeAllLabel(count: Int?): String = if (count == null) "See all" else "See all ($count)"
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

@@ -69,7 +69,7 @@ fun ReaderThemeSetting(
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Theme", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text("Theme", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         ThemePreview(preferences.theme, preferences, appDark)
         Spacer(Modifier.width(12.dp))
         Text(preferences.theme.label(), style = MaterialTheme.typography.bodyLarge)

@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader.pdf
 
+import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import net.dexxicon.reader.shared.reader.TocList
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -17,11 +18,8 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,7 +41,6 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +69,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
+import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderScrollMode
@@ -186,28 +185,33 @@ private fun ReaderContent(
         contentColor = if (surface.luminance() < 0.5f) Color(0xFFE6E7EA) else Color(0xFF1B1C1F),
         topBar = {
             if (chromeVisible && sideControls == null) TopAppBar(
-                title = { Text(state.title, maxLines = 1) },
+                // issue #496 — as tall as the pills' tap rows, so they sit close under the status bar.
+                expandedHeight = PillTopBarHeight,
+                // issue #488 — clear of the Back pill, and cut short with an ellipsis.
+                title = { Text(state.title, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackPill(onBack) },
                 actions = {
-                    if (onToggleFullscreen != null) {
-                        ReaderFullscreenButton(fullscreen, onToggleFullscreen)
-                    }
-                    IconButton(onClick = toggleBookmark) {
-                        Icon(
-                            if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                            contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
-                        )
-                    }
-                    IconButton(onClick = { showBookmarks = true }) {
-                        Icon(Icons.Filled.Bookmarks, contentDescription = "Bookmarks")
-                    }
-                    if (state.toc.isNotEmpty()) {
-                        IconButton(onClick = { showToc = true }) {
-                            Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Contents")
+                    ToolPill {
+                        if (onToggleFullscreen != null) {
+                            ReaderFullscreenButton(fullscreen, onToggleFullscreen)
                         }
-                    }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Filled.Tune, contentDescription = "Display settings")
+                        IconButton(onClick = toggleBookmark) {
+                            Icon(
+                                if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
+                            )
+                        }
+                        IconButton(onClick = { showBookmarks = true }) {
+                            Icon(Icons.Filled.Bookmarks, contentDescription = "Bookmarks")
+                        }
+                        if (state.toc.isNotEmpty()) {
+                            IconButton(onClick = { showToc = true }) {
+                                Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Contents")
+                            }
+                        }
+                        IconButton(onClick = { showSettings = true }) {
+                            Icon(Icons.Filled.Tune, contentDescription = "Display settings")
+                        }
                     }
                 },
             )
@@ -342,7 +346,6 @@ private fun BookmarkRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PdfDisplaySettings(
     preferences: ReaderDisplayPreferences,
@@ -357,7 +360,7 @@ private fun PdfDisplaySettings(
     ) {
         // issue #261 — the theme picker shared by every reader (and Book defaults).
         ReaderThemeSetting(preferences, onChange)
-        SettingChips(
+        ReaderChoice(
             title = "Page fit",
             // The engine only distinguishes fit-page from fit-width.
             entries = listOf(ReaderFitMode.PAGE_FIT, ReaderFitMode.PAGE_WIDTH),
@@ -369,7 +372,7 @@ private fun PdfDisplaySettings(
             label = ::readerFitLabel,
             onSelect = { fit -> onChange { it.copy(pdfFitMode = fit) } },
         )
-        SettingChips(
+        ReaderChoice(
             title = "Reading mode",
             entries = listOf(ReaderScrollMode.PAGED, ReaderScrollMode.SCROLL),
             selected = if (preferences.scrollMode == ReaderScrollMode.PAGED) {
@@ -381,7 +384,7 @@ private fun PdfDisplaySettings(
             onSelect = { mode -> onChange { it.copy(scrollMode = mode) } },
         )
         if (preferences.scrollMode == ReaderScrollMode.PAGED) {
-            SettingChips(
+            ReaderChoice(
                 title = "Page-turn swipe",
                 entries = ReaderSwipeSensitivity.entries,
                 selected = preferences.swipeSensitivity,
@@ -396,30 +399,6 @@ private fun PdfDisplaySettings(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 16.dp),
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun <T> SettingChips(
-    title: String,
-    entries: List<T>,
-    selected: T,
-    label: (T) -> String,
-    onSelect: (T) -> Unit,
-) {
-    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
-    FlowRow(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        entries.forEach { entry ->
-            FilterChip(
-                selected = selected == entry,
-                onClick = { onSelect(entry) },
-                label = { Text(label(entry)) },
-            )
-        }
     }
 }
 

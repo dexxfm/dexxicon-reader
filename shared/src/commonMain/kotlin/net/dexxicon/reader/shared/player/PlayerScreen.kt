@@ -76,6 +76,8 @@ import coil3.compose.AsyncImage
 import kotlin.math.abs
 import net.dexxicon.reader.core.datastore.PLAYBACK_SPEEDS
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
+import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.core.designsystem.component.PillButton
 import net.dexxicon.reader.core.designsystem.theme.CoverShapeLarge
 import net.dexxicon.reader.core.designsystem.theme.CoverTheme
@@ -124,8 +126,10 @@ fun PlayerScreen(
      *  resolves it. */
     resumeConflict: ResumeConflict? = null,
     onResumeConflict: (useServerPosition: Boolean) -> Unit = {},
-    /** issue #423 — a platform's own top-bar controls (Android: Cast and audio output). */
+    /** issue #423 — a platform's own top-bar controls (Android: Cast and audio output; iOS: AirPlay). */
     topBarActions: @Composable RowScope.() -> Unit = {},
+    /** issue #469 — the same controls as round side-column buttons, on the iPhone Duo (#343). */
+    sideColumnActions: @Composable () -> Unit = {},
 ) {
     // issue #394 — playback ends as the screen closes on a finished book: keep showing the book
     // on the way out rather than a loading spinner.
@@ -135,7 +139,7 @@ fun PlayerScreen(
     val state = state ?: lastShown[0]
     // issue #395 — the player, its sheets included, takes the cover's colour.
     CoverTheme(state?.coverUrl) {
-        PlayerBody(state, actions, onBack, error, resumeConflict, onResumeConflict, topBarActions)
+        PlayerBody(state, actions, onBack, error, resumeConflict, onResumeConflict, topBarActions, sideColumnActions)
     }
 }
 
@@ -149,6 +153,7 @@ private fun PlayerBody(
     resumeConflict: ResumeConflict?,
     onResumeConflict: (useServerPosition: Boolean) -> Unit,
     topBarActions: @Composable RowScope.() -> Unit,
+    sideColumnActions: @Composable () -> Unit,
 ) {
     var showChapters by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
@@ -161,15 +166,20 @@ private fun PlayerBody(
     Scaffold(
         topBar = {
             if (sideColumn == null) TopAppBar(
+                // issue #496 — as tall as the pills' tap rows, so they sit close under the status bar.
+                expandedHeight = PillTopBarHeight,
                 // No title here — it's already on the cover art and repeated again in
                 // TrackInfo below it, so a third copy in the app bar is just noise (#116).
                 title = {},
                 navigationIcon = { BackPill(onBack) },
                 actions = {
-                    if (state != null) topBarActions()
-                    if (state != null && state.chapters.isNotEmpty()) {
-                        IconButton(onClick = { showChapters = true }) {
-                            Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Chapters")
+                    // issue #488 — Cast and audio output (Android) and Chapters, in one pill.
+                    if (state != null) ToolPill {
+                        topBarActions()
+                        if (state.chapters.isNotEmpty()) {
+                            IconButton(onClick = { showChapters = true }) {
+                                Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Chapters")
+                            }
                         }
                     }
                 },
@@ -205,6 +215,7 @@ private fun PlayerBody(
             SideColumnButton("chevron.left", Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
             if (state != null) {
                 SideColumnGap()
+                sideColumnActions()
                 if (state.chapters.isNotEmpty()) {
                     SideColumnButton("list.bullet", Icons.AutoMirrored.Filled.ListAlt, "Chapters", { showChapters = true })
                 }

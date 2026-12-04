@@ -1,0 +1,124 @@
+package net.dexxicon.reader.core.data.stats
+
+import io.ktor.client.plugins.ResponseException
+import io.ktor.http.URLBuilder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.io.IOException
+import net.dexxicon.reader.core.common.DexxiconError
+import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.model.Server
+import net.dexxicon.reader.core.model.stats.LibraryStats
+import net.dexxicon.reader.core.model.stats.MonthCount
+import net.dexxicon.reader.core.model.stats.NameCount
+import net.dexxicon.reader.core.model.stats.ReadingStats
+import net.dexxicon.reader.core.model.stats.YearCount
+import net.dexxicon.reader.core.serverapi.browse.GrimmoryBook
+import net.dexxicon.reader.core.serverapi.stats.BookOrbitStatsApi
+import net.dexxicon.reader.core.serverapi.stats.GrimmoryStatsApi
+import net.dexxicon.reader.core.serverapi.stats.monthCounts
+
+/** issue #455 — one server family's statistics. */
+interface StatsSource {
+    suspend fun library(server: Server, refresh: Boolean): Outcome<LibraryStats>
+
+    /** [year] is the one whose finished-per-month counts are wanted, where the server asks. */
+    suspend fun reading(server: Server, year: Int, refresh: Boolean): Outcome<ReadingStats>
+}
+
+/** BookOrbit works its statistics out itself, so every number is one small request away. */
+class BookOrbitStatsSource(private val api: BookOrbitStatsApi) : StatsSource {
+
+    override suspend fun library(server: Server, refresh: Boolean): Outcome<LibraryStats> = statsCall {
+        coroutineScope {
+            fun path(name: String) = server.resolve("/api/v1/statistics/$name")
+            val summary = async { api.summary(path("summary")) }
+            val formats = async { api.formats(path("format-distribution")) }
+            val authors = async { api.topAuthors(path("top-authors")) }
+            val genres = async { api.genres(path("genre-distribution")) }
+            val years = async { api.publicationYears(path("publication-year-timeline")) }
+            val s = summary.await()
+            LibraryStats(
+                books = s.totalBooks,
+                authors = s.totalAuthors,
+                series = s.totalSeries,
+                publishers = s.totalPublishers,
+                languages = s.totalLanguages,
+                storageBytes = s.totalStorageBytes,
+                formats = formats.await().items.filter { it.format.isNotBlank() }
+                    .map { NameCount(it.format.lowercase(), it.count) }
+                    .sortedByDescending { it.count },
+                topAuthors = authors.await().items.map { NameCount(it.name, it.count) },
+                genres = genres.await().items.map { NameCount(it.genre, it.count) },
+                publicationYears = years.await().items.map { YearCount(it.year, it.count) }.sortedBy { it.year },
+            )
+        }
+    }
+
+    override suspend fun reading(server: Server, year: Int, refresh: Boolean): Outcome<ReadingStats> = statsCall {
+        coroutineScope {
+            fun path(name: String) = server.resolve("/api/v1/user-statistics/$name")
+            val summary = async { api.readingSummary(path("summary")) }
+            // The chart is extra: a server without it still has the summary to show.
+            val timeline = async { runCatching { api.completionTimeline(path("completion-timeline")) }.getOrNull() }
+            val s = summary.await()
+            ReadingStats(
+                started = s.startedBooks,
+                inProgress = s.inProgressBooks,
+                finished = s.completedBooks,
+                averageProgress = s.meanProgressPercent?.takeIf { s.startedBooks > 0 },
+                finishedByMonth = timeline.await()?.let(::monthCounts).orEmpty()
+                    .map { MonthCount(it.year, it.month, it.count) },
+            )
+        }
+    }
+}
+
+/**
+ * Grimmory has no library-stats endpoint, so both tabs are worked out from its full book list
+ * (about 2.7 KB a book). That list is kept per server until [refresh] asks for it again, so
+ * switching tabs or servers doesn't download it twice.
+ */
+class GrimmoryStatsSource(private val api: GrimmoryStatsApi) : StatsSource {
+    private val lock = Mutex()
+    private val books = HashMap<String, List<GrimmoryBook>>()
+
+    private suspend fun books(server: Server, refresh: Boolean): List<GrimmoryBook> = lock.withLock {
+        if (!refresh) books[server.id]?.let { return it }
+        val url = URLBuilder(server.resolve("/api/v1/books")).apply {
+            parameters.append("stripForListView", "false")
+        }.buildString()
+        api.allBooks(url).also { books[server.id] = it }
+    }
+
+    override suspend fun library(server: Server, refresh: Boolean): Outcome<LibraryStats> = statsCall {
+        tallyGrimmoryLibrary(books(server, refresh))
+    }
+
+    override suspend fun reading(server: Server, year: Int, refresh: Boolean): Outcome<ReadingStats> = statsCall {
+        val tally = tallyGrimmoryReading(books(server, refresh))
+        val url = URLBuilder(server.resolve("/api/v1/user-stats/reading/completion-timeline")).apply {
+            parameters.append("year", year.toString())
+        }.buildString()
+        val months = runCatching { monthCounts(api.completionTimeline(url)) }.getOrNull().orEmpty()
+        tally.copy(finishedByMonth = months.map { MonthCount(it.year, it.month, it.count) })
+    }
+}
+
+internal suspend inline fun <T> statsCall(block: () -> T): Outcome<T> = try {
+    Outcome.Success(block())
+} catch (e: ResponseException) {
+    when (val status = e.response.status.value) {
+        401, 403 -> Outcome.Failure(DexxiconError.Unauthorized("Session expired — reopen the server"))
+        404 -> Outcome.Failure(DexxiconError.Unsupported("This server version has no statistics"))
+        else -> Outcome.Failure(DexxiconError.Network("Server returned HTTP $status"))
+    }
+} catch (e: IOException) {
+    Outcome.Failure(DexxiconError.Network(e.message ?: "Network error", cause = e))
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Outcome.Failure(DexxiconError.Unknown(e.message, e))
+}

@@ -7,6 +7,7 @@ import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.core.datastore.ReaderScrollMode
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import org.readium.r2.navigator.preferences.ColumnCount
+import org.readium.r2.navigator.preferences.Spread
 import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.navigator.preferences.TextAlign
 import org.junit.Test
@@ -32,6 +33,16 @@ class EpubPreferencesMappingTest {
         assertThat(preferences.toEpubPreferences(systemInDark = false).pageMargins).isEqualTo(0.0)
         assertThat(preferences.toEpubPreferences(systemInDark = false, spreadPageMargin = 36.0).pageMargins)
             .isEqualTo(36.0)
+    }
+
+    @Test fun `page layout also picks spreads for fixed-layout books`() {
+        fun spread(l: ReaderPageLayout, wide: Boolean) =
+            ReaderDisplayPreferences(pageLayout = l).toEpubPreferences(systemInDark = false, wideViewport = wide).spread
+
+        assertThat(spread(ReaderPageLayout.SINGLE, wide = true)).isEqualTo(Spread.NEVER)
+        assertThat(spread(ReaderPageLayout.DOUBLE, wide = false)).isEqualTo(Spread.ALWAYS)
+        assertThat(spread(ReaderPageLayout.AUTO, wide = true)).isEqualTo(Spread.ALWAYS)
+        assertThat(spread(ReaderPageLayout.AUTO, wide = false)).isNull()
     }
 
     @Test fun `font family maps to Readium font family and null preserves publisher default`() {

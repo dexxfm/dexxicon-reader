@@ -1,31 +1,49 @@
-package net.dexxicon.reader.core.reader
-
-import android.graphics.Bitmap
-import android.graphics.RectF
+package net.dexxicon.reader.core.common.comic
 
 /**
- * Finds comic panel boundaries on a decoded page bitmap by looking for "gutters" — bands of
- * near-uniform background colour wide enough to separate panels — and splitting on them: once
- * across the full page to find rows, then within each row to find its panels. This covers the
- * grid-style layout the large majority of comics use. Pages that don't split at all (dynamic /
+ * A comic panel's bounds as fractions of the analysed image (0f..1f on both axes), so they
+ * survive any display scaling.
+ */
+data class PanelRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    val width: Float get() = right - left
+    val height: Float get() = bottom - top
+}
+
+/**
+ * Finds comic panel boundaries on a page by looking for "gutters" — bands of near-uniform
+ * background colour wide enough to separate panels — and splitting on them: once across the
+ * full page to find rows, then within each row to find its panels. This covers the grid-style
+ * layout the large majority of comics use. Pages that don't split at all (dynamic /
  * overlapping panels, splash pages, photographic bleed) come back as an empty list — callers
  * should treat that as "not confident" and show the ordinary full page instead of guessing.
  *
- * Coordinates are fractions of the page (0f..1f in both axes) so they survive display scaling.
- * Panels are returned in reading order: top row to bottom row, and — per [rightToLeft] — left
+ * Platform-neutral (issue #465): it takes plain ARGB pixels, so Android (from a `Bitmap`) and
+ * iOS (from a decoded page) share one implementation. Images larger than
+ * [MAX_ANALYSIS_DIMENSION] on their long side are box-averaged down first; callers that can
+ * scale more cheaply on their own platform may pass an already-small image instead.
+ *
+ * Panels are returned in reading order: top row to bottom row, and — per `rightToLeft` — left
  * to right or right to left within a row.
  */
 object ComicPanelDetector {
 
-    fun detectPanels(bitmap: Bitmap, rightToLeft: Boolean = false): List<RectF> {
-        val fullGrid = PixelGrid.from(bitmap) ?: return emptyList()
+    /** The long side, in pixels, that pages are analysed at. */
+    const val MAX_ANALYSIS_DIMENSION = 800
 
-        // A page snapshot is the whole reader view, not just the page bitmap — when the
-        // page's aspect ratio doesn't match the screen (almost always), it's letterboxed
-        // against a solid fill colour. That flat border is a *perfectly* uniform band (real
-        // page art never is, even its white margins carry a little scan/compression noise),
-        // so it's trimmed before background-colour sampling — otherwise the border sample
-        // below picks up the letterbox instead of the page, and the whole page reads as
+    /**
+     * @param argb the image's pixels, row by row, as `0xAARRGGBB` (alpha is ignored).
+     * @param width the image's width in pixels.
+     * @param height the image's height in pixels.
+     */
+    fun detectPanels(argb: IntArray, width: Int, height: Int, rightToLeft: Boolean = false): List<PanelRect> {
+        val fullGrid = PixelGrid.from(argb, width, height) ?: return emptyList()
+
+        // The analysed image may be a snapshot of the whole reader view rather than just the
+        // page — when the page's aspect ratio doesn't match the screen (almost always), it's
+        // letterboxed against a solid fill colour. That flat border is a *perfectly* uniform
+        // band (real page art never is, even its white margins carry a little scan/compression
+        // noise), so it's trimmed before background-colour sampling — otherwise the border
+        // sample below picks up the letterbox instead of the page, and the whole page reads as
         // "background" with nothing left to split.
         val margins = fullGrid.uniformMargins()
         val grid = fullGrid.subGrid(margins) ?: fullGrid
@@ -53,11 +71,11 @@ object ComicPanelDetector {
 
         if (panels.size <= 1) return emptyList()
 
-        // Panel fractions are relative to the *original* snapshot (letterbox included) —
-        // that's the coordinate space the caller's transform is drawn against — so shift by
-        // the trimmed margin before dividing by the untrimmed dimensions.
+        // Panel fractions are relative to the *original* image (letterbox included) — that's
+        // the coordinate space the caller's transform is drawn against — so shift by the
+        // trimmed margin before dividing by the untrimmed dimensions.
         return panels.map {
-            RectF(
+            PanelRect(
                 (margins.left + it.left).toFloat() / fullGrid.width,
                 (margins.top + it.top).toFloat() / fullGrid.height,
                 (margins.left + it.right).toFloat() / fullGrid.width,
@@ -132,7 +150,8 @@ object ComicPanelDetector {
             if (rect.width <= 0 || rect.height <= 0) return null
             val sub = ByteArray(rect.width * rect.height)
             for (y in 0 until rect.height) {
-                System.arraycopy(luma, (rect.top + y) * width + rect.left, sub, y * rect.width, rect.width)
+                val from = (rect.top + y) * width + rect.left
+                luma.copyInto(sub, destinationOffset = y * rect.width, startIndex = from, endIndex = from + rect.width)
             }
             return PixelGrid(sub, rect.width, rect.height)
         }
@@ -220,36 +239,49 @@ object ComicPanelDetector {
         }
 
         companion object {
-            fun from(bitmap: Bitmap): PixelGrid? {
-                if (bitmap.width <= 0 || bitmap.height <= 0) return null
-                val scale = MAX_ANALYSIS_DIMENSION.toFloat() / maxOf(bitmap.width, bitmap.height)
-                val w = (bitmap.width * scale.coerceAtMost(1f)).toInt().coerceAtLeast(1)
-                val h = (bitmap.height * scale.coerceAtMost(1f)).toInt().coerceAtLeast(1)
-                val scaled = if (w == bitmap.width && h == bitmap.height) {
-                    bitmap
-                } else {
-                    Bitmap.createScaledBitmap(bitmap, w, h, true)
+            /**
+             * The image as a greyscale grid no larger than [MAX_ANALYSIS_DIMENSION] on its
+             * long side — box-averaged down when it's bigger, so every source pixel counts and
+             * thin gutters don't vanish the way they can with plain point sampling.
+             */
+            fun from(argb: IntArray, width: Int, height: Int): PixelGrid? {
+                if (width <= 0 || height <= 0 || argb.size < width * height) return null
+                val scale = (MAX_ANALYSIS_DIMENSION.toFloat() / maxOf(width, height)).coerceAtMost(1f)
+                val w = (width * scale).toInt().coerceAtLeast(1)
+                val h = (height * scale).toInt().coerceAtLeast(1)
+                val luma = ByteArray(w * h)
+                if (w == width && h == height) {
+                    for (i in luma.indices) luma[i] = lumaOf(argb[i]).toByte()
+                    return PixelGrid(luma, w, h)
                 }
-                val pixels = IntArray(w * h)
-                return runCatching {
-                    scaled.getPixels(pixels, 0, w, 0, 0, w, h)
-                    val luma = ByteArray(w * h)
-                    for (i in pixels.indices) {
-                        val p = pixels[i]
-                        val r = (p shr 16) and 0xFF
-                        val g = (p shr 8) and 0xFF
-                        val b = p and 0xFF
-                        luma[i] = ((r * 299 + g * 587 + b * 114) / 1000).toByte()
+                for (ty in 0 until h) {
+                    val y0 = ty * height / h
+                    val y1 = maxOf(y0 + 1, (ty + 1) * height / h)
+                    for (tx in 0 until w) {
+                        val x0 = tx * width / w
+                        val x1 = maxOf(x0 + 1, (tx + 1) * width / w)
+                        var sum = 0L
+                        for (y in y0 until y1) {
+                            val row = y * width
+                            for (x in x0 until x1) sum += lumaOf(argb[row + x])
+                        }
+                        luma[ty * w + tx] = (sum / ((y1 - y0) * (x1 - x0))).toInt().toByte()
                     }
-                    PixelGrid(luma, w, h)
-                }.getOrNull().also { if (scaled !== bitmap) scaled.recycle() }
+                }
+                return PixelGrid(luma, w, h)
+            }
+
+            private fun lumaOf(p: Int): Int {
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                return (r * 299 + g * 587 + b * 114) / 1000
             }
         }
     }
 
     private fun abs(v: Int) = if (v < 0) -v else v
 
-    private const val MAX_ANALYSIS_DIMENSION = 800
     private const val BG_TOLERANCE = 18
     private const val BG_BUCKET = 12
     private const val ROW_BG_FRACTION = 0.97

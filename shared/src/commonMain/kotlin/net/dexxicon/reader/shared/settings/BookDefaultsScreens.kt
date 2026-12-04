@@ -2,11 +2,8 @@ package net.dexxicon.reader.shared.settings
 
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer as LayoutSpacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -31,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.core.datastore.PLAYBACK_SPEEDS
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
@@ -39,6 +36,7 @@ import net.dexxicon.reader.core.datastore.ReaderScrollMode
 import net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.ChoiceRow
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.reader.proportionalScaleLabel
 import net.dexxicon.reader.shared.reader.ReaderProportionalScaleControl
@@ -62,7 +60,7 @@ fun AudiobookDefaultsScreen(container: AppContainer, onBack: () -> Unit) {
     val state = remember { SettingsState(container, scope) }
     val prefs by state.playerPreferences.collectAsState()
     DefaultsScaffold("Audiobooks", onBack) {
-        Text("Default speed", style = MaterialTheme.typography.bodyMedium)
+        Text("Default speed", style = MaterialTheme.typography.titleMedium)
         Text(
             "The speed every audiobook starts at. Changing it here or in the player's own " +
                 "speed control sets the same default.",
@@ -70,15 +68,12 @@ fun AudiobookDefaultsScreen(container: AppContainer, onBack: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PLAYBACK_SPEEDS.forEach { speed ->
-                FilterChip(
-                    selected = prefs.defaultSpeed == speed,
-                    onClick = { state.setDefaultSpeed(speed) },
-                    label = { Text("${speed}×") },
-                )
-            }
-        }
+        ChoiceRow(
+            options = PLAYBACK_SPEEDS,
+            selected = prefs.defaultSpeed,
+            label = { "${it}×" },
+            onSelect = state::setDefaultSpeed,
+        )
         LayoutSpacer(Modifier.height(12.dp))
         if (platformSupportsSkipSilence) {
             SettingRow(
@@ -333,13 +328,12 @@ internal fun DefaultsScaffold(
 internal fun SettingsSubsectionTitle(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
+        // issue #474 — the same heading as Settings' own sections.
+        style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp),
         modifier = Modifier.padding(bottom = 8.dp),
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> DefaultsChips(
     title: String,
@@ -348,16 +342,8 @@ private fun <T> DefaultsChips(
     label: (T) -> String,
     onSelect: (T) -> Unit,
 ) {
-    Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
-    FlowRow(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        entries.forEach { entry ->
-            FilterChip(
-                selected = entry == selected,
-                onClick = { onSelect(entry) },
-                label = { Text(label(entry)) },
-            )
-        }
-    }
+    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+    ChoiceRow(entries, selected, label, onSelect, Modifier.padding(top = 6.dp))
 }
 
 private fun readerFitLabel(fit: ReaderFitMode): String = when (fit) {

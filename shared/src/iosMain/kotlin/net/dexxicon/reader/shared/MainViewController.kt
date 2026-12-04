@@ -34,7 +34,9 @@ import net.dexxicon.reader.shared.carplay.CarPlayLibraryBridge
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.di.PlatformContext
 import net.dexxicon.reader.shared.di.createAppContainer
+import net.dexxicon.reader.shared.player.AirPlayButton
 import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
+import net.dexxicon.reader.shared.player.SideColumnAirPlayButton
 import net.dexxicon.reader.shared.player.NowPlaying
 import net.dexxicon.reader.shared.player.PlayerActions
 import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
@@ -42,10 +44,7 @@ import net.dexxicon.reader.shared.player.PlayerScreen
 import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.reader.AudiobookProgressSync
 import net.dexxicon.reader.shared.reader.comic.ComicProgressBridge
-import net.dexxicon.reader.shared.reader.comic.ComicReaderActions
-import net.dexxicon.reader.shared.reader.comic.ComicReaderNativeState
-import net.dexxicon.reader.shared.reader.comic.ComicReaderScreen
-import net.dexxicon.reader.shared.reader.comic.ComicReaderUiState
+import net.dexxicon.reader.shared.reader.comic.ComicReader
 import net.dexxicon.reader.shared.reader.epub.EpubProgressBridge
 import net.dexxicon.reader.shared.reader.epub.EpubMarginGeometry
 import net.dexxicon.reader.shared.reader.epub.EpubReaderActions
@@ -63,6 +62,15 @@ import net.dexxicon.reader.shared.reader.pdf.PdfReaderUiState
 import net.dexxicon.reader.shared.reader.pdf.pageFromLocatorJson
 import net.dexxicon.reader.shared.reader.pdf.progressionFromLocatorJson as pdfProgressionFromLocatorJson
 import platform.UIKit.UIViewController
+import platform.Foundation.NSData
+import platform.posix.memcpy
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlin.math.abs
 import androidx.compose.runtime.produceState
 
@@ -232,6 +240,23 @@ fun setPlayerActions(
 }
 
 /**
+ * The app's theme, as chosen in Settings, for a Compose root of its own: the player (issue #395)
+ * and each reader (issue #460). Each is a separate `ComposeUIViewController`, so none of them is
+ * inside the main root's theme, and without this one they fall back to Material's default light
+ * colours whatever the app is set to. Android's `ReaderActivity` does the same.
+ */
+@Composable
+private fun AppThemed(content: @Composable () -> Unit) {
+    val preferences by appContainer.appPreferences.preferences.collectAsState(initial = AppPreferences())
+    val darkTheme = when (preferences.theme) {
+        AppTheme.LIGHT -> false
+        AppTheme.DARK -> true
+        AppTheme.SYSTEM -> isSystemInDarkTheme()
+    }
+    DexxiconTheme(darkTheme = darkTheme, content = content)
+}
+
+/**
  * Second Compose root for iOS (issue #183) — mirrors [MainViewController] itself: a plain
  * top-level function returning a real `UIViewController` via `ComposeUIViewController`, ready
  * for Swift to present modally (via `FullScreenReaderPresentation`) exactly like every other
@@ -243,17 +268,18 @@ fun setPlayerActions(
 fun PlayerViewController(onBack: () -> Unit): UIViewController = ComposeUIViewController {
     val state by appContainer.playerState.collectAsState()
     val actions = appContainer.playerActions
-    // issue #395 — a root of its own, so it needs the app's theme (as chosen in Settings) itself.
-    val preferences by appContainer.appPreferences.preferences.collectAsState(initial = AppPreferences())
-    val darkTheme = when (preferences.theme) {
-        AppTheme.LIGHT -> false
-        AppTheme.DARK -> true
-        AppTheme.SYSTEM -> isSystemInDarkTheme()
-    }
     if (actions != null) {
-        DexxiconTheme(darkTheme = darkTheme) {
+        // issue #395 — a root of its own, so it needs the app's theme itself.
+        AppThemed {
             Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
-                PlayerScreen(state = state, actions = actions, onBack = onBack)
+                PlayerScreen(
+                    state = state,
+                    actions = actions,
+                    onBack = onBack,
+                    // issue #469 — AirPlay, iOS's audio output picker.
+                    topBarActions = { AirPlayButton() },
+                    sideColumnActions = { SideColumnAirPlayButton() },
+                )
             }
         }
         CloseWhenBookFinishes(appContainer, onBack)
@@ -400,66 +426,69 @@ fun EpubReaderViewController(
         actions?.applyHighlights?.invoke(highlights)
     }
 
-    if (actions != null) Box(Modifier.fillMaxSize()) {
-        EpubReaderScreen(
-            state = screenState,
-            onBack = onBack,
-            preferences = preferences,
-            bookmarks = bookmarks,
-            highlights = highlights,
-            currentBookmark = currentBookmark,
-            chromeVisible = chromeVisible,
-            pageBackground = preferences.iosEpubBackground(isSystemInDarkTheme()),
-            fullscreen = fullscreen,
-            onToggleFullscreen = toggleFullscreen,
-            activeHighlightId = activeHighlightId,
-            onActiveHighlightChange = { appContainer.setEpubActiveHighlightId(it) },
-            onAddBookmark = {
-                currentLocatorJson?.let { json ->
-                    scope.launch {
-                        appContainer.bookmarkRepository.add(
-                            serverId = serverId,
-                            bookId = bookId,
-                            locatorJson = json,
-                            progression = progressionFromLocatorJson(json) ?: 0.0,
-                            title = titleFromLocatorJson(json).orEmpty(),
-                        )
+    // issue #460 — the toolbars in the app's theme, as on Android.
+    if (actions != null) AppThemed {
+        Box(Modifier.fillMaxSize()) {
+            EpubReaderScreen(
+                state = screenState,
+                onBack = onBack,
+                preferences = preferences,
+                bookmarks = bookmarks,
+                highlights = highlights,
+                currentBookmark = currentBookmark,
+                chromeVisible = chromeVisible,
+                pageBackground = preferences.iosEpubBackground(isSystemInDarkTheme()),
+                fullscreen = fullscreen,
+                onToggleFullscreen = toggleFullscreen,
+                activeHighlightId = activeHighlightId,
+                onActiveHighlightChange = { appContainer.setEpubActiveHighlightId(it) },
+                onAddBookmark = {
+                    currentLocatorJson?.let { json ->
+                        scope.launch {
+                            appContainer.bookmarkRepository.add(
+                                serverId = serverId,
+                                bookId = bookId,
+                                locatorJson = json,
+                                progression = progressionFromLocatorJson(json) ?: 0.0,
+                                title = titleFromLocatorJson(json).orEmpty(),
+                            )
+                        }
                     }
-                }
-            },
-            onDeleteBookmark = { id -> scope.launch { appContainer.bookmarkRepository.delete(id) } },
-            onGoToBookmark = actions.goToBookmark,
-            onGoToToc = actions.goToToc,
-            onGoToHighlight = actions.goToHighlight,
-            onSetNote = { id, note -> scope.launch { appContainer.highlightRepository.updateNote(id, note) } },
-            onSetColor = { id, color: HighlightColor -> scope.launch { appContainer.highlightRepository.updateColor(id, color) } },
-            onSetStyle = { id, style -> scope.launch { appContainer.highlightRepository.updateStyle(id, style) } },
-            highlightColors = highlightColors,
-            onDeleteHighlight = { id, localOnly -> scope.launch { appContainer.highlightRepository.delete(id, localOnly) } },
-            onRetryHighlightUpload = { id -> scope.launch { appContainer.highlightRepository.retryBookOrbitCreate(id) } },
-            onJumpToRemoteResume = actions.jumpToRemoteResume,
-            onDismissRemoteResume = {},
-            onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
-            onMarginTap = { position ->
-                val direction = when {
-                    !preferences.tapNavigation -> "center"
-                    position < 0.28f -> "left"
-                    position > 0.72f -> "right"
-                    else -> "center"
-                }
-                actions.onMarginTap(direction)
-            },
-            onMarginSwipe = { forward -> actions.onMarginTap(if (forward) "right" else "left") },
-            readerContent = { geometry ->
-                LaunchedEffect(actions, preferences, geometry) {
-                    actions.submitPreferences(preferences, geometry)
-                }
-                UIKitViewController(
-                    factory = { navigatorViewController },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            },
-        )
+                },
+                onDeleteBookmark = { id -> scope.launch { appContainer.bookmarkRepository.delete(id) } },
+                onGoToBookmark = actions.goToBookmark,
+                onGoToToc = actions.goToToc,
+                onGoToHighlight = actions.goToHighlight,
+                onSetNote = { id, note -> scope.launch { appContainer.highlightRepository.updateNote(id, note) } },
+                onSetColor = { id, color: HighlightColor -> scope.launch { appContainer.highlightRepository.updateColor(id, color) } },
+                onSetStyle = { id, style -> scope.launch { appContainer.highlightRepository.updateStyle(id, style) } },
+                highlightColors = highlightColors,
+                onDeleteHighlight = { id, localOnly -> scope.launch { appContainer.highlightRepository.delete(id, localOnly) } },
+                onRetryHighlightUpload = { id -> scope.launch { appContainer.highlightRepository.retryBookOrbitCreate(id) } },
+                onJumpToRemoteResume = actions.jumpToRemoteResume,
+                onDismissRemoteResume = {},
+                onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
+                onMarginTap = { position ->
+                    val direction = when {
+                        !preferences.tapNavigation -> "center"
+                        position < 0.28f -> "left"
+                        position > 0.72f -> "right"
+                        else -> "center"
+                    }
+                    actions.onMarginTap(direction)
+                },
+                onMarginSwipe = { forward -> actions.onMarginTap(if (forward) "right" else "left") },
+                readerContent = { geometry ->
+                    LaunchedEffect(actions, preferences, geometry) {
+                        actions.submitPreferences(preferences, geometry)
+                    }
+                    UIKitViewController(
+                        factory = { navigatorViewController },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+            )
+        }
     }
 }
 
@@ -537,46 +566,49 @@ fun PdfReaderViewController(
         actions?.submitPreferences?.invoke(preferences)
     }
 
-    if (actions != null) Box(Modifier.fillMaxSize()) {
-        PdfReaderScreen(
-            state = screenState,
-            onBack = onBack,
-            preferences = preferences,
-            bookmarks = bookmarks,
-            currentBookmark = currentBookmark,
-            currentPage = currentPage,
-            chromeVisible = chromeVisible,
-            fullscreen = fullscreen,
-            onToggleFullscreen = toggleFullscreen,
-            onAddBookmark = {
-                currentLocatorJson?.let { json ->
-                    val page = pageFromLocatorJson(json)
-                    scope.launch {
-                        appContainer.bookmarkRepository.add(
-                            serverId = serverId,
-                            bookId = bookId,
-                            locatorJson = json,
-                            progression = pdfProgressionFromLocatorJson(json) ?: 0.0,
-                            title = page?.let { "Page $it" } ?: "Bookmark",
-                        )
+    // issue #460 — the toolbars in the app's theme, as on Android.
+    if (actions != null) AppThemed {
+        Box(Modifier.fillMaxSize()) {
+            PdfReaderScreen(
+                state = screenState,
+                onBack = onBack,
+                preferences = preferences,
+                bookmarks = bookmarks,
+                currentBookmark = currentBookmark,
+                currentPage = currentPage,
+                chromeVisible = chromeVisible,
+                fullscreen = fullscreen,
+                onToggleFullscreen = toggleFullscreen,
+                onAddBookmark = {
+                    currentLocatorJson?.let { json ->
+                        val page = pageFromLocatorJson(json)
+                        scope.launch {
+                            appContainer.bookmarkRepository.add(
+                                serverId = serverId,
+                                bookId = bookId,
+                                locatorJson = json,
+                                progression = pdfProgressionFromLocatorJson(json) ?: 0.0,
+                                title = page?.let { "Page $it" } ?: "Bookmark",
+                            )
+                        }
                     }
-                }
-            },
-            onDeleteBookmark = { id -> scope.launch { appContainer.bookmarkRepository.delete(id) } },
-            onGoToBookmark = { b ->
-                val page = pageFromLocatorJson(b.locatorJson)
-                if (page != null) actions.goToPage(page) else actions.goToLocatorJson(b.locatorJson)
-            },
-            onGoToToc = actions.goToToc,
-            onGoToPage = actions.goToPage,
-            onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
-            readerContent = {
-                UIKitViewController(
-                    factory = { navigatorViewController },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            },
-        )
+                },
+                onDeleteBookmark = { id -> scope.launch { appContainer.bookmarkRepository.delete(id) } },
+                onGoToBookmark = { b ->
+                    val page = pageFromLocatorJson(b.locatorJson)
+                    if (page != null) actions.goToPage(page) else actions.goToLocatorJson(b.locatorJson)
+                },
+                onGoToToc = actions.goToToc,
+                onGoToPage = actions.goToPage,
+                onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
+                readerContent = {
+                    UIKitViewController(
+                        factory = { navigatorViewController },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                },
+            )
+        }
     }
 }
 
@@ -599,98 +631,66 @@ fun comicPageStreamTemplate(serverId: String, bookId: String): String? =
 fun comicPageStreamCount(serverId: String, bookId: String): Int =
     appContainer.pageStream(serverId, bookId)?.count ?: 0
 
-/** Swift's pager calls this on every page change/on open, same shape as
- * [updatePdfReaderState]. */
-fun updateComicReaderState(state: ComicReaderNativeState?) {
-    appContainer.updateComicReaderState(state)
-}
-
-/** A native centre tap toggles the chrome, same convention as [epubReaderToggleChrome] — see
- * that function's own doc comment. */
-fun comicReaderToggleChrome() {
-    appContainer.toggleComicChrome()
-}
-
-/** issue #188 — see [net.dexxicon.reader.shared.di.AppContainer.comicIsDoubleSpread]'s own doc
- *  comment for why this is push-based rather than read directly in [ComicReaderViewController]. */
-fun updateComicIsDoubleSpread(isDoubleSpread: Boolean) {
-    appContainer.updateComicIsDoubleSpread(isDoubleSpread)
-}
-
-/** issue #188/#204 — see [net.dexxicon.reader.shared.di.AppContainer.comicCanUseDoubleSpread]'s
- *  own doc comment. */
-fun updateComicCanUseDoubleSpread(canUse: Boolean) {
-    appContainer.updateComicCanUseDoubleSpread(canUse)
-}
-
-/** Wires the shared comic chrome's page/preference commands back to the real Swift pager,
- * same convention as [setPdfReaderActions]. */
-fun setComicReaderActions(
-    goToPage: (Int) -> Unit,
-    submitPreferences: (ReaderDisplayPreferences) -> Unit,
-) {
-    appContainer.comicReaderActions = ComicReaderActions(
-        goToPage = goToPage,
-        submitPreferences = submitPreferences,
-    )
-}
-
 /**
- * Fifth Compose root for iOS (issue #183) — narrower than [PdfReaderViewController]: no
- * bookmarks/TOC at all (see [ComicReaderUiState]'s own doc comment), but chrome-hide-on-tap
- * comes back (comics are full-bleed images, same reasoning as EPUB's) — see
- * [comicReaderToggleChrome].
+ * The comic reader's Compose root for iOS (issue #464). The pages are drawn by the shared
+ * [ComicReader], the same code as Android's, so Swift's `ComicPagerViewController` only opens
+ * the book (a ZIP archive or a page stream) and answers [loadPage]: page `n` (1-based)'s
+ * encoded image, handed to the completion — from any thread — or null if it can't be read.
+ * The reading position is saved from here, a second after the reader settles on a page.
  */
 fun ComicReaderViewController(
-    onBack: () -> Unit,
-    navigatorViewController: UIViewController,
+    title: String,
+    pageCount: Int,
+    initialPage: Int,
+    loadPage: (page: Int, completion: (NSData?) -> Unit) -> Unit,
     serverId: String,
     bookId: String,
+    onBack: () -> Unit,
     onFullscreenChange: (Boolean) -> Unit,
 ): UIViewController = ComposeUIViewController {
-    val native by appContainer.comicReaderState.collectAsState()
-    val chromeVisible by appContainer.comicChromeVisible.collectAsState()
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
-    val isDoubleSpread by appContainer.comicIsDoubleSpread.collectAsState()
-    val canUseDoubleSpread by appContainer.comicCanUseDoubleSpread.collectAsState()
-    val actions = appContainer.comicReaderActions
     val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
+    val scope = rememberCoroutineScope()
+    var saveJob by remember { mutableStateOf<Job?>(null) }
 
-    val screenState = native?.screenState ?: ComicReaderUiState.Loading
-    val currentPage = native?.currentPage ?: 1
-
-    LaunchedEffect(preferences) {
-        actions?.submitPreferences?.invoke(preferences)
-    }
-
-    if (actions != null) Box(Modifier.fillMaxSize()) {
-        ComicReaderScreen(
-            state = screenState,
+    // issue #460 — the toolbar in the app's theme, as on Android.
+    AppThemed {
+        ComicReader(
+            title = title,
+            pageCount = pageCount,
+            initialPage = initialPage,
+            loadPage = { page ->
+                suspendCancellableCoroutine { continuation ->
+                    loadPage(page) { data -> continuation.resume(data?.toByteArray()) }
+                }
+            },
+            preferences = preferences,
+            onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
+            onPageChanged = { page ->
+                saveJob?.cancel()
+                saveJob = scope.launch {
+                    delay(1_000)
+                    appContainer.comicProgressBridge.save(
+                        serverId = serverId,
+                        bookId = bookId,
+                        page = page,
+                        percent = page.toDouble() / pageCount.coerceAtLeast(1),
+                    )
+                }
+            },
             onBack = onBack,
-            chromeVisible = chromeVisible,
             fullscreen = fullscreen,
             onToggleFullscreen = toggleFullscreen,
-            preferences = preferences,
             pageBackground = if (fullscreen) Color.Black else null,
-            // iOS has no Smart Zoom (Android-only — see the shared screen's own doc comment),
-            // so double-spread is the only reason tap-navigation is ever unavailable here.
-            tapNavigationEnabled = !isDoubleSpread,
-            tapNavigationDisabledReason = if (isDoubleSpread) {
-                "Off in Two-page layout — swipe to turn pages."
-            } else {
-                null
-            },
-            isDoubleSpread = isDoubleSpread,
-            canUseDoubleSpread = canUseDoubleSpread,
-            currentPage = currentPage,
-            onGoToPage = actions.goToPage,
-            onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
-            readerContent = {
-                UIKitViewController(
-                    factory = { navigatorViewController },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            },
         )
     }
+}
+
+/** Copies an `NSData`'s bytes into a Kotlin array. */
+@OptIn(ExperimentalForeignApi::class)
+private fun NSData.toByteArray(): ByteArray {
+    val size = length.toInt()
+    val result = ByteArray(size)
+    if (size > 0) result.usePinned { pinned -> memcpy(pinned.addressOf(0), bytes, length) }
+    return result
 }

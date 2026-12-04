@@ -121,7 +121,11 @@ final class EpubReaderViewController: UIViewController {
             return
         }
 
-        let openResult = await publicationOpener.open(asset: asset, allowUserInteraction: true)
+        let openResult = await publicationOpener.open(
+            asset: asset,
+            allowUserInteraction: true,
+            onCreatePublication: Self.coverAlone
+        )
         guard case let .success(publication) = openResult else {
             if case let .failure(openError) = openResult {
                 NSLog("[EpubReader] publicationOpener.open failed: \(openError)")
@@ -189,7 +193,7 @@ final class EpubReaderViewController: UIViewController {
                 metadata: publication.metadata,
                 defaults: config.defaults
             ).verticalText.effectiveValue
-            if publication.metadata.epubLayout != .fixed {
+            if publication.metadata.layout != .fixed {
                 if !verticalText {
                     config.readiumCSSRSProperties = CSSRSProperties(overrides: [
                         "--RS__pageGutter": "1px",
@@ -279,7 +283,7 @@ final class EpubReaderViewController: UIViewController {
                     currentTocRef: currentTocRef(),
                     remoteResumePercent: remoteResumePercentValue.map { KotlinDouble(double: $0) },
                     hasRemoteResume: remoteResumePercentValue != nil,
-                    isReflowable: publication?.metadata.epubLayout != .fixed,
+                    isReflowable: publication?.metadata.layout != .fixed,
                     isVerticalText: verticalText
                 ),
                 currentLocatorJson: try? currentLocator?.jsonString()
@@ -416,6 +420,18 @@ final class EpubReaderViewController: UIViewController {
         } else if prefs.pageLayout == DatastoreReaderPageLayout.double_ {
             epubPrefs.columnCount = ColumnCount.two
         }
+        // issue #467: the same choice for fixed-layout books, which Readium lays out as spreads
+        // of whole pages rather than columns — its own default pairs pages in landscape only,
+        // so Two-page did nothing for them held upright. A spread there shows the cover on its
+        // own (centred), then 1+2, 3+4. Auto follows the same landscape rule as the columns
+        // (geometry.spread), as Android's EpubPreferencesMapping does.
+        if prefs.pageLayout == DatastoreReaderPageLayout.auto_ {
+            epubPrefs.spread = geometry.spread ? .always : .never
+        } else if prefs.pageLayout == DatastoreReaderPageLayout.single {
+            epubPrefs.spread = .never
+        } else if prefs.pageLayout == DatastoreReaderPageLayout.double_ {
+            epubPrefs.spread = .always
+        }
         epubPrefs.pageMargins = geometry.spreadPageMargin
         navigator?.submitPreferences(epubPrefs)
     }
@@ -481,6 +497,31 @@ final class EpubReaderViewController: UIViewController {
     }
 
     /// issues #274/#278: the reading-order item at `index`, pinned to `text` when there is one.
+    /// issue #467: a reflowable EPUB's cover page keeps to one column, so two-page mode shows it
+    /// alone and centred rather than in the left half of a spread — the shared
+    /// `epubCoverAlone` rule, the same one Android's `PublicationStreamer` applies. Readium
+    /// already gives a fixed-layout book's cover a spread of its own.
+    private static func coverAlone(
+        manifest: inout Manifest,
+        container: inout Container,
+        services: inout PublicationServicesBuilder
+    ) async {
+        guard manifest.metadata.layout != .fixed,
+              let cover = manifest.readingOrder.first,
+              cover.mediaType?.isHTML == true
+        else { return }
+        let coverURL = cover.url()
+        container = TransformingContainer(container: container) { href, resource in
+            guard href.isEquivalentTo(coverURL) else { return resource }
+            return resource.map { data in
+                guard let html = String(data: data, encoding: .utf8),
+                      let alone = EpubReaderBridgeKt.epubCoverAloneHtml(html: html)
+                else { return data }
+                return Data(alone.utf8)
+            }
+        }
+    }
+
     private static func chapterLocator(_ index: Int, text: String?, in publication: Publication) async -> Locator? {
         guard publication.readingOrder.indices.contains(index),
               let chapter = await publication.locate(publication.readingOrder[index]) else {
