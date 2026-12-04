@@ -6,6 +6,12 @@ Your place in a book is kept in step with your server, so you can carry on in it
 another device. It's saved as you read or listen, and brought up to date when the app syncs.
 Opening a book without moving doesn't overwrite a newer position on the server.
 
+An ebook checks its server as it opens. If you read further somewhere else, it opens there and
+says so for a moment, for example "Jumping from 12.3% to 45.6% due to position sync." If this
+device has reading that hasn't reached the server yet, you're offered the server's place instead
+("Continue from 45% (synced)"). A server that doesn't answer within a few seconds doesn't hold
+the book up: it opens where you left it here.
+
 | Server | How |
 |---|---|
 | BookOrbit, Grimmory, Kavita, Komga, Audiobookshelf | The server's own progress API |
