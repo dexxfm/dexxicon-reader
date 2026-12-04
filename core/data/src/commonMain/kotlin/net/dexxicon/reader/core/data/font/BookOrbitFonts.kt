@@ -67,10 +67,14 @@ data class FontDiscovery(
     val failures: Map<FontScope, FontFetchFailure> = emptyMap(),
 ) {
     /** A sentence for the reader, or null when both collections came back. */
-    val problem: String? get() = fontDiscoveryProblem(serverName, failures)
+    val problem: String? get() = fontDiscoveryProblem(serverName, failures, families.map { it.scope }.toSet())
 }
 
-internal fun fontDiscoveryProblem(serverName: String, failures: Map<FontScope, FontFetchFailure>): String? {
+internal fun fontDiscoveryProblem(
+    serverName: String,
+    failures: Map<FontScope, FontFetchFailure>,
+    listed: Set<FontScope> = emptySet(),
+): String? {
     if (failures.isEmpty()) return null
     if (failures.size == FontScope.entries.size && failures.values.all { it == FontFetchFailure.Unreachable }) {
         return "Couldn't reach $serverName for its fonts. Check the connection and try again."
@@ -86,7 +90,11 @@ internal fun fontDiscoveryProblem(serverName: String, failures: Map<FontScope, F
             FontFetchFailure.Unreachable -> "Couldn't reach $serverName for $what."
             FontFetchFailure.Unreadable -> "$serverName sent $what in a form this app can't read."
         }
-    }.joinToString(" ")
+    }.joinToString(" ") + when {
+        FontScope.SERVER in listed -> " The server collection is listed above."
+        FontScope.USER in listed -> " Your personal collection is listed above."
+        else -> ""
+    }
 }
 
 /** "403 Forbidden" — from the code alone, since HTTP/2 responses carry no reason phrase. */

@@ -2,9 +2,8 @@ package net.dexxicon.reader.feature.reader.epub
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -13,7 +12,7 @@ import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.shared.di.PlatformContext
 import net.dexxicon.reader.shared.di.createAppContainer
-import net.dexxicon.reader.shared.settings.SettingsScreen
+import net.dexxicon.reader.shared.settings.FontsScreen
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -48,26 +47,17 @@ class FontSettingsInstrumentedTest {
                 )
             }
             compose.setContent {
-                SettingsScreen(
-                    container = container,
-                    onManageServers = {},
-                    onOpenAudiobookDefaults = {},
-                    onOpenBookDefaults = {},
-                    onOpenHomeLayout = {},
-                )
+                FontsScreen(container = container, onBack = {})
             }
+            // The screen searches the server as it opens.
             compose.waitUntil(60_000) {
-                compose.onAllNodesWithText("Find server fonts").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithContentDescription("Download Test Family").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("Find server fonts").performScrollTo().performClick()
-            compose.waitUntil(60_000) {
-                compose.onAllNodesWithText("Download").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText("Download").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Download Test Family").performScrollTo().performClick()
             compose.waitUntil(60_000) { container.fontLibrary.families.value.size == 1 }
             compose.onNodeWithContentDescription("Enable Test Family").performScrollTo().assertIsDisplayed().performClick()
             compose.waitUntil(60_000) { container.fontLibrary.families.value.singleOrNull()?.enabled == false }
-            compose.onNodeWithText("Remove").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Remove Test Family").performScrollTo().performClick()
             compose.waitUntil(60_000) { container.fontLibrary.families.value.isEmpty() }
         } finally {
             server.shutdown()

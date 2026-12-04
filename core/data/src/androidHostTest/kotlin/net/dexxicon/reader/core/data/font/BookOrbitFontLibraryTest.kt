@@ -165,7 +165,7 @@ class BookOrbitFontLibraryTest {
         val found = BookOrbitFontLibrary(client, temp.newFolder().path, Dispatchers.IO).discover(server)
         assertThat(found.families.map { it.scope }).containsExactly(FontScope.SERVER)
         assertThat(found.failures).containsExactly(FontScope.USER, FontFetchFailure.Refused(403))
-        assertThat(found.problem).isEqualTo("Library didn't send your personal fonts (403 Forbidden).")
+        assertThat(found.problem).isEqualTo("Library didn't send your personal fonts (403 Forbidden). The server collection is listed above.")
         assertThat(found.problem).doesNotContain("example.test")
         client.close()
     }
@@ -196,6 +196,8 @@ class BookOrbitFontLibraryTest {
         assertThat(fontDiscoveryProblem("Home", emptyMap())).isNull()
         assertThat(fontDiscoveryProblem("Home", mapOf(FontScope.SERVER to FontFetchFailure.Unreachable)))
             .isEqualTo("Couldn't reach Home for its server fonts.")
+        assertThat(fontDiscoveryProblem("Home", mapOf(FontScope.SERVER to FontFetchFailure.Unreachable), setOf(FontScope.USER)))
+            .isEqualTo("Couldn't reach Home for its server fonts. Your personal collection is listed above.")
         assertThat(
             fontDiscoveryProblem(
                 "Home",

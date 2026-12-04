@@ -36,8 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -48,7 +46,6 @@ import kotlin.math.abs
 import kotlin.math.round
 import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.datastore.CoverTapAction
-import net.dexxicon.reader.core.data.font.FontScope
 import net.dexxicon.reader.core.designsystem.component.ChoiceRow
 import net.dexxicon.reader.core.designsystem.component.FormatLegend
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
@@ -123,6 +120,8 @@ fun SettingsScreen(
     onManageServers: () -> Unit,
     onOpenAudiobookDefaults: () -> Unit,
     onOpenBookDefaults: () -> Unit,
+    /** PR #374 — BookOrbit font families for EPUB books. */
+    onOpenFonts: () -> Unit,
     onOpenHomeLayout: () -> Unit,
     onReportProblem: (() -> Unit)? = null,
     /** issue #408 — opens this app's page in the device's store; null hides the row. */
@@ -137,15 +136,6 @@ fun SettingsScreen(
     val usedBytes by state.downloadUsedBytes.collectAsState()
     val syncRows by state.syncRows.collectAsState()
     val syncRefreshing by state.syncRefreshing.collectAsState()
-    val fontServers by state.fontServers.collectAsState()
-    val downloadedFonts by state.downloadedFonts.collectAsState()
-    val missingFonts by state.missingFonts.collectAsState()
-    val fontsDamaged by state.fontsDamaged.collectAsState()
-    val availableFonts by state.availableFonts.collectAsState()
-    val fontSearchCompleted by state.fontSearchCompleted.collectAsState()
-    val fontServerId by state.fontServerId.collectAsState()
-    val fontBusy by state.fontBusy.collectAsState()
-    val fontError by state.fontError.collectAsState()
 
     Scaffold { padding ->
         PullToRefreshBox(
@@ -162,89 +152,6 @@ fun SettingsScreen(
                     subtitle = "Add, edit, remove, or reorder your servers.",
                     onClick = onManageServers,
                 )
-            }
-        }
-        val fonts: @Composable (Boolean) -> Unit = { first ->
-            SettingsSection("Fonts", first) {
-                Text(
-                    "Download font families from BookOrbit for use in EPUB books.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                if (fontsDamaged) {
-                    Text(
-                        "Your downloaded fonts couldn't be read, so books open with their own fonts " +
-                            "for now. Reset them, then download the ones you want again.",
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    TextButton(enabled = !fontBusy, onClick = state::resetFonts) { Text("Reset downloaded fonts") }
-                }
-                if (fontServers.isEmpty()) {
-                    Text("Add a BookOrbit server to download fonts.")
-                } else {
-                    val selectedId = fontServerId?.takeIf { id -> fontServers.any { it.id == id } }
-                        ?: fontServers.first().id
-                    if (fontServers.size > 1) {
-                        ChoiceRow(
-                            options = fontServers.map { it.id },
-                            selected = selectedId,
-                            label = { id -> fontServers.first { it.id == id }.displayName },
-                            onSelect = state::selectFontServer,
-                            enabled = { !fontBusy },
-                        )
-                    }
-                    TextButton(enabled = !fontBusy && !fontsDamaged, onClick = { state.discoverFonts(selectedId) }) {
-                        Text("Find server fonts")
-                    }
-                    if (fontSearchCompleted && availableFonts.isEmpty() && fontError == null) {
-                        Text("No font families found on this server.")
-                    }
-                    availableFonts.forEach { family ->
-                        val downloaded = downloadedFonts.any {
-                            it.serverId == family.serverId && it.scope == family.scope && it.name == family.name
-                        }
-                        SettingRow(
-                            title = family.name,
-                            subtitle = if (family.scope == FontScope.SERVER) "Server collection" else "Personal collection",
-                        ) {
-                            TextButton(enabled = !fontBusy && !fontsDamaged && !downloaded, onClick = { state.downloadFont(family) }) {
-                                Text(if (downloaded) "Downloaded" else "Download")
-                            }
-                        }
-                    }
-                }
-                if (downloadedFonts.isNotEmpty()) {
-                    Text("Downloaded fonts", style = MaterialTheme.typography.titleSmall)
-                    downloadedFonts.sortedBy { it.name.lowercase() }.forEach { family ->
-                        SettingRow(
-                            title = family.name,
-                            subtitle = if (family.id in missingFonts) {
-                                "Files missing — remove and download again"
-                            } else {
-                                "${family.serverName} · ${if (family.scope == FontScope.SERVER) "Server" else "Personal"}"
-                            },
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Switch(
-                                    checked = family.enabled && family.id !in missingFonts,
-                                    enabled = !fontBusy && family.id !in missingFonts,
-                                    onCheckedChange = { state.enableFont(family.id, it) },
-                                    modifier = Modifier.semantics { contentDescription = "Enable ${family.name}" },
-                                )
-                                TextButton(enabled = !fontBusy, onClick = { state.removeFont(family.id) }) {
-                                    Text("Remove")
-                                }
-                            }
-                        }
-                    }
-                }
-                if (fontBusy) CircularProgressIndicator(Modifier.size(24.dp))
-                fontError?.let { error ->
-                    Text(error, color = MaterialTheme.colorScheme.error)
-                    TextButton(
-                        enabled = !fontBusy,
-                        onClick = { if (fontSearchCompleted) state.discoverFonts(fontServerId ?: return@TextButton) else state.reloadFontLibrary() },
-                    ) { Text("Try again") }
-                }
             }
         }
         val homeScreen: @Composable (Boolean) -> Unit = { first ->
@@ -316,6 +223,11 @@ fun SettingsScreen(
                     title = "Books",
                     subtitle = "EPUB, comics and PDF — text size, background, page-turn swipe",
                     onClick = onOpenBookDefaults,
+                )
+                NavRow(
+                    title = "Fonts",
+                    subtitle = "Download BookOrbit font families for EPUB books",
+                    onClick = onOpenFonts,
                 )
             }
         }
@@ -476,7 +388,6 @@ fun SettingsScreen(
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SECTION_GAP)) {
                             bookDefaults(true)
-                            fonts(false)
                             downloads(false)
                             coverBadges(false)
                             feedback(false)
@@ -489,7 +400,6 @@ fun SettingsScreen(
                         homeScreen(false)
                         appearance(false)
                         bookDefaults(false)
-                        fonts(false)
                         downloads(false)
                         readingSync(false)
                         coverBadges(false)
