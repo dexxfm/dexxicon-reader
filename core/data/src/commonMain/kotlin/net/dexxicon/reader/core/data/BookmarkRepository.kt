@@ -68,6 +68,20 @@ class BookmarkRepository(
         bookmark
     }
 
+    /**
+     * issue #502 — puts a corrected place in bookmark [id], on this device only: a correction,
+     * not an edit, so nothing is pushed and the bookmark keeps its sync state.
+     */
+    suspend fun correctLocator(id: String, locatorJson: String, progression: Double, title: String) = withContext(io) {
+        val existing = dao.find(id) ?: return@withContext
+        dao.upsert(existing.copy(locatorJson = locatorJson, progression = progression, title = title))
+    }
+
+    /** The bookmarks of [bookId], deleted ones left out. */
+    suspend fun forBook(serverId: String, bookId: String): List<Bookmark> = withContext(io) {
+        dao.forBook(serverId, bookId).map { it.toDomain() }
+    }
+
     suspend fun delete(id: String) = withContext(io) {
         val existing = dao.find(id) ?: return@withContext
         if (existing.remoteId == null) {

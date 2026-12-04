@@ -34,6 +34,7 @@ import net.dexxicon.reader.core.designsystem.theme.rememberReaderFullscreen
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.pdf.PdfReaderScreen as SharedPdfReaderScreen
 import net.dexxicon.reader.shared.reader.pdf.PdfReaderUiState
+import org.readium.adapter.pdfium.navigator.PdfiumDefaults
 import org.readium.adapter.pdfium.navigator.PdfiumEngineProvider
 import org.readium.adapter.pdfium.navigator.PdfiumPreferences
 import org.readium.adapter.pdfium.navigator.PdfiumSettings
@@ -134,7 +135,7 @@ private fun ReaderContent(
 
     val initialPrefs = remember(state.publication) { preferences.toPdfiumPreferences() }
     DisposableEffect(state.publication) {
-        val factory = PdfNavigatorFactory(state.publication, PdfiumEngineProvider())
+        val factory = PdfNavigatorFactory(state.publication, PdfiumEngineProvider(defaults = PdfiumDefaults(scroll = true)))
         fragmentManager.fragmentFactory = factory.createFragmentFactory(
             initialLocator = state.initialLocator,
             initialPreferences = initialPrefs,

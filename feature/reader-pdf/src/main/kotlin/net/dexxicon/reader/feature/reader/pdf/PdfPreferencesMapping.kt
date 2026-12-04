@@ -17,6 +17,9 @@ fun ReaderDisplayPreferences.toPdfiumPreferences(): PdfiumPreferences = PdfiumPr
         // PAGE_FIT / PAGE_HEIGHT / ACTUAL_SIZE — the engine only offers contain vs. width.
         else -> Fit.CONTAIN
     },
+    // issue #502 — Readium 3.4.0 made a snapping paginated layout the default; the reader keeps
+    // the continuous one it was built on (its paged mode turns pages itself, see PdfReaderScreen).
+    scroll = true,
     // Paged = horizontal swipe between pages; scroll = continuous vertical.
     scrollAxis = if (scrollMode.scrolling) Axis.VERTICAL else Axis.HORIZONTAL,
 )
