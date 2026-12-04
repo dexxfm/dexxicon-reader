@@ -32,6 +32,7 @@ import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.HomeLayout
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ReadingStatus
+import net.dexxicon.reader.core.network.HostHealth
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.openReader
@@ -172,7 +173,7 @@ class HomeState(
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     /** The user's shelf order and hidden shelves (issue #255), from Settings › Home screen. */
-    val layout: StateFlow<HomeLayout> = container.liveHomeLayout()
+    val layout: StateFlow<HomeLayout> = container.shownHomeLayout()
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), HomeLayout())
 
     /** issue #254 — each pinned group's books, keyed by [net.dexxicon.reader.core.model.HomeShelf.key]. */
@@ -216,7 +217,7 @@ class HomeState(
         // A group pinned or unpinned in the Library shows up here without a manual refresh.
         // (drop(1): refresh() above already loads the current pins.)
         scope.launch {
-            container.liveHomeLayout()
+            container.shownHomeLayout()
                 .map { it.pinned }
                 .distinctUntilChanged { a, b -> a.map { it.key } == b.map { it.key } }
                 .drop(1)
@@ -233,8 +234,10 @@ class HomeState(
     }
 
     fun refresh() {
+        // issue #507 — asked to try again: servers that just failed to answer are asked again.
+        HostHealth.shared.clear()
         loadOnDeck()
-        scope.launch { requestPinned(container.liveHomeLayout().first().pinned) }
+        scope.launch { requestPinned(container.shownHomeLayout().first().pinned) }
         if (refreshing.value) return
         scope.launch {
             refreshing.value = true
@@ -414,7 +417,17 @@ private const val PINNED_SHELF_SIZE = 20
  * what Home, the Library's pin buttons and Settings › Arrange Home all work from, so a removed
  * server's shelves quietly disappear everywhere (and Arrange Home's next save drops them for good).
  */
+/**
+ * issue #507 — what Home shows: [liveHomeLayout] without the pins of servers that are turned
+ * off. Those stay saved, and come back when the server is turned on.
+ */
+internal fun AppContainer.shownHomeLayout(): Flow<HomeLayout> =
+    combine(liveHomeLayout(), serverRepository.servers) { layout, servers ->
+        layout.forServers(servers.map { it.id }.toSet())
+    }
+
 fun AppContainer.liveHomeLayout(): Flow<HomeLayout> =
-    combine(appPreferences.preferences, serverRepository.servers) { prefs, servers ->
+    // issue #507 — all servers: a turned-off server's pins come back when it's turned on.
+    combine(appPreferences.preferences, serverRepository.allServers) { prefs, servers ->
         prefs.homeLayout.forServers(servers.map { it.id }.toSet())
     }

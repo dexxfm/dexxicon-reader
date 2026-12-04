@@ -34,6 +34,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import net.dexxicon.reader.core.network.HostHealth
+import net.dexxicon.reader.core.network.ServerUnreachableException
 
 /**
  * [io] is a plain, unqualified [CoroutineDispatcher] rather than `@Dispatcher(IO)` — that
@@ -131,7 +134,11 @@ class CatalogRepository(
 
         val results = coroutineScope {
             servers.map { server ->
-                async { server to sourceFor(server).books(server, null, query, sort, page, pageSize, formats) }
+                async {
+                    server to inTime(server, servers.size) {
+                        sourceFor(server).books(server, null, query, sort, page, pageSize, formats)
+                    }
+                }
             }.awaitAll()
         }
 
@@ -160,7 +167,8 @@ class CatalogRepository(
         val servers = serverRepository.servers.first()
         if (servers.isEmpty()) return@withContext Outcome.Success(emptyList())
         val results = coroutineScope {
-            servers.map { server -> async { sourceFor(server).wantToRead(server) } }.awaitAll()
+            servers.map { server -> async { inTime(server, servers.size) { sourceFor(server).wantToRead(server) } } }
+                .awaitAll()
         }
         if (results.none { it is Outcome.Success }) return@withContext combinedFailure(servers.zip(results))
         val books = results.mapNotNull { (it as? Outcome.Success)?.value }.flatten()
@@ -178,7 +186,8 @@ class CatalogRepository(
         val servers = serverRepository.servers.first()
         if (servers.isEmpty()) return@withContext Outcome.Success(emptyList())
         val results = coroutineScope {
-            servers.map { server -> async { sourceFor(server).groups(server, kind) } }.awaitAll()
+            servers.map { server -> async { inTime(server, servers.size) { sourceFor(server).groups(server, kind) } } }
+                .awaitAll()
         }
         if (results.none { it is Outcome.Success }) return@withContext combinedFailure(servers.zip(results))
         Outcome.Success(results.mapNotNull { (it as? Outcome.Success)?.value }.flatten())
@@ -195,7 +204,9 @@ class CatalogRepository(
             val servers = serverRepository.servers.first()
             if (servers.isEmpty()) return@withContext Outcome.Success(SeriesPage(emptyList(), hasMore = false))
             val results = coroutineScope {
-                servers.map { server -> async { sourceFor(server).series(server, query, page, pageSize) } }.awaitAll()
+                servers.map { server ->
+                    async { inTime(server, servers.size) { sourceFor(server).series(server, query, page, pageSize) } }
+                }.awaitAll()
             }
             val pages = results.mapNotNull { (it as? Outcome.Success)?.value }
             if (pages.isEmpty()) return@withContext combinedFailure(servers.zip(results))
@@ -213,7 +224,7 @@ class CatalogRepository(
         coroutineScope {
             servers.map { server ->
                 async {
-                    (sourceFor(server).series(server, name, 0, SERIES_LOOKUP_SIZE) as? Outcome.Success)
+                    (inTime(server, servers.size) { sourceFor(server).series(server, name, 0, SERIES_LOOKUP_SIZE) } as? Outcome.Success)
                         ?.value?.groups.orEmpty()
                         .filter { seriesKey(it.name) == key }
                 }
@@ -243,7 +254,9 @@ class CatalogRepository(
                 async {
                     val server = serverRepository.get(group.serverId)
                         ?: return@async null to notFound<BookPage>()
-                    server to sourceFor(server).groupBooks(server, group, query, sort, page, pageSize, formats, facet)
+                    server to inTime(server, groups.size) {
+                        sourceFor(server).groupBooks(server, group, query, sort, page, pageSize, formats, facet)
+                    }
                 }
             }.awaitAll()
         }
@@ -271,4 +284,31 @@ class CatalogRepository(
         const val DEFAULT_PAGE_SIZE = 40
         const val SERIES_LOOKUP_SIZE = 20
     }
+}
+
+/** issue #507 — how long one server may hold up a list it shares with others. */
+internal const val COMBINED_DEADLINE_MILLIS = 15_000L
+
+/**
+ * issue #507 — when [askedTogether] servers are asked for one list, each gets [deadlineMillis]
+ * to answer, so a server that isn't answering can't hold up the others' books. Asked alone, a
+ * server takes as long as it takes. One that runs out of time is noted in [health], so the
+ * next lists don't wait on it again (its request was given up, so the network layer can't tell).
+ */
+internal suspend fun <T> inTime(
+    server: Server,
+    askedTogether: Int,
+    deadlineMillis: Long = COMBINED_DEADLINE_MILLIS,
+    health: HostHealth = HostHealth.shared,
+    ask: suspend () -> Outcome<T>,
+): Outcome<T> {
+    if (askedTogether < 2) return ask()
+    withTimeoutOrNull(deadlineMillis) { ask() }?.let { return it }
+    HostHealth.hostOf(server.baseUrl)?.let { health.markDown(it, "timed out") }
+    return Outcome.Failure(
+        DexxiconError.Network(
+            "${server.displayName} didn't answer in time",
+            cause = ServerUnreachableException(server.displayName, "timed out"),
+        ),
+    )
 }

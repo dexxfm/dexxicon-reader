@@ -55,6 +55,9 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            // issue #507 — HostHealthTest drives the Ktor client against a mock engine.
+            implementation(libs.ktor.client.mock)
+            implementation(libs.kotlinx.coroutines.test)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)

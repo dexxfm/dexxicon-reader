@@ -35,6 +35,10 @@ interface ServerDao {
     @Query("DELETE FROM servers WHERE id = :id")
     suspend fun deleteById(id: String)
 
+    /** issue #507 — turn a server off or on again. */
+    @Query("UPDATE servers SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: String, enabled: Boolean)
+
     @Query("UPDATE servers SET sortOrder = :order WHERE id = :id")
     suspend fun setSortOrder(id: String, order: Int)
 

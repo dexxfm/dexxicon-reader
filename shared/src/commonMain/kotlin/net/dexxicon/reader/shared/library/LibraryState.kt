@@ -36,6 +36,7 @@ import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.core.model.ContentFilter
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingStatus
+import net.dexxicon.reader.core.network.HostHealth
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.HomeState
@@ -305,7 +306,7 @@ class LibraryState(
         if (_uiState.updateAndGet { it.reloading() }.showsDownloads) {
             scope.launch {
                 val downloads = container.downloadRepository.downloads.first()
-                val servers = container.serverRepository.servers.first()
+                val servers = container.serverRepository.allServers.first()
                 _uiState.update { it.withDownloads(downloads, servers) }
             }
         }
@@ -314,6 +315,8 @@ class LibraryState(
 
     fun refresh() {
         if (_uiState.value.refreshing) return
+        // issue #507 — asked to try again: servers that just failed to answer are asked again.
+        HostHealth.shared.clear()
         if (_uiState.value.scope is LibraryScope.Home) {
             homeRequestId++
             requireNotNull(homeState).refresh()
@@ -406,7 +409,7 @@ class LibraryState(
             is Outcome.Failure -> {
                 // issue #448 — when every server fails, the Books tab lists what's downloaded.
                 val downloads = container.downloadRepository.downloads.first()
-                val servers = container.serverRepository.servers.first()
+                val servers = container.serverRepository.allServers.first()
                 _uiState.update {
                     it.failed(result.error.message ?: "Couldn't load books", replace, downloads, servers)
                 }

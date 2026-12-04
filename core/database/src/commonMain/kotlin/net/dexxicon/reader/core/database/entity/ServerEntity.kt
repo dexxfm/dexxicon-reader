@@ -24,6 +24,8 @@ data class ServerEntity(
     val enabledProviders: String,
     val createdAt: Long,
     @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
+    /** issue #507 — the server is turned off (kept, but not used). */
+    @ColumnInfo(defaultValue = "1") val enabled: Boolean = true,
 ) {
     fun toDomain(): Server = Server(
         id = id,
@@ -43,6 +45,7 @@ data class ServerEntity(
             .toSet(),
         createdAt = createdAt,
         sortOrder = sortOrder,
+        enabled = enabled,
     )
 
     companion object {
@@ -61,6 +64,7 @@ data class ServerEntity(
             enabledProviders = server.enabledProviders.joinToString(",") { it.name },
             createdAt = server.createdAt,
             sortOrder = server.sortOrder,
+            enabled = server.enabled,
         )
     }
 }

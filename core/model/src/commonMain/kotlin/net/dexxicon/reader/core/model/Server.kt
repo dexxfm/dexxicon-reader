@@ -24,6 +24,11 @@ data class Server(
      * their books merged. New servers go to the end; [createdAt] breaks ties.
      */
     val sortOrder: Int = 0,
+    /**
+     * issue #507 — false while the user has turned the server off: it's kept, with its
+     * sign-in, but left out of browsing, Home, Stats and sync until it's turned on again.
+     */
+    val enabled: Boolean = true,
 ) {
     /** Base URL with any trailing slash removed. */
     val normalizedBaseUrl: String get() = baseUrl.trimEnd('/')
