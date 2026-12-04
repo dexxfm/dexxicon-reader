@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import net.dexxicon.reader.core.datastore.EpubMarginPreset
 import net.dexxicon.reader.core.datastore.PlatformStorageContext
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
@@ -49,6 +50,7 @@ class ReaderPreferencesMigrationTest {
         val initial = store.preferences.first()
         assertThat(initial.pdfFitMode).isEqualTo(ReaderFitMode.PAGE_WIDTH)
         assertThat(initial.comicFitMode).isEqualTo(ReaderFitMode.PAGE_WIDTH)
+        assertThat(initial.epubMarginPreset).isEqualTo(EpubMarginPreset.WIDTH)
         assertThat(initial.epubMarginTop).isEqualTo(5)
         assertThat(initial.epubMarginBottom).isEqualTo(5)
         assertThat(initial.epubMarginLeft).isEqualTo(5)
@@ -77,5 +79,40 @@ class ReaderPreferencesMigrationTest {
         assertThat(normalized.comicFitMode).isEqualTo(ReaderFitMode.PAGE_FIT)
         assertThat(normalized.epubMarginTop).isEqualTo(0)
         assertThat(normalized.epubMarginBottom).isEqualTo(0)
+        // Once saved, the preset no longer follows the old key.
+        assertThat(normalized.epubMarginPreset).isEqualTo(EpubMarginPreset.WIDTH)
+        store.update { it.withEpubMarginPreset(EpubMarginPreset.CUSTOM) }
+        val custom = store.preferences.first()
+        assertThat(custom.epubMarginPreset).isEqualTo(EpubMarginPreset.CUSTOM)
+        assertThat(custom.epubCustomMarginsSet).isTrue()
+        // The first Custom choice starts from the margins in effect (Width), not stale values.
+        assertThat(custom.epubMargins).isEqualTo(EpubMarginPreset.WIDTH.margins)
     }
+
+    @Test
+    fun `nothing saved starts on the Default margins`() = runBlocking {
+        val store = ReaderPreferencesStore(storageContext())
+        assertThat(store.preferences.first().epubMarginPreset).isEqualTo(EpubMarginPreset.DEFAULT)
+    }
+
+    @Test
+    fun `an old Fit choice keeps the Fit margins`() = runBlocking {
+        val storageContext = storageContext()
+        val job = SupervisorJob()
+        val legacy = PreferenceDataStoreFactory.createWithPath(
+            scope = CoroutineScope(job + Dispatchers.IO),
+            produceFile = { readerPreferencesFilePath(storageContext).toPath() },
+        )
+        legacy.edit { it[stringPreferencesKey("fit_mode")] = ReaderFitMode.PAGE_FIT.name }
+        job.cancelAndJoin()
+
+        val store = ReaderPreferencesStore(storageContext)
+        assertThat(store.preferences.first().epubMarginPreset).isEqualTo(EpubMarginPreset.FIT)
+    }
+
+    private fun storageContext() = PlatformStorageContext(
+        object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getFilesDir() = temporaryFolder.root
+        },
+    )
 }

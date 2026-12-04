@@ -139,6 +139,7 @@ class ReaderFullscreenTest {
                         0 -> EpubReaderScreen(
                             state = EpubReaderUiState.Ready("Book", emptyList()),
                             preferences = ReaderDisplayPreferences(
+                                epubMarginPreset = net.dexxicon.reader.core.datastore.EpubMarginPreset.CUSTOM,
                                 epubMarginTop = 0,
                                 epubMarginBottom = 0,
                                 epubMarginLeft = 0,

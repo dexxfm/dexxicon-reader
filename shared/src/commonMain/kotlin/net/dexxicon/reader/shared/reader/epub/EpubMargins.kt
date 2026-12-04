@@ -42,13 +42,14 @@ fun epubMarginGeometry(
         ReaderPageLayout.AUTO -> width > height
     }
     if (!reflowable) return EpubMarginGeometry(0f, 0f, 0f, 0f, 0.0, spread)
-    val left = preferences.epubMarginLeft.coerceIn(0, ReaderDisplayPreferences.MAX_EPUB_MARGIN)
-    val right = preferences.epubMarginRight.coerceIn(0, ReaderDisplayPreferences.MAX_EPUB_MARGIN)
+    val margins = preferences.epubMargins
+    val left = margins.left.coerceIn(0, ReaderDisplayPreferences.MAX_EPUB_MARGIN)
+    val right = margins.right.coerceIn(0, ReaderDisplayPreferences.MAX_EPUB_MARGIN)
     return EpubMarginGeometry(
         left = if (spread) 0f else width * left / 100f,
-        top = height * preferences.epubMarginTop.coerceIn(0, ReaderDisplayPreferences.MAX_EPUB_MARGIN) / 100f,
+        top = height * margins.top.coerceIn(0, ReaderDisplayPreferences.MAX_EPUB_MARGIN) / 100f,
         right = if (spread) 0f else width * right / 100f,
-        bottom = height * preferences.epubMarginBottom.coerceIn(0, ReaderDisplayPreferences.MAX_EPUB_MARGIN) / 100f,
+        bottom = height * margins.bottom.coerceIn(0, ReaderDisplayPreferences.MAX_EPUB_MARGIN) / 100f,
         spreadPageMargin = if (spread) max(12.0, width * (left + right) / 400.0) else 0.0,
         spread = spread,
     )

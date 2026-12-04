@@ -31,7 +31,14 @@ data class ReaderDisplayPreferences(
     /** Independent page-fit choices for PDF and comics. */
     val pdfFitMode: ReaderFitMode = ReaderFitMode.PAGE_FIT,
     val comicFitMode: ReaderFitMode = ReaderFitMode.PAGE_FIT,
-    /** EPUB margins as percentages of the available reading area. */
+    /**
+     * EPUB page margins: one of the presets, or [EpubMarginPreset.CUSTOM] for the four values
+     * below. Read the margins in effect from [epubMargins].
+     */
+    val epubMarginPreset: EpubMarginPreset = EpubMarginPreset.DEFAULT,
+    /** Whether the custom values below have been filled in (from a preset, the first time Custom is chosen). */
+    val epubCustomMarginsSet: Boolean = false,
+    /** The custom EPUB margins, as percentages of the available reading area. */
     val epubMarginTop: Int = DEFAULT_EPUB_VERTICAL_MARGIN,
     val epubMarginBottom: Int = DEFAULT_EPUB_VERTICAL_MARGIN,
     val epubMarginLeft: Int = DEFAULT_EPUB_HORIZONTAL_MARGIN,
@@ -61,6 +68,31 @@ data class ReaderDisplayPreferences(
 ) {
     /** Legacy shorthand: the EPUB/PDF navigators still take a plain scroll flag. */
     val scroll: Boolean get() = scrollMode.scrolling
+
+    /** The EPUB margins in effect: the preset's, or the custom values. */
+    val epubMargins: EpubMargins
+        get() = epubMarginPreset.margins
+            ?: EpubMargins(epubMarginTop, epubMarginBottom, epubMarginLeft, epubMarginRight)
+
+    /**
+     * Picks a margin preset. The first time Custom is chosen, the custom values start from the
+     * margins in effect, so the page doesn't jump; after that they're kept across presets.
+     */
+    fun withEpubMarginPreset(preset: EpubMarginPreset): ReaderDisplayPreferences =
+        if (preset == EpubMarginPreset.CUSTOM && !epubCustomMarginsSet) {
+            withCustomEpubMargins(epubMargins).copy(epubMarginPreset = preset)
+        } else {
+            copy(epubMarginPreset = preset)
+        }
+
+    /** Sets the four custom values (and marks them as filled in). */
+    fun withCustomEpubMargins(margins: EpubMargins): ReaderDisplayPreferences = copy(
+        epubCustomMarginsSet = true,
+        epubMarginTop = margins.top,
+        epubMarginBottom = margins.bottom,
+        epubMarginLeft = margins.left,
+        epubMarginRight = margins.right,
+    )
 
     /**
      * issue #261 — the page and text colours of a theme the readers paint on themselves (Sepia
@@ -147,6 +179,37 @@ enum class ReaderTheme { SYSTEM, LIGHT, SEPIA, SEPIA_DARK, GREY, DARK, MIDNIGHT,
  */
 enum class ReaderFitMode { PAGE_FIT, PAGE_WIDTH, PAGE_HEIGHT, ACTUAL_SIZE }
 
+/** EPUB page margins (top, bottom, left, right) as percentages of the reading area. */
+data class EpubMargins(val top: Int, val bottom: Int, val left: Int, val right: Int)
+
+/**
+ * PR #364 — EPUB margin presets, in picker order. They replace the old EPUB page-fit choices,
+ * whose Readium page-margin factors they match on a phone (1.0× was about 5% a side, 0.5×
+ * about 2.5%, 1.6× about 8%): Default was Actual size, and Height now trades top and bottom
+ * space for more lines (it used to look the same as Fit). [CUSTOM] uses the reader's own values.
+ */
+enum class EpubMarginPreset(val margins: EpubMargins?) {
+    DEFAULT(EpubMargins(top = 5, bottom = 5, left = 8, right = 8)),
+    WIDTH(EpubMargins(top = 5, bottom = 5, left = 2, right = 2)),
+    HEIGHT(EpubMargins(top = 2, bottom = 2, left = 5, right = 5)),
+    FIT(EpubMargins(top = 5, bottom = 5, left = 5, right = 5)),
+    CUSTOM(null),
+    ;
+
+    companion object {
+        /**
+         * The preset an old EPUB page-fit choice maps to, so existing readers keep their look.
+         * Nothing saved means a new install, which starts on [DEFAULT].
+         */
+        fun fromLegacyFitMode(fitMode: ReaderFitMode?): EpubMarginPreset = when (fitMode) {
+            ReaderFitMode.PAGE_FIT -> FIT
+            ReaderFitMode.PAGE_WIDTH -> WIDTH
+            ReaderFitMode.PAGE_HEIGHT -> HEIGHT
+            ReaderFitMode.ACTUAL_SIZE, null -> DEFAULT
+        }
+    }
+}
+
 /** Single page, forced two-page spread, or automatic based on the screen width. */
 enum class ReaderPageLayout { AUTO, SINGLE, DOUBLE }
 
@@ -190,6 +253,8 @@ class ReaderPreferencesStore(context: PlatformStorageContext) {
         val FIT_MODE = stringPreferencesKey("fit_mode")
         val PDF_FIT_MODE = stringPreferencesKey("pdf_fit_mode")
         val COMIC_FIT_MODE = stringPreferencesKey("comic_fit_mode")
+        val EPUB_MARGIN_PRESET = stringPreferencesKey("epub_margin_preset")
+        val EPUB_CUSTOM_MARGINS_SET = booleanPreferencesKey("epub_custom_margins_set")
         val EPUB_MARGIN_TOP = intPreferencesKey("epub_margin_top")
         val EPUB_MARGIN_BOTTOM = intPreferencesKey("epub_margin_bottom")
         val EPUB_MARGIN_LEFT = intPreferencesKey("epub_margin_left")
@@ -228,6 +293,8 @@ class ReaderPreferencesStore(context: PlatformStorageContext) {
             prefs[Keys.THEME] = next.theme.name
             prefs[Keys.PDF_FIT_MODE] = normalizeFitMode(next.pdfFitMode).name
             prefs[Keys.COMIC_FIT_MODE] = normalizeFitMode(next.comicFitMode).name
+            prefs[Keys.EPUB_MARGIN_PRESET] = next.epubMarginPreset.name
+            prefs[Keys.EPUB_CUSTOM_MARGINS_SET] = next.epubCustomMarginsSet
             prefs[Keys.EPUB_MARGIN_TOP] = normalizeEpubMargin(next.epubMarginTop)
             prefs[Keys.EPUB_MARGIN_BOTTOM] = normalizeEpubMargin(next.epubMarginBottom)
             prefs[Keys.EPUB_MARGIN_LEFT] = normalizeEpubMargin(next.epubMarginLeft)
@@ -257,6 +324,10 @@ class ReaderPreferencesStore(context: PlatformStorageContext) {
         theme = this[Keys.THEME]?.let { enumOrNull<ReaderTheme>(it) } ?: ReaderTheme.SYSTEM,
         pdfFitMode = fitMode(Keys.PDF_FIT_MODE),
         comicFitMode = fitMode(Keys.COMIC_FIT_MODE),
+        // An old EPUB page-fit choice (the shared `fit_mode` key) picks the matching preset.
+        epubMarginPreset = this[Keys.EPUB_MARGIN_PRESET]?.let { enumOrNull<EpubMarginPreset>(it) }
+            ?: EpubMarginPreset.fromLegacyFitMode(this[Keys.FIT_MODE]?.let { enumOrNull<ReaderFitMode>(it) }),
+        epubCustomMarginsSet = this[Keys.EPUB_CUSTOM_MARGINS_SET] ?: false,
         epubMarginTop = normalizeEpubMargin(this[Keys.EPUB_MARGIN_TOP] ?: ReaderDisplayPreferences.DEFAULT_EPUB_VERTICAL_MARGIN),
         epubMarginBottom = normalizeEpubMargin(this[Keys.EPUB_MARGIN_BOTTOM] ?: ReaderDisplayPreferences.DEFAULT_EPUB_VERTICAL_MARGIN),
         epubMarginLeft = normalizeEpubMargin(this[Keys.EPUB_MARGIN_LEFT] ?: ReaderDisplayPreferences.DEFAULT_EPUB_HORIZONTAL_MARGIN),
