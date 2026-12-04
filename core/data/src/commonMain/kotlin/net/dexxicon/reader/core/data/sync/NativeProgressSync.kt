@@ -508,10 +508,19 @@ class NativeProgressSync(
 
     private fun codexApi(): CodexApi = codex ?: error("Codex isn't available")
 
-    /** See [codexBookmark]. Codex has only comics and PDFs, both kept by page. */
+    /**
+     * See [codexBookmark]. Codex has only comics and PDFs, both kept by page. A page short of the
+     * end asks Codex how many pages there are, so the last one finishes the comic.
+     */
     private suspend fun pushCodex(server: Server, bookId: String, format: ContentFormat, percent: Double, position: String?) {
-        val body = codexBookmark(percent, position) ?: error("no page to send for $format $bookId")
-        codexApi().writeBookmark(server, bookId, body)
+        val api = codexApi()
+        val pageCount = if (percent > 0.0 && percent < 1.0 && position?.toIntOrNull() != null) {
+            runCatching { api.reader(server.resolve("/api/v4/reader/comics/$bookId"))?.maxPage?.plus(1) }.getOrNull()
+        } else {
+            null
+        }
+        val body = codexBookmark(percent, position, pageCount) ?: error("no page to send for $format $bookId")
+        api.writeBookmark(server, bookId, body)
     }
 
     // ---- Stump (issue #353) ----

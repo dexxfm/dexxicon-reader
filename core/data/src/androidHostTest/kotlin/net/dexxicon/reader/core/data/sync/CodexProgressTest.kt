@@ -65,6 +65,17 @@ class CodexProgressTest {
     }
 
     @Test
+    fun theLastPageFinishesTheComic() {
+        // A comic reader puts page 6 of 6 at 5/6 of the way through.
+        assertThat(codexBookmark(5.0 / 6, "6", pageCount = 6)).isEqualTo(json("""{"page":5,"finished":true}"""))
+        assertThat(codexBookmark(4.0 / 6, "5", pageCount = 6)).isEqualTo(json("""{"page":4}"""))
+        // Without the page count the page alone goes.
+        assertThat(codexBookmark(5.0 / 6, "6")).isEqualTo(json("""{"page":5}"""))
+        // Marked unread on the last page still clears the finish.
+        assertThat(codexBookmark(0.0, "6", pageCount = 6)).isEqualTo(json("""{"finished":false}"""))
+    }
+
+    @Test
     fun markedUnreadClearsTheFinishRatherThanSendingTheOldPage() {
         // The row keeps its last page beside the 0 (see pushKomga).
         assertThat(codexBookmark(0.0, "4")).isEqualTo(json("""{"finished":false}"""))

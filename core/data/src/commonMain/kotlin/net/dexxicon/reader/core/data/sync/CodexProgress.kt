@@ -33,15 +33,17 @@ internal fun CodexReaderBook.toNativeProgress(format: ContentFormat): NativeProg
 
 /**
  * issue #511 — the bookmark write for the app's [percent] and 1-based page [position]; null when
- * there's nothing to send. The end finishes the comic (keeping its page); marked unread (the row
- * keeps its last page beside the 0, see `pushKomga`) clears the finish, which Codex also takes
- * back to the first page; otherwise the page alone, as Codex's own reader sends it — so reading a
- * finished comic again doesn't unfinish it, there either.
+ * there's nothing to send. The end finishes the comic (keeping its page): the last of its
+ * [pageCount] pages, as in Codex's own reader (a comic reader says page 6 of 6 is 5/6 of the way
+ * through, never 100%); marked unread (the row keeps its last page beside the 0, see `pushKomga`)
+ * clears the finish, which Codex also takes back to the first page; otherwise the page alone, as
+ * Codex's own reader sends it — so reading a finished comic again doesn't unfinish it, there either.
  */
-internal fun codexBookmark(percent: Double, position: String?): JsonObject? {
+internal fun codexBookmark(percent: Double, position: String?, pageCount: Int? = null): JsonObject? {
     val page = position?.toIntOrNull()?.takeIf { it > 0 }
+    val onLastPage = page != null && pageCount != null && pageCount > 0 && page >= pageCount
     return when {
-        percent >= CODEX_COMPLETE -> buildJsonObject {
+        percent >= CODEX_COMPLETE || (onLastPage && percent > 0.0) -> buildJsonObject {
             page?.let { put("page", it - 1) }
             put("finished", true)
         }
