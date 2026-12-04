@@ -106,6 +106,15 @@ class YearFormatTest {
     }
 
     @Test
+    fun theSummaryShowsHighlightsOnlyWhenThereAreSome() {
+        val data = YearData(YearWindow.bookOrbit(2026), books = listOf(book("a", day(3, 1))))
+        val none = buildYearStory(2026, listOf("BookOrbit" to data), emptyList(), day(12, 20))
+        assertEquals(listOf("books finished", "reading and listening", "days with a book"), summaryTiles(none).map { it.second })
+        val one = buildYearStory(2026, listOf("BookOrbit" to data), listOf(YearHighlight("Beware", createdOn = day(3, 12))), day(12, 20))
+        assertEquals("1" to "highlight", summaryTiles(one).last())
+    }
+
+    @Test
     fun bookOrbitTimeThatCantBeSplitIsSaidSo() {
         val unsplit = buildYearStory(
             2026,

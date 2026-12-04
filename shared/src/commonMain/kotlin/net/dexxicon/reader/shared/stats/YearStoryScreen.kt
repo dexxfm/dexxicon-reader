@@ -792,13 +792,7 @@ private fun ColumnScope.SummaryCard(story: YearStory, panel: GraphicsLayer, onSh
             }
             story.topBook?.book?.let { StoryCover(it, story.books.indexOf(it), 64.dp, 94.dp, 10, rotation = 4f) }
         }
-        val tiles = listOf(
-            formatCount(story.finished) to "books finished",
-            hoursShort(story.totalSeconds) to "reading and listening",
-            formatCount(story.activeDays.size) to "days with a book",
-            formatCount(story.highlights.size) to "highlights",
-        )
-        tiles.chunked(2).forEach { two ->
+        summaryTiles(story).chunked(2).forEach { two ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 two.forEach { (value, label) ->
                     Column(

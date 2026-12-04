@@ -174,6 +174,14 @@ fun authorLine(books: Int, seconds: Long?): String =
 fun topBookLine(author: String?, finished: LocalDate): String =
     listOfNotNull(author, "finished ${dayMonth(finished)}").joinToString(" · ")
 
+/** The summary card's tiles, value to label. Highlights only when there are some. */
+fun summaryTiles(story: YearStory): List<Pair<String, String>> = listOfNotNull(
+    formatCount(story.finished) to "books finished",
+    hoursShort(story.totalSeconds) to "reading and listening",
+    formatCount(story.activeDays.size) to "days with a book",
+    story.highlights.size.takeIf { it > 0 }?.let { formatCount(it) to if (it == 1) "highlight" else "highlights" },
+)
+
 /** `Frankenstein · Mary Shelley · highlighted 12 March` */
 fun highlightLine(title: String?, author: String?, made: LocalDate): String =
     listOfNotNull(title, author, "highlighted ${dayMonth(made)}").joinToString(" · ")
