@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.7.0 — 2026-12-04
+
+- **New: Codex** (#511), through its own API: libraries, publishers and series, comics and PDFs,
+  page sync both ways, and the last page marks a book finished.
+- **New: BookOrbit read-along** (#495): EPUBs with narration play it with each sentence
+  highlighted as it's read. Start from the book screen or from "Read from here" on a selection,
+  with speed, sleep timer and highlight style in the options. Narration streams from BookOrbit,
+  so it needs a connection.
+- **New: Year in Review** (#506): from 20 December to 20 January, Stats › Me opens a story of your
+  reading year (books finished, hours, top authors and genres, a highlight), with each card
+  shareable as a picture. BookOrbit and Grimmory.
+- **Improved: servers that don't answer** (#507), reported by RobinD42: a server that's down no
+  longer holds up Home and the Library (each gets 15 seconds, then is skipped for a while), and
+  a server can be turned off from its menu in Settings › Servers without removing it.
+- **Improved:** RAR5 comics (CBR) open on Android (#501).
+- **Fixed:** Android PDFs showed and saved the page number one ahead (#502, #522). Positions and
+  bookmarks saved by 1.6.0 and earlier are corrected on this device when a PDF opens.
+- **Fixed:** comics and PDFs opened at the old page after Mark as unread (#521).
+- **Fixed:** a series or publisher card holding one book said "1 books" (#525).
+- **Updated:** Readium Kotlin 3.4.0 and Swift 3.11.1, Media3 1.11.1, OkHttp 5.5.1, Coil 3.6.3,
+  junrar 8.1.2 (#500, #501, #502).
+
 ## 1.6.0 — 2026-12-04
 
 - **New: Stump** (#353), through its own API: libraries and series, Keep reading and On Deck,
