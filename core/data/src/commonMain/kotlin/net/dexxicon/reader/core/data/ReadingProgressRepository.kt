@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -108,6 +109,9 @@ internal fun mergedRow(
 /** Times this close are the same spot: servers round them. */
 private const val SAME_AUDIO_SPOT_MS = 1_000L
 
+/** issue #462 — how long opening an EPUB waits for its server's position. */
+internal const val OPEN_SYNC_TIMEOUT_MS = 4_000L
+
 /**
  * [row], which has nothing unsynced, brought in line with the server's [native] progress, or
  * null when there's nothing to take. Pure, so it's unit-tested on its own.
@@ -151,19 +155,59 @@ internal fun adoptedRow(
     )
 }
 
-internal fun adoptedBookOrbitEpubOnOpen(
+/**
+ * issue #462 — opening an EPUB takes the server's position the way a background sync would,
+ * so the reader opens there (with the "Jumping from" notice) instead of offering it. [snapshot]
+ * is the row read before the request; nothing is taken when it changed meanwhile, has unsynced
+ * progress, or — [sameFileOnly], BookOrbit, whose positions belong to one file — was for
+ * another file than [sourceUrl].
+ */
+internal fun adoptedEpubOnOpen(
     snapshot: ReadingProgressEntity,
     current: ReadingProgressEntity?,
-    sourceUrl: String,
+    sourceUrl: String?,
+    sameFileOnly: Boolean,
     native: NativeProgress,
 ): ReadingProgressEntity? {
     if (current == null || snapshot.dirty || current.dirty ||
-        (snapshot.digestUrl != null && snapshot.digestUrl != sourceUrl) ||
+        (sameFileOnly && (sourceUrl == null || (snapshot.digestUrl != null && snapshot.digestUrl != sourceUrl))) ||
         current.percent != snapshot.percent || current.locator != snapshot.locator ||
         current.epubCfi != snapshot.epubCfi || current.digestUrl != snapshot.digestUrl
     ) return null
-    return adoptedRow(current, ContentFormat.EPUB, native)?.copy(digestUrl = sourceUrl)
+    return adoptedRow(current, ContentFormat.EPUB, native)
+        ?.let { if (sameFileOnly) it.copy(digestUrl = sourceUrl) else it }
 }
+
+/**
+ * [row] moved to a KOReader-sync position that is newer and further on, or null. KOReader sync
+ * only ever moves a book forward: a reset there can't be told from an old device.
+ */
+internal fun adoptedKoSyncRow(
+    row: ReadingProgressEntity,
+    format: ContentFormat,
+    remotePercent: Double,
+    remoteMillis: Long,
+): ReadingProgressEntity? {
+    val local = row.percent ?: return null
+    if (remoteMillis <= row.updatedAt || remotePercent - local <= 0.001 || remotePercent !in 0.0..1.0) return null
+    return row.copy(
+        percent = remotePercent,
+        updatedAt = remoteMillis,
+        syncFromPercent = if (format == ContentFormat.EPUB) row.syncFromPercent ?: row.percent else row.syncFromPercent,
+    )
+}
+
+/** What opening an EPUB found: the [progress] to open at, after taking the server's position
+ *  when it could, and the server's [remote] position (null when it couldn't be asked in time). */
+class EpubOpenSync(val progress: ReadingProgress?, val remote: NativeProgress?) {
+    /** The "Continue from NN% (synced)" offer: a server position meaningfully ahead of where
+     *  the reader opened ([localPercent]) — left when this device has progress not yet synced. */
+    fun resumeOffer(localPercent: Double?): NativeProgress? =
+        remote?.takeIf { it.percent - (localPercent ?: 0.0) > 0.01 && it.percent <= 1.0 }
+}
+
+/** KOReader-sync timestamps are seconds; a few servers send milliseconds. */
+private fun koSyncMillis(timestamp: Long): Long = if (timestamp in 1..9_999_999_999L) timestamp * 1000 else timestamp
 
 /** The audiobook shape of a row's locator. */
 private fun audiobookLocator(positionMs: Long): String = "{\"position\":$positionMs}"
@@ -277,38 +321,51 @@ class ReadingProgressRepository(
             readerUrl
         }
 
-    /** Refresh a clean BookOrbit EPUB position before opening, without pushing local progress. */
-    suspend fun refreshBookOrbitEpubOnOpen(serverId: String, bookId: String, sourceUrl: String?): ReadingProgress? =
-        withContext(io) {
-            val progressKey = key(serverId, bookId)
-            val row = dao.find(progressKey)
-            val server = serverRepository.get(serverId)
-            if (server?.type != ServerType.BOOKORBIT || sourceUrl == null || row?.dirty == true ||
-                (row?.digestUrl != null && row.digestUrl != sourceUrl)
-            ) return@withContext row?.toDomain()
+    /**
+     * issue #462 — asks the book's server for its position once as an EPUB opens, on every
+     * server type: a clean local row takes it (so the reader opens there and says so), and the
+     * same answer feeds the "Continue from" offer ([EpubOpenSync.resumeOffer]) when this device
+     * has progress of its own not yet synced. Never pushes. A server that doesn't answer within
+     * [OPEN_SYNC_TIMEOUT_MS] doesn't hold the book up: it opens at the local position.
+     */
+    suspend fun syncEpubOnOpen(serverId: String, bookId: String, sourceUrl: String?): EpubOpenSync = withContext(io) {
+        val progressKey = key(serverId, bookId)
+        val row = dao.find(progressKey)
+        val server = serverRepository.get(serverId)
+            ?: return@withContext EpubOpenSync(row?.toDomain(), null)
+        val koSyncOnly = !usesNative(server) && usesKoSync(server)
+        val remote = withTimeoutOrNull(OPEN_SYNC_TIMEOUT_MS) {
+            if (usesNative(server)) {
+                nativeSync.pull(server, bookId, ContentFormat.EPUB, serverFileUrl(serverId, bookId, sourceUrl))
+            } else if (koSyncOnly) {
+                digestSourceFor(serverId, bookId, sourceUrl)?.let { source ->
+                    runCatching { koSync.pull(server, progressKey, source) }.getOrNull()
+                }?.let { NativeProgress(percent = it.percentage, updatedAtMillis = koSyncMillis(it.timestamp)) }
+            } else null
+        } ?: return@withContext EpubOpenSync(dao.find(progressKey)?.toDomain(), null)
 
-            val native = nativeSync.pull(server, bookId, ContentFormat.EPUB, sourceUrl)
-                ?: return@withContext dao.find(progressKey)?.toDomain()
-            saves.withLock {
-                val current = dao.find(progressKey)
-                if (row == null && current == null && (native.percent > 0.0 || native.epubCfi != null)) {
-                    dao.upsert(ReadingProgressEntity(
-                        key = progressKey,
-                        serverId = serverId,
-                        bookId = bookId,
-                        percent = native.percent,
-                        locator = null,
-                        updatedAt = native.updatedAtMillis ?: currentTimeMillis(),
-                        format = ContentFormat.EPUB.name,
-                        digestUrl = sourceUrl,
-                        epubCfi = native.epubCfi,
-                    ))
-                } else if (row != null) {
-                    adoptedBookOrbitEpubOnOpen(row, current, sourceUrl, native)?.let { dao.upsert(it) }
-                }
-                dao.find(progressKey)?.toDomain()
+        saves.withLock {
+            val current = dao.find(progressKey)
+            val taken = when {
+                row == null -> ReadingProgressEntity(
+                    key = progressKey,
+                    serverId = serverId,
+                    bookId = bookId,
+                    percent = remote.percent,
+                    locator = null,
+                    updatedAt = remote.updatedAtMillis ?: currentTimeMillis(),
+                    format = ContentFormat.EPUB.name,
+                    digestUrl = sourceUrl,
+                    epubCfi = remote.epubCfi,
+                ).takeIf { current == null && remote.percent in 0.0..1.0 && (remote.percent > 0.0 || remote.epubCfi != null) }
+                koSyncOnly -> current?.takeIf { it == row }
+                    ?.let { adoptedKoSyncRow(it, ContentFormat.EPUB, remote.percent, remote.updatedAtMillis ?: 0L) }
+                else -> adoptedEpubOnOpen(row, current, sourceUrl, server.type == ServerType.BOOKORBIT, remote)
             }
+            taken?.let { dao.upsert(it) }
+            EpubOpenSync(dao.find(progressKey)?.toDomain(), remote)
         }
+    }
 
     suspend fun consumeSyncNotice(progress: ReadingProgress) = saves.withLock {
         val from = progress.syncFromPercent ?: return@withLock
@@ -558,38 +615,6 @@ class ReadingProgressRepository(
     }
 
     /**
-     * A resume percentage the server has that is meaningfully ahead of [localPercent] — for
-     * the readers' "Continue from NN%" prompt.
-     */
-    suspend fun remoteResumePercent(
-        serverId: String,
-        bookId: String,
-        format: ContentFormat,
-        digestUrl: String?,
-        localPercent: Double?,
-    ): Double? = remoteResumeProgress(serverId, bookId, format, digestUrl, localPercent)?.percent
-
-    suspend fun remoteResumeProgress(
-        serverId: String,
-        bookId: String,
-        format: ContentFormat,
-        digestUrl: String?,
-        localPercent: Double?,
-    ): NativeProgress? = withContext(io) {
-        val server = serverRepository.get(serverId) ?: return@withContext null
-        val local = localPercent ?: 0.0
-        val remote = if (usesNative(server)) {
-            nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))
-        } else if (usesKoSync(server)) {
-            digestSourceFor(serverId, bookId, digestUrl)?.let { source ->
-                runCatching { koSync.pull(server, key(serverId, bookId), source) }.getOrNull()
-                    ?.percentage?.let { NativeProgress(percent = it) }
-            }
-        } else null
-        remote?.takeIf { it.percent - local > 0.01 && it.percent <= 1.0 }
-    }
-
-    /**
      * Reconcile every in-progress book with its server **both ways** on that server's channel:
      * adopt the server's position when newer, push ours when newer or when the server has
      * nothing yet. The returned [SyncReport] names any server that couldn't be reached.
@@ -689,21 +714,15 @@ class ReadingProgressRepository(
             if (remote == null) {
                 runCatching { koSync.push(server, row.key, source, localPercent.coerceIn(0.0, 1.0)) }
             } else {
-                val remoteMillis = remote.timestamp.let { if (it in 1..9_999_999_999L) it * 1000 else it }
-                val remoteAhead = remote.percentage - localPercent > 0.001
+                val remoteMillis = koSyncMillis(remote.timestamp)
+                val adopted = adoptedKoSyncRow(row, format, remote.percentage, remoteMillis)
                 when {
-                    remoteMillis > row.updatedAt && remoteAhead && remote.percentage in 0.0..1.0 ->
+                    adopted != null ->
                         saves.withLock {
                             val current = dao.find(row.key)
                             if (current != null && current.percent == row.percent && current.locator == row.locator &&
                                 current.updatedAt == row.updatedAt) {
-                                dao.upsert(current.copy(
-                                    percent = remote.percentage,
-                                    updatedAt = remoteMillis,
-                                    syncFromPercent = if (format == ContentFormat.EPUB) {
-                                        current.syncFromPercent ?: current.percent
-                                    } else current.syncFromPercent,
-                                ))
+                                adoptedKoSyncRow(current, format, remote.percentage, remoteMillis)?.let { dao.upsert(it) }
                             }
                         }
                     localPercent - remote.percentage > 0.001 ->

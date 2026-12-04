@@ -3,7 +3,6 @@ package net.dexxicon.reader.feature.reader.epub
 import android.content.res.Configuration
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -81,7 +80,6 @@ fun EpubReaderScreen(
             bookmarks = bookmarks,
             onBack = onBack,
             onLocator = viewModel::onLocatorChanged,
-            onDismissSyncNotice = viewModel::dismissSyncNotice,
             onUpdatePreferences = viewModel.updatePreferences,
             onAddHighlight = viewModel::addHighlight,
             onSetNote = viewModel::setNote,
@@ -105,7 +103,6 @@ private fun ReaderContent(
     bookmarks: List<net.dexxicon.reader.core.model.Bookmark>,
     onBack: () -> Unit,
     onLocator: (Locator, EpubNavigatorFragment) -> Unit,
-    onDismissSyncNotice: (net.dexxicon.reader.core.model.ReadingProgress) -> Unit,
     onUpdatePreferences: suspend ((net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> Unit,
     onAddHighlight: (Locator, String?) -> Unit,
     onSetNote: (String, String?) -> Unit,
@@ -231,20 +228,6 @@ private fun ReaderContent(
         }
     }
 
-    LaunchedEffect(navigator, state.syncNotice) {
-        val notice = state.syncNotice ?: return@LaunchedEffect
-        if (navigator == null) return@LaunchedEffect
-        val from = notice.syncFromPercent ?: return@LaunchedEffect
-        val to = notice.percent ?: return@LaunchedEffect
-        val message = String.format(
-            java.util.Locale.getDefault(),
-            "Jumping from %.1f%% to %.1f%% due to position sync.",
-            from * 100, to * 100,
-        )
-        Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
-        onDismissSyncNotice(notice)
-    }
-
     // Whether the current reading position is already bookmarked (our own bookmarks only —
     // foreign ones from a web reader don't carry a precise enough position to toggle).
     val currentBookmark = remember(bookmarks, currentLocator) {
@@ -313,6 +296,7 @@ private fun ReaderContent(
             toc = tocEntries,
             currentTocRef = currentTocRef,
             remoteResumePercent = state.remoteResumePercent,
+            syncNotice = state.syncNotice,
             isReflowable = isReflowable,
             isVerticalText = verticalText,
         ),

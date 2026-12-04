@@ -24,6 +24,7 @@ import net.dexxicon.reader.core.data.OpeningPositionHold
 import net.dexxicon.reader.core.data.PendingReaderJump
 import net.dexxicon.reader.core.data.ReaderStart
 import net.dexxicon.reader.core.data.resumeStart
+import net.dexxicon.reader.core.data.syncNoticeText
 import net.dexxicon.reader.core.data.toStart
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.download.DownloadRepository
@@ -34,9 +35,9 @@ import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.AcquisitionRelation
 import java.io.File
+import java.lang.ref.WeakReference
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
-import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.reader.PublicationStreamer
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.reader.ReaderLocatorStore
@@ -66,7 +67,8 @@ sealed interface EpubReaderState {
         /** A newer position from KOReader sync / another device, if any (0.0–1.0). */
         val remoteResumePercent: Double? = null,
         val remoteResumeLocator: Locator? = null,
-        val syncNotice: ReadingProgress? = null,
+        /** issue #462 — "Jumping from A% to B% due to position sync.", shown once on opening. */
+        val syncNotice: String? = null,
     ) : EpubReaderState
 }
 
@@ -109,7 +111,10 @@ class EpubReaderViewModel @Inject constructor(
     val preferences: StateFlow<ReaderDisplayPreferences> = preferencesStore.preferences
         .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderDisplayPreferences())
 
-    private val locatorUpdates = MutableSharedFlow<Pair<Locator, EpubNavigatorFragment>>(extraBufferCapacity = 1)
+    private val locatorUpdates = MutableSharedFlow<Locator>(extraBufferCapacity = 1)
+    /** The navigator a position is captured from — weak, as it belongs to the screen, which a
+     *  rotation replaces while this ViewModel lives on. */
+    private var navigatorRef: WeakReference<EpubNavigatorFragment>? = null
     private var publication: Publication? = null
     private var positionMapper: EpubPosition? = null
     private var captureBookOrbitPosition = false
@@ -130,15 +135,17 @@ class EpubReaderViewModel @Inject constructor(
         }
         viewModelScope.launch {
             // locatorStore.save persists the position and pushes it to KOReader sync.
-            locatorUpdates.debounce(1_500).collectLatest { (locator, navigator) ->
+            locatorUpdates.debounce(1_500).collectLatest { locator ->
                 if (!positionHold.shouldSave(locator.href.toString(), locator.locations.progression ?: 0.0)) {
                     return@collectLatest
                 }
-                val cfi = if (captureBookOrbitPosition) positionMapper?.capture(navigator, locator) else null
+                val navigator = navigatorRef?.get()
+                val cfi = if (captureBookOrbitPosition && navigator != null) positionMapper?.capture(navigator, locator) else null
                 if (captureBookOrbitPosition && cfi == null) {
                     Logger.w("EpubReader", "Could not verify the visible EPUB position; syncing percentage")
                 }
-                if (navigator.currentLocator.value == locator) {
+                // Not when the reader has already moved on: that newer spot gets its own save.
+                if (navigator == null || navigator.currentLocator.value == locator) {
                     locatorStore.save(route.serverId, route.bookId, locator, cfi)
                 }
             }
@@ -227,12 +234,14 @@ class EpubReaderViewModel @Inject constructor(
                     ?.let { opened.value.locate(it.toStart()) }
                 // issue #275 — else resume: the saved locator, or the row's percent when that's
                 // newer (seeded/synced from the server, or reset) — see [resumeStart].
-                val progress = if (jump == null && captureBookOrbitPosition) {
-                    progressRepository.refreshBookOrbitEpubOnOpen(route.serverId, route.bookId, highlightSourceUrl)
-                } else {
-                    progressRepository.get(route.serverId, route.bookId)
-                }
-                val changedFile = progress?.digestUrl != null && highlightSourceUrl != null &&
+                // issue #462 — one request to the book's server, any type: a clean local row
+                // takes its position (the reader opens there and says so); otherwise it's offered.
+                val opening = if (jump == null) {
+                    progressRepository.syncEpubOnOpen(route.serverId, route.bookId, highlightSourceUrl ?: remoteHref)
+                } else null
+                val progress = opening?.progress ?: progressRepository.get(route.serverId, route.bookId)
+                // A BookOrbit position belongs to one file; another file's isn't announced or used.
+                val otherFile = captureBookOrbitPosition && progress?.digestUrl != null &&
                     progress.digestUrl != highlightSourceUrl
                 val start = progress.resumeStart().let {
                     if (!captureBookOrbitPosition || progress?.digestUrl != highlightSourceUrl) {
@@ -240,14 +249,7 @@ class EpubReaderViewModel @Inject constructor(
                     } else it
                 }
                 val initial = jump ?: opened.value.locate(start)
-                val remote = if (jump != null) {
-                    null
-                } else {
-                    progressRepository.remoteResumeProgress(
-                        route.serverId, route.bookId, ContentFormat.EPUB, highlightSourceUrl ?: remoteHref,
-                        initial?.locations?.totalProgression,
-                    )
-                }
+                val remote = opening?.resumeOffer(initial?.locations?.totalProgression)
                 val remoteLocator = remote?.let { target ->
                     target.epubCfi?.takeIf { captureBookOrbitPosition }?.let { cfi ->
                         positionMapper?.locate(cfi).also {
@@ -261,6 +263,11 @@ class EpubReaderViewModel @Inject constructor(
                         }
                     }.getOrNull()
                 }
+                val noticed = progress?.takeIf { jump == null && !otherFile && it.syncFromPercent != null }
+                if (noticed != null) {
+                    // Shown once: the row forgets it now, unless a newer position has arrived since.
+                    viewModelScope.launch { progressRepository.consumeSyncNotice(noticed) }
+                }
                 _state.value = EpubReaderState.Ready(
                     publication = opened.value,
                     initialLocator = initial,
@@ -268,9 +275,7 @@ class EpubReaderViewModel @Inject constructor(
                     fonts = fonts,
                     remoteResumePercent = remote?.percent,
                     remoteResumeLocator = remoteLocator,
-                    syncNotice = progress?.takeIf {
-                        !changedFile && jump == null && it.syncFromPercent != null && it.percent != null
-                    },
+                    syncNotice = syncNoticeText(noticed),
                 )
                 locatorStore.noteOpened(
                     serverId = route.serverId,
@@ -311,14 +316,8 @@ class EpubReaderViewModel @Inject constructor(
 
     fun onLocatorChanged(locator: Locator, navigator: EpubNavigatorFragment) {
         lastLocator = locator
-        locatorUpdates.tryEmit(locator to navigator)
-    }
-
-    fun dismissSyncNotice(progress: ReadingProgress) {
-        val ready = state.value as? EpubReaderState.Ready ?: return
-        if (ready.syncNotice != progress) return
-        _state.value = ready.copy(syncNotice = null)
-        viewModelScope.launch { progressRepository.consumeSyncNotice(progress) }
+        if (navigatorRef?.get() !== navigator) navigatorRef = WeakReference(navigator)
+        locatorUpdates.tryEmit(locator)
     }
 
     fun addHighlight(locator: Locator, cfi: String?) {

@@ -4,22 +4,34 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
+ * What [epubSelectionCfiScript] answers, given no chapter, when the page doesn't hold that
+ * chapter's parsed source yet: send the script again with it.
+ */
+const val EPUB_SOURCE_NEEDED = "__dexxicon_source_needed__"
+
+/**
  * Maps a Readium selection back to the original chapter only when their body text matches
  * exactly. The source DOM, not the potentially modified display DOM, determines CFI steps.
+ *
+ * issue #462 — the page keeps the chapter's parsed source once it has had it, since a position
+ * is captured after every page turn: a null [chapterXml] uses that copy, or answers
+ * [EPUB_SOURCE_NEEDED] (leaving the selection in place) when the page doesn't have it.
  */
 fun epubSelectionCfiScript(
-    chapterXml: String,
+    chapterXml: String?,
     spineStep: Int,
     expectedText: String,
     selectionKey: String? = null,
     point: Boolean = false,
 ): String {
     require(spineStep > 0 && spineStep % 2 == 0)
-    val chapter = Json.encodeToString(chapterXml)
+    val chapter = Json.encodeToString<String?>(chapterXml)
     val expected = Json.encodeToString(expectedText)
     val key = Json.encodeToString(selectionKey)
     return """
         (function(original, spineStep, expected, key, point) {
+            const cached = window.__dexxiconSource;
+            if (original === null && !(cached && cached.step === spineStep)) return ${Json.encodeToString(EPUB_SOURCE_NEEDED)};
             const selection = window.getSelection();
             const range = key === null
                 ? (selection && selection.rangeCount === 1 && !selection.isCollapsed ? selection.getRangeAt(0) : null)
@@ -30,8 +42,11 @@ fun epubSelectionCfiScript(
             if (!text(expected) || text(range.toString()) !== text(expected)) return null;
             const isText = node => node.nodeType === 3 || node.nodeType === 4;
 
-            const source = new DOMParser().parseFromString(original, "application/xhtml+xml");
+            const source = original === null
+                ? cached.doc
+                : new DOMParser().parseFromString(original, "application/xhtml+xml");
             if (source.getElementsByTagName("parsererror").length) return null;
+            if (original !== null) window.__dexxiconSource = { step: spineStep, doc: source };
             const originalBodies = source.getElementsByTagNameNS("*", "body");
             if (originalBodies.length !== 1 || !document.body) return null;
             const body = originalBodies[0];

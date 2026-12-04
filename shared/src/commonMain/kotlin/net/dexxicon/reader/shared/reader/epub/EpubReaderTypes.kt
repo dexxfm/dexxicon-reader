@@ -23,6 +23,8 @@ sealed interface EpubReaderUiState {
         /** A newer position from KOReader sync / another device, if any (0.0–1.0). */
         val remoteResumePercent: Double? = null,
         val hasRemoteResume: Boolean = remoteResumePercent != null,
+        /** issue #462 — "Jumping from A% to B% due to position sync.", shown briefly on opening. */
+        val syncNotice: String? = null,
         val isReflowable: Boolean = true,
         val isVerticalText: Boolean = false,
     ) : EpubReaderUiState

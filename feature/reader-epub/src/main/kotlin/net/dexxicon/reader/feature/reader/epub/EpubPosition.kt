@@ -3,6 +3,7 @@ package net.dexxicon.reader.feature.reader.epub
 import java.io.IOException
 import java.util.UUID
 import net.dexxicon.reader.core.common.Logger
+import net.dexxicon.reader.core.serverapi.annotation.EPUB_SOURCE_NEEDED
 import net.dexxicon.reader.core.serverapi.annotation.EpubPackage
 import net.dexxicon.reader.core.serverapi.annotation.epubPositionAnchor
 import net.dexxicon.reader.core.serverapi.annotation.epubSelectionCfiScript
@@ -68,14 +69,19 @@ internal class EpubPosition(private val publication: Publication) {
             val (path, xml) = packageDocument() ?: return null
             val href = locator.href.toString()
             val step = EpubPackage.spineStep(xml, path, href) ?: return null
-            val chapter = chapter(href) ?: return null
             if (navigator.currentLocator.value != locator) return null
             val result = navigator.evaluateJavascript(epubVisibleTextRangeScript(key)) ?: return null
             val text = JSONTokener(result).nextValue() as? String ?: return null
-            val cfi = navigator.evaluateJavascript(epubSelectionCfiScript(chapter, step, text, key, point = true))
-                ?: return null
+            // The page keeps the chapter once it has it: send it only the first time.
+            var cfi = navigator.evaluateJavascript(epubSelectionCfiScript(null, step, text, key, point = true))
+                ?.let { JSONTokener(it).nextValue() as? String }
+            if (cfi == EPUB_SOURCE_NEEDED) {
+                val chapter = chapter(href) ?: return null
+                cfi = navigator.evaluateJavascript(epubSelectionCfiScript(chapter, step, text, key, point = true))
+                    ?.let { JSONTokener(it).nextValue() as? String }
+            }
             if (navigator.currentLocator.value != locator) return null
-            return JSONTokener(cfi).nextValue() as? String
+            return cfi?.takeIf { it != EPUB_SOURCE_NEEDED }
         } catch (error: IOException) {
             Logger.w(TAG, "Could not capture EPUB position: ${error.message}")
         } catch (error: IllegalArgumentException) {

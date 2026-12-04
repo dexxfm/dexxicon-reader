@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import net.dexxicon.reader.core.serverapi.annotation.EPUB_SOURCE_NEEDED
 import net.dexxicon.reader.core.serverapi.annotation.epubSelectionCfiScript
 import net.dexxicon.reader.core.serverapi.annotation.epubVisibleTextRangeScript
 import org.json.JSONTokener
@@ -134,6 +135,24 @@ class EpubSelectionCfiTest {
             "epubcfi(/6/4!/4/2/1:$expected)",
             JSONTokener(evaluate(epubSelectionCfiScript(source, 4, text, "position", point = true))).nextValue(),
         )
+    }
+
+    @Test
+    fun positionsReuseTheChapterThePageAlreadyHolds() {
+        val source = chapter("<p>hidden</p><p>visible text</p>")
+        load("<p style='display:none'>hidden</p><p>visible text</p>")
+        fun position(chapter: String?, step: Int = 4): Any? {
+            val text = JSONTokener(evaluate(epubVisibleTextRangeScript("position"))).nextValue() as String
+            return JSONTokener(evaluate(epubSelectionCfiScript(chapter, step, text, "position", point = true))).nextValue()
+        }
+
+        // Not sent yet: the page asks for it, and keeps the visible range for the retry.
+        assertEquals(EPUB_SOURCE_NEEDED, position(null))
+        assertEquals("epubcfi(/6/4!/4/4/1:0)", position(source))
+        // Every later capture of this chapter goes without it.
+        assertEquals("epubcfi(/6/4!/4/4/1:0)", position(null))
+        // Another chapter's step doesn't use this chapter's copy.
+        assertEquals(EPUB_SOURCE_NEEDED, position(null, step = 6))
     }
 
     @Test

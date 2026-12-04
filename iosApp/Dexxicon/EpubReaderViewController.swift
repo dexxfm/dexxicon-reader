@@ -59,6 +59,8 @@ final class EpubReaderViewController: UIViewController {
     private var currentLocator: Locator?
     private var tocEntries: [TocEntry] = []
     private var remoteResumePercentValue: Double?
+    /// issue #462: "Jumping from A% to B% due to position sync." — the shared chrome shows it.
+    private var syncNoticeValue: String?
     private var saveTask: Task<Void, Never>?
     private var captureBookOrbitPosition = false
     private var positionPackage: (path: String, xml: String)?
@@ -190,17 +192,11 @@ final class EpubReaderViewController: UIViewController {
         let initialLocator = await locate(start, in: publication)
         let localPercent = initialLocator?.locations.totalProgression
 
-        // A jump is a spot the user asked for — no "Continue from NN%" offer over it.
-        let remote: EpubRemoteResume? = start.isJump ? nil : await withCheckedContinuation { (continuation: CheckedContinuation<EpubRemoteResume?, Never>) in
-            MainViewControllerKt.epubProgressBridge().remoteResume(
-                serverId: serverId,
-                bookId: bookId,
-                digestUrl: start.sourceUrl,
-                localPercent: localPercent.map { KotlinDouble(double: $0) }
-            ) { remote in
-                continuation.resume(returning: remote)
-            }
-        }
+        // issue #462: the server's position came with `start` (one request); it's offered only
+        // when it's further on than where the book opened. Never over a jump the user asked for.
+        let remote: EpubRemoteResume? = start.isJump ? nil
+            : start.resumeOffer(localPercent: localPercent.map { KotlinDouble(double: $0) })
+        syncNoticeValue = start.syncNotice
         let remotePercent = remote?.percent
         remoteResumePercentValue = remotePercent
         if captureBookOrbitPosition, let remote, let cfi = remote.epubCfi {
@@ -278,11 +274,6 @@ final class EpubReaderViewController: UIViewController {
             navigator = nav
             currentLocator = initialLocator
             embedChrome(nav)
-            if let notice = start.syncNotice, let from = notice.syncFromPercent?.doubleValue,
-               let to = notice.percent?.doubleValue {
-                showSyncNotice(from: from, to: to)
-                MainViewControllerKt.epubProgressBridge().consumeSyncNotice(progress: notice)
-            }
         } catch {
             NSLog("[EpubReader] EPUBNavigatorViewController init threw: \(error)")
             showError("Couldn't open this book.")
@@ -344,6 +335,7 @@ final class EpubReaderViewController: UIViewController {
                     currentTocRef: currentTocRef(),
                     remoteResumePercent: remoteResumePercentValue.map { KotlinDouble(double: $0) },
                     hasRemoteResume: remoteResumePercentValue != nil,
+                    syncNotice: syncNoticeValue,
                     isReflowable: publication?.metadata.layout != .fixed,
                     isVerticalText: verticalText
                 ),
@@ -708,44 +700,31 @@ final class EpubReaderViewController: UIViewController {
         let href = locator.href.string
         guard let package = await positionPackage(in: publication),
               let step = MainViewControllerKt.epubSpineStep(packageXml: package.xml, packagePath: package.path, chapterHref: href),
-              let chapter = await positionChapter(href, in: publication),
               !Task.isCancelled, currentLocator == locator else { return nil }
         let key = UUID().uuidString
         let result = await navigator.evaluateJavaScript(MainViewControllerKt.epubVisibleRangeScript(key: key))
         var cfi: String?
         if case let .success(value) = result, let text = value as? String {
-            let script = MainViewControllerKt.epubPositionScript(
-                chapterXml: chapter, spineStep: step.int32Value, text: text, key: key
-            )
-            if case let .success(value) = await navigator.evaluateJavaScript(script) {
-                cfi = value as? String
+            // issue #462: the page keeps the chapter once it has it — send it only the first time.
+            func position(_ chapter: String?) async -> String? {
+                let script = MainViewControllerKt.epubPositionScript(
+                    chapterXml: chapter, spineStep: step.int32Value, text: text, key: key
+                )
+                if case let .success(value) = await navigator.evaluateJavaScript(script) { return value as? String }
+                return nil
             }
+            cfi = await position(nil)
+            if MainViewControllerKt.epubPositionNeedsSource(result: cfi) {
+                cfi = nil
+                if let chapter = await positionChapter(href, in: publication) {
+                    cfi = await position(chapter)
+                }
+            }
+            if MainViewControllerKt.epubPositionNeedsSource(result: cfi) { cfi = nil }
         }
         await navigator.evaluateJavaScript("delete window.__dexxiconHighlightRanges?.['\(key)']")
         guard !Task.isCancelled, currentLocator == locator else { return nil }
         return cfi
-    }
-
-    private func showSyncNotice(from: Double, to: Double) {
-        let label = UILabel()
-        label.text = String(format: "Jumping from %.1f%% to %.1f%% due to position sync.", from * 100, to * 100)
-        label.textColor = .white
-        label.backgroundColor = UIColor.black.withAlphaComponent(0.85)
-        label.textAlignment = .center
-        label.numberOfLines = 0
-        label.layer.cornerRadius = 8
-        label.clipsToBounds = true
-        label.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(label)
-        NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            label.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -32),
-            label.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -32),
-            label.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-        ])
-        UIView.animate(withDuration: 0.3, delay: 3, options: [], animations: { label.alpha = 0 }) { _ in
-            label.removeFromSuperview()
-        }
     }
 
     private func showError(_ message: String) {
