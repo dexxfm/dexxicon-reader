@@ -25,7 +25,7 @@ import net.dexxicon.reader.core.model.ReadingStatus
 
 /**
  * Long-press menu for a book item. Mirrors the actions on the detail screen so the common
- * ones don't need a round-trip. "Reading options" drills into the full status list.
+ * ones don't need a round-trip. "Reading status" drills into the full status list, under the same title (issue #509).
  */
 @Composable
 fun BookContextMenu(
@@ -71,7 +71,7 @@ fun BookContextMenu(
                 onClick = { onDismiss(); onMarkUnread() },
             )
             DropdownMenuItem(
-                text = { Text("Reading options") },
+                text = { Text("Reading status") },
                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
                 trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
                 onClick = { showStatuses = true },
