@@ -299,9 +299,9 @@ private fun ComicSettings(
         ReaderChoice(
             title = "Page fit",
             entries = listOf(ReaderFitMode.PAGE_FIT, ReaderFitMode.PAGE_WIDTH),
-            selected = if (preferences.fitMode == ReaderFitMode.PAGE_WIDTH) ReaderFitMode.PAGE_WIDTH else ReaderFitMode.PAGE_FIT,
+            selected = if (preferences.comicFitMode == ReaderFitMode.PAGE_WIDTH) ReaderFitMode.PAGE_WIDTH else ReaderFitMode.PAGE_FIT,
             label = { if (it == ReaderFitMode.PAGE_WIDTH) "Width" else "Fit" },
-            onSelect = { fit -> onChange { it.copy(fitMode = fit) } },
+            onSelect = { fit -> onChange { it.copy(comicFitMode = fit) } },
             enabled = !isDoubleSpread,
         )
         if (isDoubleSpread) {

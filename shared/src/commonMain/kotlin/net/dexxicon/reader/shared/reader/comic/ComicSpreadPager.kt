@@ -96,7 +96,7 @@ fun ComicSpreadPager(
 ) {
     val scope = rememberCoroutineScope()
     val rightToLeft = preferences.comicRightToLeft
-    val fitWidth = !twoPage && preferences.fitMode == ReaderFitMode.PAGE_WIDTH
+    val fitWidth = !twoPage && preferences.comicFitMode == ReaderFitMode.PAGE_WIDTH
     val smartZoom = preferences.comicSmartZoom
     val tapNavigation = preferences.tapNavigation
     val widePages = cache.widePages
