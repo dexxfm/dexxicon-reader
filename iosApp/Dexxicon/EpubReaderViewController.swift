@@ -965,7 +965,7 @@ extension EpubReaderViewController {
             $0.totalProgression = nil
             $0.position = nil
             if !fragment.contains("\"") {
-                $0.otherLocations["cssSelector"] = "[id=\"\(fragment)\"]"
+                $0.otherLocations["cssSelector"] = .string("[id=\"\(fragment)\"]")
             }
         })
     }
