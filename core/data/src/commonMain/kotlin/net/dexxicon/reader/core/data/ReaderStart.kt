@@ -57,10 +57,34 @@ fun ReadingProgress?.resumeStart(): ReaderStart {
     }
 }
 
+/**
+ * issue #521 — the 1-based page a comic or PDF should reopen at, by the same rule as
+ * [resumeStart]: the saved locator's page while it agrees with the row's percent, otherwise the
+ * percent's own page (needs [pageCount]). Null means the first page. "Mark as unread" leaves the
+ * last page's locator beside a 0, and before this the page readers reopened at that page.
+ */
+fun ReadingProgress?.resumePage(pageCount: Int? = null): Int? {
+    val start = resumeStart()
+    val count = pageCount?.takeIf { it > 0 }
+    val page = start.locatorJson?.let { json ->
+        positionOf(json) ?: totalProgressionOf(json)?.let { pageAt(it, count) }
+    } ?: start.progression?.let { pageAt(it, count) }
+    return page?.let { if (count != null) it.coerceIn(1, count) else it.coerceAtLeast(1) }
+}
+
+/** The page [progression] (0–1) falls on: a page reader puts page n of N at (n-1)/N. */
+private fun pageAt(progression: Double, pageCount: Int?): Int? =
+    pageCount?.let { (progression.coerceIn(0.0, 1.0) * it).toInt() + 1 }
+
 /** Same threshold [ReadingProgressRepository]'s sync uses to call two percentages different. */
 private const val RESUME_AGREEMENT = 0.005
 
 private fun totalProgressionOf(locatorJson: String): Double? = runCatching {
     Json.parseToJsonElement(locatorJson).jsonObject["locations"]?.jsonObject
         ?.get("totalProgression")?.jsonPrimitive?.doubleOrNull
+}.getOrNull()
+
+private fun positionOf(locatorJson: String): Int? = runCatching {
+    Json.parseToJsonElement(locatorJson).jsonObject["locations"]?.jsonObject
+        ?.get("position")?.jsonPrimitive?.content?.toDoubleOrNull()?.toInt()
 }.getOrNull()

@@ -63,4 +63,38 @@ class ReaderStartTest {
     fun `a jump with nothing usable is empty, so the reader falls back to resuming`() {
         assertThat(ReaderJumpTarget(null, null, 0.0).toStart().isEmpty).isTrue()
     }
+
+    // issue #521 — comics and PDFs.
+
+    private fun pageAt(page: Int, of: Int) =
+        """{"href":"sync","type":"image/jpeg","locations":{"position":$page,"totalProgression":${(page - 1).toDouble() / of}}}"""
+
+    @Test
+    fun `a page reader reopens at its saved page`() {
+        assertThat(row(0.8, pageAt(5, 5)).resumePage(5)).isEqualTo(5)
+        // iOS asks without the page count; the saved page is enough.
+        assertThat(row(0.8, pageAt(5, 5)).resumePage()).isEqualTo(5)
+    }
+
+    @Test
+    fun `marked unread, a page reader starts again from the first page`() {
+        // The row keeps its last page beside the 0.
+        assertThat(row(0.0, pageAt(5, 5)).resumePage(5)).isNull()
+        assertThat(row(0.0, pageAt(5, 5)).resumePage()).isNull()
+    }
+
+    @Test
+    fun `a percent newer than the saved page opens at the percent's page`() {
+        assertThat(row(0.4, pageAt(5, 5)).resumePage(5)).isEqualTo(3)
+        assertThat(row(0.4, null).resumePage(5)).isEqualTo(3)
+        assertThat(row(1.0, null).resumePage(5)).isEqualTo(5)
+        // Without the page count there's no page for a percent.
+        assertThat(row(0.4, null).resumePage()).isNull()
+    }
+
+    @Test
+    fun `nothing saved opens at the first page`() {
+        assertThat((null as ReadingProgress?).resumePage(5)).isNull()
+        assertThat(row(null, null).resumePage(5)).isNull()
+    }
 }

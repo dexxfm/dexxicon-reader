@@ -7,13 +7,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import net.dexxicon.reader.core.data.OpeningPageHolds
 import net.dexxicon.reader.core.data.ReadingProgressRepository
+import net.dexxicon.reader.core.data.resumePage
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadingProgress
 
@@ -40,13 +40,14 @@ class ComicProgressBridge(
     ) {
         holds.opened(serverId, bookId)
         scope.launch {
-            val localJson = progressRepository.get(serverId, bookId)?.locator
-            val localPercent = localJson?.let(::progressionFromLocatorJson)
-            val localPage = localJson?.let(::pageFromLocatorJson)
+            val progress = progressRepository.get(serverId, bookId)
+            val localPercent = progress?.locator?.let(::progressionFromLocatorJson)
             val remote = runCatching {
                 progressRepository.nativeRemoteAhead(serverId, bookId, ContentFormat.COMIC, digestUrl, localPercent)
             }.getOrNull()
-            val resolved = remote?.page ?: localPage
+            // issue #521 — the saved page only while it agrees with the row's percent: marked
+            // unread, the row is 0% beside its last page, and opens at the first.
+            val resolved = remote?.page ?: progress.resumePage()
             withContext(Dispatchers.Main) { onResolved(resolved) }
         }
     }
@@ -81,12 +82,8 @@ internal fun comicLocatorJsonForPage(page: Int, percent: Double): String = build
     }
 }.toString()
 
-/** Same shape as [net.dexxicon.reader.shared.reader.pdf.pageFromLocatorJson] — duplicated
+/** Same shape as [net.dexxicon.reader.shared.reader.pdf.progressionFromLocatorJson] — duplicated
  * per this package's own convention (see that function's doc comment) rather than shared. */
-internal fun pageFromLocatorJson(json: String): Int? = runCatching {
-    Json.parseToJsonElement(json).jsonObject["locations"]?.jsonObject?.get("position")?.jsonPrimitive?.int
-}.getOrNull()
-
 internal fun progressionFromLocatorJson(json: String): Double? = runCatching {
     Json.parseToJsonElement(json).jsonObject["locations"]?.jsonObject?.get("totalProgression")?.jsonPrimitive?.double
 }.getOrNull()

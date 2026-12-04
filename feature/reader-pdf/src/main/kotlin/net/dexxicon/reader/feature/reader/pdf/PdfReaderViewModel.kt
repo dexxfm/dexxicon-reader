@@ -21,6 +21,7 @@ import net.dexxicon.reader.core.data.BookmarkRepository
 import net.dexxicon.reader.core.data.CatalogRepository
 import net.dexxicon.reader.core.data.OpeningPositionHold
 import net.dexxicon.reader.core.data.ReadingProgressRepository
+import net.dexxicon.reader.core.data.resumePage
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.ContentFormat
@@ -163,20 +164,23 @@ class PdfReaderViewModel @Inject constructor(
                         local?.locations?.totalProgression,
                     )
                 }.getOrNull()
-                val targetPage = remote?.page ?: local?.locations?.position
+                val pageCount = (opened.value.metadata.numberOfPages ?: opened.value.readingOrder.size).coerceAtLeast(1)
+                // issue #521 — the saved page only while it agrees with the row's percent:
+                // marked unread, the row is 0% beside its last page, and opens at the first.
+                val targetPage = remote?.page
+                    ?: progressRepository.get(route.serverId, route.bookId).resumePage(pageCount)
                 val resumeLocator = targetPage?.let { pg ->
                     opened.value.readingOrder.firstOrNull()?.let(opened.value::locatorFromLink)
                         ?.copyWithLocations(
                             position = pg,
-                            totalProgression = remote?.percent ?: local?.locations?.totalProgression,
+                            totalProgression = remote?.percent ?: ((pg - 1).toDouble() / pageCount),
                         )
-                } ?: local
+                }
                 _state.value = PdfReaderState.Ready(
                     publication = opened.value,
                     initialLocator = resumeLocator,
                     title = detail?.summary?.title ?: downloadTitle ?: "",
-                    pageCount = (opened.value.metadata.numberOfPages
-                        ?: opened.value.readingOrder.size).coerceAtLeast(1),
+                    pageCount = pageCount,
                 )
                 locatorStore.noteOpened(
                     serverId = route.serverId,

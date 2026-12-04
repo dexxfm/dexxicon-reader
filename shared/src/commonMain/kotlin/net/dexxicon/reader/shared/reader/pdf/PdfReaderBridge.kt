@@ -14,6 +14,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import net.dexxicon.reader.core.data.OpeningPageHolds
 import net.dexxicon.reader.core.data.ReadingProgressRepository
+import net.dexxicon.reader.core.data.resumePage
+import net.dexxicon.reader.core.data.resumeStart
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.ContentFormat
@@ -72,16 +74,19 @@ class PdfProgressBridge(
     ) {
         holds.opened(serverId, bookId)
         scope.launch {
-            val localJson = progressRepository.get(serverId, bookId)?.locator
+            val progress = progressRepository.get(serverId, bookId)
+            val localJson = progress?.locator
             val localPercent = localJson?.let(::progressionFromLocatorJson)
-            val localPage = localJson?.let(::pageFromLocatorJson)
             val remote = runCatching {
                 progressRepository.nativeRemoteAhead(serverId, bookId, ContentFormat.PDF, digestUrl, localPercent)
             }.getOrNull()
-            val targetPage = remote?.page ?: localPage
+            // issue #521 — the saved page only while it agrees with the row's percent: marked
+            // unread, the row is 0% beside its last page, and opens at the first.
+            val resumeJson = progress.resumeStart().locatorJson
+            val targetPage = remote?.page ?: progress.resumePage()
             val resolved = targetPage?.let { page ->
-                pdfLocatorJsonForPage(page, remote?.percent ?: localPercent ?: 0.0)
-            } ?: localJson
+                pdfLocatorJsonForPage(page, remote?.percent ?: resumeJson?.let(::progressionFromLocatorJson) ?: 0.0)
+            } ?: resumeJson
             withContext(Dispatchers.Main) { onResolved(resolved) }
         }
     }
