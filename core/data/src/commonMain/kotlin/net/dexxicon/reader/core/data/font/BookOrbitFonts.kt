@@ -2,11 +2,15 @@ package net.dexxicon.reader.core.data.font
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentLength
 import io.ktor.utils.io.readAvailable
+import kotlinx.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +46,73 @@ data class BookOrbitFont(
     val weightMax: Int? = null,
     val fileSize: Long,
 )
+
+/** Why one of a server's two font collections didn't come back (PR #374). */
+sealed interface FontFetchFailure {
+    /** The server answered with an error status, e.g. 403 for personal fonts it won't share. */
+    data class Refused(val status: Int) : FontFetchFailure
+    /** No answer at all: offline, DNS, TLS, timeout. */
+    data object Unreachable : FontFetchFailure
+    /** An answer this app couldn't parse as a font list. */
+    data object Unreadable : FontFetchFailure
+}
+
+/**
+ * The families a server offered, from whichever collections came back, and why any other
+ * collection didn't — one collection failing no longer hides the other.
+ */
+data class FontDiscovery(
+    val serverName: String,
+    val families: List<AvailableFontFamily>,
+    val failures: Map<FontScope, FontFetchFailure> = emptyMap(),
+) {
+    /** A sentence for the reader, or null when both collections came back. */
+    val problem: String? get() = fontDiscoveryProblem(serverName, failures)
+}
+
+internal fun fontDiscoveryProblem(serverName: String, failures: Map<FontScope, FontFetchFailure>): String? {
+    if (failures.isEmpty()) return null
+    if (failures.size == FontScope.entries.size && failures.values.all { it == FontFetchFailure.Unreachable }) {
+        return "Couldn't reach $serverName for its fonts. Check the connection and try again."
+    }
+    return FontScope.entries.mapNotNull { scope ->
+        val what = when (scope) {
+            FontScope.SERVER -> "its server fonts"
+            FontScope.USER -> "your personal fonts"
+        }
+        when (val failure = failures[scope]) {
+            null -> null
+            is FontFetchFailure.Refused -> "$serverName didn't send $what (${statusText(failure.status)})."
+            FontFetchFailure.Unreachable -> "Couldn't reach $serverName for $what."
+            FontFetchFailure.Unreadable -> "$serverName sent $what in a form this app can't read."
+        }
+    }.joinToString(" ")
+}
+
+/** "403 Forbidden" — from the code alone, since HTTP/2 responses carry no reason phrase. */
+internal fun statusText(status: Int): String =
+    HttpStatusCode.allStatusCodes.firstOrNull { it.value == status }?.let { "$status ${it.description}" } ?: "$status"
+
+/** Classifies a font request's failure without exposing the request URL (PR #374). */
+fun fontFetchFailure(e: Throwable): FontFetchFailure = when (e) {
+    is ResponseException -> FontFetchFailure.Refused(e.response.status.value)
+    // Every engine's connection failures and timeouts are IOExceptions; anything else came
+    // from reading the answer (JSON conversion).
+    is IOException -> FontFetchFailure.Unreachable
+    else -> FontFetchFailure.Unreadable
+}
+
+/** The end of "Couldn't download <family>: …" — our own checks speak for themselves. */
+fun fontFailureReason(e: Throwable): String = when {
+    // Ktor's ResponseException is an IllegalStateException too, and its message holds the URL.
+    e !is ResponseException && (e is IllegalArgumentException || e is IllegalStateException) ->
+        e.message ?: "something went wrong."
+    else -> when (val failure = fontFetchFailure(e)) {
+        is FontFetchFailure.Refused -> "the server answered ${statusText(failure.status)}."
+        FontFetchFailure.Unreachable -> "the server couldn't be reached."
+        FontFetchFailure.Unreadable -> "the server sent something this app can't read."
+    }
+}
 
 data class AvailableFontFamily(
     val serverId: String,
@@ -90,27 +161,50 @@ class BookOrbitFontLibrary(
     val families: StateFlow<List<DownloadedFontFamily>> = _families.asStateFlow()
     private val _missingFamilies = MutableStateFlow<Set<String>>(emptySet())
     val missingFamilies: StateFlow<Set<String>> = _missingFamilies.asStateFlow()
+    /**
+     * True when the saved list of downloaded fonts couldn't be read (PR #374). The library then
+     * acts empty, so books still open with their own fonts, until [reset] clears it.
+     */
+    private val _damaged = MutableStateFlow(false)
+    val damaged: StateFlow<Boolean> = _damaged.asStateFlow()
     private var loaded = false
 
     suspend fun load() = withContext(io) {
         mutex.withLock { loadLocked() }
     }
 
+    /**
+     * Deletes every downloaded font and the saved list, whatever state they're in — the way out
+     * of [damaged], where nothing else can be changed because nothing could be read.
+     */
+    suspend fun reset() = withContext(io) {
+        mutex.withLock {
+            if (fs.exists(root)) fs.deleteRecursively(root)
+            fs.createDirectories(root)
+            _families.value = emptyList()
+            _missingFamilies.value = emptySet()
+            _damaged.value = false
+            loaded = true
+        }
+    }
+
     private fun loadLocked() {
         if (loaded) return
         fs.createDirectories(root)
-        val saved = if (fs.exists(index)) {
-            json.decodeFromString<List<DownloadedFontFamily>>(fs.read(index) { readUtf8() })
-        } else {
-            emptyList()
+        val saved = try {
+            readIndex()
+        } catch (e: Exception) {
+            // Unparseable or failing validation: don't throw (every EPUB loads this list), and
+            // don't guess which families are still good.
+            null
         }
-        require(saved.all { family ->
-            isSafeId(family.id) && family.faces.isNotEmpty() && family.faces.all { face ->
-                isSafeFileName(face.fileName) && face.format in FORMATS &&
-                    face.style in setOf("normal", "italic") && face.weight in 1..1000 &&
-                    validWeightRange(face.weightMin, face.weightMax)
-            }
-        }) { "The downloaded font library metadata is damaged." }
+        if (saved == null) {
+            _families.value = emptyList()
+            _missingFamilies.value = emptySet()
+            _damaged.value = true
+            loaded = true
+            return
+        }
         _missingFamilies.value = saved.filter { family ->
             family.faces.any { face -> !fs.exists(root / family.id / face.fileName) }
         }.map { it.id }.toSet()
@@ -118,14 +212,37 @@ class BookOrbitFontLibrary(
         loaded = true
     }
 
-    suspend fun discover(server: Server): List<AvailableFontFamily> {
+    private fun readIndex(): List<DownloadedFontFamily> {
+        if (!fs.exists(index)) return emptyList()
+        val saved = json.decodeFromString<List<DownloadedFontFamily>>(fs.read(index) { readUtf8() })
+        require(saved.all { family ->
+            isSafeId(family.id) && family.faces.isNotEmpty() && family.faces.all { face ->
+                isSafeFileName(face.fileName) && face.format in FORMATS &&
+                    face.style in setOf("normal", "italic") && face.weight in 1..1000 &&
+                    validWeightRange(face.weightMin, face.weightMax)
+            }
+        }) { "The downloaded font library metadata is damaged." }
+        return saved
+    }
+
+    /** Asks for both collections separately, so a refused personal list still shows the server's. */
+    suspend fun discover(server: Server): FontDiscovery {
         require(server.type == ServerType.BOOKORBIT) { "Fonts require a BookOrbit server." }
-        return FontScope.entries.flatMap { scope ->
-            val faces: List<BookOrbitFont> = client.get(server.resolve("/api/v1/${scope.endpoint}")).body()
+        val failures = mutableMapOf<FontScope, FontFetchFailure>()
+        val families = FontScope.entries.flatMap { scope ->
+            val faces: List<BookOrbitFont> = try {
+                client.get(server.resolve("/api/v1/${scope.endpoint}")).body()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures[scope] = fontFetchFailure(e)
+                emptyList()
+            }
             faces.groupBy { it.familyName }.map { (name, familyFaces) ->
                 AvailableFontFamily(server.id, server.displayName, scope, name, familyFaces)
             }
         }.sortedBy { it.name.lowercase() }
+        return FontDiscovery(server.displayName, families, failures)
     }
 
     suspend fun download(server: Server, family: AvailableFontFamily) = withContext(io) {
@@ -133,6 +250,7 @@ class BookOrbitFontLibrary(
         require(family.name.isNotBlank() && family.faces.isNotEmpty())
         mutex.withLock {
             loadLocked()
+            check(!_damaged.value) { DAMAGED }
             require(_families.value.none {
                 it.serverId == family.serverId && it.scope == family.scope && it.name == family.name
             }) { "This font family is already downloaded." }
@@ -239,6 +357,7 @@ class BookOrbitFontLibrary(
             name != "." && name != ".."
 
     private companion object {
+        const val DAMAGED = "Your downloaded fonts couldn't be read. Reset them, then download again."
         const val MAX_FONT_BYTES = 50L * 1024 * 1024
         val FORMATS = setOf("ttf", "otf", "woff", "woff2")
     }

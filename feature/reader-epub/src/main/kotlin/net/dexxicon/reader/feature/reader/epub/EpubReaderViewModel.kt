@@ -133,15 +133,16 @@ class EpubReaderViewModel @Inject constructor(
     }
 
     private suspend fun load() {
-        try {
+        // PR #374 — downloaded fonts are extras: if they can't be read, the book opens with its
+        // own fonts (Settings › Fonts offers the reset) rather than not at all.
+        val fonts = try {
             fontLibrary.load()
+            fontLibrary.families.value.filter { it.enabled && it.id !in fontLibrary.missingFamilies.value }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.value = EpubReaderState.Error("Couldn't load downloaded fonts: ${e.message ?: "unknown error"}")
-            return
+            emptyList()
         }
-        val fonts = fontLibrary.families.value.filter { it.enabled && it.id !in fontLibrary.missingFamilies.value }
         val overlay = fontOverlay(fontLibrary, fonts)
         // Prefer a downloaded copy — this is also what makes the reader work offline, so
         // don't gate it on the (network) catalog detail call.

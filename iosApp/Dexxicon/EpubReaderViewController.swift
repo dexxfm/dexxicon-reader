@@ -106,16 +106,17 @@ final class EpubReaderViewController: UIViewController {
                 continuation.resume(returning: (json, error))
             }
         }
-        guard let json = fontResult.0, let data = json.data(using: .utf8) else {
-            showError(fontResult.1 ?? "Couldn't load downloaded fonts.")
-            return
+        // PR #374 — downloaded fonts are extras: if they can't be read, open the book with its
+        // own fonts rather than not at all (Settings › Fonts offers the reset).
+        if let error = fontResult.1 {
+            NSLog("[EpubReader] Downloaded fonts unavailable: \(error)")
         }
-        do {
-            downloadedFonts = try JSONDecoder().decode([DownloadedFont].self, from: data)
-        } catch {
-            NSLog("[EpubReader] Invalid downloaded font metadata: \(error)")
-            showError("Couldn't load downloaded fonts.")
-            return
+        if let data = fontResult.0?.data(using: .utf8),
+           let fonts = try? JSONDecoder().decode([DownloadedFont].self, from: data) {
+            downloadedFonts = fonts
+        } else {
+            NSLog("[EpubReader] Invalid downloaded font metadata")
+            downloadedFonts = []
         }
         // issue #170/#171: EPUB (and MOBI/AZW3/FB2, server-converted to EPUB) is a ZIP
         // container, and Readium Swift Toolkit 3.11.0's ZIP-over-HTTP range streaming requests

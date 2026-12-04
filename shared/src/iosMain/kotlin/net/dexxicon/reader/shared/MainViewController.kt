@@ -325,7 +325,8 @@ fun loadEpubFonts(completion: (String?, String?) -> Unit) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            completion(null, e.message ?: "Couldn't load downloaded fonts.")
+            // PR #374 — the book still opens, with its own fonts.
+            completion("[]", e.message ?: "Couldn't load downloaded fonts.")
         }
     }
 }

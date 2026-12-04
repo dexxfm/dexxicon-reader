@@ -16,6 +16,7 @@ import net.dexxicon.reader.core.datastore.CoverTapAction
 import net.dexxicon.reader.core.datastore.PlayerPreferences
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.data.font.AvailableFontFamily
+import net.dexxicon.reader.core.data.font.fontFailureReason
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.model.BookSort
@@ -75,6 +76,8 @@ class SettingsState(
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val downloadedFonts = container.fontLibrary.families
     val missingFonts = container.fontLibrary.missingFamilies
+    /** PR #374 — the saved font list couldn't be read; only [resetFonts] helps. */
+    val fontsDamaged = container.fontLibrary.damaged
     private val _availableFonts = MutableStateFlow<List<AvailableFontFamily>>(emptyList())
     val availableFonts: StateFlow<List<AvailableFontFamily>> = _availableFonts
     private val _fontSearchCompleted = MutableStateFlow(false)
@@ -101,14 +104,23 @@ class SettingsState(
         selectFontServer(id)
         fontAction {
             val server = requireNotNull(container.serverRepository.get(id)) { "Server no longer exists." }
-            _availableFonts.value = container.fontLibrary.discover(server)
+            val found = container.fontLibrary.discover(server)
+            _availableFonts.value = found.families
             _fontSearchCompleted.value = true
+            // PR #374 — one collection failing still lists the other; say which, without the URL.
+            _fontError.value = found.problem
         }
     }
 
     fun downloadFont(family: AvailableFontFamily) = fontAction {
         val server = requireNotNull(container.serverRepository.get(family.serverId)) { "Server no longer exists." }
-        container.fontLibrary.download(server, family)
+        try {
+            container.fontLibrary.download(server, family)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw IllegalStateException("Couldn't download ${family.name}: ${fontFailureReason(e)}", e)
+        }
     }
 
     fun enableFont(id: String, enabled: Boolean) = fontAction { container.fontLibrary.setEnabled(id, enabled) }
@@ -116,6 +128,8 @@ class SettingsState(
     fun removeFont(id: String) = fontAction { container.fontLibrary.remove(id) }
 
     fun reloadFontLibrary() = fontAction { container.fontLibrary.load() }
+
+    fun resetFonts() = fontAction { container.fontLibrary.reset() }
 
     private fun fontAction(action: suspend () -> Unit) {
         if (_fontBusy.value) return

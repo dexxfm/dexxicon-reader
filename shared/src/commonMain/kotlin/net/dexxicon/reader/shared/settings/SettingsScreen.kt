@@ -140,6 +140,7 @@ fun SettingsScreen(
     val fontServers by state.fontServers.collectAsState()
     val downloadedFonts by state.downloadedFonts.collectAsState()
     val missingFonts by state.missingFonts.collectAsState()
+    val fontsDamaged by state.fontsDamaged.collectAsState()
     val availableFonts by state.availableFonts.collectAsState()
     val fontSearchCompleted by state.fontSearchCompleted.collectAsState()
     val fontServerId by state.fontServerId.collectAsState()
@@ -169,6 +170,14 @@ fun SettingsScreen(
                     "Download font families from BookOrbit for use in EPUB books.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (fontsDamaged) {
+                    Text(
+                        "Your downloaded fonts couldn't be read, so books open with their own fonts " +
+                            "for now. Reset them, then download the ones you want again.",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(enabled = !fontBusy, onClick = state::resetFonts) { Text("Reset downloaded fonts") }
+                }
                 if (fontServers.isEmpty()) {
                     Text("Add a BookOrbit server to download fonts.")
                 } else {
@@ -183,10 +192,10 @@ fun SettingsScreen(
                             enabled = { !fontBusy },
                         )
                     }
-                    TextButton(enabled = !fontBusy, onClick = { state.discoverFonts(selectedId) }) {
+                    TextButton(enabled = !fontBusy && !fontsDamaged, onClick = { state.discoverFonts(selectedId) }) {
                         Text("Find server fonts")
                     }
-                    if (fontSearchCompleted && availableFonts.isEmpty()) {
+                    if (fontSearchCompleted && availableFonts.isEmpty() && fontError == null) {
                         Text("No font families found on this server.")
                     }
                     availableFonts.forEach { family ->
@@ -197,7 +206,7 @@ fun SettingsScreen(
                             title = family.name,
                             subtitle = if (family.scope == FontScope.SERVER) "Server collection" else "Personal collection",
                         ) {
-                            TextButton(enabled = !fontBusy && !downloaded, onClick = { state.downloadFont(family) }) {
+                            TextButton(enabled = !fontBusy && !fontsDamaged && !downloaded, onClick = { state.downloadFont(family) }) {
                                 Text(if (downloaded) "Downloaded" else "Download")
                             }
                         }
@@ -231,7 +240,10 @@ fun SettingsScreen(
                 if (fontBusy) CircularProgressIndicator(Modifier.size(24.dp))
                 fontError?.let { error ->
                     Text(error, color = MaterialTheme.colorScheme.error)
-                    TextButton(enabled = !fontBusy, onClick = state::reloadFontLibrary) { Text("Retry") }
+                    TextButton(
+                        enabled = !fontBusy,
+                        onClick = { if (fontSearchCompleted) state.discoverFonts(fontServerId ?: return@TextButton) else state.reloadFontLibrary() },
+                    ) { Text("Try again") }
                 }
             }
         }
