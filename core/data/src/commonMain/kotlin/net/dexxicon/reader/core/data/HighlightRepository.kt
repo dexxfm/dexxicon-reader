@@ -64,6 +64,11 @@ class HighlightRepository(
         dao.forBook(serverId, bookId).map { it.toDomain() }
     }
 
+    /** issue #506 — highlights in every book made in [from, to) (epoch millis). */
+    suspend fun createdBetween(from: Long, to: Long): List<Highlight> = withContext(io) {
+        dao.createdBetween(from, to).map { it.toDomain() }
+    }
+
     suspend fun add(
         serverId: String,
         bookId: String,

@@ -7,12 +7,19 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toLocalDateTime
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.model.stats.LibraryStats
 import net.dexxicon.reader.core.model.stats.ReadingStats
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 
 /** issue #455 — the Me tab: everyone's reading added up, and which servers couldn't be asked. */
 data class CombinedReading(
@@ -23,6 +30,20 @@ data class CombinedReading(
     val failed: List<Pair<Server, DexxiconError>>,
 )
 
+/** issue #506 — the year across every server, and the servers left out of it. */
+data class YearEverywhere(
+    val story: YearStory,
+    /** Servers whose numbers are in [story]. */
+    val servers: List<Server>,
+    /** Servers where the account may not see its reading stats. */
+    val noPermission: List<Server>,
+    /** Servers that couldn't be reached this time. */
+    val failed: List<Pair<Server, String>>,
+)
+
+/** A book's title and author by `serverId/bookId`, for naming a highlight's book. */
+typealias BookNames = Map<String, Pair<String?, String?>>
+
 /**
  * issue #455 — the Stats screen's data. Only BookOrbit and Grimmory have statistics so far; every
  * other server family is listed but left out ([hasStats]).
@@ -32,10 +53,21 @@ class StatsRepository(
     private val bookOrbit: StatsSource,
     private val grimmory: StatsSource,
     private val io: CoroutineDispatcher,
+    /** issue #506 — Year in Review's sources, and the app's own highlights and book names. */
+    private val bookOrbitYear: YearSource? = null,
+    private val grimmoryYear: YearSource? = null,
+    private val highlightsBetween: suspend (from: Long, to: Long) -> List<Highlight> = { _, _ -> emptyList() },
+    private val bookNames: suspend () -> BookNames = { emptyMap() },
 ) {
     private fun sourceFor(server: Server): StatsSource? = when (server.type) {
         ServerType.BOOKORBIT -> bookOrbit
         ServerType.GRIMMORY -> grimmory
+        else -> null
+    }
+
+    private fun yearSourceFor(server: Server): YearSource? = when (server.type) {
+        ServerType.BOOKORBIT -> bookOrbitYear
+        ServerType.GRIMMORY -> grimmoryYear
         else -> null
     }
 
@@ -59,8 +91,55 @@ class StatsRepository(
         )
     }
 
+    /** issue #506 — [year]'s story from every server with stats, as of [today]. */
+    @OptIn(ExperimentalTime::class)
+    suspend fun yearEverywhere(year: Int, today: LocalDate, refresh: Boolean = false): YearEverywhere = withContext(io) {
+        val withStats = servers.first().filter { yearSourceFor(it) != null }
+        val results = coroutineScope {
+            withStats.map { server -> async { server to yearSourceFor(server)!!.year(server, year, today, refresh) } }.awaitAll()
+        }
+        val ready = results.mapNotNull { (server, r) -> (r as? YearResult.Ready)?.let { server to it.data } }
+        val zone = TimeZone.currentSystemDefault()
+        val from = LocalDate(year, 1, 1).atStartOfDayIn(zone).toEpochMilliseconds()
+        val to = LocalDate(year + 1, 1, 1).atStartOfDayIn(zone).toEpochMilliseconds()
+        val highlights = runCatching { highlightsBetween(from, to) }.getOrDefault(emptyList())
+        val names = runCatching { bookNames() }.getOrDefault(emptyMap()) +
+            ready.flatMap { (_, d) -> d.books.map { "${it.serverId}/${it.id}" to (it.title to it.authors.firstOrNull()) } }
+        YearEverywhere(
+            story = buildYearStory(
+                year = year,
+                servers = ready.map { (server, data) -> sourceName(server.type) to data },
+                highlights = yearHighlights(highlights, names, zone),
+                asOf = today,
+            ),
+            servers = ready.map { it.first },
+            noPermission = results.filter { it.second == YearResult.NoPermission }.map { it.first },
+            failed = results.mapNotNull { (server, r) -> (r as? YearResult.Failed)?.let { server to it.message } },
+        )
+    }
+
     companion object {
         fun hasStats(server: Server): Boolean =
             server.type == ServerType.BOOKORBIT || server.type == ServerType.GRIMMORY
+
+        fun sourceName(type: ServerType): String = when (type) {
+            ServerType.BOOKORBIT -> "BookOrbit"
+            ServerType.GRIMMORY -> "Grimmory"
+            else -> type.name.lowercase().replaceFirstChar { it.uppercase() }
+        }
     }
 }
+
+/** issue #506 — the app's highlights as the story's, each with its book's name where known. */
+@OptIn(ExperimentalTime::class)
+fun yearHighlights(highlights: List<Highlight>, names: BookNames, zone: TimeZone): List<YearHighlight> =
+    highlights.mapNotNull { h ->
+        val text = h.text.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val (title, author) = names["${h.serverId}/${h.bookId}"] ?: (null to null)
+        YearHighlight(
+            text = text,
+            bookTitle = title?.takeIf { it.isNotBlank() },
+            author = author?.takeIf { it.isNotBlank() },
+            createdOn = Instant.fromEpochMilliseconds(h.createdAt).toLocalDateTime(zone).date,
+        )
+    }

@@ -211,6 +211,13 @@ private fun ColumnScope.Columns(wide: Boolean, left: @Composable ColumnScope.() 
 
 @Composable
 private fun ColumnScope.MeTab(state: StatsState, wide: Boolean) {
+    // issue #506 — Year in Review, from 20 December to 20 January.
+    val storyYear = state.storyYear
+    val review = state.review
+    if (storyYear != null && review != null) {
+        YearBanner(storyYear, review, onOpen = state::showStory)
+        YearLeftOutNote(review)
+    }
     when (val me = state.me) {
         is Load.Loading -> Loading()
         is Load.Failed -> Problem(me.message, state::refresh)

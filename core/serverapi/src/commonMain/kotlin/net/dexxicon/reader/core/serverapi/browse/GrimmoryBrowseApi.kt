@@ -153,6 +153,8 @@ data class GrimmoryBook(
     val libraryName: String? = null,
     val readStatus: String? = null,
     val lastReadTime: String? = null,
+    /** When the user marked it read, an ISO instant (issue #506). */
+    val dateFinished: String? = null,
     val metadata: GrimmoryMetadata = GrimmoryMetadata(),
     val primaryFile: GrimmoryFile? = null,
     /** The book's other files (another format of the same book), each with its own id. */

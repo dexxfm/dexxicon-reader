@@ -236,8 +236,13 @@ data class BookOrbitChapter(
     val startMs: Long? = null,
 )
 
+/** `UserBookStatus`; the dates are ISO timestamps (issue #506 reads them for Year in Review). */
 @Serializable
-data class BookOrbitReadStatus(val status: String? = null)
+data class BookOrbitReadStatus(
+    val status: String? = null,
+    val startedAt: String? = null,
+    val finishedAt: String? = null,
+)
 
 @Serializable
 data class BookOrbitFile(

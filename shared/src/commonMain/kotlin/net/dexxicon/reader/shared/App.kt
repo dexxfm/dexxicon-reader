@@ -142,6 +142,7 @@ import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
 import net.dexxicon.reader.shared.stats.StatsScreen
 import net.dexxicon.reader.shared.stats.StatsState
+import net.dexxicon.reader.shared.stats.YearStoryScreen
 
 // Phase 2: the real app shell — a servers list (with a "no servers yet" empty state, now
 // reached from Settings — issue #133) behind a NavHost, an add-server form (native login,
@@ -253,6 +254,9 @@ fun App(
     val homeState = remember { lazy { HomeState(container, appScope) } }
     // issue #455 — kept for the session, like Library's, so switching tabs doesn't reload it.
     val statsState = remember { lazy { StatsState(container.statsRepository, appScope) } }
+    // issue #506 — snapshot state, unlike Lazy.isInitialized(), so the Year in Review overlay
+    // starts watching the story as soon as Stats is first opened.
+    var statsOpened by remember { mutableStateOf(false) }
     // Declared cover shapes outlive the process so Home can frame covers before any re-fetch.
     LaunchedEffect(Unit) {
         snapshotFlow { CoverAspects.declaredSnapshot() }.drop(1).collectLatest { shapes ->
@@ -464,6 +468,7 @@ fun App(
                         }
                         composable<StatsRoute> {
                             StatsScreen(state = statsState.value)
+                            LaunchedEffect(Unit) { statsOpened = true }
                         }
                         composable<SettingsRoute> {
                             SettingsScreen(
@@ -608,6 +613,14 @@ fun App(
                             },
                             modifier = Modifier.align(sideColumn.alignment).width(sideColumn.width),
                         )
+                    }
+                    // issue #506 — Year in Review covers the whole screen, nav and system bars too.
+                    if (statsOpened) {
+                        val stats = statsState.value
+                        val story = stats.shownStory
+                        if (story != null) {
+                            YearStoryScreen(story = story, onClose = stats::closeStory)
+                        }
                     }
                 }
             }

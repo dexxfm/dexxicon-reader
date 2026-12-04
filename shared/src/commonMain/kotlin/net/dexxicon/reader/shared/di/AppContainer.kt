@@ -60,6 +60,8 @@ import net.dexxicon.reader.core.data.catalog.BookOrbitCatalogSource
 import net.dexxicon.reader.core.data.catalog.GrimmoryCatalogSource
 import net.dexxicon.reader.core.data.catalog.OpdsCatalogSource
 import net.dexxicon.reader.core.data.stats.BookOrbitStatsSource
+import net.dexxicon.reader.core.data.stats.BookOrbitYearSource
+import net.dexxicon.reader.core.data.stats.GrimmoryYearSource
 import net.dexxicon.reader.core.data.stats.GrimmoryStatsSource
 import net.dexxicon.reader.core.data.stats.StatsRepository
 import net.dexxicon.reader.core.serverapi.stats.BookOrbitStatsApi
@@ -359,12 +361,24 @@ class AppContainer(
         stumpSource = stumpSource,
     )
     /** issue #455 — the Stats screen. */
-    val statsRepository: StatsRepository = StatsRepository(
-        servers = serverRepository.servers,
-        bookOrbit = BookOrbitStatsSource(BookOrbitStatsApi(httpClient)),
-        grimmory = GrimmoryStatsSource(GrimmoryStatsApi(httpClient)),
-        io = io,
-    )
+    val statsRepository: StatsRepository = run {
+        val bookOrbitStats = BookOrbitStatsApi(httpClient)
+        val grimmoryStats = GrimmoryStatsApi(httpClient)
+        val grimmory = GrimmoryStatsSource(grimmoryStats)
+        StatsRepository(
+            servers = serverRepository.servers,
+            bookOrbit = BookOrbitStatsSource(bookOrbitStats),
+            grimmory = grimmory,
+            io = io,
+            // issue #506 — Year in Review.
+            bookOrbitYear = BookOrbitYearSource(bookOrbitStats, bookOrbitBrowseApi),
+            grimmoryYear = GrimmoryYearSource(grimmoryStats, grimmory),
+            highlightsBetween = { from, to -> highlightRepository.createdBetween(from, to) },
+            bookNames = {
+                database.readingProgressDao().all().associate { "${it.serverId}/${it.bookId}" to (it.title to it.author) }
+            },
+        )
+    }
     val bookActions: BookActions = BookActions(
         catalogRepository = catalogRepository,
         downloadRepository = downloadRepository,

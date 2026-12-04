@@ -85,7 +85,7 @@ class GrimmoryStatsSource(private val api: GrimmoryStatsApi) : StatsSource {
     private val lock = Mutex()
     private val books = HashMap<String, List<GrimmoryBook>>()
 
-    private suspend fun books(server: Server, refresh: Boolean): List<GrimmoryBook> = lock.withLock {
+    internal suspend fun books(server: Server, refresh: Boolean): List<GrimmoryBook> = lock.withLock {
         if (!refresh) books[server.id]?.let { return it }
         val url = URLBuilder(server.resolve("/api/v1/books")).apply {
             parameters.append("stripForListView", "false")
