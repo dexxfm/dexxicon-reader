@@ -30,7 +30,7 @@ settings:
 packages:
   ReadiumSwiftToolkit:
     url: https://github.com/readium/swift-toolkit.git
-    exactVersion: 3.11.0
+    exactVersion: 3.11.1
   Unrar:
     url: https://github.com/mtgto/Unrar.swift.git
     exactVersion: 0.5.4
