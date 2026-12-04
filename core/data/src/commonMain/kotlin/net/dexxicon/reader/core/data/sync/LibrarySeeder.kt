@@ -2,6 +2,7 @@ package net.dexxicon.reader.core.data.sync
 
 import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
+import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
 import kotlinx.serialization.json.buildJsonObject
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
@@ -43,6 +44,8 @@ class LibrarySeeder(
     private val audiobookshelf: AudiobookshelfCatalogSource,
     /** Receives the cover shapes the server declares (cover URL -> width / height). */
     private val onCoverShapes: suspend (Map<String, Float>) -> Unit = {},
+    /** issue #353 — Stump's books in progress come from its catalog source. */
+    private val stump: StumpCatalogSource? = null,
 ) {
     /** Every in-progress book the server knows about, as progress rows ready to persist. */
     suspend fun inProgress(server: Server): List<ReadingProgress> =
@@ -64,6 +67,7 @@ class LibrarySeeder(
                     ServerType.KOMGA -> komgaRows(server)
                     ServerType.KAVITA -> kavitaRows(server)
                     ServerType.AUDIOBOOKSHELF -> audiobookshelfRows(server)
+                    ServerType.STUMP -> stumpRows(server)
                     else -> emptyList()
                 },
             )
@@ -133,6 +137,25 @@ class LibrarySeeder(
                 seriesIndex = book.seriesIndex,
             )
         }
+
+    /** issue #353 — Stump's "Keep reading", most recently read first. */
+    private suspend fun stumpRows(server: Server): List<ReadingProgress> {
+        val source = stump ?: return emptyList()
+        return source.inProgress(server).map { (book, percent) ->
+            ReadingProgress(
+                serverId = server.id,
+                bookId = book.id,
+                percent = percent,
+                title = book.title,
+                author = book.authorLine.takeIf { it.isNotBlank() },
+                coverUrl = book.coverUrl,
+                format = book.format,
+                digestUrl = server.resolve("/api/v2/media/${book.id}/file"),
+                series = book.series,
+                seriesIndex = book.seriesIndex,
+            )
+        }
+    }
 
     /** issue #352 — what Audiobookshelf's "Continue" shelves show, with when each was last used. */
     private suspend fun audiobookshelfRows(server: Server): List<ReadingProgress> =

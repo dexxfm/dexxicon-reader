@@ -10,7 +10,9 @@ import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
 import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
+import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
+import net.dexxicon.reader.core.serverapi.browse.StumpApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import coil3.ImageLoader
 import coil3.PlatformContext as CoilPlatformContext
@@ -249,6 +251,10 @@ class AppContainer(
     /** issue #329 */
     private val calibreBrowseApi = CalibreBrowseApi(httpClient)
 
+    /** issue #353 — one API and one source: Library browsing, Continue reading and sync share them. */
+    private val stumpApi = StumpApi(httpClient)
+    private val stumpSource = StumpCatalogSource(stumpApi)
+
     /** issue #328 — one instance: Library browsing and Continue reading share its caches. */
     private val kavitaSource = KavitaCatalogSource(kavitaBrowseApi)
     private val audiobookshelfBrowseApi = AudiobookshelfBrowseApi(httpClient)
@@ -265,7 +271,7 @@ class AppContainer(
 
     val tokenManager: TokenManager = TokenManager(nativeAuthClient, credentialStore)
     val serverProber: ServerProber =
-        ServerProber(nativeAuthClient, io, komgaBrowseApi, kavitaBrowseApi, audiobookshelfBrowseApi, calibreBrowseApi)
+        ServerProber(nativeAuthClient, io, komgaBrowseApi, kavitaBrowseApi, audiobookshelfBrowseApi, calibreBrowseApi, stumpApi)
     val serverRepository: ServerRepository = ServerRepository(
         serverDao = database.serverDao(),
         credentialStore = credentialStore,
@@ -278,10 +284,11 @@ class AppContainer(
         downloadRepository = downloadRepository,
     )
 
-    private val nativeProgressSync = NativeProgressSync(nativeProgressApi, bookOrbitBrowseApi, syncStateStore, io)
+    private val nativeProgressSync = NativeProgressSync(nativeProgressApi, bookOrbitBrowseApi, syncStateStore, io, stumpApi)
     private val librarySeeder = LibrarySeeder(
         grimmoryBrowseApi, bookOrbitBrowseApi, komgaBrowseApi, kavitaSource, io, audiobookshelfSource,
         onCoverShapes = { appPreferences.addCoverShapes(it) },
+        stump = stumpSource,
     )
     /** Phase 4 Stage H (issue #145) — public so Settings' Reading sync section can call
      * [KoSyncRepository.verify] directly, the same shape [progressRepository] already has. */
@@ -339,6 +346,7 @@ class AppContainer(
         opdsSource = OpdsCatalogSource(opdsClient),
         io = io,
         calibreSource = CalibreCatalogSource(calibreBrowseApi),
+        stumpSource = stumpSource,
     )
     /** issue #455 — the Stats screen. */
     val statsRepository: StatsRepository = StatsRepository(

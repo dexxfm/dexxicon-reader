@@ -13,6 +13,7 @@ import net.dexxicon.reader.core.serverapi.progress.KomgaReadProgressUpdate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
 import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
+import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
 import net.dexxicon.reader.core.model.CalibreBookRef
 import net.dexxicon.reader.core.serverapi.progress.CalibreLastReadUpdate
 import kotlinx.coroutines.sync.Mutex
@@ -31,6 +32,10 @@ import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitAudiobookManifest
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitBrowseApi
+import net.dexxicon.reader.core.serverapi.browse.StumpApi
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import net.dexxicon.reader.core.serverapi.progress.BookOrbitAudioProgressUpdate
 import net.dexxicon.reader.core.serverapi.progress.BookOrbitFileProgress
 import net.dexxicon.reader.core.serverapi.progress.BookOrbitPlaybackStateUpdate
@@ -73,6 +78,8 @@ class NativeProgressSync(
     private val bookOrbitBrowseApi: BookOrbitBrowseApi,
     private val syncStateStore: SyncStateStore,
     private val io: CoroutineDispatcher,
+    /** issue #353 */
+    private val stump: StumpApi? = null,
 ) {
     /** Grimmory `bookFileId` per "serverId::bookId::format" — avoids re-fetching on every
      * push. A plain map guarded by [Mutex] rather than `ConcurrentHashMap` (JVM-only, not
@@ -91,7 +98,7 @@ class NativeProgressSync(
     fun supports(server: Server): Boolean =
         server.type == ServerType.BOOKORBIT || server.type == ServerType.GRIMMORY ||
             server.type == ServerType.KOMGA || server.type == ServerType.KAVITA ||
-            server.type == ServerType.AUDIOBOOKSHELF ||
+            server.type == ServerType.AUDIOBOOKSHELF || server.type == ServerType.STUMP ||
             // issue #329 — Calibre keeps positions only for a signed-in account.
             (server.type == ServerType.CALIBRE && server.username.isNotBlank())
 
@@ -106,6 +113,10 @@ class NativeProgressSync(
     /** issue #329 — see [calibreChapterLengths]. */
     private val calibreMutex = Mutex()
     private val calibreLengths = mutableMapOf<String, List<Long>>()
+
+    /** issue #353 — Stump's EPUB positions per "serverId::bookId" (see [stumpPositions]). */
+    private val stumpPositionsMutex = Mutex()
+    private val stumpPositionsCache = mutableMapOf<String, List<JsonObject>>()
 
     /** Set the per-user reading status on the server (BookOrbit / Grimmory only). */
     suspend fun pushStatus(server: Server, bookId: String, status: ReadingStatus) = withContext(io) {
@@ -146,6 +157,17 @@ class NativeProgressSync(
                     )
                     ReadingStatus.UNREAD -> forgetAudiobookshelfProgress(server, bookId) ?: return@runCatching
                     else -> return@runCatching
+                }
+                // issue #353 — Stump finishes a read-through as read or as given up ("did not
+                // finish"); unread drops the open one. Its GraphQL answers carry no HTTP status.
+                ServerType.STUMP -> {
+                    when (status) {
+                        ReadingStatus.READ -> finishStump(server, bookId, dnf = false)
+                        ReadingStatus.ABANDONED -> finishStump(server, bookId, dnf = true)
+                        ReadingStatus.UNREAD -> stumpApi().markUnread(server.resolve(StumpApi.GRAPHQL_PATH), bookId)
+                        else -> Unit
+                    }
+                    return@runCatching
                 }
                 else -> return@runCatching
             }
@@ -205,6 +227,7 @@ class NativeProgressSync(
                 ServerType.KAVITA -> pullKavita(server, bookId, format)
                 ServerType.AUDIOBOOKSHELF -> pullAudiobookshelf(server, bookId, format)
                 ServerType.CALIBRE -> pullCalibre(server, bookId, format, digestUrl)
+                ServerType.STUMP -> pullStump(server, bookId, format)
                 else -> null
             }
         }.onSuccess { syncStateStore.markSynced(server.id) }
@@ -232,6 +255,7 @@ class NativeProgressSync(
                 ServerType.KAVITA -> pushKavita(server, bookId, format, percent, position)
                 ServerType.AUDIOBOOKSHELF -> pushAudiobookshelf(server, bookId, format, percent, positionMs, position)
                 ServerType.CALIBRE -> pushCalibre(server, bookId, format, digestUrl, percent, position)
+                ServerType.STUMP -> pushStump(server, bookId, format, percent, position)
                 else -> {}
             }
         }.onSuccess {
@@ -466,6 +490,73 @@ class NativeProgressSync(
         komgaPositionsMutex.withLock { komgaPositionsCache[key] }?.let { return it }
         val positions = api.komgaPositions(server.resolve("/api/v1/books/$bookId/positions"))?.positions.orEmpty()
         if (positions.isNotEmpty()) komgaPositionsMutex.withLock { komgaPositionsCache[key] = positions }
+        return positions
+    }
+
+    // ---- Stump (issue #353) ----
+
+    private fun stumpApi(): StumpApi = stump ?: error("Stump isn't available")
+
+    /** See [toNativeProgress]. */
+    private suspend fun pullStump(server: Server, bookId: String, format: ContentFormat): NativeProgress? =
+        stumpApi().progress(server.resolve(StumpApi.GRAPHQL_PATH), bookId)?.toNativeProgress(format)
+
+    /**
+     * The end of a book finishes the read-through. PDFs and comics send their page; an EPUB sends
+     * its nearest Readium position from Stump's own list, the locator Stump's web reader saves.
+     */
+    private suspend fun pushStump(server: Server, bookId: String, format: ContentFormat, percent: Double, position: String?) {
+        val api = stumpApi()
+        val graphql = server.resolve(StumpApi.GRAPHQL_PATH)
+        when {
+            percent >= KOMGA_COMPLETE -> finishStump(server, bookId, dnf = false)
+            // Back at the start (or marked unread, which leaves an EPUB at 0 and keeps a comic's
+            // last page beside the 0, see pushKomga): nothing open, as before it was opened.
+            percent <= 0.0 && (format == ContentFormat.EPUB || (position?.toIntOrNull() ?: 1) > 1) ->
+                api.clearProgress(graphql, bookId)
+            format == ContentFormat.EPUB -> api.saveProgress(graphql, bookId, stumpEpubProgress(nearestStumpPosition(server, bookId, percent), percent))
+            else -> {
+                val page = position?.toIntOrNull()?.coerceAtLeast(1) ?: error("no page to send for $format $bookId")
+                api.saveProgress(graphql, bookId, stumpPagedProgress(page))
+            }
+        }
+    }
+
+    private suspend fun nearestStumpPosition(server: Server, bookId: String, percent: Double): JsonObject =
+        stumpPositions(server, bookId).minByOrNull { kotlin.math.abs((it.totalProgression() ?: 0.0) - percent) }
+            ?: error("Stump has no Readium positions for EPUB $bookId")
+
+    /**
+     * Marks the book read, or given up ([dnf]). Stump only finishes an open read-through (or
+     * records one for a book with no history), so a finished book changing its ending gets one
+     * opened first: at its end when read, at its start when given up.
+     */
+    private suspend fun finishStump(server: Server, bookId: String, dnf: Boolean) {
+        val api = stumpApi()
+        val graphql = server.resolve(StumpApi.GRAPHQL_PATH)
+        val book = api.progress(graphql, bookId) ?: error("Stump has no book $bookId")
+        when (book.stumpFinishPlan(dnf)) {
+            StumpFinish.ALREADY -> return
+            StumpFinish.FINISH -> Unit
+            StumpFinish.REOPEN_THEN_FINISH -> {
+                val at = if (dnf) 0.0 else 1.0
+                val input = if (StumpCatalogSource.formatOf(book.extension) == ContentFormat.EPUB) {
+                    stumpEpubProgress(nearestStumpPosition(server, bookId, at), at)
+                } else {
+                    stumpPagedProgress(if (dnf) 1 else book.pages.coerceAtLeast(1))
+                }
+                api.saveProgress(graphql, bookId, input)
+            }
+        }
+        api.finish(graphql, bookId, dnf)
+    }
+
+    /** An EPUB's positions from Stump, kept per book: they only change if the file does. */
+    private suspend fun stumpPositions(server: Server, bookId: String): List<JsonObject> {
+        val key = "${server.id}::$bookId"
+        stumpPositionsMutex.withLock { stumpPositionsCache[key] }?.let { return it }
+        val positions = stumpApi().epubPositions(server.resolve("/api/v2/epub/$bookId/positions.json")).positions
+        if (positions.isNotEmpty()) stumpPositionsMutex.withLock { stumpPositionsCache[key] = positions }
         return positions
     }
 

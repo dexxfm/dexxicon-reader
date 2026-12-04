@@ -692,6 +692,10 @@ fun comicPageStreamTemplate(serverId: String, bookId: String): String? =
 fun comicPageStreamCount(serverId: String, bookId: String): Int =
     appContainer.pageStream(serverId, bookId)?.count ?: 0
 
+/** issue #353 — the number [comicPageStreamTemplate]'s server gives the first page: 0, or 1 for Stump. */
+fun comicPageStreamFirstPage(serverId: String, bookId: String): Int =
+    appContainer.pageStream(serverId, bookId)?.firstPage ?: 0
+
 /**
  * The comic reader's Compose root for iOS (issue #464). The pages are drawn by the shared
  * [ComicReader], the same code as Android's, so Swift's `ComicPagerViewController` only opens

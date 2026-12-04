@@ -32,6 +32,8 @@ final class ComicPagerViewController: UIViewController {
     /// normal archive.
     private var streamTemplate: String?
     private var streamCount = 0
+    /// issue #353 — the number the server gives the first page: 0, or 1 for Stump.
+    private var streamFirstPage = 0
 
     /// How many pages this comic has, whichever way it's read.
     private var pageCount: Int { streamTemplate != nil ? streamCount : pageEntries.count }
@@ -86,6 +88,7 @@ final class ComicPagerViewController: UIViewController {
             }
             streamTemplate = template
             streamCount = count
+            streamFirstPage = Int(MainViewControllerKt.comicPageStreamFirstPage(serverId: serverId, bookId: bookId))
             let initialPage = await initialPageFromBridge()
             embedReader(initialPage: (initialPage ?? 1).clamped(to: 1...count))
             return
@@ -188,7 +191,7 @@ final class ComicPagerViewController: UIViewController {
     /// carries its own key, so no auth header is needed; the bearer is sent anyway when known).
     private func streamedPageData(template: String, index: Int) async -> Data? {
         guard (0..<streamCount).contains(index),
-              let url = URL(string: template.replacingOccurrences(of: "{pageNumber}", with: String(index)))
+              let url = URL(string: template.replacingOccurrences(of: "{pageNumber}", with: String(index + streamFirstPage)))
         else { return nil }
         var request = URLRequest(url: url)
         if let authHeader { request.setValue(authHeader, forHTTPHeaderField: "Authorization") }
