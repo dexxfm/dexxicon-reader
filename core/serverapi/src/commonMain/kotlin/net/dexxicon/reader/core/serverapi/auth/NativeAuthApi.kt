@@ -6,6 +6,7 @@ import io.ktor.client.call.body
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -47,6 +48,20 @@ class NativeAuthApi(private val client: HttpClient) {
     suspend fun audiobookshelfRefresh(url: String, refreshToken: String): AudiobookshelfLoginResponse =
         client.post(url) { header("x-refresh-token", refreshToken) }.body()
 
+    /**
+     * issue #353 — Stump: `POST /api/v2/auth/login?generate_token=true&create_session=false`
+     * -> a JWT pair and no cookie session.
+     */
+    suspend fun stumpLogin(url: String, body: LoginRequest): StumpLoginResponse =
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
+
+    /** issue #353 — `POST /api/v2/auth/refresh-token`: the refresh token is sent as the bearer. */
+    suspend fun stumpRefresh(url: String, refreshToken: String): StumpLoginResponse =
+        client.post(url) { header(HttpHeaders.Authorization, "Bearer $refreshToken") }.body()
+
     /** issue #328 — Kavita: `POST /api/Account/login` -> a JWT (`token`) and the account. */
     suspend fun kavitaLogin(url: String, body: LoginRequest): KavitaLoginResponse =
         client.post(url) {
@@ -66,6 +81,15 @@ data class AudiobookshelfAuthUser(
     val username: String? = null,
     val accessToken: String? = null,
     val refreshToken: String? = null,
+)
+
+/** issue #353 — Stump's answer to a login or a refresh. */
+@Serializable
+data class StumpLoginResponse(
+    val accessToken: String? = null,
+    val refreshToken: String? = null,
+    /** ISO time [accessToken] runs out. */
+    val expiresAt: String? = null,
 )
 
 /** issue #328 — Kavita's login answer (its `UserDto`); [kavitaVersion] marks it as Kavita. */

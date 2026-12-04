@@ -426,6 +426,7 @@ private fun typeLabel(type: ServerType): String = when (type) {
     ServerType.KAVITA -> "Kavita"
     ServerType.AUDIOBOOKSHELF -> "Audiobookshelf"
     ServerType.CALIBRE -> "Calibre"
+    ServerType.STUMP -> "Stump"
     ServerType.GENERIC -> "OPDS"
 }
 

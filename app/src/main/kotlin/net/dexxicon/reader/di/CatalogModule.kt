@@ -6,7 +6,9 @@ import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
 import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
+import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
+import net.dexxicon.reader.core.serverapi.browse.StumpApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import dagger.Module
 import dagger.Provides
@@ -67,6 +69,11 @@ object CatalogModule {
     @Singleton
     fun provideCalibreCatalogSource(api: CalibreBrowseApi): CalibreCatalogSource = CalibreCatalogSource(api)
 
+    /** issue #353 */
+    @Provides
+    @Singleton
+    fun provideStumpCatalogSource(api: StumpApi): StumpCatalogSource = StumpCatalogSource(api)
+
     @Provides
     @Singleton
     fun provideOpdsCatalogSource(client: OpdsClient): OpdsCatalogSource = OpdsCatalogSource(client)
@@ -83,9 +90,10 @@ object CatalogModule {
         opdsSource: OpdsCatalogSource,
         @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
         calibreSource: CalibreCatalogSource,
+        stumpSource: StumpCatalogSource,
     ): CatalogRepository =
         CatalogRepository(
             serverRepository, grimmorySource, bookOrbitSource, komgaSource, kavitaSource,
-            audiobookshelfSource, opdsSource, io, calibreSource,
+            audiobookshelfSource, opdsSource, io, calibreSource, stumpSource,
         )
 }

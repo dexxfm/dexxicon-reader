@@ -91,4 +91,16 @@ class ServerTest {
         val kavita = Server(id = "k", displayName = "Kavita", baseUrl = "https://kavita.test", type = ServerType.KAVITA)
         assertThat(kavita.webBookUrl("826")).isNull()
     }
+
+    /** issue #353 — Stump keeps read, unread and "did not finish", but no ratings or annotations. */
+    @Test
+    fun stumpOffersOnlyWhatItStores() {
+        assertThat(ServerType.STUMP.supportsNativeApi).isTrue()
+        assertThat(ServerType.STUMP.readingStatuses)
+            .containsExactly(ReadingStatus.UNREAD, ReadingStatus.READ, ReadingStatus.ABANDONED).inOrder()
+        assertThat(ServerType.STUMP.hasRatings).isFalse()
+        assertThat(ServerType.STUMP.syncsAnnotations).isFalse()
+        val stump = Server(id = "s", displayName = "Stump", baseUrl = "https://stump.test/", type = ServerType.STUMP)
+        assertThat(stump.webBookUrl("267e08db")).isEqualTo("https://stump.test/books/267e08db")
+    }
 }

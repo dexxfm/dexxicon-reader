@@ -45,6 +45,8 @@ data class Server(
             ServerType.AUDIOBOOKSHELF -> "$normalizedBaseUrl/api/koreader"
             // issue #329 — nor has Calibre's content server; it keeps its own last-read positions.
             ServerType.CALIBRE -> "$normalizedBaseUrl/api/koreader"
+            // issue #353 — Stump's KOReader sync needs an API key in the path; synced natively instead.
+            ServerType.STUMP -> "$normalizedBaseUrl/koreader"
             ServerType.GENERIC -> defaultKoSyncUrlForCatalog(baseUrl)
         }
 
@@ -68,6 +70,8 @@ data class Server(
         type == ServerType.CALIBRE -> CalibreBookRef.parse(bookId)?.let {
             resolve("/#book_id=${it.id}&library_id=${it.libraryId}&panel=book_details")
         }
+        // issue #353 — Stump's web app routes a book as `/books/:id`.
+        type == ServerType.STUMP -> resolve("/books/$bookId")
         else -> resolve("/book/$bookId")
     }
 }
@@ -130,7 +134,10 @@ enum class ServerType {
     AUDIOBOOKSHELF,
 
     /** issue #329 — Calibre's desktop content server, through its own API ([AuthMode.DIGEST]). */
-    CALIBRE;
+    CALIBRE,
+
+    /** issue #353 — Stump, through its GraphQL API with a JWT and refresh token from a password sign-in. */
+    STUMP;
 
     val supportsNativeApi: Boolean get() = this != GENERIC
 
@@ -147,12 +154,14 @@ enum class ServerType {
     /**
      * issue #327 — the reading statuses this server can store, in menu order. Komga only knows
      * read and unread (part-way is just progress), and so do Kavita and Audiobookshelf; a
-     * catalog keeps none, and neither does Calibre (issue #329).
+     * catalog keeps none, and neither does Calibre (issue #329). Stump (issue #353) can also
+     * finish a book as "did not finish".
      */
     val readingStatuses: List<ReadingStatus>
         get() = when (this) {
             GENERIC, CALIBRE -> emptyList()
             KOMGA, KAVITA, AUDIOBOOKSHELF -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ)
+            STUMP -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ, ReadingStatus.ABANDONED)
             BOOKORBIT, GRIMMORY -> ReadingStatus.entries
         }
 }

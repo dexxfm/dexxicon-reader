@@ -97,6 +97,7 @@ class ServerRepository(
             ServerType.KOMGA -> "/api/v2/users/me"
             ServerType.KAVITA -> "/api/Account/refresh-account"
             ServerType.AUDIOBOOKSHELF -> "/api/me"
+            ServerType.STUMP -> "/api/v2/auth/me"
             else -> return@withContext server.username.takeIf { it.isNotBlank() }
         }
         runCatching { nativeUserApi.me(server.resolve(path)) }.getOrNull()?.let { me ->

@@ -39,9 +39,10 @@ Android Auto and Apple CarPlay.
 | [Komga](docs/connecting/komga.md) | its own API | Yes |
 | [Audiobookshelf](docs/connecting/audiobookshelf.md) ¹ | its own API | Yes |
 | [Calibre content server](docs/connecting/calibre.md) ¹ | its own API | Yes, when signed in |
+| [Stump](docs/connecting/stump.md) ² | its own API | Yes, with read, unread and did not finish |
 | [OPDS catalogs](docs/connecting/opds.md), including Project Gutenberg and Open Library | OPDS 2.0 / 1.2 | With a KOReader sync account |
 
-¹ New in 1.5.0.
+¹ New in 1.5.0. ² New in 1.6.0.
 
 You can add several servers at once. Their books appear together in one library.
 

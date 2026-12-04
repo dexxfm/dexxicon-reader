@@ -10,6 +10,7 @@ import io.ktor.client.plugins.ResponseException
 import kotlinx.io.IOException
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.model.Server
@@ -37,9 +38,25 @@ class NativeAuthClient(
             ServerType.AUDIOBOOKSHELF -> runCatching {
                 api.audiobookshelfLogin(server.resolve(AUDIOBOOKSHELF_LOGIN_PATH), LoginRequest(username, password))
             }.fold(::toAudiobookshelfSession, ::toError)
+            ServerType.STUMP -> runCatching {
+                api.stumpLogin(server.resolve(STUMP_LOGIN_PATH), LoginRequest(username, password))
+            }.fold(::toStumpSession, ::toError)
             else -> runCatching { api.login(server.resolve(LOGIN_PATH), LoginRequest(username, password)) }
                 .fold(::toSession, ::toError)
         }
+
+    /**
+     * issue #353 — Stump's access token is a JWT that lasts a day and its refresh token a month;
+     * the refresh token stays usable after a refresh, and a new one comes back each time.
+     */
+    private fun toStumpSession(response: StumpLoginResponse): Outcome<NativeSession> {
+        val token = response.accessToken
+            ?: return Outcome.Failure(DexxiconError.Parse("No access token in Stump's response"))
+        val expires = jwtExpiryMillis(token)
+            ?: runCatching { Instant.parse(response.expiresAt!!).toEpochMilliseconds() }.getOrNull()
+            ?: (Clock.System.now().toEpochMilliseconds() + STUMP_DEFAULT_TTL_MILLIS)
+        return Outcome.Success(NativeSession(token, response.refreshToken, expires - EXPIRY_SKEW_MILLIS))
+    }
 
     /** issue #352 — the access token is a JWT (an hour by default); its expiry is read from it. */
     private fun toAudiobookshelfSession(response: AudiobookshelfLoginResponse): Outcome<NativeSession> {
@@ -71,12 +88,14 @@ class NativeAuthClient(
             )
 
     suspend fun refresh(server: Server, refreshToken: String): Outcome<NativeSession> =
-        if (server.type == ServerType.AUDIOBOOKSHELF) {
-            runCatching {
+        when (server.type) {
+            ServerType.AUDIOBOOKSHELF -> runCatching {
                 api.audiobookshelfRefresh(server.resolve(AUDIOBOOKSHELF_REFRESH_PATH), refreshToken)
             }.fold(::toAudiobookshelfSession, ::toError)
-        } else {
-            runCatching { api.refresh(server.resolve(REFRESH_PATH), RefreshRequest(refreshToken)) }
+            ServerType.STUMP -> runCatching {
+                api.stumpRefresh(server.resolve(STUMP_REFRESH_PATH), refreshToken)
+            }.fold(::toStumpSession, ::toError)
+            else -> runCatching { api.refresh(server.resolve(REFRESH_PATH), RefreshRequest(refreshToken)) }
                 .fold(::toSession, ::toError)
         }
 
@@ -123,6 +142,9 @@ class NativeAuthClient(
         const val KAVITA_LOGIN_PATH = "/api/Account/login"
         const val AUDIOBOOKSHELF_LOGIN_PATH = "/login"
         const val AUDIOBOOKSHELF_REFRESH_PATH = "/auth/refresh"
+        const val STUMP_LOGIN_PATH = "/api/v2/auth/login?generate_token=true&create_session=false"
+        const val STUMP_REFRESH_PATH = "/api/v2/auth/refresh-token"
+        private const val STUMP_DEFAULT_TTL_MILLIS = 24 * 60 * 60 * 1000L
         private const val AUDIOBOOKSHELF_DEFAULT_TTL_MILLIS = 60 * 60 * 1000L
         private const val KAVITA_DEFAULT_TTL_MILLIS = 24 * 60 * 60 * 1000L
 

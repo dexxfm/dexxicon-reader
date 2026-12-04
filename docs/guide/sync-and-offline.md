@@ -14,7 +14,7 @@ the book up: it opens where you left it here.
 
 | Server | How |
 |---|---|
-| BookOrbit, Grimmory, Kavita, Komga, Audiobookshelf | The server's own progress API |
+| BookOrbit, Grimmory, Kavita, Komga, Audiobookshelf, Stump | The server's own progress API |
 | Calibre content server | Calibre's last-read position, for a signed-in account |
 | Custom OPDS catalog | A KOReader sync account, if you add one |
 | Project Gutenberg, Open Library | Kept on this device |
@@ -31,7 +31,8 @@ reader. Statuses, ratings, bookmarks and highlights depend on the server; see
   connection.
 - Downloaded books are on Home's **Downloaded** shelf.
 - Some books can't be downloaded: those in OPDS catalogs, Kavita chapters made of several files,
-  and Audiobookshelf audiobooks made of several files.
+  Audiobookshelf audiobooks made of several files, and Stump books when your account lacks the
+  **Download files** permission.
 - **Save a copy** (Android) puts the book file in Downloads or a folder you choose. It's for using
   the file elsewhere, and isn't available for audiobooks.
 

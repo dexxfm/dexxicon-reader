@@ -57,6 +57,7 @@ class OidcClient(
         ServerType.KOMGA -> Outcome.Failure(DexxiconError.Unsupported("Komga signs in with a username and password"))
         ServerType.KAVITA -> Outcome.Failure(DexxiconError.Unsupported("Kavita signs in with a username and password"))
         ServerType.CALIBRE -> Outcome.Failure(DexxiconError.Unsupported("Calibre signs in with a username and password"))
+        ServerType.STUMP -> Outcome.Failure(DexxiconError.Unsupported("Stump signs in with a username and password"))
         ServerType.AUDIOBOOKSHELF ->
             runCatching { audiobookshelfHandshake(server, codeChallenge) }.getOrElse { it.toFailure() }
         ServerType.GENERIC -> {
