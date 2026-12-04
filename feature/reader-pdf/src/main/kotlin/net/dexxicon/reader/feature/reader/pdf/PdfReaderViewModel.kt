@@ -89,7 +89,7 @@ class PdfReaderViewModel @Inject constructor(
                 val page = locator.locations.position?.toDouble()
                     ?: locator.locations.totalProgression ?: 0.0
                 if (!positionHold.shouldSave(locator.href.toString(), page)) return@collect
-                locatorStore.save(route.serverId, route.bookId, locator)
+                locatorStore.save(route.serverId, route.bookId, locator.stampedFixedPdfium())
             }
         }
         viewModelScope.launch {
@@ -103,7 +103,7 @@ class PdfReaderViewModel @Inject constructor(
             bookmarkRepository.add(
                 serverId = route.serverId,
                 bookId = route.bookId,
-                locatorJson = locator.toJSON().toString(),
+                locatorJson = locator.stampedFixedPdfium().toJSON().toString(),
                 progression = locator.locations.totalProgression
                     ?: locator.locations.progression ?: 0.0,
                 title = page?.let { "Page $it" } ?: "Bookmark",
@@ -156,6 +156,10 @@ class PdfReaderViewModel @Inject constructor(
         when (opened) {
             is Outcome.Success -> {
                 publication = opened.value
+                // issue #502 — positions and bookmarks saved before Readium 3.4.0 are a page high.
+                runCatching {
+                    migrateLegacyPdfiumLocators(opened.value, route.serverId, route.bookId, progressRepository, bookmarkRepository)
+                }
                 val local = locatorStore.initialLocator(route.serverId, route.bookId)
                 // If the server (web reader / another device) is further along, open there.
                 val remote = runCatching {

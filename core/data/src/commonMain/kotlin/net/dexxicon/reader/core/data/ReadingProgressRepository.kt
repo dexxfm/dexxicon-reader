@@ -311,6 +311,16 @@ class ReadingProgressRepository(
         dao.find(key(serverId, bookId))?.toDomain()
     }
 
+    /**
+     * issue #502 — puts a corrected [locator] and [percent] in [serverId]/[bookId]'s row without
+     * counting it as reading: its time and unsynced flag stay as they were, so a sync doesn't
+     * take it for a position newer than the server's.
+     */
+    suspend fun correctLocator(serverId: String, bookId: String, locator: String, percent: Double?) = withContext(io) {
+        val row = dao.find(key(serverId, bookId)) ?: return@withContext
+        dao.upsert(row.copy(locator = locator, percent = percent))
+    }
+
     /** issue #507 — [serverId]'s server, unless the user has turned it off: then it isn't asked. */
     private suspend fun activeServer(serverId: String): Server? = serverRepository.get(serverId)?.takeIf { it.enabled }
 
