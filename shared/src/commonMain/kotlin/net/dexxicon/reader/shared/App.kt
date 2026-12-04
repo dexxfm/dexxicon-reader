@@ -136,9 +136,12 @@ import net.dexxicon.reader.shared.servers.TestState
 import net.dexxicon.reader.shared.servers.rememberLocalNetworkGate
 import net.dexxicon.reader.shared.settings.AudiobookDefaultsScreen
 import net.dexxicon.reader.shared.settings.BookDefaultsScreen
+import net.dexxicon.reader.shared.settings.FontsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
 import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
+import net.dexxicon.reader.shared.stats.StatsScreen
+import net.dexxicon.reader.shared.stats.StatsState
 
 // Phase 2: the real app shell — a servers list (with a "no servers yet" empty state, now
 // reached from Settings — issue #133) behind a NavHost, an add-server form (native login,
@@ -156,8 +159,10 @@ import net.dexxicon.reader.shared.sso.SsoWebViewScreen
 @Serializable private object HomeRoute
 @Serializable private data class HomeSectionRoute(val section: String)
 @Serializable private object SettingsRoute
+@Serializable private object StatsRoute
 @Serializable private object AudiobookDefaultsRoute
 @Serializable private object BookDefaultsRoute
+@Serializable private object FontsRoute
 @Serializable private object HomeLayoutRoute
 @Serializable private data class BooksRoute(val serverId: String)
 @Serializable private data class BookDetailRoute(val serverId: String, val bookId: String)
@@ -207,6 +212,7 @@ private val LIBRARY_PANE_WIDTH = 360.dp
 private fun TopLevelDestination.toRoute(): Any = when (this) {
     TopLevelDestination.HOME -> HomeRoute
     TopLevelDestination.LIBRARY -> LibraryRoute
+    TopLevelDestination.STATS -> StatsRoute
     TopLevelDestination.SETTINGS -> SettingsRoute
 }
 
@@ -245,6 +251,8 @@ fun App(
     val appScope = rememberCoroutineScope()
     val libraryState = remember { lazy { LibraryState(container, appScope) } }
     val homeState = remember { lazy { HomeState(container, appScope) } }
+    // issue #455 — kept for the session, like Library's, so switching tabs doesn't reload it.
+    val statsState = remember { lazy { StatsState(container.statsRepository, appScope) } }
     // Declared cover shapes outlive the process so Home can frame covers before any re-fetch.
     LaunchedEffect(Unit) {
         snapshotFlow { CoverAspects.declaredSnapshot() }.drop(1).collectLatest { shapes ->
@@ -454,12 +462,16 @@ fun App(
                                 onOpenServer = { serverId -> nav.navigate(BooksRoute(serverId)) },
                             )
                         }
+                        composable<StatsRoute> {
+                            StatsScreen(state = statsState.value)
+                        }
                         composable<SettingsRoute> {
                             SettingsScreen(
                                 container = container,
                                 onManageServers = { nav.navigate(ManageServersRoute) },
                                 onOpenAudiobookDefaults = { nav.navigate(AudiobookDefaultsRoute) },
                                 onOpenBookDefaults = { nav.navigate(BookDefaultsRoute) },
+                                onOpenFonts = { nav.navigate(FontsRoute) },
                                 onOpenHomeLayout = { nav.navigate(HomeLayoutRoute) },
                                 onReportProblem = onReportProblem,
                                 onRateApp = onRateApp,
@@ -471,6 +483,9 @@ fun App(
                         }
                         composable<BookDefaultsRoute> {
                             BookDefaultsScreen(container = container, onBack = { nav.popBackStack() })
+                        }
+                        composable<FontsRoute> {
+                            FontsScreen(container = container, onBack = { nav.popBackStack() })
                         }
                         composable<HomeLayoutRoute> {
                             HomeLayoutScreen(container = container, onBack = { nav.popBackStack() })

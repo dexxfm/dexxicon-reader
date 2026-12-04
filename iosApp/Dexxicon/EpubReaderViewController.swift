@@ -4,6 +4,17 @@ import ReadiumStreamer
 import ReadiumNavigator
 import SharedKit
 
+private struct DownloadedFont: Decodable {
+    struct Face: Decodable {
+        let path: String
+        let style: String
+        let weightMin: Int
+        let weightMax: Int
+    }
+    let id: String
+    let faces: [Face]
+}
+
 /// Real Readium Swift Toolkit EPUB reader (issue #101, following #99's plumbing) — also the
 /// reader for MOBI/AZW3/FB2 (server-converted to EPUB before either client requests bytes,
 /// see `ReaderLaunch.kt`).
@@ -39,6 +50,8 @@ final class EpubReaderViewController: UIViewController {
     private let loadingIndicator = UIActivityIndicatorView(style: .large)
     private var navigator: EPUBNavigatorViewController?
     private var publication: Publication?
+    private var downloadedFonts: [DownloadedFont] = []
+    private var verticalText = false
     /// Flattened table of contents — index in this array is the `TocEntry.ref` string the
     /// shared chrome hands back to `goToToc(_:)`, mirroring Android's own `flatToc` local.
     private var flatToc: [(depth: Int, link: Link)] = []
@@ -91,6 +104,23 @@ final class EpubReaderViewController: UIViewController {
 
     @MainActor
     private func openPublication() async {
+        let fontResult = await withCheckedContinuation { (continuation: CheckedContinuation<(String?, String?), Never>) in
+            MainViewControllerKt.loadEpubFonts { json, error in
+                continuation.resume(returning: (json, error))
+            }
+        }
+        // PR #374 — downloaded fonts are extras: if they can't be read, open the book with its
+        // own fonts rather than not at all (Settings › Fonts offers the reset).
+        if let error = fontResult.1 {
+            NSLog("[EpubReader] Downloaded fonts unavailable: \(error)")
+        }
+        if let data = fontResult.0?.data(using: .utf8),
+           let fonts = try? JSONDecoder().decode([DownloadedFont].self, from: data) {
+            downloadedFonts = fonts
+        } else {
+            NSLog("[EpubReader] Invalid downloaded font metadata")
+            downloadedFonts = []
+        }
         // issue #170/#171: EPUB (and MOBI/AZW3/FB2, server-converted to EPUB) is a ZIP
         // container, and Readium Swift Toolkit 3.11.0's ZIP-over-HTTP range streaming requests
         // a fixed ~6 MiB look-ahead window without ever clamping it to the file's real length —
@@ -123,7 +153,11 @@ final class EpubReaderViewController: UIViewController {
             return
         }
 
-        let openResult = await publicationOpener.open(asset: asset, allowUserInteraction: true)
+        let openResult = await publicationOpener.open(
+            asset: asset,
+            allowUserInteraction: true,
+            onCreatePublication: Self.coverAlone
+        )
         guard case let .success(publication) = openResult else {
             if case let .failure(openError) = openResult {
                 NSLog("[EpubReader] publicationOpener.open failed: \(openError)")
@@ -194,12 +228,47 @@ final class EpubReaderViewController: UIViewController {
                     EditingAction(title: "Highlight", action: #selector(highlight(_:))),
                 ]
             )
+            verticalText = EPUBPreferencesEditor(
+                initialPreferences: config.preferences,
+                metadata: publication.metadata,
+                defaults: config.defaults
+            ).verticalText.effectiveValue
+            if publication.metadata.layout != .fixed {
+                if !verticalText {
+                    config.readiumCSSRSProperties = CSSRSProperties(overrides: [
+                        "--RS__pageGutter": "1px",
+                        "--RS__colGap": "0px",
+                        "--RS__colWidth": "auto",
+                        "--RS__colCount": "var(--USER__colCount, 1)",
+                    ])
+                }
+                config.contentInset = [
+                    .compact: (top: 0, bottom: 0),
+                    .regular: (top: 0, bottom: 0),
+                ]
+            }
             // issue #279: Readium's own highlight template again at a stronger tint, for dark
             // pages (see `.strongHighlight`).
             config.decorationTemplates[.strongHighlight] = HTMLDecorationTemplate.defaultTemplates(alpha: 0.5)[.highlight]
             config.decorationTemplates[.strikeMark] = Self.markTemplate(style: "strikethrough")
             config.decorationTemplates[.squigglyMark] = Self.markTemplate(style: "squiggly")
             config.decorationTemplates[.invertMark] = Self.markTemplate(style: "invert")
+            config.fontFamilyDeclarations = try downloadedFonts.map { family in
+                let faces = try family.faces.map { face in
+                    guard let file = FileURL(url: URL(fileURLWithPath: face.path)) else {
+                        throw NSError(domain: "DownloadedFont", code: 1)
+                    }
+                    return CSSFontFace(
+                        file: file,
+                        style: face.style == "italic" ? .italic : .normal,
+                        weight: .variable(face.weightMin...face.weightMax)
+                    )
+                }
+                return CSSFontFamilyDeclaration(
+                    fontFamily: ReadiumNavigator.FontFamily(rawValue: "dexxicon_\(family.id)"),
+                    fontFaces: faces
+                ).eraseToAnyHTMLFontFamilyDeclaration()
+            }
             let nav = try EPUBNavigatorViewController(
                 publication: publication,
                 initialLocation: initialLocator,
@@ -237,7 +306,8 @@ final class EpubReaderViewController: UIViewController {
                 guard let self, let target = self.remoteResumeLocator else { return }
                 Task { _ = await self.navigator?.go(to: target, options: .init()) }
             },
-            submitPreferences: { [weak self] prefs in self?.submitPreferences(prefs) },
+            submitPreferences: { [weak self] prefs, geometry in self?.submitPreferences(prefs, geometry: geometry) },
+            onMarginTap: { [weak self] direction in self?.handleMarginTap(direction) },
             applyHighlights: { [weak self] highlights in self?.applyDecorations(for: highlights) }
         )
         // issue #183: registered once here (not inside applyDecorations, which can run many
@@ -273,7 +343,9 @@ final class EpubReaderViewController: UIViewController {
                     toc: tocEntries,
                     currentTocRef: currentTocRef(),
                     remoteResumePercent: remoteResumePercentValue.map { KotlinDouble(double: $0) },
-                    hasRemoteResume: remoteResumePercentValue != nil
+                    hasRemoteResume: remoteResumePercentValue != nil,
+                    isReflowable: publication?.metadata.layout != .fixed,
+                    isVerticalText: verticalText
                 ),
                 currentLocatorJson: try? currentLocator?.jsonString()
             )
@@ -326,7 +398,7 @@ final class EpubReaderViewController: UIViewController {
 
     /// The Swift-side equivalent of Android's `EpubPreferencesMapping.kt` — Readium Swift's
     /// own `EPUBPreferences` isn't a KMP type, so this mapping can't live in `:shared`.
-    private func submitPreferences(_ prefs: DatastoreReaderDisplayPreferences) {
+    private func submitPreferences(_ prefs: DatastoreReaderDisplayPreferences, geometry: EpubMarginGeometry) {
         // issue #183: Kotlin enums bridge to Swift as a KotlinEnum-conforming class hierarchy,
         // not a true Swift enum — `switch`'s exhaustiveness/`@unknown default` checking doesn't
         // apply the same way, so this compares against the bridged static cases with `==`
@@ -348,7 +420,9 @@ final class EpubReaderViewController: UIViewController {
             resolvedTheme = traitCollection.userInterfaceStyle == .dark ? Theme.dark : Theme.light
         }
         let fontFamily: ReadiumNavigator.FontFamily?
-        if prefs.fontFamily == DatastoreReaderFontFamily.serif {
+        if let id = prefs.customFontFamilyId, downloadedFonts.contains(where: { $0.id == id }) {
+            fontFamily = ReadiumNavigator.FontFamily(rawValue: "dexxicon_\(id)")
+        } else if prefs.fontFamily == DatastoreReaderFontFamily.serif {
             fontFamily = .serif
         } else if prefs.fontFamily == DatastoreReaderFontFamily.sansSerif {
             fontFamily = .sansSerif
@@ -403,22 +477,35 @@ final class EpubReaderViewController: UIViewController {
         // issue #183: Kotlin's `auto`/`double` enum cases are exported as `auto_`/`double_` —
         // both are Objective-C/C keywords, confirmed via a real ios-ci compile error.
         if prefs.pageLayout == DatastoreReaderPageLayout.auto_ {
-            epubPrefs.columnCount = view.bounds.width >= 720 ? ColumnCount.two : ColumnCount.auto
+            epubPrefs.columnCount = geometry.spread ? ColumnCount.two : ColumnCount.one
         } else if prefs.pageLayout == DatastoreReaderPageLayout.single {
             epubPrefs.columnCount = ColumnCount.one
         } else if prefs.pageLayout == DatastoreReaderPageLayout.double_ {
             epubPrefs.columnCount = ColumnCount.two
         }
-        if prefs.fitMode == DatastoreReaderFitMode.pageWidth {
-            epubPrefs.pageMargins = 0.5
-        } else if prefs.fitMode == DatastoreReaderFitMode.pageFit {
-            epubPrefs.pageMargins = 1.0
-        } else if prefs.fitMode == DatastoreReaderFitMode.pageHeight {
-            epubPrefs.pageMargins = 1.0
-        } else if prefs.fitMode == DatastoreReaderFitMode.actualSize {
-            epubPrefs.pageMargins = 1.6
+        // issue #467: the same choice for fixed-layout books, which Readium lays out as spreads
+        // of whole pages rather than columns — its own default pairs pages in landscape only,
+        // so Two-page did nothing for them held upright. A spread there shows the cover on its
+        // own (centred), then 1+2, 3+4. Auto follows the same landscape rule as the columns
+        // (geometry.spread), as Android's EpubPreferencesMapping does.
+        if prefs.pageLayout == DatastoreReaderPageLayout.auto_ {
+            epubPrefs.spread = geometry.spread ? .always : .never
+        } else if prefs.pageLayout == DatastoreReaderPageLayout.single {
+            epubPrefs.spread = .never
+        } else if prefs.pageLayout == DatastoreReaderPageLayout.double_ {
+            epubPrefs.spread = .always
         }
+        epubPrefs.pageMargins = geometry.spreadPageMargin
         navigator?.submitPreferences(epubPrefs)
+    }
+
+    private func handleMarginTap(_ direction: String) {
+        guard let navigator else { return }
+        switch direction {
+        case "left": turnPage(navigator, physicallyForward: false)
+        case "right": turnPage(navigator, physicallyForward: true)
+        default: MainViewControllerKt.epubReaderToggleChrome()
+        }
     }
 
     /// Renders highlight decorations — the Swift equivalent of Android's own
@@ -473,6 +560,31 @@ final class EpubReaderViewController: UIViewController {
     }
 
     /// issues #274/#278: the reading-order item at `index`, pinned to `text` when there is one.
+    /// issue #467: a reflowable EPUB's cover page keeps to one column, so two-page mode shows it
+    /// alone and centred rather than in the left half of a spread — the shared
+    /// `epubCoverAlone` rule, the same one Android's `PublicationStreamer` applies. Readium
+    /// already gives a fixed-layout book's cover a spread of its own.
+    private static func coverAlone(
+        manifest: inout Manifest,
+        container: inout Container,
+        services: inout PublicationServicesBuilder
+    ) async {
+        guard manifest.metadata.layout != .fixed,
+              let cover = manifest.readingOrder.first,
+              cover.mediaType?.isHTML == true
+        else { return }
+        let coverURL = cover.url()
+        container = TransformingContainer(container: container) { href, resource in
+            guard href.isEquivalentTo(coverURL) else { return resource }
+            return resource.map { data in
+                guard let html = String(data: data, encoding: .utf8),
+                      let alone = EpubReaderBridgeKt.epubCoverAloneHtml(html: html)
+                else { return data }
+                return Data(alone.utf8)
+            }
+        }
+    }
+
     private static func chapterLocator(_ index: Int, text: String?, in publication: Publication) async -> Locator? {
         guard publication.readingOrder.indices.contains(index),
               let chapter = await publication.locate(publication.readingOrder[index]) else {

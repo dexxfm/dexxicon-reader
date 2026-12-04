@@ -22,12 +22,20 @@ is used when you have one.
 
 - **Theme:** System, White, Sepia, Sepia Dark, Grey, Black, Midnight, Nord, and two custom themes
   with your own page and text colours.
-- **Page:** paged or scrolling, page fit, and one or two pages. **Auto** shows two on wide screens.
+- **Page:** paged or scrolling, and one or two pages. **Auto** shows two in landscape and one in portrait.
+- **Page fit:** the page margins for reflowable EPUBs. **Default**, **Width** (narrow sides),
+  **Height** (narrow top and bottom) and **Fit** are presets; **Custom** lets you set each side
+  from 0% to 25% under **Custom margins**. Two-page spreads use the average of the left and
+  right margins.
 - **Text:** font, size, line and paragraph spacing, paragraph indent, justification and
   hyphenation. **Use the book's own text styles** puts the book's typography back.
+- **BookOrbit fonts:** download server or personal font families under **Settings › Book Defaults ›
+  Fonts**, where you can also enable, disable or remove them. Enabled families appear after the built-in
+  font choices. Font overrides apply to reflowable EPUBs; removing or disabling the selected
+  family falls back to the publisher's font.
 - **Contents**, with your current chapter marked.
 - **Bookmarks**, and **highlights** with colours and notes. Select text to add one.
-- Tap the edges of the page to turn it, if you like.
+- Tap or swipe horizontally in the margins to turn pages; start vertical scrolling in the text area.
 
 ## Comics
 

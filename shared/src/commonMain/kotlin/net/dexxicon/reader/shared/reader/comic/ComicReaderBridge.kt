@@ -14,36 +14,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import net.dexxicon.reader.core.data.OpeningPageHolds
 import net.dexxicon.reader.core.data.ReadingProgressRepository
-import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadingProgress
-
-/**
- * The iOS comic reader's native-authoritative state (issue #183 Phase 4) — same shape as
- * [net.dexxicon.reader.shared.reader.pdf.PdfReaderNativeState], minus a locator string: a
- * comic page has no real Readium `Locator` to round-trip (the native pager isn't Readium-
- * backed at all — see `ComicPagerViewController`'s own doc comment), so the page number
- * itself is the only position state that needs to cross the bridge.
- */
-data class ComicReaderNativeState(
-    val screenState: ComicReaderUiState,
-    val currentPage: Int,
-)
-
-/**
- * Commands the shared chrome sends back to the real Swift pager. [submitPreferences] mirrors
- * [net.dexxicon.reader.shared.reader.pdf.PdfReaderActions]'s own field — same push-on-change
- * mechanism ([net.dexxicon.reader.shared.MainViewController]'s `ComicReaderViewController()`
- * calls it from a `LaunchedEffect(preferences)`) — but where PDF/EPUB translate it into a
- * Readium engine preferences object, the comic pager isn't Readium-backed at all: Swift reads
- * `tapNavigation`/`swipeSensitivity`/`comicRightToLeft` straight off the same
- * `ReaderDisplayPreferences` every other reader already shares, to drive its own gesture/
- * edge-tap logic.
- */
-data class ComicReaderActions(
-    val goToPage: (Int) -> Unit,
-    val submitPreferences: (ReaderDisplayPreferences) -> Unit,
-)
 
 /**
  * Non-`suspend`, closure-based bridge to [ReadingProgressRepository] for the iOS comic

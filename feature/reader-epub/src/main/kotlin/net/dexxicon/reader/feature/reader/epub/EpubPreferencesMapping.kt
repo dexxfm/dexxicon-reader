@@ -1,7 +1,6 @@
 package net.dexxicon.reader.feature.reader.epub
 
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
-import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderFontFamily
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.core.datastore.ReaderTheme
@@ -9,6 +8,7 @@ import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.preferences.Color
 import org.readium.r2.navigator.preferences.ColumnCount
 import org.readium.r2.navigator.preferences.FontFamily
+import org.readium.r2.navigator.preferences.Spread
 import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.navigator.preferences.TextAlign
 
@@ -29,7 +29,12 @@ internal fun ReaderDisplayPreferences.epubBackgroundColor(systemInDark: Boolean,
     return preferences.backgroundColor?.int ?: checkNotNull(preferences.theme).backgroundColor
 }
 
-fun ReaderDisplayPreferences.toEpubPreferences(systemInDark: Boolean, wideViewport: Boolean = false): EpubPreferences {
+fun ReaderDisplayPreferences.toEpubPreferences(
+    systemInDark: Boolean,
+    wideViewport: Boolean = false,
+    spreadPageMargin: Double = 0.0,
+    availableFontIds: Set<String> = emptySet(),
+): EpubPreferences {
     val resolvedTheme = when (theme) {
         ReaderTheme.LIGHT -> Theme.LIGHT
         ReaderTheme.SEPIA -> Theme.SEPIA
@@ -39,7 +44,9 @@ fun ReaderDisplayPreferences.toEpubPreferences(systemInDark: Boolean, wideViewpo
         ReaderTheme.CUSTOM_2 -> Theme.LIGHT
         ReaderTheme.SYSTEM -> if (systemInDark) Theme.DARK else Theme.LIGHT
     }
-    val resolvedFontFamily = when (fontFamily) {
+    val resolvedFontFamily = customFontFamilyId?.takeIf { it in availableFontIds }?.let {
+        FontFamily(fontFamilyName(it))
+    } ?: when (fontFamily) {
         ReaderFontFamily.SERIF -> FontFamily.SERIF
         ReaderFontFamily.SANS_SERIF -> FontFamily.SANS_SERIF
         ReaderFontFamily.CURSIVE -> FontFamily.CURSIVE
@@ -84,16 +91,19 @@ fun ReaderDisplayPreferences.toEpubPreferences(systemInDark: Boolean, wideViewpo
         // columns on a wide viewport by itself — force TWO past the breakpoint instead. A
         // manual SINGLE/DOUBLE choice always wins regardless of viewport width.
         columnCount = when (pageLayout) {
-            ReaderPageLayout.AUTO -> if (wideViewport) ColumnCount.TWO else ColumnCount.AUTO
+            ReaderPageLayout.AUTO -> if (wideViewport) ColumnCount.TWO else ColumnCount.ONE
             ReaderPageLayout.SINGLE -> ColumnCount.ONE
             ReaderPageLayout.DOUBLE -> ColumnCount.TWO
         },
-        // Reflowable text has no literal "fit"; approximate it with the margin width.
-        pageMargins = when (fitMode) {
-            ReaderFitMode.PAGE_WIDTH -> 0.5
-            ReaderFitMode.PAGE_FIT -> 1.0
-            ReaderFitMode.PAGE_HEIGHT -> 1.0
-            ReaderFitMode.ACTUAL_SIZE -> 1.6
+        // issue #467: the same choice for fixed-layout books, which Readium lays out as spreads
+        // of whole pages rather than columns. Readium Android's own default is never, so Two-page
+        // had no effect on them; a spread there starts with the cover on its own, then 1+2, 3+4.
+        // Readium Android accepts only never or always here (Spread.AUTO fails its requirement).
+        spread = when (pageLayout) {
+            ReaderPageLayout.AUTO -> if (wideViewport) Spread.ALWAYS else null
+            ReaderPageLayout.SINGLE -> Spread.NEVER
+            ReaderPageLayout.DOUBLE -> Spread.ALWAYS
         },
+        pageMargins = spreadPageMargin,
     )
 }

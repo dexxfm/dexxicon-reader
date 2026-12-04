@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader.epub
 
+import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import net.dexxicon.reader.shared.reader.TocList
@@ -11,8 +12,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,8 +27,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -31,6 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -55,10 +64,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -79,16 +90,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
@@ -96,13 +113,16 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
+import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFontFamily
-import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.core.datastore.ReaderScrollMode
 import net.dexxicon.reader.core.datastore.ReaderTheme
+import net.dexxicon.reader.core.data.font.DownloadedFontFamily
+import net.dexxicon.reader.core.data.font.FontScope
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
@@ -137,6 +157,7 @@ fun EpubReaderScreen(
     state: EpubReaderUiState,
     onBack: () -> Unit,
     preferences: ReaderDisplayPreferences = ReaderDisplayPreferences(),
+    downloadedFonts: List<DownloadedFontFamily> = emptyList(),
     bookmarks: List<Bookmark> = emptyList(),
     highlights: List<Highlight> = emptyList(),
     currentBookmark: Bookmark? = null,
@@ -165,7 +186,9 @@ fun EpubReaderScreen(
     onJumpToRemoteResume: () -> Unit = {},
     onDismissRemoteResume: () -> Unit = {},
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit = {},
-    readerContent: @Composable () -> Unit = {},
+    onMarginTap: (Float) -> Unit = {},
+    onMarginSwipe: (Boolean) -> Unit = {},
+    readerContent: @Composable (EpubMarginGeometry) -> Unit = {},
 ) {
     when (state) {
         is EpubReaderUiState.Loading -> Center { CircularProgressIndicator() }
@@ -180,6 +203,7 @@ fun EpubReaderScreen(
         is EpubReaderUiState.Ready -> ReaderContent(
             state = state,
             preferences = preferences,
+            downloadedFonts = downloadedFonts,
             bookmarks = bookmarks,
             highlights = highlights,
             currentBookmark = currentBookmark,
@@ -204,6 +228,8 @@ fun EpubReaderScreen(
             onJumpToRemoteResume = onJumpToRemoteResume,
             onDismissRemoteResume = onDismissRemoteResume,
             onUpdatePreferences = onUpdatePreferences,
+            onMarginTap = onMarginTap,
+            onMarginSwipe = onMarginSwipe,
             readerContent = readerContent,
         )
     }
@@ -214,6 +240,7 @@ fun EpubReaderScreen(
 private fun ReaderContent(
     state: EpubReaderUiState.Ready,
     preferences: ReaderDisplayPreferences,
+    downloadedFonts: List<DownloadedFontFamily>,
     bookmarks: List<Bookmark>,
     highlights: List<Highlight>,
     currentBookmark: Bookmark?,
@@ -238,7 +265,9 @@ private fun ReaderContent(
     onJumpToRemoteResume: () -> Unit,
     onDismissRemoteResume: () -> Unit,
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
-    readerContent: @Composable () -> Unit,
+    onMarginTap: (Float) -> Unit,
+    onMarginSwipe: (Boolean) -> Unit,
+    readerContent: @Composable (EpubMarginGeometry) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var showToc by remember { mutableStateOf(false) }
@@ -268,37 +297,37 @@ private fun ReaderContent(
                         Modifier
                     }
                     TopAppBar(
+                        // issue #496 — as tall as the pills' tap rows, so they sit close under the status bar.
+                        expandedHeight = PillTopBarHeight,
                         title = {},
                         navigationIcon = {
-                            if (onToggleFullscreen != null && maxWidth < 400.dp) {
-                                IconButton(onClick = onBack, modifier = actionModifier) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                                }
-                            } else {
-                                BackPill(onBack)
-                            }
+                            // issue #488 — round, with the arrow alone, when six tools leave no
+                            // room for the word.
+                            BackPill(onBack, compact = onToggleFullscreen != null && maxWidth < 400.dp)
                         },
                         actions = {
-                            if (onToggleFullscreen != null) {
-                                ReaderFullscreenButton(fullscreen, onToggleFullscreen, actionModifier)
-                            }
-                            IconButton(onClick = toggleBookmark, modifier = actionModifier) {
-                                Icon(
-                                    if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                                    contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
-                                )
-                            }
-                            IconButton(onClick = { showBookmarks = true }, modifier = actionModifier) {
-                                Icon(Icons.Filled.Bookmarks, contentDescription = "Bookmarks")
-                            }
-                            IconButton(onClick = { showHighlights = true }, modifier = actionModifier) {
-                                Icon(Icons.Filled.BorderColor, contentDescription = "Highlights")
-                            }
-                            IconButton(onClick = { showToc = true }, modifier = actionModifier) {
-                                Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Contents")
-                            }
-                            IconButton(onClick = { showSettings = true }, modifier = actionModifier) {
-                                Icon(Icons.Filled.TextFields, contentDescription = "Display settings")
+                            ToolPill {
+                                if (onToggleFullscreen != null) {
+                                    ReaderFullscreenButton(fullscreen, onToggleFullscreen, actionModifier)
+                                }
+                                IconButton(onClick = toggleBookmark, modifier = actionModifier) {
+                                    Icon(
+                                        if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                        contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
+                                    )
+                                }
+                                IconButton(onClick = { showBookmarks = true }, modifier = actionModifier) {
+                                    Icon(Icons.Filled.Bookmarks, contentDescription = "Bookmarks")
+                                }
+                                IconButton(onClick = { showHighlights = true }, modifier = actionModifier) {
+                                    Icon(Icons.Filled.BorderColor, contentDescription = "Highlights")
+                                }
+                                IconButton(onClick = { showToc = true }, modifier = actionModifier) {
+                                    Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Contents")
+                                }
+                                IconButton(onClick = { showSettings = true }, modifier = actionModifier) {
+                                    Icon(Icons.Filled.TextFields, contentDescription = "Display settings")
+                                }
                             }
                         },
                     )
@@ -306,13 +335,29 @@ private fun ReaderContent(
             }
         },
     ) { padding ->
-        Box(
+        BoxWithConstraints(
             Modifier.fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .windowInsetsPadding(WindowInsets.displayCutout),
         ) {
-            readerContent()
+            val geometry = epubMarginGeometry(
+                preferences, maxWidth.value, maxHeight.value, state.isReflowable, state.isVerticalText,
+            )
+            val viewportWidth = with(LocalDensity.current) { maxWidth.toPx() }
+            Box(Modifier.fillMaxSize().background(epubMarginBackground(preferences))) {
+                Box(
+                    Modifier.fillMaxSize().absolutePadding(
+                        left = geometry.left.dp,
+                        top = geometry.top.dp,
+                        right = geometry.right.dp,
+                        bottom = geometry.bottom.dp,
+                    ),
+                ) {
+                    readerContent(geometry)
+                }
+                MarginTapTargets(geometry, viewportWidth, onMarginTap, onMarginSwipe)
+            }
 
             if (state.hasRemoteResume && !resumeDismissed) {
                 Surface(
@@ -387,6 +432,7 @@ private fun ReaderContent(
         ModalBottomSheet(onDismissRequest = { showSettings = false }) {
             DisplaySettings(
                 preferences = preferences,
+                downloadedFonts = downloadedFonts,
                 onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },
             )
         }
@@ -683,12 +729,89 @@ private fun HighlightEditor(
     }
 }
 
+@Composable
+private fun epubMarginBackground(preferences: ReaderDisplayPreferences): Color {
+    val painted = preferences.paintedColors
+    if (painted != null) return Color(painted.background)
+    return when (preferences.theme) {
+        ReaderTheme.SYSTEM -> if (isSystemInDarkTheme()) Color.Black else Color.White
+        ReaderTheme.LIGHT -> Color.White
+        ReaderTheme.SEPIA -> Color(0xFFFAF4E8)
+        ReaderTheme.GREY -> Color(0xFFC8CBCF)
+        ReaderTheme.DARK -> Color.Black
+        else -> Color.White
+    }
+}
+
+@Composable
+private fun BoxScope.MarginTapTargets(
+    geometry: EpubMarginGeometry,
+    viewportWidth: Float,
+    onTap: (Float) -> Unit,
+    onSwipe: (Boolean) -> Unit,
+) {
+    if (geometry.top > 0f) {
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(geometry.top.dp)
+                .marginTapTarget(viewportWidth, onSwipe) { point, width -> onTap(point.x / width) },
+        )
+    }
+    if (geometry.bottom > 0f) {
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(geometry.bottom.dp)
+                .marginTapTarget(viewportWidth, onSwipe) { point, width -> onTap(point.x / width) },
+        )
+    }
+    if (geometry.left > 0f) {
+        Box(
+            Modifier.align(AbsoluteAlignment.CenterLeft).fillMaxHeight().width(geometry.left.dp)
+                .marginTapTarget(viewportWidth, onSwipe) { _, _ -> onTap(0f) },
+        )
+    }
+    if (geometry.right > 0f) {
+        Box(
+            Modifier.align(AbsoluteAlignment.CenterRight).fillMaxHeight().width(geometry.right.dp)
+                .marginTapTarget(viewportWidth, onSwipe) { _, _ -> onTap(1f) },
+        )
+    }
+}
+
+private fun Modifier.marginTapTarget(
+    viewportWidth: Float,
+    onSwipe: (Boolean) -> Unit,
+    onTap: (Offset, Int) -> Unit,
+): Modifier = pointerInput(viewportWidth, onSwipe, onTap) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        var maxDistance = 0f
+        var consumed = false
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+            val delta = change.position - down.position
+            maxDistance = maxOf(maxDistance, delta.getDistance())
+            consumed = consumed || change.isConsumed
+            if (!change.pressed) {
+                if (!consumed && size.width > 0) {
+                    when (classifyMarginGesture(delta.x, delta.y, maxDistance, viewConfiguration.touchSlop, viewportWidth)) {
+                        EpubMarginGesture.TAP -> onTap(down.position, size.width)
+                        EpubMarginGesture.FORWARD -> onSwipe(true)
+                        EpubMarginGesture.BACKWARD -> onSwipe(false)
+                        EpubMarginGesture.NONE -> Unit
+                    }
+                }
+                break
+            }
+        }
+    }
+}
+
 private fun Modifier.clickableText(onClick: () -> Unit): Modifier = this.clickable(onClick = onClick)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DisplaySettings(
     preferences: ReaderDisplayPreferences,
+    downloadedFonts: List<DownloadedFontFamily>,
     onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
 ) {
     var textExpanded by remember { mutableStateOf(true) }
@@ -709,15 +832,8 @@ private fun DisplaySettings(
             expanded = pageExpanded,
             onToggle = { pageExpanded = !pageExpanded },
         ) {
-            SettingChips(
-                title = "Page fit",
-                entries = ReaderFitMode.entries,
-                selected = preferences.fitMode,
-                label = ::readerFitLabel,
-                onSelect = { fit -> onChange { it.copy(fitMode = fit) } },
-            )
-
-            SettingChips(
+            EpubMarginSettings(preferences, onChange)
+            ReaderChoice(
                 title = "Page layout",
                 entries = ReaderPageLayout.entries,
                 selected = preferences.pageLayout,
@@ -725,7 +841,7 @@ private fun DisplaySettings(
                 onSelect = { layout -> onChange { it.copy(pageLayout = layout) } },
             )
 
-            SettingChips(
+            ReaderChoice(
                 title = "Reading mode",
                 // CONTINUOUS is scaffolding — kept out of the picker until a navigator honours it.
                 entries = listOf(ReaderScrollMode.PAGED, ReaderScrollMode.SCROLL),
@@ -742,7 +858,7 @@ private fun DisplaySettings(
                 Modifier.fillMaxWidth().padding(top = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Tap edges to turn pages", Modifier.weight(1f))
+                Text("Tap edges to turn pages", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Switch(
                     checked = preferences.tapNavigation,
                     onCheckedChange = { on -> onChange { it.copy(tapNavigation = on) } },
@@ -750,6 +866,8 @@ private fun DisplaySettings(
             }
         }
 
+        // issue #485 — a rule between the sections, as between Settings' own.
+        HorizontalDivider(Modifier.padding(top = 20.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
         SettingSection(
             title = "Text",
             expanded = textExpanded,
@@ -757,7 +875,10 @@ private fun DisplaySettings(
         ) {
             FontFamilySelector(
                 selected = preferences.fontFamily,
-                onSelect = { family -> onChange { it.copy(fontFamily = family) } },
+                customSelected = preferences.customFontFamilyId,
+                downloadedFonts = downloadedFonts,
+                onSelect = { family -> onChange { it.copy(fontFamily = family, customFontFamilyId = null) } },
+                onSelectCustom = { id -> onChange { it.copy(fontFamily = null, customFontFamilyId = id) } },
             )
             ReaderProportionalScaleControl(
                 title = "Font size",
@@ -825,8 +946,14 @@ private fun DisplaySettings(
 @Composable
 private fun FontFamilySelector(
     selected: ReaderFontFamily?,
+    customSelected: String?,
+    downloadedFonts: List<DownloadedFontFamily>,
     onSelect: (ReaderFontFamily?) -> Unit,
+    onSelectCustom: (String) -> Unit,
 ) {
+    val availableFonts = downloadedFonts.filter { it.enabled }.sortedBy { it.name.lowercase() }
+    fun fontLabel(font: DownloadedFontFamily): String =
+        "${font.name} — ${font.serverName} (${if (font.scope == FontScope.SERVER) "Server" else "Personal"})"
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -834,7 +961,7 @@ private fun FontFamilySelector(
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
     ) {
         OutlinedTextField(
-            value = selected?.label ?: "Publisher default",
+            value = availableFonts.firstOrNull { it.id == customSelected }?.let(::fontLabel) ?: selected?.label ?: "Publisher default",
             onValueChange = {},
             readOnly = true,
             label = { Text("Font family") },
@@ -866,6 +993,19 @@ private fun FontFamilySelector(
                     contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                 )
             }
+            if (availableFonts.isNotEmpty()) {
+                HorizontalDivider()
+                availableFonts.forEach { family ->
+                    DropdownMenuItem(
+                        text = { Text(fontLabel(family)) },
+                        onClick = {
+                            expanded = false
+                            onSelectCustom(family.id)
+                        },
+                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                    )
+                }
+            }
         }
     }
 }
@@ -878,66 +1018,31 @@ private fun SettingSection(
     content: @Composable () -> Unit,
 ) {
     Column {
-        TextButton(
-            onClick = onToggle,
-            modifier = Modifier
+        // issue #485 — Settings' section heading, in the text colour and flush with the rows
+        // below (a TextButton tinted it teal and indented it).
+        Row(
+            Modifier
                 .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(top = 14.dp, bottom = 6.dp)
                 .semantics {
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
                 },
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    title,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Start,
-                )
-                Icon(
-                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = null,
-                )
-            }
+            Text(
+                title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp),
+                textAlign = TextAlign.Start,
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = null,
+            )
         }
         if (expanded) content()
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun <T> SettingChips(
-    title: String,
-    entries: List<T>,
-    selected: T,
-    label: (T) -> String,
-    onSelect: (T) -> Unit,
-    leadingIcon: (@Composable (T) -> Unit)? = null,
-) {
-    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
-    FlowRow(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        entries.forEach { entry ->
-            FilterChip(
-                selected = selected == entry,
-                onClick = { onSelect(entry) },
-                label = { Text(label(entry)) },
-                leadingIcon = leadingIcon?.let { icon -> { icon(entry) } },
-                shape = Pill,
-            )
-        }
-    }
-}
-
-private fun readerFitLabel(fit: ReaderFitMode): String = when (fit) {
-    ReaderFitMode.PAGE_FIT -> "Fit"
-    ReaderFitMode.PAGE_WIDTH -> "Width"
-    ReaderFitMode.PAGE_HEIGHT -> "Height"
-    ReaderFitMode.ACTUAL_SIZE -> "Actual size"
 }
 
 private fun readerPageLayoutLabel(layout: ReaderPageLayout): String = when (layout) {

@@ -2,12 +2,12 @@ package net.dexxicon.reader.feature.reader.epub
 
 import com.google.common.truth.Truth.assertThat
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
-import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderFontFamily
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.core.datastore.ReaderScrollMode
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import org.readium.r2.navigator.preferences.ColumnCount
+import org.readium.r2.navigator.preferences.Spread
 import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.navigator.preferences.TextAlign
 import org.junit.Test
@@ -23,18 +23,26 @@ class EpubPreferencesMappingTest {
         fun layout(l: ReaderPageLayout) =
             ReaderDisplayPreferences(pageLayout = l).toEpubPreferences(systemInDark = false).columnCount
 
-        assertThat(layout(ReaderPageLayout.AUTO)).isEqualTo(ColumnCount.AUTO)
+        assertThat(layout(ReaderPageLayout.AUTO)).isEqualTo(ColumnCount.ONE)
         assertThat(layout(ReaderPageLayout.SINGLE)).isEqualTo(ColumnCount.ONE)
         assertThat(layout(ReaderPageLayout.DOUBLE)).isEqualTo(ColumnCount.TWO)
     }
 
-    @Test fun `fit mode adjusts page margins, widest for page width`() {
-        fun margins(f: ReaderFitMode) =
-            ReaderDisplayPreferences(fitMode = f).toEpubPreferences(systemInDark = false).pageMargins!!
+    @Test fun `spread margin is passed to Readium`() {
+        val preferences = ReaderDisplayPreferences()
+        assertThat(preferences.toEpubPreferences(systemInDark = false).pageMargins).isEqualTo(0.0)
+        assertThat(preferences.toEpubPreferences(systemInDark = false, spreadPageMargin = 36.0).pageMargins)
+            .isEqualTo(36.0)
+    }
 
-        assertThat(margins(ReaderFitMode.PAGE_WIDTH)).isLessThan(margins(ReaderFitMode.PAGE_FIT))
-        assertThat(margins(ReaderFitMode.ACTUAL_SIZE)).isGreaterThan(margins(ReaderFitMode.PAGE_FIT))
-        assertThat(margins(ReaderFitMode.PAGE_HEIGHT)).isEqualTo(margins(ReaderFitMode.PAGE_FIT))
+    @Test fun `page layout also picks spreads for fixed-layout books`() {
+        fun spread(l: ReaderPageLayout, wide: Boolean) =
+            ReaderDisplayPreferences(pageLayout = l).toEpubPreferences(systemInDark = false, wideViewport = wide).spread
+
+        assertThat(spread(ReaderPageLayout.SINGLE, wide = true)).isEqualTo(Spread.NEVER)
+        assertThat(spread(ReaderPageLayout.DOUBLE, wide = false)).isEqualTo(Spread.ALWAYS)
+        assertThat(spread(ReaderPageLayout.AUTO, wide = true)).isEqualTo(Spread.ALWAYS)
+        assertThat(spread(ReaderPageLayout.AUTO, wide = false)).isNull()
     }
 
     @Test fun `font family maps to Readium font family and null preserves publisher default`() {
@@ -71,6 +79,14 @@ class EpubPreferencesMappingTest {
                 .toEpubPreferences(systemInDark = false).fontSize
             assertThat(fontSize).isEqualTo(expectedScale)
         }
+
+    }
+
+    @Test fun `downloaded fonts apply only when available`() {
+        val preferences = ReaderDisplayPreferences(customFontFamilyId = "abc")
+        assertThat(preferences.toEpubPreferences(false, availableFontIds = setOf("abc")).fontFamily?.name)
+            .isEqualTo("dexxicon_abc")
+        assertThat(preferences.toEpubPreferences(false, availableFontIds = emptySet()).fontFamily).isNull()
     }
 
     @Test fun `selected line spacing disables publisher styles and maps to Readium line height`() {
@@ -190,7 +206,7 @@ class EpubPreferencesMappingTest {
     @Test fun `auto page layout switches to two columns on a wide viewport`() {
         val narrow = ReaderDisplayPreferences(pageLayout = ReaderPageLayout.AUTO)
             .toEpubPreferences(systemInDark = false, wideViewport = false)
-        assertThat(narrow.columnCount).isEqualTo(ColumnCount.AUTO)
+        assertThat(narrow.columnCount).isEqualTo(ColumnCount.ONE)
 
         val wide = ReaderDisplayPreferences(pageLayout = ReaderPageLayout.AUTO)
             .toEpubPreferences(systemInDark = false, wideViewport = true)
