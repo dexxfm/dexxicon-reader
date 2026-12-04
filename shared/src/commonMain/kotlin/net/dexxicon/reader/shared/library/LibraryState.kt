@@ -87,6 +87,9 @@ data class LibraryUiState(
     val facetHref: String? = null,
     /** False for a catalog that only sorts through its own facets — see [BookPage.appSortApplies]. */
     val appSortApplies: Boolean = true,
+    /** issue #448 — no server answered, so [books] are the downloaded books on this device and
+     *  [error] says which server couldn't be reached. */
+    val offline: Boolean = false,
 )
 
 /** Per-book overlays keyed by "serverId::bookId" — a row matches on any of its copies. */
@@ -297,7 +300,15 @@ class LibraryState(
         if (_uiState.value.scope is LibraryScope.Home) homeRequestId++
         nextPage = 0
         autoPagesLeft = MAX_AUTO_PAGES
-        _uiState.update { it.copy(loading = true, error = null, books = emptyList(), endReached = false) }
+        // issue #448 — offline, the downloaded books narrow at once rather than waiting on the
+        // servers again; they're still asked behind it.
+        if (_uiState.updateAndGet { it.reloading() }.showsDownloads) {
+            scope.launch {
+                val downloads = container.downloadRepository.downloads.first()
+                val servers = container.serverRepository.servers.first()
+                _uiState.update { it.withDownloads(downloads, servers) }
+            }
+        }
         fetchPage(replace = true)
     }
 
@@ -309,7 +320,7 @@ class LibraryState(
         }
         nextPage = 0
         autoPagesLeft = MAX_AUTO_PAGES
-        _uiState.update { it.copy(refreshing = true, error = null, endReached = false) }
+        _uiState.update { it.refreshing() }
         fetchPage(replace = true)
     }
 
@@ -361,6 +372,9 @@ class LibraryState(
         if (state.scope is LibraryScope.Home && requestId != homeRequestId) return@launch
         when (result) {
             is Outcome.Success -> {
+                // issue #448 — a Library opened offline has no libraries to pick from until a
+                // server answers.
+                if (replace && browsesAll && _libraries.value.isEmpty()) loadLibraries()
                 nextPage += 1
                 val endReached = !result.value.hasMore
                 val books = _uiState.updateAndGet {
@@ -371,6 +385,7 @@ class LibraryState(
                         // issue #293 — a list's facets come with its first page.
                         facets = if (replace) result.value.facets else it.facets,
                         appSortApplies = if (replace) result.value.appSortApplies else it.appSortApplies,
+                        offline = false,
                         endReached = endReached,
                         refreshing = false,
                         error = null,
@@ -388,13 +403,13 @@ class LibraryState(
                 }
             }
 
-            is Outcome.Failure -> _uiState.update {
-                it.copy(
-                    loading = false,
-                    loadingMore = false,
-                    refreshing = false,
-                    error = result.error.message ?: "Couldn't load books",
-                )
+            is Outcome.Failure -> {
+                // issue #448 — when every server fails, the Books tab lists what's downloaded.
+                val downloads = container.downloadRepository.downloads.first()
+                val servers = container.serverRepository.servers.first()
+                _uiState.update {
+                    it.failed(result.error.message ?: "Couldn't load books", replace, downloads, servers)
+                }
             }
         }
     }
