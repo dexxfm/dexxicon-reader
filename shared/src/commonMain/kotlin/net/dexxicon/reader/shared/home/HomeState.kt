@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.home
 
+import androidx.compose.material3.SnackbarDuration
 import net.dexxicon.reader.shared.detailForOpening
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -56,7 +57,12 @@ data class HomeMessage(
     val text: String,
     val actionLabel: String? = null,
     val onAction: (() -> Unit)? = null,
-)
+) {
+    /** issue #508 — never [SnackbarDuration.Indefinite], which Compose picks for any snackbar
+     *  with an action: an Undo stays long enough to reach, then goes on its own. */
+    val snackbarDuration: SnackbarDuration
+        get() = if (actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short
+}
 
 /** A book the user flagged "Want to read" on a server — shown in the On Deck shelf. */
 data class OnDeckItem(
