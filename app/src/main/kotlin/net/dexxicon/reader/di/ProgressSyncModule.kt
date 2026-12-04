@@ -4,6 +4,8 @@ import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.StumpApi
+import net.dexxicon.reader.core.data.catalog.CodexCatalogSource
+import net.dexxicon.reader.core.serverapi.browse.CodexApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import android.annotation.SuppressLint
 import android.content.Context
@@ -67,8 +69,9 @@ object ProgressSyncModule {
         bookOrbitBrowseApi: BookOrbitBrowseApi,
         syncStateStore: SyncStateStore,
         stump: StumpApi,
+        codex: CodexApi,
         @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
-    ): NativeProgressSync = NativeProgressSync(api, bookOrbitBrowseApi, syncStateStore, io, stump)
+    ): NativeProgressSync = NativeProgressSync(api, bookOrbitBrowseApi, syncStateStore, io, stump, codex)
 
     @Provides
     @Singleton
@@ -79,8 +82,9 @@ object ProgressSyncModule {
         kavita: KavitaCatalogSource,
         audiobookshelf: AudiobookshelfCatalogSource,
         stumpSource: StumpCatalogSource,
+        codexSource: CodexCatalogSource,
         @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
-    ): LibrarySeeder = LibrarySeeder(grimmory, bookOrbit, komga, kavita, io, audiobookshelf, stump = stumpSource)
+    ): LibrarySeeder = LibrarySeeder(grimmory, bookOrbit, komga, kavita, io, audiobookshelf, stump = stumpSource, codex = codexSource)
 
     @Provides
     @Singleton

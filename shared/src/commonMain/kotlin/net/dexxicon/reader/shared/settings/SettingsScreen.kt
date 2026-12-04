@@ -287,7 +287,7 @@ fun SettingsScreen(
         val readingSync: @Composable (Boolean) -> Unit = { first ->
             SettingsSection("Reading Sync", first) {
                 SettingDescription(
-                    "Reading & listening position syncs with BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf, Calibre and Stump " +
+                    "Reading & listening position syncs with BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf, Calibre, Stump and Codex " +
                         "through their own library API (same as the web reader). A custom OPDS catalog can sync with " +
                         "KOReader through a KOReader sync account.",
                 )

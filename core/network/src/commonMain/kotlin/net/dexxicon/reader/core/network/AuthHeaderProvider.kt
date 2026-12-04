@@ -57,6 +57,13 @@ interface AuthHeaderProvider {
      * asked for a new one first, in case it has restarted since the last.
      */
     suspend fun freshAuthHeader(url: Url): String? = awaitAuthHeader(url)
+
+    /**
+     * Issue #511 — whether an answer of [status] to a request for [url] means its credentials
+     * were turned down, so a fresh token is worth a retry. A 401 everywhere; Codex (Django REST
+     * Framework with session sign-in) never answers 401 and says 403 instead.
+     */
+    fun isAuthRejection(url: Url, status: Int): Boolean = status == 401
 }
 
 /**

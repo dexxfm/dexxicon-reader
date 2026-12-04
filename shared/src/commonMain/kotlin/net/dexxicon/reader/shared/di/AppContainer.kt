@@ -13,11 +13,15 @@ import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
 import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.StumpApi
+import net.dexxicon.reader.core.data.catalog.CodexCatalogSource
+import net.dexxicon.reader.core.serverapi.browse.CodexApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import coil3.ImageLoader
 import coil3.PlatformContext as CoilPlatformContext
 import coil3.annotation.ExperimentalCoilApi
 import coil3.network.ktor3.KtorNetworkFetcherFactory
+import coil3.intercept.Interceptor as CoilInterceptor
+import coil3.network.httpHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
@@ -234,6 +238,7 @@ class AppContainer(
         override suspend fun awaitChallengeAnswer(url: Url, method: String, challenge: String) =
             realAuthHeaderProvider.awaitChallengeAnswer(url, method, challenge)
         override suspend fun freshAuthHeader(url: Url) = realAuthHeaderProvider.freshAuthHeader(url)
+        override fun isAuthRejection(url: Url, status: Int) = realAuthHeaderProvider.isAuthRejection(url, status)
         override suspend fun awaitRefreshedAuthHeader(url: Url, rejected: String?) =
             realAuthHeaderProvider.awaitRefreshedAuthHeader(url, rejected)
     }
@@ -260,6 +265,10 @@ class AppContainer(
     private val stumpApi = StumpApi(httpClient)
     private val stumpSource = StumpCatalogSource(stumpApi)
 
+    /** issue #511 — likewise for Codex. */
+    private val codexApi = CodexApi(httpClient)
+    private val codexSource = CodexCatalogSource(codexApi)
+
     /** issue #328 — one instance: Library browsing and Continue reading share its caches. */
     private val kavitaSource = KavitaCatalogSource(kavitaBrowseApi)
     private val audiobookshelfBrowseApi = AudiobookshelfBrowseApi(httpClient)
@@ -271,12 +280,15 @@ class AppContainer(
 
     @OptIn(ExperimentalCoilApi::class)
     val imageLoader: ImageLoader = ImageLoader.Builder(coilPlatformContext)
-        .components { add(KtorNetworkFetcherFactory(httpClient = httpClient)) }
+        .components {
+            add(KtorNetworkFetcherFactory(httpClient = httpClient))
+            add(AcceptImages)
+        }
         .build()
 
     val tokenManager: TokenManager = TokenManager(nativeAuthClient, credentialStore)
     val serverProber: ServerProber =
-        ServerProber(nativeAuthClient, io, komgaBrowseApi, kavitaBrowseApi, audiobookshelfBrowseApi, calibreBrowseApi, stumpApi)
+        ServerProber(nativeAuthClient, io, komgaBrowseApi, kavitaBrowseApi, audiobookshelfBrowseApi, calibreBrowseApi, stumpApi, codexApi)
     val serverRepository: ServerRepository = ServerRepository(
         serverDao = database.serverDao(),
         credentialStore = credentialStore,
@@ -289,11 +301,12 @@ class AppContainer(
         downloadRepository = downloadRepository,
     )
 
-    private val nativeProgressSync = NativeProgressSync(nativeProgressApi, bookOrbitBrowseApi, syncStateStore, io, stumpApi)
+    private val nativeProgressSync = NativeProgressSync(nativeProgressApi, bookOrbitBrowseApi, syncStateStore, io, stumpApi, codexApi)
     private val librarySeeder = LibrarySeeder(
         grimmoryBrowseApi, bookOrbitBrowseApi, komgaBrowseApi, kavitaSource, io, audiobookshelfSource,
         onCoverShapes = { appPreferences.addCoverShapes(it) },
         stump = stumpSource,
+        codex = codexSource,
     )
     /** Phase 4 Stage H (issue #145) — public so Settings' Reading sync section can call
      * [KoSyncRepository.verify] directly, the same shape [progressRepository] already has. */
@@ -359,6 +372,7 @@ class AppContainer(
         io = io,
         calibreSource = CalibreCatalogSource(calibreBrowseApi),
         stumpSource = stumpSource,
+        codexSource = codexSource,
     )
     /** issue #455 — the Stats screen. */
     val statsRepository: StatsRepository = run {
@@ -668,3 +682,21 @@ expect class PlatformContext
 private const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
 
 expect fun createAppContainer(context: PlatformContext): AppContainer
+
+/**
+ * issue #511 — asks for an image when loading one. Left alone, [httpClient]'s JSON content
+ * negotiation sends `Accept: application/json` with every request, covers included, and a server
+ * that honours it refuses the cover: Codex answers 406. (Android's image loader goes through
+ * OkHttp, which sends no `Accept` at all.)
+ */
+private object AcceptImages : CoilInterceptor {
+    override suspend fun intercept(chain: CoilInterceptor.Chain): coil3.request.ImageResult {
+        val request = chain.request
+        if (request.httpHeaders[ACCEPT] != null) return chain.proceed()
+        val headers = request.httpHeaders.newBuilder().set(ACCEPT, IMAGE_ACCEPT).build()
+        return chain.withRequest(request.newBuilder().httpHeaders(headers).build()).proceed()
+    }
+
+    private const val ACCEPT = "Accept"
+    private const val IMAGE_ACCEPT = "image/*,*/*;q=0.8"
+}

@@ -33,6 +33,7 @@ import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitAudiobookManifest
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.StumpApi
+import net.dexxicon.reader.core.serverapi.browse.CodexApi
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -80,6 +81,8 @@ class NativeProgressSync(
     private val io: CoroutineDispatcher,
     /** issue #353 */
     private val stump: StumpApi? = null,
+    /** issue #511 */
+    private val codex: CodexApi? = null,
 ) {
     /** Grimmory `bookFileId` per "serverId::bookId::format" — avoids re-fetching on every
      * push. A plain map guarded by [Mutex] rather than `ConcurrentHashMap` (JVM-only, not
@@ -99,6 +102,7 @@ class NativeProgressSync(
         server.type == ServerType.BOOKORBIT || server.type == ServerType.GRIMMORY ||
             server.type == ServerType.KOMGA || server.type == ServerType.KAVITA ||
             server.type == ServerType.AUDIOBOOKSHELF || server.type == ServerType.STUMP ||
+            server.type == ServerType.CODEX ||
             // issue #329 — Calibre keeps positions only for a signed-in account.
             (server.type == ServerType.CALIBRE && server.username.isNotBlank())
 
@@ -169,6 +173,11 @@ class NativeProgressSync(
                     }
                     return@runCatching
                 }
+                // issue #511 — Codex's finished flag; unread also takes it back to the first page.
+                ServerType.CODEX -> {
+                    codexStatusBookmark(status)?.let { codexApi().writeBookmark(server, bookId, it) }
+                    return@runCatching
+                }
                 else -> return@runCatching
             }
             if (!response.isSuccessful) {
@@ -228,6 +237,7 @@ class NativeProgressSync(
                 ServerType.AUDIOBOOKSHELF -> pullAudiobookshelf(server, bookId, format)
                 ServerType.CALIBRE -> pullCalibre(server, bookId, format, digestUrl)
                 ServerType.STUMP -> pullStump(server, bookId, format)
+                ServerType.CODEX -> codexApi().reader(server.resolve("/api/v4/reader/comics/$bookId"))?.toNativeProgress(format)
                 else -> null
             }
         }.onSuccess { syncStateStore.markSynced(server.id) }
@@ -256,6 +266,7 @@ class NativeProgressSync(
                 ServerType.AUDIOBOOKSHELF -> pushAudiobookshelf(server, bookId, format, percent, positionMs, position)
                 ServerType.CALIBRE -> pushCalibre(server, bookId, format, digestUrl, percent, position)
                 ServerType.STUMP -> pushStump(server, bookId, format, percent, position)
+                ServerType.CODEX -> pushCodex(server, bookId, format, percent, position)
                 else -> {}
             }
         }.onSuccess {
@@ -491,6 +502,25 @@ class NativeProgressSync(
         val positions = api.komgaPositions(server.resolve("/api/v1/books/$bookId/positions"))?.positions.orEmpty()
         if (positions.isNotEmpty()) komgaPositionsMutex.withLock { komgaPositionsCache[key] = positions }
         return positions
+    }
+
+    // ---- Codex (issue #511) ----
+
+    private fun codexApi(): CodexApi = codex ?: error("Codex isn't available")
+
+    /**
+     * See [codexBookmark]. Codex has only comics and PDFs, both kept by page. A page short of the
+     * end asks Codex how many pages there are, so the last one finishes the comic.
+     */
+    private suspend fun pushCodex(server: Server, bookId: String, format: ContentFormat, percent: Double, position: String?) {
+        val api = codexApi()
+        val pageCount = if (percent > 0.0 && percent < 1.0 && position?.toIntOrNull() != null) {
+            runCatching { api.reader(server.resolve("/api/v4/reader/comics/$bookId"))?.maxPage?.plus(1) }.getOrNull()
+        } else {
+            null
+        }
+        val body = codexBookmark(percent, position, pageCount) ?: error("no page to send for $format $bookId")
+        api.writeBookmark(server, bookId, body)
     }
 
     // ---- Stump (issue #353) ----

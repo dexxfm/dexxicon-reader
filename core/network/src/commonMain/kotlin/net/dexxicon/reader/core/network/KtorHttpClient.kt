@@ -107,7 +107,7 @@ private fun HttpClient.installAuthHeaderPlugin(provider: AuthHeaderProvider) {
         header?.let { request.headers.set(AUTH_HEADER, it) }
         val call = send()
 
-        if (call.response.status != HttpStatusCode.Unauthorized) return@intercept call
+        if (!provider.isAuthRejection(request.url.build(), call.response.status.value)) return@intercept call
 
         // issue #329 — a challenge to answer comes first; else a refreshed token, as before.
         val challenge = call.response.headers[CHALLENGE_HEADER]

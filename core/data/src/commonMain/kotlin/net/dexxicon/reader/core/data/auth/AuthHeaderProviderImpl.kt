@@ -11,6 +11,7 @@ import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.database.dao.ServerDao
 import net.dexxicon.reader.core.model.AuthMode
 import net.dexxicon.reader.core.model.Server
+import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.network.AuthHeaderProvider
 import net.dexxicon.reader.core.security.CredentialStore
 
@@ -68,6 +69,10 @@ class AuthHeaderProviderImpl(
 
     override fun refreshAuthHeader(url: Url, rejected: String?): String? =
         runBlocking { awaitRefreshedAuthHeader(url, rejected) }
+
+    // issue #511 — Codex turns a lapsed or missing session down with 403, never 401.
+    override fun isAuthRejection(url: Url, status: Int): Boolean =
+        status == 401 || (status == 403 && lookup(serversByAuthority, url)?.type == ServerType.CODEX)
 
     override suspend fun awaitAuthHeader(url: Url, method: String): String? = header(url, method, mayAsk = true)
 

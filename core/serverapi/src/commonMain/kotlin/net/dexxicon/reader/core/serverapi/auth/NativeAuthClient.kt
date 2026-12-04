@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.io.encoding.Base64
 import io.ktor.client.plugins.ResponseException
+import io.ktor.http.HttpHeaders
 import kotlinx.io.IOException
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -41,9 +42,49 @@ class NativeAuthClient(
             ServerType.STUMP -> runCatching {
                 api.stumpLogin(server.resolve(STUMP_LOGIN_PATH), LoginRequest(username, password))
             }.fold(::toStumpSession, ::toError)
+            ServerType.CODEX -> codexLogin(server, username, password)
             else -> runCatching { api.login(server.resolve(LOGIN_PATH), LoginRequest(username, password)) }
                 .fold(::toSession, ::toError)
         }
+
+    /**
+     * issue #511 — Codex signs in to a Django session: the `sessionid` cookie, kept by the shared
+     * cookie jar, is what authenticates every later request, and it lasts 60 days by default (its
+     * `Max-Age`). Codex 2.7+ can't make API tokens any more, so there is nothing else to ask for.
+     *
+     * The session's id becomes the "access token" the app sends as a bearer. While the cookie is
+     * good Codex never looks at it (its session check comes first); without the cookie, an
+     * unknown bearer makes Codex refuse the request rather than quietly treat it as an anonymous
+     * visitor's, which a server that lets visitors browse would otherwise do. There is no refresh:
+     * a new session is a new sign-in with the stored password, like Kavita.
+     *
+     * Traps: a wrong password is HTTP 400 ("Login or password invalid."), not 401; and signing in
+     * while the old session is still live is checked for CSRF, so a token is fetched first.
+     */
+    private suspend fun codexLogin(server: Server, username: String, password: String): Outcome<NativeSession> =
+        runCatching {
+            val csrf = runCatching { api.codexCsrf(server.resolve(CODEX_CSRF_PATH)) }.getOrNull()
+            val response = api.codexLogin(
+                server.resolve(CODEX_LOGIN_PATH),
+                CodexLoginRequest(username, password),
+                csrf,
+                serverOrigin(server.baseUrl),
+            )
+            val cookies = response.headers.getAll(HttpHeaders.SetCookie).orEmpty()
+            val now = Clock.System.now().toEpochMilliseconds()
+            val token = codexCookie(cookies, CODEX_SESSION_COOKIE) ?: "codex-session-$now"
+            val maxAge = codexSessionMaxAgeSeconds(cookies) ?: CODEX_DEFAULT_TTL_SECONDS
+            NativeSession(token, refreshToken = null, expiresAtMillis = now + maxAge * 1000 - EXPIRY_SKEW_MILLIS)
+        }.fold(
+            onSuccess = { Outcome.Success(it) },
+            onFailure = { t ->
+                if (t is ResponseException && t.response.status.value == 400) {
+                    Outcome.Failure(DexxiconError.Unauthorized("Invalid username or password"))
+                } else {
+                    toError(t)
+                }
+            },
+        )
 
     /**
      * issue #353 — Stump's access token is a JWT that lasts a day and its refresh token a month;
@@ -144,6 +185,31 @@ class NativeAuthClient(
         const val AUDIOBOOKSHELF_REFRESH_PATH = "/auth/refresh"
         const val STUMP_LOGIN_PATH = "/api/v2/auth/login?generate_token=true&create_session=false"
         const val STUMP_REFRESH_PATH = "/api/v2/auth/refresh-token"
+        const val CODEX_LOGIN_PATH = "/api/v4/auth/login"
+        const val CODEX_CSRF_PATH = "/api/v4/auth/csrf"
+        const val CODEX_SESSION_COOKIE = "sessionid"
+        /** Codex's own `SESSION_COOKIE_AGE` is 60 days; a day if the cookie doesn't say. */
+        private const val CODEX_DEFAULT_TTL_SECONDS = 24 * 60 * 60L
+
+        /**
+         * issue #511 — the value of cookie [name] among [setCookies] (`Set-Cookie` values; iOS may
+         * fold several into one, comma-separated). Null when it isn't there.
+         */
+        fun codexCookie(setCookies: List<String>, name: String): String? =
+            setCookies.firstNotNullOfOrNull { header ->
+                Regex("""(?:^|[;,]\s*)${Regex.escape(name)}=([^;,\s]+)""").find(header)?.groupValues?.get(1)
+            }?.takeIf { it.isNotBlank() && it != "\"\"" }
+
+        /** The `sessionid` cookie's `Max-Age`, in seconds. */
+        fun codexSessionMaxAgeSeconds(setCookies: List<String>): Long? =
+            setCookies.firstNotNullOfOrNull { header ->
+                val start = Regex("""(?:^|[;,]\s*)$CODEX_SESSION_COOKIE=""").find(header)?.range?.first ?: return@firstNotNullOfOrNull null
+                // Only the attributes of the session cookie itself, up to the next cookie if folded.
+                val tail = header.substring(start).let { t ->
+                    Regex(""",\s*[A-Za-z0-9_-]+=""").find(t, 1)?.let { t.substring(0, it.range.first) } ?: t
+                }
+                Regex("""Max-Age=(\d+)""", RegexOption.IGNORE_CASE).find(tail)?.groupValues?.get(1)?.toLongOrNull()
+            }?.takeIf { it > 0 }
         private const val STUMP_DEFAULT_TTL_MILLIS = 24 * 60 * 60 * 1000L
         private const val AUDIOBOOKSHELF_DEFAULT_TTL_MILLIS = 60 * 60 * 1000L
         private const val KAVITA_DEFAULT_TTL_MILLIS = 24 * 60 * 60 * 1000L

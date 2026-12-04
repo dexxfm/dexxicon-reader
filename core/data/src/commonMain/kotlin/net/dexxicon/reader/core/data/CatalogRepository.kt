@@ -3,6 +3,7 @@ package net.dexxicon.reader.core.data
 import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
 import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
+import net.dexxicon.reader.core.data.catalog.CodexCatalogSource
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.common.DexxiconError
@@ -57,6 +58,8 @@ class CatalogRepository(
     private val calibreSource: CalibreCatalogSource,
     /** issue #353 */
     private val stumpSource: StumpCatalogSource,
+    /** issue #511 */
+    private val codexSource: CodexCatalogSource,
 ) {
     /** The configured server ids — Browse re-queries whenever this changes (add / remove). */
     val serverIds: Flow<Set<String>> =
@@ -70,6 +73,7 @@ class CatalogRepository(
         ServerType.AUDIOBOOKSHELF -> audiobookshelfSource
         ServerType.CALIBRE -> calibreSource
         ServerType.STUMP -> stumpSource
+        ServerType.CODEX -> codexSource
         else -> opdsSource
     }
 

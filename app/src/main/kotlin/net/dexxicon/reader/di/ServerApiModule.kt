@@ -4,6 +4,7 @@ import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.StumpApi
+import net.dexxicon.reader.core.serverapi.browse.CodexApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import dagger.Module
 import dagger.Provides
@@ -52,6 +53,11 @@ object ServerApiModule {
     @Provides
     @Singleton
     fun provideStumpApi(client: HttpClient): StumpApi = StumpApi(client)
+
+    /** issue #511 */
+    @Provides
+    @Singleton
+    fun provideCodexApi(client: HttpClient): CodexApi = CodexApi(client)
 
     /** issue #328 */
     @Provides
