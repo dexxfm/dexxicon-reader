@@ -17,6 +17,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
+import net.dexxicon.reader.shared.reader.readalong.ReadAlongPage
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +69,7 @@ fun EpubReaderScreen(
     val highlights by viewModel.highlights.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val highlightColors by viewModel.highlightColors.collectAsStateWithLifecycle()
+    val readAlong by viewModel.readAlong.collectAsStateWithLifecycle()
 
     when (val s = state) {
         is EpubReaderState.Loading -> SharedEpubReaderScreen(EpubReaderUiState.Loading, onBack)
@@ -90,6 +95,9 @@ fun EpubReaderScreen(
             onRetryHighlightUpload = viewModel::retryHighlightUpload,
             onAddBookmark = viewModel::addBookmark,
             onDeleteBookmark = viewModel::deleteBookmark,
+            readAlong = readAlong,
+            onAttachReadAlongPage = viewModel::attachReadAlongPage,
+            takeReadAlongStart = viewModel::takeReadAlongStart,
         )
     }
 }
@@ -113,6 +121,9 @@ private fun ReaderContent(
     onRetryHighlightUpload: (String) -> Unit,
     onAddBookmark: (Locator) -> Unit,
     onDeleteBookmark: (String) -> Unit,
+    readAlong: ReadAlongController?,
+    onAttachReadAlongPage: (ReadAlongPage?) -> Unit,
+    takeReadAlongStart: () -> Boolean,
 ) {
     val activity = LocalActivity.current as? FragmentActivity
     val darkTheme = (LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -140,6 +151,8 @@ private fun ReaderContent(
     val tapNavEnabled by rememberUpdatedState(preferences.tapNavigation)
     val navHolder = remember { arrayOfNulls<EpubNavigatorFragment?>(1) }
     val addHighlight by rememberUpdatedState(onAddHighlight)
+    val currentReadAlong by rememberUpdatedState(readAlong)
+    val scope = rememberCoroutineScope()
 
     // The same flattened order backs both the shared TOC sheet (as portable TocEntry rows,
     // ref = index into this list as a string) and this embed's own "go to ref" resolution —
@@ -198,6 +211,12 @@ private fun ReaderContent(
                         navigator = { navHolder[0] },
                         publication = state.publication,
                         onHighlight = { locator, cfi -> addHighlight(locator, cfi) },
+                        // issue #495
+                        readFromHere = {
+                            currentReadAlong?.let { controller ->
+                                { nav: EpubNavigatorFragment -> nav.startNarrationAtSelection(controller) }
+                            }
+                        },
                     )
                 },
             )
@@ -277,6 +296,35 @@ private fun ReaderContent(
         onDispose { nav?.removeDecorationListener(listener) }
     }
 
+    // issue #495 — the sentence being read, marked and followed on this page.
+    DisposableEffect(navigator, readAlong, darkPage) {
+        val nav = navigator
+        if (nav != null && readAlong != null) {
+            onAttachReadAlongPage(
+                ReadAlongPage(
+                    showSentence = { clip, style ->
+                        scope.launch {
+                            runCatching {
+                                nav.applyDecorations(state.publication.narrationDecorations(clip, style, darkPage), READ_ALONG_GROUP)
+                            }
+                        }
+                    },
+                    followSentence = { clip -> scope.launch { runCatching { nav.followNarration(state.publication, clip) } } },
+                ),
+            )
+        }
+        onDispose { onAttachReadAlongPage(null) }
+    }
+
+    // issue #495 — opened with "Read along": start from this page once it has laid out.
+    LaunchedEffect(navigator, readAlong) {
+        val nav = navigator ?: return@LaunchedEffect
+        val controller = readAlong ?: return@LaunchedEffect
+        if (!takeReadAlongStart()) return@LaunchedEffect
+        kotlinx.coroutines.delay(400)
+        nav.startNarrationHere(state.publication, controller)
+    }
+
     DisposableEffect(navigator) {
         val nav = navigator
         val listener = nav?.let {
@@ -338,6 +386,9 @@ private fun ReaderContent(
         onMarginSwipe = { forward ->
             if (forward) navigator?.goForward(true) else navigator?.goBackward(true)
         },
+        readAlong = readAlong,
+        coverUrl = state.coverUrl,
+        bookTitle = state.title,
         readerContent = { geometry ->
             var nudge by remember { mutableStateOf(false) }
             LaunchedEffect(preferences, darkTheme, geometry, navigator) {

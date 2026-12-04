@@ -139,6 +139,8 @@ import net.dexxicon.reader.core.model.HighlightStyle
 import net.dexxicon.reader.shared.reader.proportionalScaleLabel
 import net.dexxicon.reader.shared.reader.ReaderProportionalScaleControl
 import net.dexxicon.reader.shared.reader.ReaderFullscreenButton
+import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
+import net.dexxicon.reader.shared.reader.readalong.ReadAlongOverlay
 import net.dexxicon.reader.shared.settings.SettingRow
 
 /** issue #117: grey background, unchanged from Android's original standalone screen. */
@@ -197,6 +199,11 @@ fun EpubReaderScreen(
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit = {},
     onMarginTap: (Float) -> Unit = {},
     onMarginSwipe: (Boolean) -> Unit = {},
+    /** issue #495 — the book's narration, once there is some to play; null for none. */
+    readAlong: ReadAlongController? = null,
+    /** issue #495 — the narration bar takes its colour from the cover, like the mini player. */
+    coverUrl: String? = null,
+    bookTitle: String = "",
     readerContent: @Composable (EpubMarginGeometry) -> Unit = {},
 ) {
     when (state) {
@@ -239,6 +246,9 @@ fun EpubReaderScreen(
             onUpdatePreferences = onUpdatePreferences,
             onMarginTap = onMarginTap,
             onMarginSwipe = onMarginSwipe,
+            readAlong = readAlong,
+            coverUrl = coverUrl,
+            bookTitle = bookTitle.ifBlank { state.title },
             readerContent = readerContent,
         )
     }
@@ -324,6 +334,9 @@ private fun ReaderContent(
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
     onMarginTap: (Float) -> Unit,
     onMarginSwipe: (Boolean) -> Unit,
+    readAlong: ReadAlongController?,
+    coverUrl: String?,
+    bookTitle: String,
     readerContent: @Composable (EpubMarginGeometry) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -474,6 +487,15 @@ private fun ReaderContent(
             SideColumnButton("list.bullet", Icons.AutoMirrored.Filled.ListAlt, "Contents", { showToc = true })
             SideColumnButton("textformat.size", Icons.Filled.TextFields, "Display settings", { showSettings = true })
         }
+    }
+    if (readAlong != null) {
+        ReadAlongOverlay(
+            controller = readAlong,
+            chromeVisible = chromeVisible,
+            coverUrl = coverUrl,
+            bookTitle = bookTitle,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
     }
 

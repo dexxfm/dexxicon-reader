@@ -160,6 +160,8 @@ data class BookDetail(
      * made of several files has no single file to fetch). Such a book can't be downloaded.
      */
     val pageStream: PageStreamInfo? = null,
+    /** issue #495 — set when the book's EPUB has narration to read along with (BookOrbit). */
+    val readAlong: ReadAlongInfo? = null,
 ) {
     val narratorLine: String get() = narrators.joinToString(", ")
 

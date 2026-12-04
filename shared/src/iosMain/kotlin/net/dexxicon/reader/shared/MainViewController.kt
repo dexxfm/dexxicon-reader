@@ -55,6 +55,7 @@ import net.dexxicon.reader.shared.reader.AudiobookProgressSync
 import net.dexxicon.reader.shared.reader.comic.ComicProgressBridge
 import net.dexxicon.reader.shared.reader.comic.ComicReader
 import net.dexxicon.reader.shared.reader.epub.EpubProgressBridge
+import net.dexxicon.reader.shared.reader.readalong.readAlongSession
 import net.dexxicon.reader.shared.reader.epub.EpubMarginGeometry
 import net.dexxicon.reader.shared.reader.epub.EpubReaderActions
 import net.dexxicon.reader.shared.reader.epub.EpubReaderNativeState
@@ -92,7 +93,7 @@ import androidx.compose.runtime.produceState
  * to that composition and a plain process-lifetime singleton are already equivalent in
  * practice — this just makes that equivalence available outside Compose as well.
  */
-private val appContainer: AppContainer by lazy {
+internal val appContainer: AppContainer by lazy {
     createAppContainer(PlatformContext()).also { container ->
         // issue #173 — Coil3's Android integration auto-discovers a `SingletonImageLoader
         // .Factory` by checking whether `Application` implements it (see
@@ -445,6 +446,8 @@ fun EpubReaderViewController(
     val native by appContainer.epubReaderState.collectAsState()
     val chromeVisible by appContainer.epubChromeVisible.collectAsState()
     val activeHighlightId by appContainer.epubActiveHighlightId.collectAsState()
+    // issue #495
+    val readAlong by readAlongSession.collectAsState()
     val bookmarks by appContainer.bookmarkRepository.observe(serverId, bookId).collectAsState(emptyList())
     val highlights by appContainer.highlightRepository.observe(serverId, bookId).collectAsState(emptyList())
     val highlightColors by produceState(HighlightColor.palette(null), serverId) {
@@ -539,6 +542,9 @@ fun EpubReaderViewController(
                     actions.onMarginTap(direction)
                 },
                 onMarginSwipe = { forward -> actions.onMarginTap(if (forward) "right" else "left") },
+                readAlong = readAlong?.controller,
+                coverUrl = readAlong?.coverUrl,
+                bookTitle = readAlong?.title.orEmpty(),
                 readerContent = { geometry ->
                     LaunchedEffect(actions, preferences, geometry) {
                         actions.submitPreferences(preferences, geometry)

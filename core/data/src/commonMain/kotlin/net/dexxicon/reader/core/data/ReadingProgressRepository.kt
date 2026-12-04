@@ -315,11 +315,13 @@ class ReadingProgressRepository(
         serverRepository.get(serverId)?.type == ServerType.BOOKORBIT
 
     suspend fun epubSourceUrl(serverId: String, bookId: String, readerUrl: String?): String? =
-        if (readerUrl?.startsWith("file:") == true) {
-            downloadRepository.get(serverId, bookId)?.sourceUrl
-        } else {
-            readerUrl
-        }
+        canonicalBookFileUrl(
+            if (readerUrl?.startsWith("file:") == true) {
+                downloadRepository.get(serverId, bookId)?.sourceUrl
+            } else {
+                readerUrl
+            },
+        )
 
     /**
      * issue #462 — asks the book's server for its position once as an EPUB opens, on every

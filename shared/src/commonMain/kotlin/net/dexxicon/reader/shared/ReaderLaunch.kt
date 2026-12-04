@@ -16,6 +16,8 @@ import net.dexxicon.reader.core.model.Chapter
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Download
 import net.dexxicon.reader.core.model.fileExtension
+import net.dexxicon.reader.core.data.PendingReadAlong
+import net.dexxicon.reader.core.data.canonicalBookFileUrl
 import net.dexxicon.reader.shared.di.AppContainer
 
 /**
@@ -118,9 +120,21 @@ suspend fun AppContainer.openReader(
     // portable way to say "local" across this boundary: Readium's streamer already accepts
     // one transparently for EPUB/PDF/comic; AudiobookPlaybackController needed a matching
     // Swift-side fix (skip the remote-only AudiobookStreamLoader for a file:// digestUrl).
-    val localFile = downloadRepository.localFile(serverId, bookId)
-    val url = localFile?.let { "file://$it" } ?: acquisition.href
-    val header = if (localFile != null) null else authHeaderProvider.freshAuthHeader(Url(acquisition.href))
+    val keptFile = downloadRepository.localFile(serverId, bookId)
+    // issue #495 — "Read along" reads the EPUB that has the narration: a kept copy of another
+    // of the book's files is passed over for it. iOS reads a whole EPUB before showing it, so
+    // it fetches the narrated EPUB without its audio, which streams from the server instead.
+    val readAlong = detail.readAlong?.takeIf { detail.summary.format == ContentFormat.EPUB }
+    val wantsReadAlong = readAlong != null && PendingReadAlong.isSet(serverId, bookId)
+    val localFile = keptFile?.takeUnless {
+        wantsReadAlong && canonicalBookFileUrl(downloadRepository.get(serverId, bookId)?.sourceUrl) != readAlong?.href
+    }
+    val remoteHref = when {
+        readAlong != null && (wantsReadAlong || acquisition.href == readAlong.href) -> readAlong.textOnlyHref
+        else -> acquisition.href
+    }
+    val url = localFile?.let { "file://$it" } ?: remoteHref
+    val header = if (localFile != null) null else authHeaderProvider.freshAuthHeader(Url(remoteHref))
     // issue #108 — same genre-tag check as Android's ComicReaderViewModel.mangaGenre.
     val isManga = detail.categories.any { it.contains("manga", ignoreCase = true) }
     // issue #114 — same metadata Android's PlayerViewModel.load() resolves from this exact

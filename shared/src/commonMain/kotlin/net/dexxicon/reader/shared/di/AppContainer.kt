@@ -43,6 +43,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.BookActions
+import net.dexxicon.reader.core.data.ReadAlongRepository
+import net.dexxicon.reader.core.data.canonicalBookFileUrl
 import net.dexxicon.reader.core.data.BookmarkRepository
 import net.dexxicon.reader.core.data.CatalogRepository
 import net.dexxicon.reader.core.data.HighlightRepository
@@ -81,6 +83,7 @@ import net.dexxicon.reader.core.serverapi.auth.NativeAuthApi
 import net.dexxicon.reader.core.serverapi.auth.NativeAuthClient
 import net.dexxicon.reader.core.serverapi.bookmark.BookmarkApi
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitBrowseApi
+import net.dexxicon.reader.core.serverapi.browse.BookOrbitReadAlongApi
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryBrowseApi
 import net.dexxicon.reader.core.serverapi.kosync.KoSyncApi
 import net.dexxicon.reader.core.serverapi.oidc.OidcApi
@@ -329,6 +332,13 @@ class AppContainer(
         io = io,
     )
 
+    /** issue #495 — BookOrbit narration for read-along EPUBs. */
+    val readAlongRepository: ReadAlongRepository = ReadAlongRepository(
+        api = BookOrbitReadAlongApi(httpClient),
+        serverRepository = serverRepository,
+        io = io,
+    )
+
     val oidcAuthenticator: OidcAuthenticator = OidcAuthenticator(
         oidcClient = oidcClient,
         serverRepository = serverRepository,
@@ -526,11 +536,13 @@ class AppContainer(
         sourceUrl: String?,
     ) {
         scope.launch {
-            val acquisition = if (sourceUrl?.startsWith("file:") == true) {
-                downloadRepository.get(serverId, bookId)?.sourceUrl
-            } else {
-                sourceUrl
-            }
+            val acquisition = canonicalBookFileUrl(
+                if (sourceUrl?.startsWith("file:") == true) {
+                    downloadRepository.get(serverId, bookId)?.sourceUrl
+                } else {
+                    sourceUrl
+                },
+            )
             highlightRepository.add(
                 serverId = serverId,
                 bookId = bookId,

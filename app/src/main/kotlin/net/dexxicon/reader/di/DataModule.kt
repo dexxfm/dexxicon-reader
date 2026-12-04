@@ -1,6 +1,7 @@
 package net.dexxicon.reader.di
 
 import android.content.Context
+import io.ktor.client.HttpClient as KtorHttpClient
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -14,6 +15,8 @@ import net.dexxicon.reader.core.common.Dispatcher
 import net.dexxicon.reader.core.common.di.ApplicationScope
 import net.dexxicon.reader.core.data.BookmarkRepository
 import net.dexxicon.reader.core.data.HighlightRepository
+import net.dexxicon.reader.core.data.ReadAlongRepository
+import net.dexxicon.reader.core.serverapi.browse.BookOrbitReadAlongApi
 import net.dexxicon.reader.core.data.ProgressSeeder
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.ServerRepository
@@ -137,5 +140,14 @@ abstract class DataModule {
             serverRepository: ServerRepository,
             @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
         ): HighlightRepository = HighlightRepository(dao, api, serverRepository, io)
+
+        /** issue #495 */
+        @Provides
+        @Singleton
+        fun provideReadAlongRepository(
+            client: KtorHttpClient,
+            serverRepository: ServerRepository,
+            @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
+        ): ReadAlongRepository = ReadAlongRepository(BookOrbitReadAlongApi(client), serverRepository, io)
     }
 }

@@ -15,6 +15,10 @@ import net.dexxicon.reader.core.model.AggregatedBook
 import net.dexxicon.reader.core.model.BookCopy
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookDetail
+import net.dexxicon.reader.core.data.PendingReadAlong
+import net.dexxicon.reader.core.model.Acquisition
+import net.dexxicon.reader.core.model.AcquisitionRelation
+import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Download
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ReadingStatus
@@ -159,6 +163,49 @@ class BookDetailState(
     fun onDownload() {
         val d = detail ?: return
         scope.launch { container.downloadRepository.enqueue(d) }
+    }
+
+    /** issue #495 — what the narration's audio weighs, for the download sheet's "Book only". */
+    var narrationBytes by mutableStateOf<Long?>(null)
+        private set
+    private var narrationBytesAsked = false
+
+    fun loadNarrationBytes() {
+        val d = detail ?: return
+        val info = d.readAlong ?: return
+        if (narrationBytesAsked) return
+        narrationBytesAsked = true
+        scope.launch {
+            narrationBytes = container.readAlongRepository
+                .playlist(d.summary.serverId, d.summary.id, info.fileId)?.audioBytes
+        }
+    }
+
+    /**
+     * issue #495 — keeps the read-along EPUB: all of it, or ([withNarration] false) BookOrbit's
+     * copy without the audio, whose narration then streams while online.
+     */
+    fun onDownloadReadAlong(withNarration: Boolean) {
+        val d = detail ?: return
+        val info = d.readAlong ?: return
+        val href = if (withNarration) info.href else info.textOnlyHref
+        val size = if (withNarration) info.sizeBytes else bookOnlyBytes(info, narrationBytes)
+        val acquisition = Acquisition(
+            href = href,
+            mediaType = ContentFormat.EPUB.name,
+            format = ContentFormat.EPUB,
+            relation = AcquisitionRelation.ACQUIRE,
+            sizeBytes = size,
+        )
+        scope.launch {
+            container.downloadRepository.enqueue(d.copy(acquisitions = listOf(acquisition), fileSizeBytes = size))
+        }
+    }
+
+    /** issue #495 — "Read along": opens the reader on the narrated EPUB, narration starting. */
+    fun readAlong(detail: BookDetail, onOpenReader: OnOpenReader) {
+        PendingReadAlong.set(detail.summary.serverId, detail.summary.id)
+        resolveReaderLaunch(detail, detail.summary.serverId, detail.summary.id, onOpenReader)
     }
 
     fun onRemoveDownload() {
