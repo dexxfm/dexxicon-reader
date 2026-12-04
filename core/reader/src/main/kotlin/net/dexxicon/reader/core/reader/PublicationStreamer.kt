@@ -14,7 +14,12 @@ import net.dexxicon.reader.core.common.DexxiconDispatcher
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Dispatcher
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.model.epubCoverAlone
+import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.util.Try
+import org.readium.r2.shared.util.resource.TransformingContainer
+import org.readium.r2.shared.util.resource.map
 import org.readium.r2.shared.publication.services.PerResourcePositionsService
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.asset.Asset
@@ -102,8 +107,30 @@ class PublicationStreamer @Inject constructor(
         asset: Asset,
         onCreatePublication: Publication.Builder.() -> Unit,
     ): Outcome<Publication> =
-        publicationOpener.open(asset, allowUserInteraction = false, onCreatePublication = onCreatePublication).fold(
+        publicationOpener.open(
+            asset,
+            allowUserInteraction = false,
+            onCreatePublication = {
+                coverAlone()
+                onCreatePublication()
+            },
+        ).fold(
             onSuccess = { Outcome.Success(it) },
             onFailure = { Outcome.Failure(DexxiconError.Parse(it.message)) },
         )
+}
+
+/**
+ * issue #467: a reflowable EPUB's cover page keeps to one column, so two-page mode shows it
+ * alone and centred rather than in the left half of a spread (see [epubCoverAlone]). Readium
+ * already gives a fixed-layout book's cover a spread of its own.
+ */
+internal fun Publication.Builder.coverAlone() {
+    if (manifest.metadata.layout == Layout.FIXED) return
+    val cover = manifest.readingOrder.firstOrNull()?.takeIf { it.mediaType?.isHtml == true } ?: return
+    val coverUrl = cover.url()
+    container = TransformingContainer(container) { url, resource ->
+        if (!url.isEquivalent(coverUrl)) return@TransformingContainer resource
+        resource.map { bytes -> Try.success(epubCoverAlone(bytes.decodeToString())?.encodeToByteArray() ?: bytes) }
+    }
 }

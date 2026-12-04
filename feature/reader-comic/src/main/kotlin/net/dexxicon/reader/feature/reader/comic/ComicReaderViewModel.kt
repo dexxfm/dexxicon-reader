@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +16,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.CatalogRepository
 import net.dexxicon.reader.core.data.OpeningPositionHold
@@ -33,6 +37,7 @@ import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 import net.dexxicon.reader.feature.reader.comic.navigation.ComicReaderRoute
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.services.positions
 import org.readium.r2.shared.util.mediatype.MediaType
 import javax.inject.Inject
 
@@ -206,6 +211,7 @@ class ComicReaderViewModel @Inject constructor(
         when (opened) {
             is Outcome.Success -> {
                 publication = opened.value
+                positions = runCatching { opened.value.positions() }.getOrDefault(emptyList())
                 val local = locatorStore.initialLocator(route.serverId, route.bookId)
                 // If the server (web reader / another device) is further along, open there.
                 val remote = runCatching {
@@ -242,17 +248,49 @@ class ComicReaderViewModel @Inject constructor(
         }
     }
 
-    /** issue #307 — the last position the reader reported. This ViewModel outlives an
-     *  Activity recreation (e.g. a system dark-mode change), so a re-created navigator starts
-     *  here rather than back where the book was opened. */
-    private var lastLocator: Locator? = null
+    /** Readium's position list for the book: one locator per page, the same ones its own image
+     *  navigator used to report, so saved positions keep their exact shape (issue #464). */
+    private var positions: List<Locator> = emptyList()
 
-    /** Where a (re-)created navigator should start: the last position read, else the book's
-     *  resume point. */
-    fun resumeLocator(): Locator? = lastLocator ?: (state.value as? ComicReaderState.Ready)?.initialLocator
+    /** issue #307 — the last page the reader reported. This ViewModel outlives an Activity
+     *  recreation (e.g. a system dark-mode change), so a re-created reader starts here rather
+     *  than back where the book was opened. */
+    private var lastPage: Int? = null
 
-    fun onLocatorChanged(locator: Locator) {
-        lastLocator = locator
+    /** Readium's resources aren't read concurrently: page loads take turns. */
+    private val readLock = Mutex()
+
+    /** Where a (re-)created reader should start: the last page read, else the book's resume
+     *  page. */
+    fun resumePage(): Int = lastPage ?: (state.value as? ComicReaderState.Ready)?.initialPage ?: 1
+
+    /** One page's encoded image (1-based), straight from the publication, or null if it can't
+     *  be read. */
+    suspend fun pageBytes(page: Int): ByteArray? {
+        val pub = publication ?: return null
+        val link = pub.readingOrder.getOrNull(page - 1) ?: return null
+        return withContext(Dispatchers.IO) {
+            readLock.withLock {
+                val resource = pub.get(link) ?: return@withLock null
+                try {
+                    resource.read().getOrNull()
+                } finally {
+                    resource.close()
+                }
+            }
+        }
+    }
+
+    /** The reader settled on [page] (1-based): saved, debounced, as that page's locator. */
+    fun onPageChanged(page: Int) {
+        lastPage = page
+        val pub = publication ?: return
+        val locator = positions.getOrNull(page - 1)
+            ?: pub.readingOrder.getOrNull(page - 1)?.let(pub::locatorFromLink)?.copyWithLocations(
+                position = page,
+                totalProgression = (page - 1).toDouble() / pub.readingOrder.size.coerceAtLeast(1),
+            )
+            ?: return
         locatorUpdates.tryEmit(locator)
     }
 

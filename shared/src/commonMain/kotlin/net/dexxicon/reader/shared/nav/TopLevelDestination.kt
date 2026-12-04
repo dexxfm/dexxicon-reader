@@ -2,13 +2,14 @@ package net.dexxicon.reader.shared.nav
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
  * Phase 4 (issue #115) — `:shared`'s equivalent of the native app's
- * `navigation/TopLevelDestination.kt`: the three destinations the adaptive shell
+ * `navigation/TopLevelDestination.kt`: the destinations the adaptive shell
  * ([net.dexxicon.reader.shared.AppShell]) hosts behind [net.dexxicon.reader.core.designsystem.nav.FloatingPillNavBar] /
  * [net.dexxicon.reader.core.designsystem.nav.PillNavigationRail] (issue #126 restructure — one
  * shared implementation of those two, generic over each platform's own destination type).
@@ -23,5 +24,8 @@ enum class TopLevelDestination(
 ) {
     HOME("Home", Icons.Filled.Home, "house"),
     LIBRARY("Library", Icons.AutoMirrored.Filled.LibraryBooks, "books.vertical"),
+
+    /** issue #455 */
+    STATS("Stats", Icons.Filled.BarChart, "chart.bar"),
     SETTINGS("Settings", Icons.Filled.Settings, "gearshape"),
 }

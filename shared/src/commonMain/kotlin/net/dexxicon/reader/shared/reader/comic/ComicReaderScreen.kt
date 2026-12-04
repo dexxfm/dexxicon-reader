@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader.comic
 
+import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import net.dexxicon.reader.shared.sideControls
@@ -15,12 +16,8 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +31,6 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +55,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
@@ -67,6 +64,8 @@ import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
+import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.shared.reader.ReaderFullscreenButton
 
 /**
@@ -81,16 +80,9 @@ import net.dexxicon.reader.shared.reader.ReaderFullscreenButton
  * margins, since neither engine can recolour an opaque bitmap page) rather than anything
  * comic-specific, so the settings sheet reuses PDF's own two-option "Fit"/"Width" reduction.
  *
- * Deliberately excludes Android's "Smart zoom" (guided-panel-view) setting and its whole
- * panel-stepping/zoom-transform machinery — that's fused to Android `Bitmap`/`PhotoView`
- * internals via reflection (see the original screen's own doc comments) and isn't a portable
- * feature. [extraSettings] is the escape hatch: Android appends its Smart Zoom row there so
- * the one settings sheet still shows every option, while iOS passes nothing.
- *
- * [tapNavigationEnabled]/[tapNavigationDisabledReason] exist only because Android disables
- * tap-navigation while Smart Zoom is on (edge-tap zones stop lining up with a zoomed panel) —
- * generic params here so `:shared` never has to know what "Smart zoom" is; iOS leaves both
- * at their default (always enabled, no caveat).
+ * Smart zoom (issue #465) is a setting here on both platforms now that the pages themselves
+ * are drawn in shared code ([ComicSpreadPager]); while it's on, edge taps are off (a swipe
+ * steps through the panels instead).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,8 +94,6 @@ fun ComicReaderScreen(
     onToggleFullscreen: (() -> Unit)? = null,
     preferences: ReaderDisplayPreferences = ReaderDisplayPreferences(),
     pageBackground: Color? = null,
-    tapNavigationEnabled: Boolean = true,
-    tapNavigationDisabledReason: String? = null,
     /** Whether the native embed is *actually* showing two pages side by side right now —
      *  resolved from [ReaderDisplayPreferences.pageLayout] plus (for [ReaderPageLayout.AUTO])
      *  its own viewport-width check, the same `>= 720dp/pt` threshold EPUB's own "Page layout"
@@ -119,9 +109,10 @@ fun ComicReaderScreen(
      *  Defaults `true` (permissive) so callers that don't care about this gating don't have to. */
     canUseDoubleSpread: Boolean = true,
     currentPage: Int = 1,
+    /** The last page on screen — [currentPage] itself unless a two-page spread is showing. */
+    lastVisiblePage: Int = currentPage,
     onGoToPage: (Int) -> Unit = {},
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit = {},
-    extraSettings: @Composable ColumnScope.() -> Unit = {},
     readerContent: @Composable () -> Unit = {},
 ) {
     when (state) {
@@ -142,14 +133,12 @@ fun ComicReaderScreen(
             onToggleFullscreen = onToggleFullscreen,
             preferences = preferences,
             pageBackground = pageBackground,
-            tapNavigationEnabled = tapNavigationEnabled,
-            tapNavigationDisabledReason = tapNavigationDisabledReason,
             isDoubleSpread = isDoubleSpread,
             canUseDoubleSpread = canUseDoubleSpread,
             currentPage = currentPage,
+            lastVisiblePage = lastVisiblePage,
             onGoToPage = onGoToPage,
             onUpdatePreferences = onUpdatePreferences,
-            extraSettings = extraSettings,
             readerContent = readerContent,
         )
     }
@@ -165,14 +154,12 @@ private fun ReaderContent(
     onToggleFullscreen: (() -> Unit)?,
     preferences: ReaderDisplayPreferences,
     pageBackground: Color?,
-    tapNavigationEnabled: Boolean,
-    tapNavigationDisabledReason: String?,
     isDoubleSpread: Boolean,
     canUseDoubleSpread: Boolean,
     currentPage: Int,
+    lastVisiblePage: Int,
     onGoToPage: (Int) -> Unit,
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
-    extraSettings: @Composable ColumnScope.() -> Unit,
     readerContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -197,14 +184,19 @@ private fun ReaderContent(
         topBar = {
             if (chromeVisible && sideControls == null) {
                 TopAppBar(
-                    title = { Text(state.title, maxLines = 1) },
+                    // issue #496 — as tall as the pills' tap rows, so they sit close under the status bar.
+                    expandedHeight = PillTopBarHeight,
+                    // issue #488 — clear of the Back pill, and cut short with an ellipsis.
+                    title = { Text(state.title, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = { BackPill(onBack) },
                     actions = {
-                        if (onToggleFullscreen != null) {
-                            ReaderFullscreenButton(fullscreen, onToggleFullscreen)
-                        }
-                        IconButton(onClick = { showSettings = true }) {
-                            Icon(Icons.Filled.Tune, contentDescription = "Reading settings")
+                        ToolPill {
+                            if (onToggleFullscreen != null) {
+                                ReaderFullscreenButton(fullscreen, onToggleFullscreen)
+                            }
+                            IconButton(onClick = { showSettings = true }) {
+                                Icon(Icons.Filled.Tune, contentDescription = "Reading settings")
+                            }
                         }
                     },
                 )
@@ -212,8 +204,8 @@ private fun ReaderContent(
         },
         bottomBar = {
             if (chromeVisible && state.pageCount > 1) {
-                val pageLabel = if (isDoubleSpread && currentPage < state.pageCount) {
-                    "Page $currentPage–${currentPage + 1} of ${state.pageCount}"
+                val pageLabel = if (lastVisiblePage > currentPage) {
+                    "Page $currentPage–$lastVisiblePage of ${state.pageCount}"
                 } else {
                     "Page $currentPage of ${state.pageCount}"
                 }
@@ -270,27 +262,23 @@ private fun ReaderContent(
             ComicSettings(
                 preferences = preferences,
                 onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },
-                tapNavigationEnabled = tapNavigationEnabled,
-                tapNavigationDisabledReason = tapNavigationDisabledReason,
                 isDoubleSpread = isDoubleSpread,
                 canUseDoubleSpread = canUseDoubleSpread,
-                extraSettings = extraSettings,
             )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ComicSettings(
     preferences: ReaderDisplayPreferences,
     onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
-    tapNavigationEnabled: Boolean,
-    tapNavigationDisabledReason: String?,
     isDoubleSpread: Boolean,
     canUseDoubleSpread: Boolean,
-    extraSettings: @Composable ColumnScope.() -> Unit,
 ) {
+    val tapNavigationEnabled = !preferences.comicSmartZoom
+    val tapNavigationDisabledReason =
+        if (preferences.comicSmartZoom) "Off while Smart zoom is on — swipe to step through panels instead." else null
     Column(
         Modifier
             .fillMaxWidth()
@@ -306,58 +294,32 @@ private fun ComicSettings(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        Text(
-            "Page fit",
-            style = MaterialTheme.typography.titleSmall,
-            color = if (isDoubleSpread) {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            modifier = Modifier.padding(top = 16.dp),
+        // Same two-option reduction as PDF's own "Page fit" — the underlying engines don't
+        // distinguish anything finer than fit-page vs. fit-width.
+        ReaderChoice(
+            title = "Page fit",
+            entries = listOf(ReaderFitMode.PAGE_FIT, ReaderFitMode.PAGE_WIDTH),
+            selected = if (preferences.comicFitMode == ReaderFitMode.PAGE_WIDTH) ReaderFitMode.PAGE_WIDTH else ReaderFitMode.PAGE_FIT,
+            label = { if (it == ReaderFitMode.PAGE_WIDTH) "Width" else "Fit" },
+            onSelect = { fit -> onChange { it.copy(comicFitMode = fit) } },
+            enabled = !isDoubleSpread,
         )
-        FlowRow(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // Same two-option reduction as PDF's own "Page fit" — the underlying engines
-            // don't distinguish anything finer than fit-page vs. fit-width.
-            val fitWidth = preferences.fitMode == ReaderFitMode.PAGE_WIDTH
-            FilterChip(
-                selected = !fitWidth,
-                onClick = { onChange { it.copy(fitMode = ReaderFitMode.PAGE_FIT) } },
-                label = { Text("Fit") },
-                enabled = !isDoubleSpread,
-            )
-            FilterChip(
-                selected = fitWidth,
-                onClick = { onChange { it.copy(fitMode = ReaderFitMode.PAGE_WIDTH) } },
-                label = { Text("Width") },
-                enabled = !isDoubleSpread,
-            )
-        }
         if (isDoubleSpread) {
             Text(
-                "Always fills height in Two-page layout, edge-to-edge with no seam.",
+                "Two-page layout always fits the whole spread — pinch or double-tap to zoom in.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        Text("Page layout", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
-        FlowRow(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ReaderPageLayout.entries.forEach { layout ->
-                FilterChip(
-                    selected = preferences.pageLayout == layout,
-                    onClick = { onChange { it.copy(pageLayout = layout) } },
-                    label = { Text(comicPageLayoutLabel(layout)) },
-                    enabled = layout != ReaderPageLayout.DOUBLE || canUseDoubleSpread,
-                )
-            }
-        }
+        ReaderChoice(
+            title = "Page layout",
+            entries = ReaderPageLayout.entries,
+            selected = preferences.pageLayout,
+            label = ::comicPageLayoutLabel,
+            onSelect = { layout -> onChange { it.copy(pageLayout = layout) } },
+            optionEnabled = { it != ReaderPageLayout.DOUBLE || canUseDoubleSpread },
+        )
         if (preferences.pageLayout == ReaderPageLayout.DOUBLE && !canUseDoubleSpread) {
             Text(
                 "Screen is too narrow for Two-page — showing Single instead.",
@@ -366,19 +328,13 @@ private fun ComicSettings(
             )
         }
 
-        Text("Page-turn swipe", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
-        FlowRow(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity.entries.forEach { s ->
-                FilterChip(
-                    selected = preferences.swipeSensitivity == s,
-                    onClick = { onChange { it.copy(swipeSensitivity = s) } },
-                    label = { Text(s.label) },
-                )
-            }
-        }
+        ReaderChoice(
+            title = "Page-turn swipe",
+            entries = net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity.entries,
+            selected = preferences.swipeSensitivity,
+            label = { it.label },
+            onSelect = { s -> onChange { it.copy(swipeSensitivity = s) } },
+        )
         Row(
             Modifier.fillMaxWidth().padding(top = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -386,6 +342,7 @@ private fun ComicSettings(
             Column(Modifier.weight(1f)) {
                 Text(
                     "Tap edges to turn pages",
+                    style = MaterialTheme.typography.titleMedium,
                     color = if (tapNavigationEnabled) {
                         MaterialTheme.colorScheme.onSurface
                     } else {
@@ -411,7 +368,7 @@ private fun ComicSettings(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Right-to-left (manga)")
+                Text("Right-to-left (manga)", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "On automatically for this book's genre — override just for now",
                     style = MaterialTheme.typography.bodySmall,
@@ -423,7 +380,25 @@ private fun ComicSettings(
                 onCheckedChange = { enabled -> onChange { it.copy(comicRightToLeft = enabled) } },
             )
         }
-        extraSettings()
+        Row(
+            Modifier.fillMaxWidth().padding(top = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Smart zoom", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Step through each panel in order, across both pages in Two-page layout, or " +
+                        "double-tap a panel to zoom to it. Falls back to the full page when panels " +
+                        "can't be detected.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = preferences.comicSmartZoom,
+                onCheckedChange = { enabled -> onChange { it.copy(comicSmartZoom = enabled) } },
+            )
+        }
     }
 }
 

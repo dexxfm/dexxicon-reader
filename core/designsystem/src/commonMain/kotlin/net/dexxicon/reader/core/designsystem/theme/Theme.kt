@@ -15,7 +15,7 @@ import net.dexxicon.reader.core.designsystem.component.LocalCoverBadges
 // issue #395 — the "cinema" look: near-black or near-white grounds that let covers carry the
 // colour, one teal family for the app's own controls (the floating menu above all), and
 // neutral chips. A book's own screens are re-coloured from its cover by [CoverTheme].
-private val LightColors = lightColorScheme(
+internal val LightColors = lightColorScheme(
     primary = Teal700,
     onPrimary = Color.White,
     primaryContainer = Mint,
@@ -43,7 +43,7 @@ private val LightColors = lightColorScheme(
     onError = Color.White,
 )
 
-private val DarkColors = darkColorScheme(
+internal val DarkColors = darkColorScheme(
     primary = Mint,
     onPrimary = Teal900,
     primaryContainer = Teal800,

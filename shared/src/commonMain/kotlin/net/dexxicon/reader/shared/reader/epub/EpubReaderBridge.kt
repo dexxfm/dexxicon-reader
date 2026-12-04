@@ -20,6 +20,7 @@ import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.ReadingProgress
+import net.dexxicon.reader.core.model.epubCoverAlone
 
 /**
  * The iOS EPUB reader's native-authoritative state (issue #183 Phase 2) — everything only the
@@ -54,7 +55,8 @@ data class EpubReaderActions(
     /** Applies [ReaderDisplayPreferences] to the real navigator — the Swift-side equivalent
      * of `EpubPreferencesMapping.kt`'s `toEpubPreferences()`, since Readium Swift's own
      * `EPUBPreferences` isn't a KMP type. */
-    val submitPreferences: (ReaderDisplayPreferences) -> Unit,
+    val submitPreferences: (ReaderDisplayPreferences, EpubMarginGeometry) -> Unit,
+    val onMarginTap: (String) -> Unit,
     /** Called whenever the collected highlights list changes, so the native navigator can
      * rebuild and re-apply its `Decoration`s — the Swift-side mirror of Android's own
      * `LaunchedEffect(navigator, highlights) { nav.applyDecorations(...) }`, needed here only
@@ -148,6 +150,11 @@ class EpubStart(
 /** issue #278 — the reading-order index a BookOrbit (CFI-only) highlight sits in, for Swift to
  *  build its locator from; null for a highlight with its own locator, or no usable CFI. */
 fun cfiChapterIndex(highlight: Highlight): Int? = highlight.cfi?.let(::cfiSpineIndex)
+
+/** issue #467 — the first file of a reflowable EPUB, kept to one column when it's a cover so
+ *  two-page mode shows it alone and centred; null to leave the file as it is. Android applies
+ *  the same rule in `PublicationStreamer`. */
+fun epubCoverAloneHtml(html: String): String? = epubCoverAlone(html)
 
 /** A Readium `Locator` JSON string's `locations.totalProgression` (0.0–1.0) — pure string
  * parsing so the iOS embed can compute [Bookmark]-matching progress without a real `Locator`
