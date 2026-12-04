@@ -168,7 +168,8 @@ private fun ReaderContent(
 
     // Build the navigator fragment once per opened publication and set it as the factory
     // the FragmentManager will use to instantiate EpubNavigatorFragment by class.
-    val initialPrefs = remember(state.publication) { preferences.toEpubPreferences(darkTheme, wideViewport) }
+    val fontIds = remember(state.fonts) { state.fonts.map { it.id }.toSet() }
+    val initialPrefs = remember(state.publication) { preferences.toEpubPreferences(darkTheme, wideViewport, availableFontIds = fontIds) }
     val verticalText = remember(state.publication) {
         EpubNavigatorFactory(state.publication).createPreferencesEditor(initialPrefs).verticalText.effectiveValue
     }
@@ -178,6 +179,7 @@ private fun ReaderContent(
                 initialLocator = state.initialLocator,
                 initialPreferences = initialPrefs,
                 configuration = EpubNavigatorFragment.Configuration().apply {
+                    addDownloadedFonts(state.fonts)
                     // The shared app scaffold already keeps the reader within the safe area.
                     shouldApplyInsetsPadding = false
                     if (isReflowable && !verticalText) {
@@ -298,6 +300,7 @@ private fun ReaderContent(
         ),
         onBack = onBack,
         preferences = preferences,
+        downloadedFonts = state.fonts,
         bookmarks = bookmarks,
         highlights = highlights,
         currentBookmark = currentBookmark,
@@ -338,7 +341,9 @@ private fun ReaderContent(
             LaunchedEffect(preferences, darkTheme, geometry, navigator) {
                 val nav = navigator ?: return@LaunchedEffect
                 nav.submitPreferences(
-                    preferences.toEpubPreferences(darkTheme, geometry.spread, geometry.spreadPageMargin),
+                    preferences.toEpubPreferences(
+                        darkTheme, geometry.spread, geometry.spreadPageMargin, availableFontIds = fontIds,
+                    ),
                 )
                 // Readium keeps column offsets from the old viewport size, which truncates text or
                 // shows the next page. Hiding the toolbar fixes it because the WebView is resized,

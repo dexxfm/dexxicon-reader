@@ -25,8 +25,10 @@ data class ReaderDisplayPreferences(
     val custom1Foreground: Int = DEFAULT_CUSTOM_1_FOREGROUND,
     val custom2Background: Int = DEFAULT_CUSTOM_2_BACKGROUND,
     val custom2Foreground: Int = DEFAULT_CUSTOM_2_FOREGROUND,
-    /** EPUB typeface override. Null leaves the publication's own font in effect. */
+    /** Built-in EPUB typeface override; null when a downloaded family or publisher default is selected. */
     val fontFamily: ReaderFontFamily? = null,
+    /** Device-local downloaded family ID, or null for a built-in font or publisher default. */
+    val customFontFamilyId: String? = null,
     val theme: ReaderTheme = ReaderTheme.SYSTEM,
     /** Independent page-fit choices for PDF and comics. */
     val pdfFitMode: ReaderFitMode = ReaderFitMode.PAGE_FIT,
@@ -249,6 +251,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) {
         val CUSTOM_2_BACKGROUND = intPreferencesKey("custom_2_background")
         val CUSTOM_2_FOREGROUND = intPreferencesKey("custom_2_foreground")
         val FONT_FAMILY = stringPreferencesKey("font_family")
+        val CUSTOM_FONT_FAMILY_ID = stringPreferencesKey("custom_font_family_id")
         val THEME = stringPreferencesKey("theme")
         val FIT_MODE = stringPreferencesKey("fit_mode")
         val PDF_FIT_MODE = stringPreferencesKey("pdf_fit_mode")
@@ -290,6 +293,8 @@ class ReaderPreferencesStore(context: PlatformStorageContext) {
             prefs[Keys.CUSTOM_2_FOREGROUND] = next.custom2Foreground
             next.fontFamily?.let { prefs[Keys.FONT_FAMILY] = it.name }
                 ?: prefs.remove(Keys.FONT_FAMILY)
+            next.customFontFamilyId?.let { prefs[Keys.CUSTOM_FONT_FAMILY_ID] = it }
+                ?: prefs.remove(Keys.CUSTOM_FONT_FAMILY_ID)
             prefs[Keys.THEME] = next.theme.name
             prefs[Keys.PDF_FIT_MODE] = normalizeFitMode(next.pdfFitMode).name
             prefs[Keys.COMIC_FIT_MODE] = normalizeFitMode(next.comicFitMode).name
@@ -321,6 +326,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) {
         custom2Background = this[Keys.CUSTOM_2_BACKGROUND] ?: ReaderDisplayPreferences.DEFAULT_CUSTOM_2_BACKGROUND,
         custom2Foreground = this[Keys.CUSTOM_2_FOREGROUND] ?: ReaderDisplayPreferences.DEFAULT_CUSTOM_2_FOREGROUND,
         fontFamily = this[Keys.FONT_FAMILY]?.let { enumOrNull<ReaderFontFamily>(it) },
+        customFontFamilyId = this[Keys.CUSTOM_FONT_FAMILY_ID],
         theme = this[Keys.THEME]?.let { enumOrNull<ReaderTheme>(it) } ?: ReaderTheme.SYSTEM,
         pdfFitMode = fitMode(Keys.PDF_FIT_MODE),
         comicFitMode = fitMode(Keys.COMIC_FIT_MODE),

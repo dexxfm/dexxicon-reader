@@ -4,6 +4,17 @@ import ReadiumStreamer
 import ReadiumNavigator
 import SharedKit
 
+private struct DownloadedFont: Decodable {
+    struct Face: Decodable {
+        let path: String
+        let style: String
+        let weightMin: Int
+        let weightMax: Int
+    }
+    let id: String
+    let faces: [Face]
+}
+
 /// Real Readium Swift Toolkit EPUB reader (issue #101, following #99's plumbing) — also the
 /// reader for MOBI/AZW3/FB2 (server-converted to EPUB before either client requests bytes,
 /// see `ReaderLaunch.kt`).
@@ -39,6 +50,7 @@ final class EpubReaderViewController: UIViewController {
     private let loadingIndicator = UIActivityIndicatorView(style: .large)
     private var navigator: EPUBNavigatorViewController?
     private var publication: Publication?
+    private var downloadedFonts: [DownloadedFont] = []
     private var verticalText = false
     /// Flattened table of contents — index in this array is the `TocEntry.ref` string the
     /// shared chrome hands back to `goToToc(_:)`, mirroring Android's own `flatToc` local.
@@ -89,6 +101,23 @@ final class EpubReaderViewController: UIViewController {
 
     @MainActor
     private func openPublication() async {
+        let fontResult = await withCheckedContinuation { (continuation: CheckedContinuation<(String?, String?), Never>) in
+            MainViewControllerKt.loadEpubFonts { json, error in
+                continuation.resume(returning: (json, error))
+            }
+        }
+        // PR #374 — downloaded fonts are extras: if they can't be read, open the book with its
+        // own fonts rather than not at all (Settings › Fonts offers the reset).
+        if let error = fontResult.1 {
+            NSLog("[EpubReader] Downloaded fonts unavailable: \(error)")
+        }
+        if let data = fontResult.0?.data(using: .utf8),
+           let fonts = try? JSONDecoder().decode([DownloadedFont].self, from: data) {
+            downloadedFonts = fonts
+        } else {
+            NSLog("[EpubReader] Invalid downloaded font metadata")
+            downloadedFonts = []
+        }
         // issue #170/#171: EPUB (and MOBI/AZW3/FB2, server-converted to EPUB) is a ZIP
         // container, and Readium Swift Toolkit 3.11.0's ZIP-over-HTTP range streaming requests
         // a fixed ~6 MiB look-ahead window without ever clamping it to the file's real length —
@@ -213,6 +242,22 @@ final class EpubReaderViewController: UIViewController {
             config.decorationTemplates[.strikeMark] = Self.markTemplate(style: "strikethrough")
             config.decorationTemplates[.squigglyMark] = Self.markTemplate(style: "squiggly")
             config.decorationTemplates[.invertMark] = Self.markTemplate(style: "invert")
+            config.fontFamilyDeclarations = try downloadedFonts.map { family in
+                let faces = try family.faces.map { face in
+                    guard let file = FileURL(url: URL(fileURLWithPath: face.path)) else {
+                        throw NSError(domain: "DownloadedFont", code: 1)
+                    }
+                    return CSSFontFace(
+                        file: file,
+                        style: face.style == "italic" ? .italic : .normal,
+                        weight: .variable(face.weightMin...face.weightMax)
+                    )
+                }
+                return CSSFontFamilyDeclaration(
+                    fontFamily: ReadiumNavigator.FontFamily(rawValue: "dexxicon_\(family.id)"),
+                    fontFaces: faces
+                ).eraseToAnyHTMLFontFamilyDeclaration()
+            }
             let nav = try EPUBNavigatorViewController(
                 publication: publication,
                 initialLocation: initialLocator,
@@ -359,7 +404,9 @@ final class EpubReaderViewController: UIViewController {
             resolvedTheme = traitCollection.userInterfaceStyle == .dark ? Theme.dark : Theme.light
         }
         let fontFamily: ReadiumNavigator.FontFamily?
-        if prefs.fontFamily == DatastoreReaderFontFamily.serif {
+        if let id = prefs.customFontFamilyId, downloadedFonts.contains(where: { $0.id == id }) {
+            fontFamily = ReadiumNavigator.FontFamily(rawValue: "dexxicon_\(id)")
+        } else if prefs.fontFamily == DatastoreReaderFontFamily.serif {
             fontFamily = .serif
         } else if prefs.fontFamily == DatastoreReaderFontFamily.sansSerif {
             fontFamily = .sansSerif

@@ -120,6 +120,8 @@ fun SettingsScreen(
     onManageServers: () -> Unit,
     onOpenAudiobookDefaults: () -> Unit,
     onOpenBookDefaults: () -> Unit,
+    /** PR #374 — BookOrbit font families for EPUB books. */
+    onOpenFonts: () -> Unit,
     onOpenHomeLayout: () -> Unit,
     onReportProblem: (() -> Unit)? = null,
     /** issue #408 — opens this app's page in the device's store; null hides the row. */
@@ -221,6 +223,11 @@ fun SettingsScreen(
                     title = "Books",
                     subtitle = "EPUB, comics and PDF — text size, background, page-turn swipe",
                     onClick = onOpenBookDefaults,
+                )
+                NavRow(
+                    title = "Fonts",
+                    subtitle = "Download BookOrbit font families for EPUB books",
+                    onClick = onOpenFonts,
                 )
             }
         }

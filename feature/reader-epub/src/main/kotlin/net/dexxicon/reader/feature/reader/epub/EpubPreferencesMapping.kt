@@ -33,6 +33,7 @@ fun ReaderDisplayPreferences.toEpubPreferences(
     systemInDark: Boolean,
     wideViewport: Boolean = false,
     spreadPageMargin: Double = 0.0,
+    availableFontIds: Set<String> = emptySet(),
 ): EpubPreferences {
     val resolvedTheme = when (theme) {
         ReaderTheme.LIGHT -> Theme.LIGHT
@@ -43,7 +44,9 @@ fun ReaderDisplayPreferences.toEpubPreferences(
         ReaderTheme.CUSTOM_2 -> Theme.LIGHT
         ReaderTheme.SYSTEM -> if (systemInDark) Theme.DARK else Theme.LIGHT
     }
-    val resolvedFontFamily = when (fontFamily) {
+    val resolvedFontFamily = customFontFamilyId?.takeIf { it in availableFontIds }?.let {
+        FontFamily(fontFamilyName(it))
+    } ?: when (fontFamily) {
         ReaderFontFamily.SERIF -> FontFamily.SERIF
         ReaderFontFamily.SANS_SERIF -> FontFamily.SANS_SERIF
         ReaderFontFamily.CURSIVE -> FontFamily.CURSIVE
