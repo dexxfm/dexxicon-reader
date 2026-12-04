@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -225,6 +227,12 @@ fun BookDetailContent(
                             },
                             onDownload = state::onDownload,
                             onRemoveDownload = state::onRemoveDownload,
+                            readAlong = ReadAlongActions(
+                                audioBytes = state.narrationBytes,
+                                onRead = { state.readAlong(detail, onOpenReader) },
+                                onDownload = state::onDownloadReadAlong,
+                                onLoadSizes = state::loadNarrationBytes,
+                            ),
                             onSetStatus = state::setReadingStatus,
                             onSetRating = state::setRating,
                             seriesBooks = state.seriesBooks,
@@ -315,6 +323,7 @@ private fun DetailContent(
     onOpen: (BookCopy) -> Unit,
     onDownload: () -> Unit,
     onRemoveDownload: () -> Unit,
+    readAlong: ReadAlongActions,
     onSetStatus: (ReadingStatus) -> Unit,
     onSetRating: (Int) -> Unit,
     seriesBooks: List<AggregatedBook>,
@@ -355,7 +364,7 @@ private fun DetailContent(
                     Spacer(Modifier.height(16.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
-                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy,
+                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong,
                     )
                 }
                 Column(
@@ -385,7 +394,7 @@ private fun DetailContent(
                     Spacer(Modifier.height(20.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
-                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy,
+                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong,
                     )
                     Spacer(Modifier.height(20.dp))
                     AboutSection(detail)
@@ -570,6 +579,11 @@ private fun HeroBlock(
                 AssistChip(onClick = {}, shape = Pill, label = { Text(formatLabel(detail)) })
                 if (!catalogOnly && statuses.isNotEmpty()) ReadingStatusChip(detail.readingStatus, statuses, onSetStatus)
             }
+            // issue #495
+            detail.readAlong?.takeIf { !catalogOnly }?.let { info ->
+                Spacer(Modifier.height(6.dp))
+                ReadAlongBadge(info)
+            }
             if (!catalogOnly && rates) {
                 Spacer(Modifier.height(6.dp))
                 RatingRow(detail.rating, onSetRating)
@@ -683,6 +697,7 @@ private fun ActionButtons(
     onRemoveDownload: () -> Unit,
     onOpenHighlights: () -> Unit,
     saveCopy: SaveCopyAction?,
+    readAlong: ReadAlongActions,
 ) {
     val format = detail.summary.format
     // issue #298 — an OPDS book's actions are the catalog's own: Read (an open-access file)
@@ -694,23 +709,41 @@ private fun ActionButtons(
         format == ContentFormat.PDF ||
         format == ContentFormat.AUDIOBOOK
     var showPicker by remember { mutableStateOf(false) }
+    var showReadAlongDownload by remember { mutableStateOf(false) }
+    // issue #495 — a book with narration reads, or reads along, side by side.
+    val readAlongInfo = detail.readAlong?.takeIf { format == ContentFormat.EPUB && !catalogOnly }
 
-    Button(
-        onClick = {
-            if (copies.size > 1) showPicker = true else onOpen(copies.first())
-        },
-        enabled = canOpen,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-    ) {
-        ButtonLabel(
-            { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
-            when {
-                isAudio -> "Play"
-                canOpen -> "Read"
-                catalogOnly -> "No free copy to read"
-                else -> "Read (reader coming soon)"
+    val readButton: @Composable (Modifier) -> Unit = { m ->
+        Button(
+            onClick = {
+                if (copies.size > 1) showPicker = true else onOpen(copies.first())
             },
-        )
+            enabled = canOpen,
+            modifier = m.heightIn(min = 54.dp),
+        ) {
+            ButtonLabel(
+                { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                when {
+                    isAudio -> "Play"
+                    canOpen -> "Read"
+                    catalogOnly -> "No free copy to read"
+                    else -> "Read (reader coming soon)"
+                },
+            )
+        }
+    }
+    if (readAlongInfo != null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            readButton(Modifier.weight(1f))
+            FilledTonalButton(
+                onClick = readAlong.onRead,
+                modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+            ) {
+                ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Read along")
+            }
+        }
+    } else {
+        readButton(Modifier.fillMaxWidth())
     }
 
     ProgressRow(detail, progress)
@@ -725,7 +758,12 @@ private fun ActionButtons(
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (offline) {
-                Box(Modifier.weight(1f)) { DownloadButton(download, onDownload, onRemoveDownload) }
+                val download495 = if (readAlongInfo != null) {
+                    { readAlong.onLoadSizes(); showReadAlongDownload = true }
+                } else {
+                    onDownload
+                }
+                Box(Modifier.weight(1f)) { DownloadButton(download, download495, onRemoveDownload) }
             }
             copyAction?.let { SaveCopyButton(it) }
         }
@@ -746,6 +784,19 @@ private fun ActionButtons(
     }
 
     ServerLinks(copies)
+
+    if (showReadAlongDownload && readAlongInfo != null) {
+        ReadAlongDownloadSheet(
+            title = detail.summary.title,
+            info = readAlongInfo,
+            audioBytes = readAlong.audioBytes,
+            onDismiss = { showReadAlongDownload = false },
+            onDownload = { withNarration ->
+                showReadAlongDownload = false
+                readAlong.onDownload(withNarration)
+            },
+        )
+    }
 
     if (showPicker) {
         ModalBottomSheet(onDismissRequest = { showPicker = false }) {
@@ -898,7 +949,7 @@ private fun DetailsSection(detail: BookDetail) {
 private fun formatLabel(detail: BookDetail): String =
     detail.fileExtension?.takeIf { it.isNotBlank() } ?: detail.summary.format.name.lowercase()
 
-private fun formatFileSize(bytes: Long): String = when {
+internal fun formatFileSize(bytes: Long): String = when {
     bytes >= 1_000_000_000 -> "${oneDecimal(bytes / 1_000_000_000.0)} GB"
     bytes >= 1_000_000 -> "${oneDecimal(bytes / 1_000_000.0)} MB"
     bytes >= 1_000 -> "${kotlin.math.round(bytes / 1_000.0).toLong()} KB"

@@ -247,6 +247,14 @@ data class BookOrbitFile(
     val sizeBytes: Long? = null,
     val filename: String? = null,
     val durationSeconds: Long? = null,
+    /** issue #495 — set on an EPUB that has narration (media overlays), BookOrbit 3.0+. */
+    val mediaOverlay: BookOrbitMediaOverlayCapability? = null,
+)
+
+@Serializable
+data class BookOrbitMediaOverlayCapability(
+    val available: Boolean = false,
+    val durationSeconds: Double? = null,
 )
 
 /** Only the fields Dexxicon needs from `AudiobookManifest` (server `packages/types`) —

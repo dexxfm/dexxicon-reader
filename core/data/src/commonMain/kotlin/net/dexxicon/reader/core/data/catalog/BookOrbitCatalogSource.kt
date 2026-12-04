@@ -6,6 +6,7 @@ import net.dexxicon.reader.core.common.htmlToPlainText
 import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
 import net.dexxicon.reader.core.model.AudiobookInfo
+import net.dexxicon.reader.core.model.ReadAlongInfo
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
@@ -19,6 +20,7 @@ import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitBook
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitBrowseApi
+import net.dexxicon.reader.core.serverapi.browse.BookOrbitFile
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitPagination
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitQuery
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitFilterRule
@@ -230,7 +232,25 @@ class BookOrbitCatalogSource(
                     else -> null
                 },
             ),
+            readAlong = book.readAlongFile()?.let { f ->
+                ReadAlongInfo(
+                    fileId = f.id,
+                    durationSeconds = f.mediaOverlay?.durationSeconds,
+                    href = server.resolve("/api/v1/books/files/${f.id}/serve"),
+                    sizeBytes = f.sizeBytes,
+                    textOnlyHref = server.resolve("/api/v1/books/files/${f.id}/audioless-epub/download"),
+                )
+            },
         )
+    }
+
+    /**
+     * issue #495 — the EPUB with narration: the primary file when it has some, else another
+     * EPUB of the book that does (BookOrbit keeps a read-along as its own file).
+     */
+    private fun BookOrbitBook.readAlongFile(): BookOrbitFile? {
+        fun BookOrbitFile.readsAlong() = format.equals("epub", ignoreCase = true) && mediaOverlay?.available == true
+        return primaryFile?.takeIf { it.readsAlong() } ?: files.firstOrNull { it.readsAlong() }
     }
 
     private fun BookOrbitBook.toSummary(server: Server) = BookSummary(

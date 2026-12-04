@@ -72,6 +72,11 @@ final class EpubReaderViewController: UIViewController {
     /// issue #278: bumped on every `applyDecorations`, and part of each decoration's id — see
     /// there. `decoratedHref` is the resource the highlights were last re-applied for.
     private var decorationGeneration = 0
+    /// issue #495 — the book's narration: its player, the sentence last marked (marked again
+    /// when a new resource shows, as for highlights in #278), and a generation for its marks.
+    private var readAlongPlayer: ReadAlongAudioPlayer?
+    private var narratedSentence: (href: String, fragment: String, underline: Bool)?
+    private var readAlongGeneration = 0
     private var decoratedHref: String?
 
     init(url: URL, authHeader: String?, isManga: Bool, serverId: String, bookId: String, digestUrl: String?) {
@@ -104,6 +109,15 @@ final class EpubReaderViewController: UIViewController {
         Task { await openPublication() }
     }
 
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // issue #495 — narration stops with the reader.
+        if isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true {
+            ReadAlongBridgeKt.readAlongClose()
+            readAlongPlayer = nil
+        }
+    }
+
     @MainActor
     private func openPublication() async {
         let fontResult = await withCheckedContinuation { (continuation: CheckedContinuation<(String?, String?), Never>) in
@@ -123,6 +137,8 @@ final class EpubReaderViewController: UIViewController {
             NSLog("[EpubReader] Invalid downloaded font metadata")
             downloadedFonts = []
         }
+        // issue #495 — whether the book has narration, found while the book downloads.
+        let narrationTask = Task { @MainActor in await self.prepareReadAlong() }
         // issue #170/#171: EPUB (and MOBI/AZW3/FB2, server-converted to EPUB) is a ZIP
         // container, and Readium Swift Toolkit 3.11.0's ZIP-over-HTTP range streaming requests
         // a fixed ~6 MiB look-ahead window without ever clamping it to the file's real length —
@@ -211,6 +227,8 @@ final class EpubReaderViewController: UIViewController {
             }
         }
 
+        let narration = await narrationTask.value
+
         do {
             // issue #108: manga reads right-to-left — nil (not .ltr) lets a non-manga book
             // fall back to its own publication metadata instead of forcing left-to-right on
@@ -220,7 +238,9 @@ final class EpubReaderViewController: UIViewController {
             // shape confirmed for Readium Swift (no selection-created event exists).
             var config = EPUBNavigatorViewController.Configuration(
                 preferences: EPUBPreferences(readingProgression: isManga ? .rtl : nil),
-                editingActions: EditingAction.defaultActions + [
+                editingActions: (narration.available
+                    ? [EditingAction(title: "Read from here", action: #selector(readFromHere(_:)))]
+                    : []) + EditingAction.defaultActions + [
                     EditingAction(title: "Highlight", action: #selector(highlight(_:))),
                 ]
             )
@@ -274,6 +294,13 @@ final class EpubReaderViewController: UIViewController {
             navigator = nav
             currentLocator = initialLocator
             embedChrome(nav)
+            // issue #495 — opened with "Read along": narration starts from this page once it shows.
+            if narration.autoStart {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    await self.startNarrationHere()
+                }
+            }
         } catch {
             NSLog("[EpubReader] EPUBNavigatorViewController init threw: \(error)")
             showError("Couldn't open this book.")
@@ -829,6 +856,9 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
         if href != decoratedHref {
             decoratedHref = href
             applyDecorations(for: lastHighlights)
+            if let sentence = narratedSentence {
+                showNarratedSentence(href: sentence.href, fragment: sentence.fragment, underline: sentence.underline)
+            }
         }
 
         saveTask?.cancel()
@@ -882,6 +912,143 @@ private extension Decoration.Style.Id {
     static let strikeMark: Decoration.Style.Id = "strikeMark"
     static let squigglyMark: Decoration.Style.Id = "squigglyMark"
     static let invertMark: Decoration.Style.Id = "invertMark"
+}
+
+// MARK: issue #495 — read-along
+
+extension EpubReaderViewController {
+    /// Asks `:shared` whether the book being opened has narration and, when it does, sets up
+    /// the player and the page hooks it drives. Answers whether there is narration and whether
+    /// "Read along" asked for it to start.
+    @MainActor
+    fileprivate func prepareReadAlong() async -> (available: Bool, autoStart: Bool) {
+        let player = ReadAlongAudioPlayer(authHeader: authHeader)
+        let page = ReadAlongSwiftPage(
+            show: { [weak self] href, fragment, underline in
+                DispatchQueue.main.async {
+                    self?.showNarratedSentence(href: href, fragment: fragment, underline: underline.boolValue)
+                }
+            },
+            follow: { [weak self] href, fragment in
+                DispatchQueue.main.async { self?.followNarratedSentence(href: href, fragment: fragment) }
+            }
+        )
+        let answer = await withCheckedContinuation { (continuation: CheckedContinuation<(Bool, Bool), Never>) in
+            ReadAlongBridgeKt.readAlongOpen(
+                serverId: serverId,
+                bookId: bookId,
+                sourceUrl: url.absoluteString,
+                audio: player.audio,
+                page: page,
+                onReady: { available, autoStart in
+                    continuation.resume(returning: (available.boolValue, autoStart.boolValue))
+                }
+            )
+        }
+        if answer.0 { readAlongPlayer = player }
+        return (answer.0, answer.1)
+    }
+
+    /// The reading-order locator for a narrated sentence: its document, pointed at its element.
+    fileprivate func narrationLocator(href: String, fragment: String?) async -> Locator? {
+        guard let publication else { return nil }
+        let index = Int(ReadAlongBridgeKt.readAlongDocumentIndex(
+            href: href,
+            readingOrder: publication.readingOrder.map { $0.href }
+        ))
+        guard publication.readingOrder.indices.contains(index),
+              let base = await publication.locate(publication.readingOrder[index]) else { return nil }
+        guard let fragment else { return base }
+        return base.copy(locations: {
+            $0.fragments = [fragment]
+            $0.progression = nil
+            $0.totalProgression = nil
+            $0.position = nil
+            if !fragment.contains("\"") {
+                $0.otherLocations["cssSelector"] = .string("[id=\"\(fragment)\"]")
+            }
+        })
+    }
+
+    /// Marks the sentence being read, shaded or underlined in the app's teal; a nil `href` clears it.
+    fileprivate func showNarratedSentence(href: String?, fragment: String?, underline: Bool) {
+        guard let navigator else { return }
+        readAlongGeneration += 1
+        let generation = readAlongGeneration
+        guard let href, let fragment else {
+            narratedSentence = nil
+            navigator.apply(decorations: [], in: "readalong")
+            return
+        }
+        narratedSentence = (href, fragment, underline)
+        let dark = darkPage
+        Task { @MainActor in
+            guard let locator = await self.narrationLocator(href: href, fragment: fragment),
+                  generation == self.readAlongGeneration else { return }
+            let tint = Self.readAlongTint(dark: dark, underline: underline)
+            let style = Self.highlightStyle(tint: tint, darkPage: dark, style: underline ? "underline" : "highlight")
+            navigator.apply(
+                decorations: [Decoration(id: "readalong#\(generation)", locator: locator, style: style)],
+                in: "readalong"
+            )
+        }
+    }
+
+    /// Turns to the sentence being read unless it already shows.
+    fileprivate func followNarratedSentence(href: String, fragment: String?) {
+        guard let navigator else { return }
+        Task { @MainActor in
+            if let fragment, let here = (self.currentLocator ?? navigator.currentLocation)?.href.string,
+               ReadAlongBridgeKt.readAlongDocumentIndex(href: href, readingOrder: [here]) == 0,
+               case let .success(value) = await navigator.evaluateJavaScript(ReadAlongBridgeKt.readAlongVisibleScript(id: fragment)),
+               (value as? Bool) == true {
+                return
+            }
+            guard let locator = await self.narrationLocator(href: href, fragment: fragment) else { return }
+            _ = await navigator.go(to: locator, options: .init())
+        }
+    }
+
+    /// "Read along" from the page on screen: its first narrated sentence, else the next
+    /// document that has some.
+    @MainActor
+    fileprivate func startNarrationHere() async {
+        guard let navigator, let publication else { return }
+        let href = (currentLocator ?? navigator.currentLocation)?.href.string
+            ?? publication.readingOrder.first?.href ?? ""
+        var visible: String?
+        if let script = ReadAlongBridgeKt.readAlongFirstVisibleScript(href: href),
+           case let .success(value) = await navigator.evaluateJavaScript(script) {
+            visible = value as? String
+        }
+        ReadAlongBridgeKt.readAlongStartHere(
+            href: href,
+            visibleId: visible,
+            readingOrder: publication.readingOrder.map { $0.href }
+        )
+    }
+
+    /// The selection menu's "Read from here": the sentence the selection starts in, else the next.
+    @objc fileprivate func readFromHere(_ sender: Any?) {
+        guard let navigator else { return }
+        guard let href = navigator.currentSelection?.locator.href.string ?? currentLocator?.href.string,
+              let script = ReadAlongBridgeKt.readAlongSelectionScript(href: href) else { return }
+        Task { @MainActor in
+            let result = await navigator.evaluateJavaScript(script)
+            navigator.clearSelection()
+            if case let .success(value) = result, let id = value as? String {
+                ReadAlongBridgeKt.readAlongPlayFrom(href: href, fragment: id)
+            }
+        }
+    }
+
+    /// The same teal as Android's read-along mark.
+    fileprivate static func readAlongTint(dark: Bool, underline: Bool) -> UIColor {
+        let rgb: (CGFloat, CGFloat, CGFloat) = dark
+            ? (0x6F, 0xC2, 0xA9)
+            : (underline ? (0x00, 0x69, 0x5C) : (0x2E, 0x9E, 0x86))
+        return UIColor(red: rgb.0 / 255, green: rgb.1 / 255, blue: rgb.2 / 255, alpha: 1)
+    }
 }
 
 private extension EpubReaderViewController {

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import okio.Path.Companion.toPath
@@ -26,6 +27,22 @@ data class PlayerPreferences(
     val skipBackSeconds: Int = 15,
     /** On resume, rewind this many seconds to recover context (0 = off). */
     val smartRewindSeconds: Int = 0,
+)
+
+/** issue #495 — the read-along speeds, from the mockups: 0.75× to 2×. */
+val READ_ALONG_SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+/** issue #495 — how the sentence being read is shown. */
+enum class ReadAlongSentence { SHADED, UNDERLINED, HIDDEN }
+
+/** issue #495 — the read-along options sheet's choices, kept across books. */
+data class ReadAlongPreferences(
+    val speed: Float = 1f,
+    val sentence: ReadAlongSentence = ReadAlongSentence.SHADED,
+    /** Turn the page as the voice moves on ("Follow the voice"), or leave it ("Stay where I am"). */
+    val followVoice: Boolean = true,
+    /** Keep the screen on while narration plays in the book. */
+    val keepScreenOn: Boolean = true,
 )
 
 /**
@@ -48,6 +65,10 @@ class PlayerPreferencesStore(
         val SKIP_FWD = intPreferencesKey("skip_forward_s")
         val SKIP_BACK = intPreferencesKey("skip_back_s")
         val SMART_REWIND = intPreferencesKey("smart_rewind_s")
+        val READ_ALONG_SPEED = floatPreferencesKey("read_along_speed")
+        val READ_ALONG_SENTENCE = stringPreferencesKey("read_along_sentence")
+        val READ_ALONG_FOLLOW = booleanPreferencesKey("read_along_follow")
+        val READ_ALONG_SCREEN_ON = booleanPreferencesKey("read_along_screen_on")
     }
 
     val preferences: Flow<PlayerPreferences> = dataStore.data.map { p ->
@@ -58,6 +79,36 @@ class PlayerPreferencesStore(
             skipBackSeconds = p[Keys.SKIP_BACK] ?: 15,
             smartRewindSeconds = p[Keys.SMART_REWIND] ?: defaultSmartRewindSeconds,
         )
+    }
+
+    /** issue #495 */
+    val readAlong: Flow<ReadAlongPreferences> = dataStore.data.map { p ->
+        ReadAlongPreferences(
+            speed = p[Keys.READ_ALONG_SPEED]?.takeIf { it in READ_ALONG_SPEEDS } ?: 1f,
+            sentence = p[Keys.READ_ALONG_SENTENCE]
+                ?.let { name -> ReadAlongSentence.entries.firstOrNull { it.name == name } }
+                ?: ReadAlongSentence.SHADED,
+            followVoice = p[Keys.READ_ALONG_FOLLOW] ?: true,
+            keepScreenOn = p[Keys.READ_ALONG_SCREEN_ON] ?: true,
+        )
+    }
+
+    suspend fun updateReadAlong(transform: (ReadAlongPreferences) -> ReadAlongPreferences) {
+        dataStore.edit { p ->
+            val current = ReadAlongPreferences(
+                speed = p[Keys.READ_ALONG_SPEED] ?: 1f,
+                sentence = p[Keys.READ_ALONG_SENTENCE]
+                    ?.let { name -> ReadAlongSentence.entries.firstOrNull { it.name == name } }
+                    ?: ReadAlongSentence.SHADED,
+                followVoice = p[Keys.READ_ALONG_FOLLOW] ?: true,
+                keepScreenOn = p[Keys.READ_ALONG_SCREEN_ON] ?: true,
+            )
+            val next = transform(current)
+            p[Keys.READ_ALONG_SPEED] = next.speed
+            p[Keys.READ_ALONG_SENTENCE] = next.sentence.name
+            p[Keys.READ_ALONG_FOLLOW] = next.followVoice
+            p[Keys.READ_ALONG_SCREEN_ON] = next.keepScreenOn
+        }
     }
 
     suspend fun setSkipSilence(enabled: Boolean) {

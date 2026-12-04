@@ -21,22 +21,37 @@ import java.util.UUID
 /**
  * Adds a "Highlight" item to the text-selection context menu. On tap it reads the current
  * selection from the navigator and hands the [Locator] to [onHighlight].
+ *
+ * issue #495 — and "Read from here" first, when the book has narration: [readFromHere] gives
+ * what to run then (null hides the item), while the selection is still there to read.
  */
 class HighlightSelectionCallback(
     private val activity: FragmentActivity,
     private val navigator: () -> EpubNavigatorFragment?,
     private val publication: Publication,
     private val onHighlight: (Locator, String?) -> Unit,
+    private val readFromHere: () -> (suspend (EpubNavigatorFragment) -> Unit)? = { null },
 ) : ActionMode.Callback {
 
     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-        menu.add(0, MENU_HIGHLIGHT, 0, "Highlight")
+        if (readFromHere() != null) menu.add(0, MENU_READ_FROM_HERE, 0, "Read from here")
+        menu.add(0, MENU_HIGHLIGHT, 1, "Highlight")
         return true
     }
 
     override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
 
     override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+        if (item.itemId == MENU_READ_FROM_HERE) {
+            val nav = navigator() ?: return false
+            val action = readFromHere() ?: return false
+            activity.lifecycleScope.launch {
+                action(nav)
+                mode.finish()
+                nav.clearSelection()
+            }
+            return true
+        }
         if (item.itemId != MENU_HIGHLIGHT) return false
         val nav = navigator() ?: return false
         activity.lifecycleScope.launch {
@@ -108,5 +123,6 @@ class HighlightSelectionCallback(
 
     private companion object {
         const val MENU_HIGHLIGHT = 0x7ADD
+        const val MENU_READ_FROM_HERE = 0x7ADE
     }
 }

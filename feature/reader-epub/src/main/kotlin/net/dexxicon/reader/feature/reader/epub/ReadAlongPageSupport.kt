@@ -1,0 +1,86 @@
+package net.dexxicon.reader.feature.reader.epub
+
+import net.dexxicon.reader.core.datastore.ReadAlongSentence
+import net.dexxicon.reader.core.model.HighlightStyle
+import net.dexxicon.reader.core.model.NarrationClip
+import net.dexxicon.reader.core.model.NarrationPlaylist
+import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
+import net.dexxicon.reader.shared.reader.readalong.ReadAlongScripts
+import org.readium.r2.navigator.Decoration
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
+
+/** issue #495 — the decoration group the sentence being read is drawn in. */
+internal const val READ_ALONG_GROUP = "readalong"
+
+/** The app's teal for the sentence being read: shaded on a dark page, on a light one, underlined. */
+private const val SHADE_ON_DARK = 0xFF6FC2A9.toInt()
+private const val SHADE_ON_LIGHT = 0xFF2E9E86.toInt()
+private const val LINE_ON_DARK = 0xFF6FC2A9.toInt()
+private const val LINE_ON_LIGHT = 0xFF00695C.toInt()
+
+/** The reading-order locator for [clip]'s sentence: its document, pointed at its element. */
+internal fun Publication.narrationLocator(clip: NarrationClip): Locator? {
+    val target = NarrationPlaylist.normalizeHref(clip.textHref)
+    val link = readingOrder.firstOrNull { NarrationPlaylist.normalizeHref(it.url().toString()) == target }
+        ?: return null
+    val base = locatorFromLink(link) ?: return null
+    return base.copy(locations = base.locations.copy(fragments = listOfNotNull(clip.fragment)))
+}
+
+/** The decoration marking [clip]'s sentence in [style]; none when it's not to be shown. */
+internal fun Publication.narrationDecorations(clip: NarrationClip?, style: ReadAlongSentence, darkPage: Boolean): List<Decoration> {
+    if (clip == null || style == ReadAlongSentence.HIDDEN) return emptyList()
+    val locator = narrationLocator(clip) ?: return emptyList()
+    val decorationStyle = when (style) {
+        ReadAlongSentence.UNDERLINED ->
+            highlightStyle(if (darkPage) LINE_ON_DARK else LINE_ON_LIGHT, darkPage, HighlightStyle.UNDERLINE)
+        else -> highlightStyle(if (darkPage) SHADE_ON_DARK else SHADE_ON_LIGHT, darkPage, HighlightStyle.HIGHLIGHT)
+    }
+    return listOf(Decoration(id = "readalong", locator = locator, style = decorationStyle))
+}
+
+/** Turns to [clip]'s sentence unless it's already on screen. */
+@OptIn(ExperimentalReadiumApi::class)
+internal suspend fun EpubNavigatorFragment.followNarration(publication: Publication, clip: NarrationClip) {
+    val locator = publication.narrationLocator(clip) ?: return
+    val here = NarrationPlaylist.normalizeHref(currentLocator.value.href.toString())
+    val fragment = clip.fragment
+    if (here == NarrationPlaylist.normalizeHref(clip.textHref) && fragment != null) {
+        if (ReadAlongScripts.isTrue(evaluateJavascript(ReadAlongScripts.isVisible(fragment)))) return
+    }
+    go(locator, animated = false)
+}
+
+/**
+ * Starts the narration from the page on screen: its first narrated sentence, or, on a page with
+ * none (a title page, the contents), the next document that has some.
+ */
+@OptIn(ExperimentalReadiumApi::class)
+internal suspend fun EpubNavigatorFragment.startNarrationHere(publication: Publication, controller: ReadAlongController) {
+    val playlist = controller.playlist
+    val href = currentLocator.value.href.toString()
+    val ids = playlist.fragmentsIn(href)
+    if (ids.isNotEmpty()) {
+        val id = ReadAlongScripts.result(evaluateJavascript(ReadAlongScripts.firstVisible(ids)))
+        controller.playFrom(href, id)
+        return
+    }
+    val here = NarrationPlaylist.normalizeHref(href)
+    val order = publication.readingOrder.map { NarrationPlaylist.normalizeHref(it.url().toString()) }
+    val from = order.indexOf(here).coerceAtLeast(0)
+    val next = order.drop(from).firstNotNullOfOrNull { playlist.clipFor(it) }
+    controller.playFrom(next ?: 0)
+}
+
+/** "Read from here": the sentence the selection is in, else the next one after it. */
+@OptIn(ExperimentalReadiumApi::class)
+internal suspend fun EpubNavigatorFragment.startNarrationAtSelection(controller: ReadAlongController) {
+    val href = currentLocator.value.href.toString()
+    val ids = controller.playlist.fragmentsIn(href)
+    if (ids.isEmpty()) return
+    val id = ReadAlongScripts.result(evaluateJavascript(ReadAlongScripts.atSelection(ids))) ?: return
+    controller.playFrom(href, id)
+}

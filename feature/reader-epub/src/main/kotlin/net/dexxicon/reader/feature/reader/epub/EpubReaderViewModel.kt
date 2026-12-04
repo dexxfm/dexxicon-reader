@@ -23,6 +23,20 @@ import net.dexxicon.reader.core.data.HighlightRepository
 import net.dexxicon.reader.core.data.OpeningPositionHold
 import net.dexxicon.reader.core.data.PendingReaderJump
 import net.dexxicon.reader.core.data.ReaderStart
+import net.dexxicon.reader.core.data.PendingReadAlong
+import net.dexxicon.reader.core.data.ReadAlongRepository
+import net.dexxicon.reader.core.common.currentTimeMillis
+import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
+import net.dexxicon.reader.core.datastore.ReadAlongSentence
+import net.dexxicon.reader.core.model.NarrationClip
+import net.dexxicon.reader.core.model.ReadAlongInfo
+import net.dexxicon.reader.core.network.DexxiconHttpClient
+import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
+import net.dexxicon.reader.shared.reader.readalong.ReadAlongPage
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import okhttp3.OkHttpClient
+import net.dexxicon.reader.core.data.canonicalBookFileUrl
 import net.dexxicon.reader.core.data.resumeStart
 import net.dexxicon.reader.core.data.syncNoticeText
 import net.dexxicon.reader.core.data.toStart
@@ -69,6 +83,8 @@ sealed interface EpubReaderState {
         val remoteResumeLocator: Locator? = null,
         /** issue #462 — "Jumping from A% to B% due to position sync.", shown once on opening. */
         val syncNotice: String? = null,
+        /** issue #495 — the narration bar's colour comes from the cover. */
+        val coverUrl: String? = null,
     ) : EpubReaderState
 }
 
@@ -85,6 +101,10 @@ class EpubReaderViewModel @Inject constructor(
     private val remoteBookCache: RemoteBookCache,
     private val fontLibrary: BookOrbitFontLibrary,
     preferencesStore: ReaderPreferencesStore,
+    private val playerPreferencesStore: PlayerPreferencesStore,
+    private val readAlongRepository: ReadAlongRepository,
+    @ApplicationContext private val appContext: Context,
+    @DexxiconHttpClient private val okHttpClient: OkHttpClient,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -124,6 +144,35 @@ class EpubReaderViewModel @Inject constructor(
 
     val updatePreferences: (suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit) =
         preferencesStore::update
+
+    /** issue #495 — the book's narration, once its playlist has loaded; null for none. */
+    private val _readAlong = MutableStateFlow<ReadAlongController?>(null)
+    val readAlong: StateFlow<ReadAlongController?> = _readAlong.asStateFlow()
+    private var readAlongPlayer: ReadAlongPlayer? = null
+
+    /** issue #495 — opened with "Read along": narration starts from the page once it shows. */
+    private var startReadAlongOnOpen = false
+
+    /** The screen's page, while it's there: the controller marks and follows sentences on it. */
+    private var readAlongPage: ReadAlongPage? = null
+    private var shownSentence: Pair<NarrationClip?, ReadAlongSentence>? = null
+    private val pagePort = ReadAlongPage(
+        showSentence = { clip, style ->
+            shownSentence = clip to style
+            readAlongPage?.showSentence?.invoke(clip, style)
+        },
+        followSentence = { clip -> readAlongPage?.followSentence?.invoke(clip) },
+    )
+
+    /** The screen's page comes and goes with rotations; the sentence is marked again on it. */
+    fun attachReadAlongPage(page: ReadAlongPage?) {
+        readAlongPage = page
+        val shown = shownSentence ?: return
+        page?.showSentence?.invoke(shown.first, shown.second)
+    }
+
+    /** Whether narration should start now the page is up; true once, after "Read along". */
+    fun takeReadAlongStart(): Boolean = startReadAlongOnOpen.also { startReadAlongOnOpen = false }
 
     init {
         viewModelScope.launch { load() }
@@ -166,11 +215,20 @@ class EpubReaderViewModel @Inject constructor(
         val overlay = fontOverlay(fontLibrary, fonts)
         // Prefer a downloaded copy — this is also what makes the reader work offline, so
         // don't gate it on the (network) catalog detail call.
-        val localFile = downloadRepository.localFile(route.serverId, route.bookId)
+        val keptFile = downloadRepository.localFile(route.serverId, route.bookId)
         val download = downloadRepository.get(route.serverId, route.bookId)
         val downloadTitle = download?.title
+        // issue #495 — "Read along" on the book's screen.
+        val wantsReadAlong = PendingReadAlong.take(route.serverId, route.bookId)
 
         val detail = (catalogRepository.detail(route.serverId, route.bookId) as? Outcome.Success)?.value
+        // issue #495 — "Read along" opens the EPUB that has the narration, when that isn't the
+        // book's main file.
+        val readAlongHref = detail?.readAlong?.href?.takeIf { wantsReadAlong }
+        // A kept copy of another of the book's files has no narration: "Read along" streams.
+        val localFile = keptFile?.takeUnless {
+            readAlongHref != null && canonicalBookFileUrl(download?.sourceUrl) != readAlongHref
+        }
 
         if (localFile == null && detail == null) {
             _state.value = EpubReaderState.Error("Couldn't reach this book — download it for offline reading")
@@ -179,9 +237,10 @@ class EpubReaderViewModel @Inject constructor(
 
         // The remote acquisition href — kept even when opening a downloaded copy, so native
         // (web-reader) progress sync still has the file reference.
-        val remoteHref = detail?.acquisitions?.firstOrNull { it.format == ContentFormat.EPUB }?.href
+        val remoteHref = readAlongHref
+            ?: detail?.acquisitions?.firstOrNull { it.format == ContentFormat.EPUB }?.href
             ?: detail?.primaryAcquisition?.href
-        highlightSourceUrl = if (localFile != null) download?.sourceUrl else remoteHref
+        highlightSourceUrl = canonicalBookFileUrl(if (localFile != null) download?.sourceUrl else remoteHref)
 
         val opened = try {
             if (localFile != null) {
@@ -210,8 +269,9 @@ class EpubReaderViewModel @Inject constructor(
                     digestSource = DigestSource.LocalFile(file.path)
                     streamer.open(file, MediaType.EPUB, overlay)
                 } else {
-                    digestSource = DigestSource.Remote(acquisition.href)
-                    streamer.open(acquisition.href, MediaType.EPUB, overlay)
+                    val href = readAlongHref ?: acquisition.href
+                    digestSource = DigestSource.Remote(href)
+                    streamer.open(href, MediaType.EPUB, overlay)
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -276,7 +336,13 @@ class EpubReaderViewModel @Inject constructor(
                     remoteResumePercent = remote?.percent,
                     remoteResumeLocator = remoteLocator,
                     syncNotice = syncNoticeText(noticed),
+                    coverUrl = detail?.summary?.coverUrl,
                 )
+                // issue #495 — narration, when the file open is the one that has it.
+                val readAlongInfo = detail?.readAlong
+                if (readAlongInfo != null && highlightSourceUrl == readAlongInfo.href) {
+                    prepareReadAlong(readAlongInfo, autoStart = wantsReadAlong)
+                }
                 locatorStore.noteOpened(
                     serverId = route.serverId,
                     bookId = route.bookId,
@@ -289,6 +355,36 @@ class EpubReaderViewModel @Inject constructor(
             }
             is Outcome.Failure ->
                 _state.value = EpubReaderState.Error(opened.error.message ?: "Couldn't open this EPUB")
+        }
+    }
+
+    /** issue #495 — loads the narration's playlist from BookOrbit and sets up its player. */
+    private fun prepareReadAlong(info: ReadAlongInfo, autoStart: Boolean) {
+        viewModelScope.launch {
+            val playlist = readAlongRepository.playlist(route.serverId, route.bookId, info.fileId)
+            if (playlist == null) {
+                Logger.w("EpubReader", "This book's narration couldn't be loaded")
+                return@launch
+            }
+            val urls = playlist.audioHrefs.map { href ->
+                readAlongRepository.audioUrl(route.serverId, route.bookId, info.fileId, href) ?: return@launch
+            }
+            val player = ReadAlongPlayer(appContext, okHttpClient, viewModelScope)
+            val controller = ReadAlongController(
+                playlist = playlist,
+                audioUrls = urls,
+                audio = player.audio,
+                page = pagePort,
+                scope = viewModelScope,
+                preferences = playerPreferencesStore.readAlong,
+                updatePreferences = playerPreferencesStore::updateReadAlong,
+                save = { position, clip -> readAlongRepository.saveNarration(route.serverId, info.fileId, position, clip) },
+                now = ::currentTimeMillis,
+            )
+            player.controller = controller
+            readAlongPlayer = player
+            startReadAlongOnOpen = autoStart
+            _readAlong.value = controller
         }
     }
 
@@ -375,6 +471,8 @@ class EpubReaderViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        _readAlong.value?.release()
+        readAlongPlayer?.release()
         runCatching { publication?.close() }
         publication = null
     }

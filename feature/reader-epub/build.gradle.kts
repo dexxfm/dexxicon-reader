@@ -50,6 +50,9 @@ dependencies {
 
     implementation(libs.readium.shared)
     implementation(libs.readium.navigator)
+    // issue #495 — read-along narration.
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.datasource.okhttp)
 
     testImplementation(libs.junit)
     testImplementation(libs.truth)
