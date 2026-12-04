@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -141,7 +142,14 @@ fun HomeContent(
     val message by state.message.collectAsState()
     LaunchedEffect(message) {
         val m = message ?: return@LaunchedEffect
-        val result = snackbarHostState.showSnackbar(m.text, actionLabel = m.actionLabel, withDismissAction = m.actionLabel == null)
+        // issue #508 — a snackbar with an action stays up until it's tapped unless it's given a
+        // duration, so it's timed and can always be closed.
+        val result = snackbarHostState.showSnackbar(
+            m.text,
+            actionLabel = m.actionLabel,
+            withDismissAction = true,
+            duration = m.snackbarDuration,
+        )
         if (result == SnackbarResult.ActionPerformed) m.onAction?.invoke()
         // Cleared only once it's been shown: clearing first changes this effect's key and
         // cancels the snackbar before it ever appears. A newer message replaces this one.
