@@ -1,6 +1,8 @@
 package net.dexxicon.reader.shared.reader.readalong
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -277,7 +279,13 @@ class ReadAlongController(
     /** Stops the narration for good (the reader is closing). */
     fun release() {
         if (released) return
-        saveNow()
+        // The reader's own scope is being cancelled as it closes (Android clears the ViewModel's
+        // scope before onCleared), so the last position is saved outside it.
+        clipIndex?.let { index ->
+            val position = playlist.positionOf(index, lastSeconds)
+            val clip = playlist.clips[index]
+            CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { save(position, clip) }
+        }
         released = true
         sleepJob?.cancel()
         audio.release()
