@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import net.dexxicon.reader.core.network.AuthInterceptor
 import net.dexxicon.reader.core.network.DexxiconHttpClient
+import net.dexxicon.reader.core.network.HostHealthInterceptor
 import net.dexxicon.reader.core.network.PersistentCookieJar
 import net.dexxicon.reader.core.network.ReadiumHttpClient
 import okhttp3.Dispatcher
@@ -59,7 +60,10 @@ object NetworkModule {
         .cookieJar(cookieJar)
         .addInterceptor(authInterceptor)
         .addInterceptor(loggingInterceptor)
-        .connectTimeout(20, TimeUnit.SECONDS)
+        // issue #507 — a host that just failed to answer is refused at once for a few seconds,
+        // and a connection gets 10 s: a server that's up answers in well under that.
+        .addInterceptor(HostHealthInterceptor())
+        .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .callTimeout(0, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)

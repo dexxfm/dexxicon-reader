@@ -66,6 +66,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -653,7 +654,8 @@ fun ServersScreen(
     onEditServer: (serverId: String) -> Unit,
     onOpenServer: (serverId: String) -> Unit,
 ) {
-    val servers by container.serverRepository.servers.collectAsState(initial = null)
+    // issue #507 — turned-off servers are listed too, so they can be turned on again.
+    val servers by container.serverRepository.allServers.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     val serversState = remember { ServersState(container.serverRepository, scope) }
     var pendingDelete by remember { mutableStateOf<Server?>(null) }
@@ -702,6 +704,7 @@ fun ServersScreen(
                     },
                     onEdit = { onEditServer(it.id) },
                     onRemove = { pendingDelete = it },
+                    onToggle = { serversState.setEnabled(it.id, !it.enabled) },
                     onReorder = serversState::reorder,
                 )
                 OutlinedButton(
@@ -769,6 +772,7 @@ private fun ReorderableServers(
     editLabel: (Server) -> String?,
     onEdit: (Server) -> Unit,
     onRemove: (Server) -> Unit,
+    onToggle: (Server) -> Unit,
     onReorder: (List<String>) -> Unit,
 ) {
     // A local copy so the drag reflows instantly; re-synced from upstream when not dragging.
@@ -800,6 +804,7 @@ private fun ReorderableServers(
                     onOpen = { onOpen(server) },
                     onEdit = { onEdit(server) },
                     onRemove = { onRemove(server) },
+                    onToggle = { onToggle(server) },
                     dragHandle = if (!canReorder) null else { modifier ->
                         Icon(
                             Icons.Filled.DragHandle,
@@ -851,13 +856,23 @@ private fun ServerRow(
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onRemove: () -> Unit,
+    onToggle: () -> Unit,
     dragHandle: (@Composable (Modifier) -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    // issue #507 — a turned-off server stays listed, dimmed, until it's turned on again.
+    val dim = if (server.enabled) Modifier else Modifier.alpha(0.55f)
     ListItem(
-        headlineContent = { Text(server.displayName) },
+        headlineContent = { Text(server.displayName, dim) },
         supportingContent = {
-            Column {
+            Column(dim) {
+                if (!server.enabled) {
+                    Text(
+                        "Turned off · not browsed or synced",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(server.baseUrl, style = MaterialTheme.typography.bodySmall)
                 // issue #92 — "me" endpoint reads back who the app is actually signed in
                 // as; absent until that call resolves (or for a server type it doesn't
@@ -885,13 +900,17 @@ private fun ServerRow(
                         )
                     }
                     DropdownMenuItem(
+                        text = { Text(if (server.enabled) "Turn off" else "Turn on") },
+                        onClick = { menuOpen = false; onToggle() },
+                    )
+                    DropdownMenuItem(
                         text = { Text("Remove") },
                         onClick = { menuOpen = false; onRemove() },
                     )
                 }
             }
         },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        modifier = Modifier.fillMaxWidth().clickable(enabled = server.enabled, onClick = onOpen),
     )
 }
 

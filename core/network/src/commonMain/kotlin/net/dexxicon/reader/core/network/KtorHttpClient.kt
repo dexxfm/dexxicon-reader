@@ -10,6 +10,10 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodedPath
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 
 /**
@@ -26,6 +30,8 @@ import kotlinx.serialization.json.Json
 fun createHttpClient(
     engine: HttpClientEngine,
     authHeaderProvider: AuthHeaderProvider,
+    /** issue #507 — hosts that just failed to answer are refused at once for a few seconds. */
+    hostHealth: HostHealth = HostHealth.shared,
 ): HttpClient {
     val client = HttpClient(engine) {
         // Throw ClientRequestException/ServerResponseException (both ResponseException) on
@@ -35,9 +41,40 @@ fun createHttpClient(
             json(Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false })
         }
     }
+    client.installHostHealth(hostHealth)
     client.installAuthHeaderPlugin(authHeaderProvider)
     return client
 }
+
+/** issue #507 — see [HostHealth]. */
+internal fun HttpClient.installHostHealth(health: HostHealth) {
+    plugin(HttpSend).intercept { request ->
+        val host = request.url.build().let { "${it.host}:${it.port}" }
+        health.refusal(host)?.let { throw it }
+        val call = try {
+            execute(request)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            // A request given up by the app (the screen closed) says nothing about the server.
+            if (e !is ServerUnreachableException && currentCoroutineContext().isActive) {
+                health.markDown(host, unreachableReason(e))
+            }
+            throw e
+        }
+        val status = call.response.status.value
+        if (HostHealth.isGatewayFailure(status)) health.markDown(host, "HTTP $status") else health.markUp(host)
+        call
+    }
+}
+
+/** A short reason for [HostHealth]'s message: the system's own text, or "timed out". */
+internal fun unreachableReason(e: Throwable): String = when {
+    e::class.simpleName.orEmpty().contains("Timeout") -> "timed out"
+    else -> e.message?.lineSequence()?.first()?.take(REASON_LENGTH)?.takeIf { it.isNotBlank() } ?: "no answer"
+}
+
+private const val REASON_LENGTH = 80
 
 /**
  * Ktor equivalent of `AuthInterceptor` (androidMain): attaches `Authorization` to every

@@ -50,8 +50,18 @@ class ServerRepository(
     private val readingProgressDao: ReadingProgressDao,
     private val downloadRepository: DownloadRepository,
 ) {
-    val servers: Flow<List<Server>> =
+    /**
+     * Every saved server, turned off or not — for the Servers screen and for what must outlive a
+     * server being turned off (Home's pinned shelves, downloaded books).
+     */
+    val allServers: Flow<List<Server>> =
         serverDao.observeAll().map { list -> list.map { it.toDomain() } }
+
+    /**
+     * The servers in use. issue #507 — one the user has turned off is left out, so browsing,
+     * Home, Stats and sync don't wait on it.
+     */
+    val servers: Flow<List<Server>> = allServers.map { list -> list.filter { it.enabled } }
 
     val serverCount: Flow<Int> = serverDao.count()
 
@@ -104,6 +114,11 @@ class ServerRepository(
             listOfNotNull(me.username, me.name, me.email)
                 .firstOrNull { it.isNotBlank() }
         }
+    }
+
+    /** issue #507 — turn [id] off (kept, with its sign-in) or on again. */
+    suspend fun setEnabled(id: String, enabled: Boolean) = withContext(io) {
+        serverDao.setEnabled(id, enabled)
     }
 
     /** Persist a new display priority. [orderedIds] is the full server list, first = highest. */

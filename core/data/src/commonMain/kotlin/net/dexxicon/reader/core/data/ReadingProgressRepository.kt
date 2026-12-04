@@ -311,6 +311,9 @@ class ReadingProgressRepository(
         dao.find(key(serverId, bookId))?.toDomain()
     }
 
+    /** issue #507 — [serverId]'s server, unless the user has turned it off: then it isn't asked. */
+    private suspend fun activeServer(serverId: String): Server? = serverRepository.get(serverId)?.takeIf { it.enabled }
+
     suspend fun usesBookOrbitEpubCfi(serverId: String): Boolean =
         serverRepository.get(serverId)?.type == ServerType.BOOKORBIT
 
@@ -333,7 +336,7 @@ class ReadingProgressRepository(
     suspend fun syncEpubOnOpen(serverId: String, bookId: String, sourceUrl: String?): EpubOpenSync = withContext(io) {
         val progressKey = key(serverId, bookId)
         val row = dao.find(progressKey)
-        val server = serverRepository.get(serverId)
+        val server = activeServer(serverId)
             ?: return@withContext EpubOpenSync(row?.toDomain(), null)
         val koSyncOnly = !usesNative(server) && usesKoSync(server)
         val remote = withTimeoutOrNull(OPEN_SYNC_TIMEOUT_MS) {
@@ -563,7 +566,7 @@ class ReadingProgressRepository(
         localMs: Long,
     ): Long = withContext(io) {
         if (durationMs <= 0L) return@withContext localMs
-        val server = serverRepository.get(serverId) ?: return@withContext localMs
+        val server = activeServer(serverId) ?: return@withContext localMs
 
         if (usesNative(server)) {
             nativeAudiobookPositionMs(serverId, bookId, digestUrl, durationMs)?.let { return@withContext it }
@@ -591,7 +594,7 @@ class ReadingProgressRepository(
         durationMs: Long,
     ): Long? = withContext(io) {
         if (durationMs <= 0L) return@withContext null
-        val server = serverRepository.get(serverId)?.takeIf { usesNative(it) } ?: return@withContext null
+        val server = activeServer(serverId)?.takeIf { usesNative(it) } ?: return@withContext null
         nativeSync.pull(server, bookId, ContentFormat.AUDIOBOOK, digestUrl)?.let { np ->
             np.positionMs ?: (np.percent.coerceIn(0.0, 1.0) * durationMs).toLong()
         }
@@ -609,7 +612,7 @@ class ReadingProgressRepository(
         digestUrl: String?,
         localPercent: Double?,
     ): NativeProgress? = withContext(io) {
-        val server = serverRepository.get(serverId) ?: return@withContext null
+        val server = activeServer(serverId) ?: return@withContext null
         if (!usesNative(server)) return@withContext null
         val local = localPercent ?: 0.0
         nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))
@@ -656,7 +659,7 @@ class ReadingProgressRepository(
 
         val rows = dao.all()
         val servers = rows.map { it.serverId }.distinct()
-            .mapNotNull { id -> serverRepository.get(id)?.let { id to it } }
+            .mapNotNull { id -> activeServer(id)?.let { id to it } }
             .toMap()
 
         // issue #154 — reconcile rows PROGRESS_SYNC_CONCURRENCY at a time rather than one at a
@@ -750,7 +753,9 @@ class ReadingProgressRepository(
      *  saved in the meantime; that one stays dirty. */
     private suspend fun pushToServer(progress: ReadingProgress) {
         val percent = progress.percent ?: return
-        val server = serverRepository.get(progress.serverId) ?: return
+        // A turned-off server (issue #507) isn't sent anything; the row stays dirty, and the
+        // next sync after it's turned on pushes it.
+        val server = activeServer(progress.serverId) ?: return
         val format = progress.format ?: ContentFormat.EPUB
 
         val pushed = if (usesNative(server)) {

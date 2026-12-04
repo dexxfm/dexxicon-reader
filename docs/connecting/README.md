@@ -8,6 +8,10 @@
 You can add as many servers as you like, and drag them into the order you want. That order is
 used in the server list, and decides whose books come first.
 
+A server you can't reach for a while can be turned off instead of removed: in **Manage servers**,
+open its **⋮** menu and choose **Turn off**. It keeps its sign-in, but the app stops browsing and
+syncing it until you choose **Turn on**.
+
 ## The address
 
 Enter it as you would in a browser, with the port if there is one, such as
@@ -62,6 +66,8 @@ Where bookmarks and highlights don't sync, they are kept on your device.
   in once more; for single sign-on, check the `offline_access` note in your server's guide.
 - **"Couldn't reach" on Home.** The app shows which server didn't answer. Your downloaded books
   still open.
+- **A server is down.** The app gives up on it after 15 seconds and shows the other servers'
+  books, then stops asking it for a while. Pull down to try it again, or turn it off.
 - **Anything else:** [open an issue](https://github.com/dexxfm/dexxicon-reader/issues), saying
   which server and version you use. On Android, **Settings › Feedback › Report a problem** prepares an email
   with the app's logs.

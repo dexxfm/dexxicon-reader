@@ -39,6 +39,11 @@ class ServersState(
         }
     }
 
+    /** issue #507 — turn a server off (kept, but not browsed or synced) or on again. */
+    fun setEnabled(id: String, enabled: Boolean) {
+        scope.launch { serverRepository.setEnabled(id, enabled) }
+    }
+
     fun moveUp(servers: List<Server>, id: String) = move(servers, id, -1)
     fun moveDown(servers: List<Server>, id: String) = move(servers, id, +1)
 
