@@ -30,6 +30,9 @@ reader. Statuses, ratings, bookmarks and highlights depend on the server; see
 - Open a book's details and choose **Make available offline**. It then opens and plays with no
   connection.
 - Downloaded books are on Home's **Downloaded** shelf.
+- When none of your servers can be reached, the Library's **Books** view lists your downloaded
+  books instead, with a note saying which server couldn't be reached. Search, type and sort still
+  work on them. Tap **Try again** to ask the servers again.
 - Some books can't be downloaded: those in OPDS catalogs, Kavita chapters made of several files,
   Audiobookshelf audiobooks made of several files, and Stump books when your account lacks the
   **Download files** permission.

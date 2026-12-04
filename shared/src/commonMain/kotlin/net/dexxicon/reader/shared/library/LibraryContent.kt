@@ -7,6 +7,8 @@ import net.dexxicon.reader.core.designsystem.component.MenuPill
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -277,6 +279,8 @@ fun LibraryBooksPane(
             }
         }
 
+        if (uiState.offline) OfflineNote(uiState.error, onRetry = state::refresh)
+
         PullToRefreshBox(
             isRefreshing = uiState.refreshing,
             onRefresh = state::refresh,
@@ -284,12 +288,15 @@ fun LibraryBooksPane(
         ) {
             when {
                 uiState.loading -> CenterBox { CircularProgressIndicator() }
-                uiState.error != null && uiState.books.isEmpty() -> CenterBox {
+                uiState.error != null && uiState.books.isEmpty() && !uiState.offline -> CenterBox {
                     Box(Modifier.padding(32.dp)) { LoadFailed(uiState.error ?: "", onRetry = state::reload) }
                 }
                 uiState.books.isEmpty() -> CenterBox {
                     Text(
                         when {
+                            uiState.offline && uiState.query.isNotBlank() -> "No downloaded books match “${uiState.query}”."
+                            uiState.offline && uiState.filter != ContentFilter.ALL -> "No ${uiState.filter.label.lowercase()} downloaded."
+                            uiState.offline -> "No downloaded books."
                             uiState.query.isNotBlank() -> "No books match “${uiState.query}”."
                             uiState.filter != ContentFilter.ALL -> "No ${uiState.filter.label.lowercase()} here."
                             uiState.scope != LibraryScope.All -> "Nothing here yet."
@@ -349,6 +356,32 @@ fun LibraryBooksPane(
                 }
             }
         }
+    }
+}
+
+/** issue #448 — above the downloaded books the Books tab lists while no server answers. */
+@Composable
+private fun OfflineNote(error: String?, onRetry: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 4.dp)
+            .semantics(mergeDescendants = true) {},
+    ) {
+        Icon(
+            Icons.Filled.CloudOff,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            "${error ?: "Couldn't reach your server"}. Showing downloaded books.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+        )
+        TextButton(onClick = onRetry) { Text("Try again") }
     }
 }
 
