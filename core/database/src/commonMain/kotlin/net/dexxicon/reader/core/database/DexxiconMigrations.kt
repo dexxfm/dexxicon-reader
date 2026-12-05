@@ -241,11 +241,43 @@ internal val MIGRATION_20_21 = object : Migration(20, 21) {
     }
 }
 
+/** issue #534 — reading sessions waiting to be reported to their server. */
+internal val MIGRATION_21_22 = object : Migration(21, 22) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `reading_session_outbox` (
+                `id` TEXT NOT NULL,
+                `serverId` TEXT NOT NULL,
+                `bookId` TEXT NOT NULL,
+                `format` TEXT NOT NULL,
+                `kind` TEXT NOT NULL,
+                `fileUrl` TEXT,
+                `startedAt` INTEGER NOT NULL,
+                `endedAt` INTEGER NOT NULL,
+                `durationSeconds` INTEGER NOT NULL,
+                `startPercent` REAL,
+                `endPercent` REAL,
+                `startLocation` TEXT,
+                `endLocation` TEXT,
+                `closed` INTEGER NOT NULL,
+                `processToken` TEXT,
+                `sentSeconds` INTEGER NOT NULL,
+                `attempts` INTEGER NOT NULL,
+                `updatedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent(),
+        )
+    }
+}
+
 internal val ALL_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
     MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
     MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
     MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
+    MIGRATION_21_22,
 )
 
 /**

@@ -1,3 +1,4 @@
+import SharedKit
 import UIKit
 
 /// Presents a reader (EPUB, comic, PDF, audiobook player) as a genuine full-screen screen,
@@ -93,7 +94,11 @@ private final class FullScreenReaderNavigationController: UINavigationController
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         // issue #408 — closing a book, however it's closed, is the moment to ask for a rating.
-        if isBeingDismissed { StoreReview.askIfDue() }
+        // issue #534 — and the end of its reading session (listening goes on while it plays).
+        if isBeingDismissed {
+            StoreReview.askIfDue()
+            ReadingSessionsBridgeKt.readingSessionReaderClosed()
+        }
     }
 
     @objc private func closeTapped() {

@@ -32,12 +32,14 @@ internal class ServicePositionWriter(
             } else {
                 stopTickingAndSave()
             }
+            reportPlayback(isPlaying)
         }
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             played.onCurrentItem(item?.mediaId)
             if (player.isPlaying) notePlaying()
             save()
+            reportPlayback(player.isPlaying)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -65,11 +67,14 @@ internal class ServicePositionWriter(
         if (player.isPlaying) {
             notePlaying()
             startTicking()
+            reportPlayback(true)
         }
     }
 
     fun detach() {
         stopTickingAndSave()
+        // issue #534 — a paused session ends by itself if nothing takes the book up again.
+        reportPlayback(false)
         player.removeListener(listener)
     }
 
@@ -83,6 +88,7 @@ internal class ServicePositionWriter(
             while (true) {
                 delay(SAVE_INTERVAL_MS)
                 save()
+                reportPlayback(player.isPlaying)
             }
         }
     }
@@ -110,6 +116,15 @@ internal class ServicePositionWriter(
         if (positionMs == 0L && !sought) return
         val percent = duration?.let { positionMs.toDouble() / it }
         scope.launch { sink.save(serverId, bookId, positionMs, percent) }
+    }
+
+    /** issue #534 — tells the listening session what the player is doing. */
+    private fun reportPlayback(playing: Boolean) {
+        val mediaId = player.currentMediaItem?.mediaId ?: return
+        val parts = mediaId.split("::", limit = 2).takeIf { it.size == 2 } ?: return
+        val duration = player.duration.takeIf { it > 0L }
+        val positionMs = player.currentPosition.coerceIn(0L, duration ?: Long.MAX_VALUE)
+        sink.playbackChanged(parts[0], parts[1], playing, positionMs, duration)
     }
 
     private companion object {

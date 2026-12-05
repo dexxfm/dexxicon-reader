@@ -78,6 +78,11 @@ import net.dexxicon.reader.core.data.font.BookOrbitFontLibrary
 import net.dexxicon.reader.core.data.sync.KoSyncRepository
 import net.dexxicon.reader.core.data.sync.LibrarySeeder
 import net.dexxicon.reader.core.data.sync.NativeProgressSync
+import net.dexxicon.reader.core.data.sync.sessions.BookOrbitFileIds
+import net.dexxicon.reader.core.data.sync.sessions.ReadingSessionOutbox
+import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
+import net.dexxicon.reader.core.data.sync.sessions.ServerSessionPoster
+import net.dexxicon.reader.core.serverapi.sessions.ReadingSessionReportApi
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
@@ -411,6 +416,33 @@ class AppContainer(
         nativeProgressSync = nativeProgressSync,
         scope = scope,
     )
+
+    /** issue #534 — reading and listening sessions, reported to BookOrbit and Grimmory. One per
+     *  app: Android's readers and player reach this same instance through Hilt. */
+    val readingSessions: ReadingSessions = ReadingSessions(
+        outbox = ReadingSessionOutbox(
+            dao = database.readingSessionDao(),
+            servers = { serverRepository.get(it) },
+            poster = ServerSessionPoster(
+                api = ReadingSessionReportApi(httpClient),
+                fileIds = BookOrbitFileIds(
+                    knownUrls = { serverId, bookId ->
+                        listOf(
+                            database.readingProgressDao().find("$serverId::$bookId")?.digestUrl,
+                            downloadRepository.get(serverId, bookId)?.sourceUrl,
+                        )
+                    },
+                    book = { server, bookId -> bookOrbitBrowseApi.book(server.resolve("/api/v1/books/$bookId")) },
+                ),
+                source = platformSessionSource,
+            ),
+            sendingEnabled = { appPreferences.sendReadingTime.first() },
+            clock = ::currentTimeMillis,
+        ),
+        serverType = { serverRepository.get(it)?.type },
+        enabled = appPreferences.sendReadingTime,
+        scope = scope,
+    )
     /**
      * issue #352 — the `Authorization` header for an audio request on iOS, whose player can't go
      * through the HTTP client: the current one, or a renewed one when [rejected] was refused
@@ -536,7 +568,7 @@ class AppContainer(
 
     var epubReaderActions: EpubReaderActions? = null
 
-    val epubProgressBridge: EpubProgressBridge = EpubProgressBridge(progressRepository, scope)
+    val epubProgressBridge: EpubProgressBridge = EpubProgressBridge(progressRepository, scope, readingSessions)
 
     /** Pure UI state the shared chrome owns — unlike [epubReaderState], a native *gesture*
      * (an edge-tap-navigator centre tap, a decoration tap) is the only thing that needs to
@@ -605,7 +637,7 @@ class AppContainer(
 
     var pdfReaderActions: PdfReaderActions? = null
 
-    val pdfProgressBridge: PdfProgressBridge = PdfProgressBridge(progressRepository, scope)
+    val pdfProgressBridge: PdfProgressBridge = PdfProgressBridge(progressRepository, scope, readingSessions)
 
     private val _pdfChromeVisible = MutableStateFlow(true)
     val pdfChromeVisible: StateFlow<Boolean> = _pdfChromeVisible.asStateFlow()
@@ -628,7 +660,7 @@ class AppContainer(
 
     fun pageStream(serverId: String, bookId: String): PageStreamInfo? = pageStreams["$serverId::$bookId"]
 
-    val comicProgressBridge: ComicProgressBridge = ComicProgressBridge(progressRepository, scope)
+    val comicProgressBridge: ComicProgressBridge = ComicProgressBridge(progressRepository, scope, readingSessions)
 
     /**
      * issue #259 — saves a copy of [detail]'s book file to the Downloads folder, or the folder

@@ -14,6 +14,9 @@ import kotlinx.serialization.json.putJsonObject
 import net.dexxicon.reader.core.data.OpeningPageHolds
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.resumePage
+import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
+import net.dexxicon.reader.core.data.sync.sessions.SessionBook
+import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadingProgress
 
@@ -26,6 +29,8 @@ import net.dexxicon.reader.core.model.ReadingProgress
 class ComicProgressBridge(
     private val progressRepository: ReadingProgressRepository,
     private val scope: CoroutineScope,
+    /** issue #534 — told when a book opens and each time the page changes. */
+    private val readingSessions: ReadingSessions? = null,
 ) {
     /** issue #415 — the page a reader opened at isn't saved until it changes. */
     private val holds = OpeningPageHolds()
@@ -48,6 +53,10 @@ class ComicProgressBridge(
             // issue #521 — the saved page only while it agrees with the row's percent: marked
             // unread, the row is 0% beside its last page, and opens at the first.
             val resolved = remote?.page ?: progress.resumePage()
+            readingSessions?.bookOpened(
+                SessionBook(serverId, bookId, ContentFormat.COMIC, digestUrl?.takeUnless { it.startsWith("file:") }),
+                SessionPoint(remote?.percent ?: progress?.percent, resolved?.toString()),
+            )
             withContext(Dispatchers.Main) { onResolved(resolved) }
         }
     }
@@ -55,6 +64,7 @@ class ComicProgressBridge(
     /** Saves the current position — fire-and-forget, same debounced-caller contract as
      *  [net.dexxicon.reader.shared.reader.pdf.PdfProgressBridge.save]. */
     fun save(serverId: String, bookId: String, page: Int, percent: Double) {
+        readingSessions?.pageTurned(serverId, bookId, SessionPoint(percent, page.toString()))
         if (!holds.shouldSave(serverId, bookId, page.toDouble())) return
         scope.launch {
             progressRepository.save(

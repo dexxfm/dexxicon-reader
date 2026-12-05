@@ -23,6 +23,10 @@ import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.CatalogRepository
 import net.dexxicon.reader.core.data.OpeningPositionHold
 import net.dexxicon.reader.core.data.ReadingProgressRepository
+import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
+import net.dexxicon.reader.core.data.sync.sessions.SessionBook
+import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
+import net.dexxicon.reader.core.data.sync.sessions.pageFraction
 import net.dexxicon.reader.core.data.resumePage
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.model.ContentFormat
@@ -70,6 +74,7 @@ class ComicReaderViewModel @Inject constructor(
     private val remoteBookCache: RemoteBookCache,
     private val preferencesStore: ReaderPreferencesStore,
     private val progressRepository: ReadingProgressRepository,
+    private val readingSessions: ReadingSessions,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -236,6 +241,11 @@ class ComicReaderViewModel @Inject constructor(
                     title = detail?.summary?.title ?: downloadTitle ?: "",
                     pageCount = opened.value.readingOrder.size,
                 )
+                // issue #534 — the reading session starts with the book on screen.
+                readingSessions.bookOpened(
+                    SessionBook(route.serverId, route.bookId, ContentFormat.COMIC, remoteHref),
+                    SessionPoint(targetPage?.let { pageFraction(it, opened.value.readingOrder.size) }, targetPage?.toString()),
+                )
                 locatorStore.noteOpened(
                     serverId = route.serverId,
                     bookId = route.bookId,
@@ -288,6 +298,11 @@ class ComicReaderViewModel @Inject constructor(
     fun onPageChanged(page: Int) {
         lastPage = page
         val pub = publication ?: return
+        readingSessions.pageTurned(
+            route.serverId,
+            route.bookId,
+            SessionPoint(pageFraction(page, pub.readingOrder.size), page.toString()),
+        )
         val locator = positions.getOrNull(page - 1)
             ?: pub.readingOrder.getOrNull(page - 1)?.let(pub::locatorFromLink)?.copyWithLocations(
                 position = page,
@@ -298,6 +313,7 @@ class ComicReaderViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        readingSessions.bookClosed(route.serverId, route.bookId)
         runCatching { publication?.close() }
         publication = null
     }

@@ -19,6 +19,10 @@ import net.dexxicon.reader.core.data.PendingReaderJump
 import net.dexxicon.reader.core.data.resumeStart
 import net.dexxicon.reader.core.data.toStart
 import net.dexxicon.reader.core.data.ReadingProgressRepository
+import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
+import net.dexxicon.reader.core.data.sync.sessions.SessionBook
+import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
+import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.Highlight
@@ -81,6 +85,8 @@ data class EpubReaderActions(
 class EpubProgressBridge(
     private val progressRepository: ReadingProgressRepository,
     private val scope: CoroutineScope,
+    /** issue #534 — told when a book opens and each time the position moves. */
+    private val readingSessions: ReadingSessions? = null,
 ) {
     /** issues #266/#275 — per open book, the hold on the spot the reader opened at. */
     private val positionHolds = mutableMapOf<String, OpeningPositionHold>()
@@ -127,6 +133,13 @@ class EpubProgressBridge(
                 start.locatorJson, start.spineIndex, start.progression, start.text, jump != null,
                 start.epubCfi, bookOrbit && sourceUrl != null, syncNoticeText(noticed), sourceUrl, opening,
             )
+            readingSessions?.bookOpened(
+                SessionBook(serverId, bookId, ContentFormat.EPUB, sourceUrl),
+                SessionPoint(
+                    progress?.percent,
+                    start.epubCfi ?: start.locatorJson?.let { hrefAndProgressionFromLocatorJson(it).first },
+                ),
+            )
             withContext(Dispatchers.Main) { onResolved(result) }
         }
     }
@@ -134,10 +147,11 @@ class EpubProgressBridge(
     /** Saves the current position — fire-and-forget, called on every (debounced, Swift-side)
      * `locationDidChange`, same cadence as Android's `locatorUpdates.debounce(1_500)`. */
     fun save(serverId: String, bookId: String, locatorJson: String, percent: Double?, epubCfi: String?) {
+        val (href, progression) = hrefAndProgressionFromLocatorJson(locatorJson)
+        readingSessions?.pageTurned(serverId, bookId, SessionPoint(percent, epubCfi ?: href))
         // issues #266/#275 — same "don't save the spot it merely opened at" rule as Android.
         val hold = positionHolds["$serverId::$bookId"]
         if (hold != null) {
-            val (href, progression) = hrefAndProgressionFromLocatorJson(locatorJson)
             if (href != null && !hold.shouldSave(href, progression ?: 0.0)) return
         }
         scope.launch {
