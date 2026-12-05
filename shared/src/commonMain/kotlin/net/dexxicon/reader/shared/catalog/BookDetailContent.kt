@@ -717,7 +717,7 @@ private fun ActionButtons(
 ) {
     val format = detail.summary.format
     // issue #298 — an OPDS book's actions are the catalog's own: Read (an open-access file)
-    // now, Borrow later (#294). No offline copy, saved copy or highlights list.
+    // now, Borrow later (#294). No highlights list; its file can be kept or saved (#545).
     val catalogOnly = copies.isCatalogOnly()
     val isAudio = format == ContentFormat.AUDIOBOOK
     val canOpen = format == ContentFormat.EPUB ||
@@ -768,8 +768,15 @@ private fun ActionButtons(
     // issue #349 — a book read page by page from the server has no file to save or keep.
     // issue #352 — nor, yet, is an audiobook made of several files.
     val streamed = detail.pageStream != null || !detail.audio?.tracks.isNullOrEmpty()
-    val copyAction = saveCopy?.takeIf { format != ContentFormat.AUDIOBOOK && !catalogOnly && !streamed }
-    val offline = supportsDownloads && !catalogOnly && !streamed
+    val fileActions = fileActions(
+        format = format,
+        streamed = streamed,
+        catalogOnly = catalogOnly,
+        hasFile = detail.primaryAcquisition != null,
+        supportsDownloads = supportsDownloads,
+    )
+    val copyAction = saveCopy?.takeIf { fileActions.saveCopy }
+    val offline = fileActions.offline
     if (offline || copyAction != null) {
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -896,6 +903,29 @@ private fun ProgressRow(detail: BookDetail, progress: ReadingProgress?) {
  * by both sections below instead of each rolling its own Text style. */
 /** issue #298 — every copy of this book comes from an OPDS catalog (none from a server). */
 private fun List<BookCopy>.isCatalogOnly(): Boolean = isNotEmpty() && all { it.isCatalog }
+
+/** Book details' file actions: keep it offline, save a copy to the device. */
+internal data class FileActions(val offline: Boolean, val saveCopy: Boolean)
+
+/**
+ * issue #259 — an audiobook has no single file to save a copy of. Issue #349/#352 — a book
+ * read page by page, or an audiobook of several files, has none to keep or save. Issue #545 —
+ * an OPDS book can be kept and saved like any other once the catalog offers it as a free file
+ * (only open-access files are kept as its acquisitions); one it only lends or sells can't.
+ */
+internal fun fileActions(
+    format: ContentFormat,
+    streamed: Boolean,
+    catalogOnly: Boolean,
+    hasFile: Boolean,
+    supportsDownloads: Boolean,
+): FileActions {
+    val file = !streamed && (!catalogOnly || hasFile)
+    return FileActions(
+        offline = supportsDownloads && file,
+        saveCopy = file && format != ContentFormat.AUDIOBOOK,
+    )
+}
 
 @Composable
 internal fun SectionHeader(text: String) {
