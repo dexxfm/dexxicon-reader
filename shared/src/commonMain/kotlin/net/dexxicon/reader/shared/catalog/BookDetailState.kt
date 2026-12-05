@@ -109,7 +109,7 @@ class BookDetailState(
 
     /** issue #535 — fresh each time the book opens, so a sitting just read shows up. */
     private suspend fun loadReading() {
-        reading = container.readingSessions.forBook(serverId, bookId, refresh = true)
+        reading = container.sessionHistory.forBook(serverId, bookId, refresh = true)
     }
 
     private suspend fun load() {

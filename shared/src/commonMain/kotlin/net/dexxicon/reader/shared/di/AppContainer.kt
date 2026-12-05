@@ -395,7 +395,7 @@ class AppContainer(
     private val grimmoryStatsApi = GrimmoryStatsApi(httpClient)
 
     /** issue #535 — reading sessions read back, for book details and Stats › Me. */
-    val readingSessions: ReadingSessionsRepository = ReadingSessionsRepository(
+    val sessionHistory: ReadingSessionsRepository = ReadingSessionsRepository(
         servers = serverRepository.servers,
         bookOrbit = BookOrbitSessionHistory(BookOrbitSessionHistoryApi(httpClient), bookOrbitStatsApi),
         grimmory = GrimmorySessionHistory(GrimmorySessionHistoryApi(httpClient), grimmoryStatsApi),
@@ -422,7 +422,7 @@ class AppContainer(
             // issue #535 — more on Me.
             bookOrbitMe = BookOrbitMeSource(bookOrbitStats),
             grimmoryMe = GrimmoryMeSource(grimmoryStats),
-            sessions = readingSessions,
+            sessions = sessionHistory,
         )
     }
     val bookActions: BookActions = BookActions(

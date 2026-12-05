@@ -553,7 +553,7 @@ fun App(
                         composable<BookSessionsRoute> { entry ->
                             val route = entry.toRoute<BookSessionsRoute>()
                             BookSessionsScreen(
-                                repository = container.readingSessions,
+                                repository = container.sessionHistory,
                                 serverId = route.serverId,
                                 bookId = route.bookId,
                                 bookTitle = route.title,
@@ -562,7 +562,7 @@ fun App(
                         }
                         composable<AllSessionsRoute> {
                             AllSessionsScreen(
-                                repository = container.readingSessions,
+                                repository = container.sessionHistory,
                                 onBack = { nav.popBackStack() },
                                 onOpenBook = openBookDetail,
                             )
