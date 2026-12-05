@@ -49,7 +49,7 @@ fun createHttpClient(
 /** issue #507 — see [HostHealth]. */
 internal fun HttpClient.installHostHealth(health: HostHealth) {
     plugin(HttpSend).intercept { request ->
-        val host = request.url.build().let { "${it.host}:${it.port}" }
+        val host = request.url.build().let { HostHealth.endpointOf(it.protocol.name, it.host, it.port) }
         health.refusal(host)?.let { throw it }
         val call = try {
             execute(request)

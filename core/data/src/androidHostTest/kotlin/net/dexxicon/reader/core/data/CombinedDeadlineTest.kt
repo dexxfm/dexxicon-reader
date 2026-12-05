@@ -32,8 +32,8 @@ class CombinedDeadlineTest {
         assertThat(error.message).isEqualTo("Calibre didn't answer in time")
         assertThat(error.isUnreachable).isTrue()
         // The next lists don't wait on it again.
-        assertThat(health.refusal("10.0.0.9:80")).isNotNull()
-        assertThat(health.refusal("10.0.0.10:80")).isNull()
+        assertThat(health.refusal("http://10.0.0.9:80")).isNotNull()
+        assertThat(health.refusal("http://10.0.0.10:80")).isNull()
     }
 
     @Test

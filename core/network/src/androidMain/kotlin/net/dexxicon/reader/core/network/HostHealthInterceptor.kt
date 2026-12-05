@@ -13,7 +13,7 @@ import okhttp3.Response
 class HostHealthInterceptor(private val health: HostHealth = HostHealth.shared) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val url = chain.request().url
-        val host = "${url.host}:${url.port}"
+        val host = HostHealth.endpointOf(url.scheme, url.host, url.port)
         health.refusal(host)?.let { throw it }
         val response = try {
             chain.proceed(chain.request())

@@ -13,6 +13,10 @@ import kotlinx.io.IOException
  * next requests to that host fail at once, with the first failure's reason, for a cooldown
  * that starts at [cooldownMillis] and doubles while the host keeps failing, up to
  * [maxCooldownMillis]. Any answer from the host clears it, and so does [clear] (pull to refresh).
+ *
+ * Hosts are `scheme://host:port` ([endpointOf]): issue #563 — an address typed without a scheme
+ * is tried over HTTPS and then HTTP on the same port, and the HTTPS attempt's TLS failure mustn't
+ * turn the HTTP one away before it's sent.
  */
 @OptIn(ExperimentalAtomicApi::class)
 class HostHealth(
@@ -29,7 +33,7 @@ class HostHealth(
         val entry = down.load()[key(host)] ?: return null
         // Past its cooldown the host is asked again; the entry stays, so another failure backs off longer.
         if (now() >= entry.until) return null
-        return ServerUnreachableException(host, entry.reason)
+        return ServerUnreachableException(host.substringAfter("://"), entry.reason)
     }
 
     /** [host] didn't answer, for [reason]. */
@@ -73,12 +77,15 @@ class HostHealth(
         /** A proxy answering for a server that's down behind it. */
         fun isGatewayFailure(status: Int): Boolean = status == 502 || status == 503 || status == 504
 
-        /** `host:port` of [url], the way [HostHealth] keys hosts; null when it can't be read. */
-        fun hostOf(url: String): String? = if (url.isBlank()) {
+        /** `scheme://host:port` of [url], the way [HostHealth] keys hosts; null when it can't be read. */
+        fun hostOf(url: String): String? = if (url.isBlank() || "://" !in url) {
             null
         } else {
-            runCatching { io.ktor.http.Url(url).let { "${it.host}:${it.port}" } }.getOrNull()
+            runCatching { io.ktor.http.Url(url).let { endpointOf(it.protocol.name, it.host, it.port) } }.getOrNull()
         }
+
+        /** The key for a request to [host] on [port] over [scheme]. */
+        fun endpointOf(scheme: String, host: String, port: Int): String = "${scheme.lowercase()}://$host:$port"
     }
 }
 
