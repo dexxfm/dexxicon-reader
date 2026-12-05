@@ -123,6 +123,11 @@ class ServerRepository(
         serverDao.setEnabled(id, enabled)
     }
 
+    /** issue #544 — record a connection test of [id]: [error] null when it passed. */
+    suspend fun recordTest(id: String, error: String?) = withContext(io) {
+        serverDao.setLastTest(id, error, Clock.System.now().toEpochMilliseconds())
+    }
+
     /** Persist a new display priority. [orderedIds] is the full server list, first = highest. */
     suspend fun reorder(orderedIds: List<String>) = withContext(io) {
         serverDao.applyOrder(orderedIds)

@@ -39,6 +39,10 @@ interface ServerDao {
     @Query("UPDATE servers SET enabled = :enabled WHERE id = :id")
     suspend fun setEnabled(id: String, enabled: Boolean)
 
+    /** issue #544 — record a connection test: [error] null when it passed. */
+    @Query("UPDATE servers SET lastError = :error, lastTestedAt = :at WHERE id = :id")
+    suspend fun setLastTest(id: String, error: String?, at: Long)
+
     @Query("UPDATE servers SET sortOrder = :order WHERE id = :id")
     suspend fun setSortOrder(id: String, order: Int)
 

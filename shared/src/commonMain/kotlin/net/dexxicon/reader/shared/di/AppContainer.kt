@@ -110,6 +110,7 @@ import net.dexxicon.reader.core.serverapi.oidc.OidcApi
 import net.dexxicon.reader.core.serverapi.oidc.OidcClient
 import net.dexxicon.reader.core.serverapi.progress.NativeProgressApi
 import net.dexxicon.reader.core.serverapi.user.NativeUserApi
+import net.dexxicon.reader.shared.servers.ServerCheck
 import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
 import net.dexxicon.reader.shared.player.NowPlaying
 import net.dexxicon.reader.shared.player.AudiobookRef
@@ -319,6 +320,14 @@ class AppContainer(
         highlightDao = database.highlightDao(),
         readingProgressDao = database.readingProgressDao(),
         downloadRepository = downloadRepository,
+    )
+
+    /** issue #544 — Turn on's connection test of a saved, turned-off server. */
+    val serverCheck: ServerCheck = ServerCheck(
+        probe = serverProber::probe,
+        loadFeed = { url -> opdsClient.feed(url) },
+        signedInAs = serverRepository::signedInAs,
+        savedPassword = credentialStore::getPassword,
     )
 
     private val nativeProgressSync = NativeProgressSync(nativeProgressApi, bookOrbitBrowseApi, syncStateStore, io, stumpApi, codexApi, storytellerApi)

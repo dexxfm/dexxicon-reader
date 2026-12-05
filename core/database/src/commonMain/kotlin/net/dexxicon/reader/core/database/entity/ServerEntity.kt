@@ -26,6 +26,9 @@ data class ServerEntity(
     @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
     /** issue #507 — the server is turned off (kept, but not used). */
     @ColumnInfo(defaultValue = "1") val enabled: Boolean = true,
+    /** issue #544 — the last connection test's failure, and when it ran. */
+    val lastError: String? = null,
+    val lastTestedAt: Long? = null,
 ) {
     fun toDomain(): Server = Server(
         id = id,
@@ -46,6 +49,8 @@ data class ServerEntity(
         createdAt = createdAt,
         sortOrder = sortOrder,
         enabled = enabled,
+        lastError = lastError,
+        lastTestedAt = lastTestedAt,
     )
 
     companion object {
@@ -65,6 +70,8 @@ data class ServerEntity(
             createdAt = server.createdAt,
             sortOrder = server.sortOrder,
             enabled = server.enabled,
+            lastError = server.lastError,
+            lastTestedAt = server.lastTestedAt,
         )
     }
 }

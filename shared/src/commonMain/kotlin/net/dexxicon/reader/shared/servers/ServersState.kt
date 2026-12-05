@@ -6,9 +6,12 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.model.AuthMode
 import net.dexxicon.reader.core.model.Server
+import net.dexxicon.reader.core.network.HostHealth
+import net.dexxicon.reader.shared.home.relativeTime
 
 /**
  * Backs the servers list's two extras (issue #92) — both already commonMain since Phase 1 and
@@ -25,6 +28,8 @@ import net.dexxicon.reader.core.model.Server
 class ServersState(
     private val serverRepository: ServerRepository,
     private val scope: CoroutineScope,
+    /** issue #544 — Turn on tests first; null turns on at once (as before #544). */
+    private val serverCheck: ServerCheck? = null,
 ) {
     /** serverId -> the account the app is signed in as there ("me" endpoint), when known. */
     var accounts: Map<String, String> by mutableStateOf(emptyMap())
@@ -44,6 +49,43 @@ class ServersState(
     fun setEnabled(id: String, enabled: Boolean) {
         scope.launch { serverRepository.setEnabled(id, enabled) }
     }
+
+    /** issue #544 — the server whose Turn on test is running, if any. */
+    var testingId: String? by mutableStateOf(null)
+        private set
+
+    /**
+     * issue #544 — Turn on tests the connection first: the server is turned on only if it
+     * answers; otherwise it stays off with the new error and test time on its row. [onDone]
+     * gets whether it's now on.
+     */
+    fun turnOn(server: Server, onDone: (connected: Boolean) -> Unit) {
+        val check = serverCheck ?: run { setEnabled(server.id, true); onDone(true); return }
+        if (testingId != null) return
+        testingId = server.id
+        scope.launch {
+            // The user asked to try again: don't fail fast on an earlier failure (#507).
+            hostOf(server.baseUrl)?.let(HostHealth.shared::markUp)
+            val connected = when (val result = check.check(server)) {
+                is ServerCheck.Result.Connected -> {
+                    serverRepository.save(
+                        result.server.copy(enabled = true, lastError = null, lastTestedAt = currentTimeMillis()),
+                        password = null,
+                    )
+                    true
+                }
+                is ServerCheck.Result.Failed -> {
+                    serverRepository.recordTest(server.id, result.message)
+                    false
+                }
+            }
+            testingId = null
+            onDone(connected)
+        }
+    }
+
+    private fun hostOf(url: String): String? =
+        url.substringAfter("://", "").substringBefore('/').substringBefore(':').takeIf { it.isNotBlank() }
 
     fun moveUp(servers: List<Server>, id: String) = move(servers, id, -1)
     fun moveDown(servers: List<Server>, id: String) = move(servers, id, +1)
@@ -77,4 +119,15 @@ class ServersState(
 fun serverEditLabel(authMode: AuthMode): String = when (authMode) {
     AuthMode.OIDC -> "Sign in again"
     AuthMode.NATIVE, AuthMode.BASIC, AuthMode.DIGEST -> "Edit"
+}
+
+/** issue #544 — a turned-off server's last test failure and when it ran ("… · tested 2d ago"). */
+internal fun testedErrorLine(error: String, testedAt: Long?): String =
+    if (testedAt == null) error else "$error · tested ${relativeTime(testedAt)}"
+
+/** issue #544 — what Add/Edit server's Enabled switch means right now. */
+internal fun enabledNote(enabled: Boolean, needsTest: Boolean): String = when {
+    !enabled -> "Saved turned off: not browsed or synced until you turn it on. No test needed."
+    needsTest -> "Browsed and synced. Save needs a passing test."
+    else -> "Browsed and synced."
 }
