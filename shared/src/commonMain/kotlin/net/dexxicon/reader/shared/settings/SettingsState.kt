@@ -89,6 +89,11 @@ class SettingsState(
         scope.launch { container.appPreferences.setShowSeriesNumbers(show) }
     }
 
+    /** issue #534 — off also discards the sessions still waiting to be sent. */
+    fun setSendReadingTime(enabled: Boolean) {
+        scope.launch { container.appPreferences.setSendReadingTime(enabled) }
+    }
+
     fun setHomeLayout(layout: HomeLayout) {
         scope.launch { container.appPreferences.setHomeLayout(layout) }
     }

@@ -16,6 +16,7 @@ import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.auth.TokenManager
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.data.font.BookOrbitFontLibrary
+import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.database.dao.BookmarkDao
 import net.dexxicon.reader.core.database.dao.HighlightDao
@@ -115,6 +116,15 @@ object ServerAuthModule {
         database: DexxiconDatabase,
         @DexxiconHttpClient okHttpClient: OkHttpClient,
     ): TokenManager = AndroidAppContainer.get(context, database, okHttpClient).tokenManager
+
+    /** issue #534 — the one recorder: the readers, the player and `:shared`'s screens share it. */
+    @Provides
+    @Singleton
+    fun provideReadingSessions(
+        @ApplicationContext context: Context,
+        database: DexxiconDatabase,
+        @DexxiconHttpClient okHttpClient: OkHttpClient,
+    ): ReadingSessions = AndroidAppContainer.get(context, database, okHttpClient).readingSessions
 
     @Provides
     @Singleton

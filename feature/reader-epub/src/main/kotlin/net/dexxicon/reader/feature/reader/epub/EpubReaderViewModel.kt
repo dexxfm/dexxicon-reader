@@ -41,6 +41,9 @@ import net.dexxicon.reader.core.data.resumeStart
 import net.dexxicon.reader.core.data.syncNoticeText
 import net.dexxicon.reader.core.data.toStart
 import net.dexxicon.reader.core.data.ReadingProgressRepository
+import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
+import net.dexxicon.reader.core.data.sync.sessions.SessionBook
+import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.data.font.BookOrbitFontLibrary
 import net.dexxicon.reader.core.data.font.DownloadedFontFamily
@@ -103,6 +106,7 @@ class EpubReaderViewModel @Inject constructor(
     preferencesStore: ReaderPreferencesStore,
     private val playerPreferencesStore: PlayerPreferencesStore,
     private val readAlongRepository: ReadAlongRepository,
+    private val readingSessions: ReadingSessions,
     @ApplicationContext private val appContext: Context,
     @DexxiconHttpClient private val okHttpClient: OkHttpClient,
     savedStateHandle: SavedStateHandle,
@@ -338,6 +342,16 @@ class EpubReaderViewModel @Inject constructor(
                     syncNotice = syncNoticeText(noticed),
                     coverUrl = detail?.summary?.coverUrl,
                 )
+                // issue #534 — the reading session starts with the book on screen.
+                readingSessions.bookOpened(
+                    SessionBook(
+                        route.serverId,
+                        route.bookId,
+                        detail?.summary?.format?.takeIf { it.needsConversion } ?: ContentFormat.EPUB,
+                        highlightSourceUrl ?: remoteHref,
+                    ),
+                    SessionPoint(initial?.locations?.totalProgression ?: progress?.percent, initial?.href?.toString()),
+                )
                 // issue #495 — narration, when the file open is the one that has it.
                 val readAlongInfo = detail?.readAlong
                 if (readAlongInfo != null && highlightSourceUrl == readAlongInfo.href) {
@@ -414,6 +428,11 @@ class EpubReaderViewModel @Inject constructor(
         lastLocator = locator
         if (navigatorRef?.get() !== navigator) navigatorRef = WeakReference(navigator)
         locatorUpdates.tryEmit(locator)
+        readingSessions.pageTurned(
+            route.serverId,
+            route.bookId,
+            SessionPoint(locator.locations.totalProgression, locator.href.toString()),
+        )
     }
 
     fun addHighlight(locator: Locator, cfi: String?) {
@@ -471,6 +490,7 @@ class EpubReaderViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        readingSessions.bookClosed(route.serverId, route.bookId)
         _readAlong.value?.release()
         readAlongPlayer?.release()
         runCatching { publication?.close() }

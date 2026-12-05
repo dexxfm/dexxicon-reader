@@ -236,6 +236,8 @@ class HomeState(
     fun refresh() {
         // issue #507 — asked to try again: servers that just failed to answer are asked again.
         HostHealth.shared.clear()
+        // issue #534 — and the reading sessions still waiting for a server go out.
+        container.readingSessions.flush()
         loadOnDeck()
         scope.launch { requestPinned(container.shownHomeLayout().first().pinned) }
         if (refreshing.value) return

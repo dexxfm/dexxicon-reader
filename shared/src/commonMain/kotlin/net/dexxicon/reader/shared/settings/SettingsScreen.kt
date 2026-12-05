@@ -291,6 +291,14 @@ fun SettingsScreen(
                         "Storyteller through their own library API (same as the web reader). A custom OPDS catalog can sync with " +
                         "KOReader through a KOReader sync account.",
                 )
+                // issue #534 — reading sessions, reported to BookOrbit and Grimmory.
+                SettingRow(
+                    title = "Send reading time",
+                    subtitle = "Tell BookOrbit and Grimmory when and how long you read, so reading time, streaks and " +
+                        "sessions show in Stats, on each book and on the server.",
+                ) {
+                    Switch(checked = prefs.sendReadingTime, onCheckedChange = state::setSendReadingTime)
+                }
                 if (syncRows.isEmpty()) {
                     Text(
                         "Add a server first.",
@@ -311,6 +319,11 @@ fun SettingsScreen(
                             onVerify = { state.verifySync(row.serverId) },
                         )
                     }
+                }
+                if (prefs.sendReadingTime) {
+                    SettingDescription(
+                        "Sittings under 30 seconds aren't sent. Sessions read offline go out when the server is back.",
+                    )
                 }
             }
         }

@@ -106,6 +106,8 @@ internal val appContainer: AppContainer by lazy {
         // one) — `setSafe` only takes effect if nothing has built the singleton loader yet,
         // which holds here since this runs before any Composable has had a chance to.
         SingletonImageLoader.setSafe { container.imageLoader }
+        // issue #534 — reading time stops while the app is in the background.
+        watchAppLifecycle(container.readingSessions)
     }
 }
 
@@ -174,6 +176,8 @@ fun carPlayLibraryBridge(): CarPlayLibraryBridge = appContainer.carPlayLibraryBr
  */
 fun updateNowPlaying(nowPlaying: NowPlaying?) {
     appContainer.updateNowPlaying(nowPlaying)
+    // issue #534 — the listening session follows the player.
+    appContainer.readingSessions.notePlayback(nowPlaying)
 }
 
 /**

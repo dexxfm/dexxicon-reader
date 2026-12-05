@@ -16,6 +16,9 @@ import net.dexxicon.reader.core.data.OpeningPageHolds
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.resumePage
 import net.dexxicon.reader.core.data.resumeStart
+import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
+import net.dexxicon.reader.core.data.sync.sessions.SessionBook
+import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.ContentFormat
@@ -61,6 +64,8 @@ data class PdfReaderActions(
 class PdfProgressBridge(
     private val progressRepository: ReadingProgressRepository,
     private val scope: CoroutineScope,
+    /** issue #534 — told when a book opens and each time the page changes. */
+    private val readingSessions: ReadingSessions? = null,
 ) {
     /** issue #415 — the page a reader opened at isn't saved until it changes. */
     private val holds = OpeningPageHolds()
@@ -87,6 +92,13 @@ class PdfProgressBridge(
             val resolved = targetPage?.let { page ->
                 pdfLocatorJsonForPage(page, remote?.percent ?: resumeJson?.let(::progressionFromLocatorJson) ?: 0.0)
             } ?: resumeJson
+            readingSessions?.bookOpened(
+                SessionBook(serverId, bookId, ContentFormat.PDF, digestUrl?.takeUnless { it.startsWith("file:") }),
+                SessionPoint(
+                    resolved?.let(::progressionFromLocatorJson) ?: progress?.percent,
+                    (targetPage ?: resolved?.let(::pageFromLocatorJson))?.toString(),
+                ),
+            )
             withContext(Dispatchers.Main) { onResolved(resolved) }
         }
     }
@@ -94,7 +106,9 @@ class PdfProgressBridge(
     /** Saves the current position — fire-and-forget, called on every (debounced, Swift-side)
      * `locationDidChange`, same cadence as Android's `locatorUpdates.debounce(1_000)`. */
     fun save(serverId: String, bookId: String, locatorJson: String, percent: Double?) {
-        val page = pageFromLocatorJson(locatorJson)?.toDouble() ?: percent ?: 0.0
+        val pageNumber = pageFromLocatorJson(locatorJson)
+        readingSessions?.pageTurned(serverId, bookId, SessionPoint(percent, pageNumber?.toString()))
+        val page = pageNumber?.toDouble() ?: percent ?: 0.0
         if (!holds.shouldSave(serverId, bookId, page)) return
         scope.launch {
             progressRepository.save(

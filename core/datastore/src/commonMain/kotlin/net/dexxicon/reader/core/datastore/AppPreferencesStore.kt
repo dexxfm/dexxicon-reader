@@ -57,6 +57,8 @@ data class AppPreferences(
      *  device's Downloads folder. [saveCopiesFolderName] is its display name. */
     val saveCopiesFolderUri: String? = null,
     val saveCopiesFolderName: String? = null,
+    /** issue #534 — report reading and listening sessions to BookOrbit and Grimmory. On by default. */
+    val sendReadingTime: Boolean = true,
 )
 
 /**
@@ -131,6 +133,7 @@ class AppPreferencesStore(context: PlatformStorageContext) {
         val SAVE_COPIES_FOLDER_URI = stringPreferencesKey("save_copies_folder_uri")
         val SAVE_COPIES_FOLDER_NAME = stringPreferencesKey("save_copies_folder_name")
         val COVER_SHAPES = stringPreferencesKey("cover_shapes")
+        val SEND_READING_TIME = booleanPreferencesKey("send_reading_time")
     }
 
     /** Cover shapes (width / height) the servers have declared, by cover URL, so Home can draw
@@ -187,6 +190,7 @@ class AppPreferencesStore(context: PlatformStorageContext) {
             homeLayout = HomeLayout.decode(p[Keys.HOME_LAYOUT]),
             saveCopiesFolderUri = p[Keys.SAVE_COPIES_FOLDER_URI],
             saveCopiesFolderName = p[Keys.SAVE_COPIES_FOLDER_NAME],
+            sendReadingTime = p[Keys.SEND_READING_TIME] ?: true,
         )
     }
 
@@ -198,6 +202,13 @@ class AppPreferencesStore(context: PlatformStorageContext) {
 
     suspend fun setTheme(theme: AppTheme) {
         dataStore.edit { it[Keys.THEME] = theme.name }
+    }
+
+    /** issue #534 — "Send reading time". */
+    val sendReadingTime: Flow<Boolean> = dataStore.data.map { it[Keys.SEND_READING_TIME] ?: true }
+
+    suspend fun setSendReadingTime(enabled: Boolean) {
+        dataStore.edit { it[Keys.SEND_READING_TIME] = enabled }
     }
 
     suspend fun setDownloadsWifiOnly(enabled: Boolean) {

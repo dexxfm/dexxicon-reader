@@ -21,6 +21,10 @@ import net.dexxicon.reader.core.data.BookmarkRepository
 import net.dexxicon.reader.core.data.CatalogRepository
 import net.dexxicon.reader.core.data.OpeningPositionHold
 import net.dexxicon.reader.core.data.ReadingProgressRepository
+import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
+import net.dexxicon.reader.core.data.sync.sessions.SessionBook
+import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
+import net.dexxicon.reader.core.data.sync.sessions.pageFraction
 import net.dexxicon.reader.core.data.resumePage
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.model.Bookmark
@@ -57,6 +61,7 @@ class PdfReaderViewModel @Inject constructor(
     private val remoteBookCache: RemoteBookCache,
     private val progressRepository: ReadingProgressRepository,
     private val bookmarkRepository: BookmarkRepository,
+    private val readingSessions: ReadingSessions,
     preferencesStore: ReaderPreferencesStore,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -186,6 +191,11 @@ class PdfReaderViewModel @Inject constructor(
                     title = detail?.summary?.title ?: downloadTitle ?: "",
                     pageCount = pageCount,
                 )
+                // issue #534 — the reading session starts with the book on screen.
+                readingSessions.bookOpened(
+                    SessionBook(route.serverId, route.bookId, ContentFormat.PDF, remoteHref),
+                    SessionPoint(targetPage?.let { pageFraction(it, pageCount) }, targetPage?.toString()),
+                )
                 locatorStore.noteOpened(
                     serverId = route.serverId,
                     bookId = route.bookId,
@@ -213,9 +223,20 @@ class PdfReaderViewModel @Inject constructor(
     fun onLocatorChanged(locator: Locator) {
         lastLocator = locator
         locatorUpdates.tryEmit(locator)
+        val page = locator.locations.position
+        val pageCount = (state.value as? PdfReaderState.Ready)?.pageCount
+        readingSessions.pageTurned(
+            route.serverId,
+            route.bookId,
+            SessionPoint(
+                if (page != null && pageCount != null) pageFraction(page, pageCount) else locator.locations.totalProgression,
+                page?.toString(),
+            ),
+        )
     }
 
     override fun onCleared() {
+        readingSessions.bookClosed(route.serverId, route.bookId)
         runCatching { publication?.close() }
         publication = null
     }

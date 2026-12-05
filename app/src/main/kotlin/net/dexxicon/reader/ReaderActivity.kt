@@ -19,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.datastore.AppPreferences
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
@@ -73,6 +74,20 @@ class ReaderActivity : FragmentActivity() {
     @Inject
     @DexxiconHttpClient
     lateinit var okHttpClient: OkHttpClient
+
+    /** issue #534 — reading time counts only while the reader is in sight. */
+    @Inject
+    lateinit var readingSessions: ReadingSessions
+
+    override fun onStart() {
+        super.onStart()
+        readingSessions.foreground()
+    }
+
+    override fun onStop() {
+        readingSessions.background()
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // issue #307 — must be in place before super.onCreate restores fragments.
