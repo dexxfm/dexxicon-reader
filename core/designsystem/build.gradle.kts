@@ -21,9 +21,9 @@ compose.resources {
 }
 
 kotlin {
-    androidLibrary {
+    android {
         namespace = "net.dexxicon.reader.core.designsystem"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         withHostTestBuilder {}.configure {}
@@ -38,11 +38,11 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":core:model"))
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material3)
-            implementation(compose.materialIconsExtended)
-            implementation(compose.components.resources)
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.material3)
+            implementation(libs.compose.material.icons.extended)
+            implementation(libs.compose.components.resources)
             api(libs.coil.compose)
         }
         getByName("androidHostTest").dependencies {

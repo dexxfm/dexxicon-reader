@@ -21,9 +21,9 @@ plugins {
 // target.
 
 kotlin {
-    androidLibrary {
+    android {
         namespace = "net.dexxicon.reader.shared"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         // Plain unit tests live in src/androidHostTest (commonTest runs there too).
@@ -55,16 +55,16 @@ kotlin {
             // Book Detail-shared cover/format components now live in one place instead of two
             // copies; see core/designsystem/build.gradle.kts's own doc comment.
             implementation(project(":core:designsystem"))
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material3)
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.material3)
             // Phase 4 (issue #115) — the adaptive nav shell's Home/Library/Settings icons.
             // compose.material3 alone doesn't bundle these (only a handful of glyphs ship
             // there); this is the same extended icon set native's own
             // navigation/TopLevelDestination.kt already draws Icons.Filled.Home/Settings and
             // Icons.AutoMirrored.Filled.LibraryBooks from, so both platforms render the
             // identical glyph.
-            implementation(compose.materialIconsExtended)
+            implementation(libs.compose.material.icons.extended)
             // Common BackHandler (closes the full-screen cover viewer on both platforms).
             implementation(libs.compose.ui.backhandler)
             implementation(libs.navigation.compose.multiplatform)

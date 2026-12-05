@@ -20,9 +20,9 @@ plugins {
 // to :app; TokenManager/ServerProber are provided from a new :app-hosted module too — they
 // can't carry @Inject in commonMain (javax.inject isn't available on iOS).
 kotlin {
-    androidLibrary {
+    android {
         namespace = "net.dexxicon.reader.core.data"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         // Opt-in required by the KMP androidLibrary DSL — plain unit tests (no device) live

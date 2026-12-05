@@ -20,9 +20,9 @@ plugins {
 // KMP module at all. DatabaseModule (the @Module) moved to :app. The plain ksp plugin stays,
 // though — Room's own KSP compiler needs to run per target (see the dependencies block).
 kotlin {
-    androidLibrary {
+    android {
         namespace = "net.dexxicon.reader.core.database"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         // Opt-in required by the KMP androidLibrary DSL — plain unit tests (no device) live

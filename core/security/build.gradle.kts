@@ -11,9 +11,9 @@ plugins {
 // cipher needed there) via `multiplatform-settings`'s KeychainSettings — CryptoStore itself
 // stays Android-only, since nothing on iOS calls it.
 kotlin {
-    androidLibrary {
+    android {
         namespace = "net.dexxicon.reader.core.security"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }

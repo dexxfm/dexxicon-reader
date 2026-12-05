@@ -10,9 +10,9 @@ plugins {
 // javax.inject qualifier annotations; the Hilt @Module that provides the dispatchers
 // moved to :app (Hilt modules compile only where the components are).
 kotlin {
-    androidLibrary {
+    android {
         namespace = "net.dexxicon.reader.core.common"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 29
         // Match the rest of the project — the AGP KMP plugin otherwise targets the
         // running JDK (25), which can't be inlined into the target-17 modules.

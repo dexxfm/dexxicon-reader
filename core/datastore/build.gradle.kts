@@ -21,9 +21,9 @@ plugins {
 // apply to a KMP module. Hilt's :app-level KSP pass still wires up @Inject constructors
 // living in androidMain just fine (same as :core:data's androidMain classes today).
 kotlin {
-    androidLibrary {
+    android {
         namespace = "net.dexxicon.reader.core.datastore"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }

@@ -22,11 +22,11 @@ plugins {
 // ConnectivityMonitor) need no local KSP processing for that — same as :core:common's
 // CrashReporter/DiagnosticsArchive — Hilt aggregates modules at :app.
 kotlin {
-    androidLibrary {
+    android {
         // Plain unit tests live in src/androidHostTest (commonTest runs there too).
         withHostTestBuilder {}.configure {}
         namespace = "net.dexxicon.reader.core.network"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
