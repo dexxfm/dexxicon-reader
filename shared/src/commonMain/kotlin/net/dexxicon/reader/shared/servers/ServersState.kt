@@ -65,7 +65,7 @@ class ServersState(
         testingId = server.id
         scope.launch {
             // The user asked to try again: don't fail fast on an earlier failure (#507).
-            hostOf(server.baseUrl)?.let(HostHealth.shared::markUp)
+            HostHealth.hostOf(server.baseUrl)?.let(HostHealth.shared::markUp)
             val connected = when (val result = check.check(server)) {
                 is ServerCheck.Result.Connected -> {
                     serverRepository.save(
@@ -83,9 +83,6 @@ class ServersState(
             onDone(connected)
         }
     }
-
-    private fun hostOf(url: String): String? =
-        url.substringAfter("://", "").substringBefore('/').substringBefore(':').takeIf { it.isNotBlank() }
 
     fun moveUp(servers: List<Server>, id: String) = move(servers, id, -1)
     fun moveDown(servers: List<Server>, id: String) = move(servers, id, +1)
