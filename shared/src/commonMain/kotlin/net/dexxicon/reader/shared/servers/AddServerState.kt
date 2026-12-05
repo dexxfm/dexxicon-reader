@@ -335,12 +335,14 @@ class AddServerState(
             try {
                 val feed = opdsClient.feed(url, authorization)
                 if (displayName.isBlank()) displayName = kind.presetName ?: feed.title
-                baseUrl = url
+                // Issue #541 — keep the address the catalog answered from, after any redirect.
+                val answered = feed.url
+                baseUrl = answered
                 return TestState.Success(
                     ServerType.GENERIC,
                     "${feed.version.label} · ${feed.title}" +
-                        if (url.startsWith("http://", ignoreCase = true)) " (not encrypted — HTTP)" else "",
-                    url,
+                        if (answered.startsWith("http://", ignoreCase = true)) " (not encrypted — HTTP)" else "",
+                    answered,
                 )
             } catch (e: ResponseException) {
                 val status = e.response.status.value

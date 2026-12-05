@@ -1,11 +1,15 @@
 package net.dexxicon.reader.core.serverapi.opds
 
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.RedirectResponseException
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
+import io.ktor.http.URLBuilder
+import io.ktor.http.Url
 import io.ktor.http.contentType
+import io.ktor.http.takeFrom
 
 /**
  * issue #291 — fetches OPDS catalogs. Every request asks for OPDS 2.0 first
@@ -20,10 +24,10 @@ import io.ktor.http.contentType
 class OpdsClient(private val client: HttpClient) {
 
     suspend fun feed(url: String, authorization: String? = null): OpdsFeed {
-        val (body, contentType) = fetch(url, authorization)
+        val (body, contentType, finalUrl) = fetch(url, authorization)
         return when (kindOf(body, contentType)) {
-            Kind.JSON -> Opds2Parser.parseFeed(body, url)
-            Kind.XML -> Opds1Parser.parseFeed(body, url)
+            Kind.JSON -> Opds2Parser.parseFeed(body, finalUrl)
+            Kind.XML -> Opds1Parser.parseFeed(body, finalUrl)
             Kind.OTHER -> throw OpdsFormatException("That address didn't return an OPDS catalog")
         }
     }
@@ -34,16 +38,16 @@ class OpdsClient(private val client: HttpClient) {
      * `/ebooks/<n>.opds`).
      */
     suspend fun publication(url: String): OpdsPublication? {
-        val (body, contentType) = fetch(url, null)
+        val (body, contentType, finalUrl) = fetch(url, null)
         return when (kindOf(body, contentType)) {
             Kind.JSON -> {
                 // Some catalogs answer a detail link with a one-publication feed instead.
-                Opds2Parser.parsePublication(body, url)
-                    ?: runCatching { Opds2Parser.parseFeed(body, url).publications.firstOrNull() }.getOrNull()
+                Opds2Parser.parsePublication(body, finalUrl)
+                    ?: runCatching { Opds2Parser.parseFeed(body, finalUrl).publications.firstOrNull() }.getOrNull()
             }
             Kind.XML -> {
                 val wrapped = if (body.contains("<feed")) body else wrapEntry(body)
-                mergeEditions(Opds1Parser.parseFeed(wrapped, url).publications)
+                mergeEditions(Opds1Parser.parseFeed(wrapped, finalUrl).publications)
             }
             Kind.OTHER -> null
         }
@@ -54,17 +58,35 @@ class OpdsClient(private val client: HttpClient) {
     suspend fun searchUrl(search: OpdsSearch, query: String): String? = when (search) {
         is OpdsSearch.Template -> search.expand(query)
         is OpdsSearch.Description -> {
-            val (body, _) = fetch(search.url, null)
-            Opds1Parser.parseOpenSearchTemplate(body, search.url)?.let { OpdsSearch.Template(it).expand(query) }
+            val (body, _, finalUrl) = fetch(search.url, null)
+            Opds1Parser.parseOpenSearchTemplate(body, finalUrl)?.let { OpdsSearch.Template(it).expand(query) }
         }
     }
 
-    private suspend fun fetch(url: String, authorization: String?): Pair<String, String?> {
-        val response = client.get(url) {
-            header(HttpHeaders.Accept, ACCEPT)
-            authorization?.let { header(HttpHeaders.Authorization, it) }
+    private data class Fetched(val body: String, val contentType: String?, val finalUrl: String)
+
+    /**
+     * Issue #541 — a catalog's links are relative to where its feed actually came from, so a
+     * redirect (unglue.it sends `/api/opds` to `/api/opds/`) must move the base too: against
+     * the typed address, `all/` resolved to `/api/all/` (404) instead of `/api/opds/all/`.
+     * The client normally follows the redirect itself; one it hands back unfollowed is
+     * followed here, so a 3xx never ends up shown as an error.
+     */
+    private suspend fun fetch(url: String, authorization: String?, hops: Int = 0): Fetched {
+        val response = try {
+            client.get(url) {
+                header(HttpHeaders.Accept, ACCEPT)
+                authorization?.let { header(HttpHeaders.Authorization, it) }
+            }
+        } catch (e: RedirectResponseException) {
+            val location = e.response.headers[HttpHeaders.Location]
+            if (location.isNullOrBlank() || hops >= MAX_REDIRECTS) throw e
+            val next = URLBuilder(url).takeFrom(location).buildString()
+            // Credentials only go along to the same host, as the client itself does.
+            val sameHost = Url(next).host.equals(Url(url).host, ignoreCase = true)
+            return fetch(next, authorization.takeIf { sameHost }, hops + 1)
         }
-        return response.bodyAsText() to response.contentType()?.toString()
+        return Fetched(response.bodyAsText(), response.contentType()?.toString(), response.call.request.url.toString())
     }
 
     private enum class Kind { JSON, XML, OTHER }
@@ -97,6 +119,7 @@ class OpdsClient(private val client: HttpClient) {
             entryXml.substringAfter("?>") + "</feed>"
 
     private companion object {
+        const val MAX_REDIRECTS = 5
         const val ACCEPT = "application/opds+json, application/atom+xml;profile=opds-catalog;q=0.9, " +
             "application/atom+xml;q=0.8, application/json;q=0.5, */*;q=0.1"
     }
