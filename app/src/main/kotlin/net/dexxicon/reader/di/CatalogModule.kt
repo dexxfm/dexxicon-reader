@@ -9,6 +9,8 @@ import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
 import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
 import net.dexxicon.reader.core.data.catalog.CodexCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.CodexApi
+import net.dexxicon.reader.core.data.catalog.StorytellerCatalogSource
+import net.dexxicon.reader.core.serverapi.browse.StorytellerApi
 import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.StumpApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
@@ -81,6 +83,11 @@ object CatalogModule {
     @Singleton
     fun provideCodexCatalogSource(api: CodexApi): CodexCatalogSource = CodexCatalogSource(api)
 
+    /** issue #354 — one instance: browsing and Continue reading share its book list. */
+    @Provides
+    @Singleton
+    fun provideStorytellerCatalogSource(api: StorytellerApi): StorytellerCatalogSource = StorytellerCatalogSource(api)
+
     @Provides
     @Singleton
     fun provideOpdsCatalogSource(client: OpdsClient): OpdsCatalogSource = OpdsCatalogSource(client)
@@ -99,9 +106,11 @@ object CatalogModule {
         calibreSource: CalibreCatalogSource,
         stumpSource: StumpCatalogSource,
         codexSource: CodexCatalogSource,
+        storytellerSource: StorytellerCatalogSource,
     ): CatalogRepository =
         CatalogRepository(
             serverRepository, grimmorySource, bookOrbitSource, komgaSource, kavitaSource,
             audiobookshelfSource, opdsSource, io, calibreSource, stumpSource, codexSource,
+            storytellerSource,
         )
 }

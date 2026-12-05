@@ -181,4 +181,20 @@ class AdoptedProgressRowTest {
         assertThat(opening.resumeOffer(0.7)).isNull()
         assertThat(EpubOpenSync(null, null).resumeOffer(0.1)).isNull()
     }
+    /** issue #354 — Storyteller keeps the reader's own Readium locator: the book opens at that spot. */
+    @Test
+    fun `an EPUB takes the server's locator when it keeps one`() {
+        val server = """{"href":"OEBPS/ch3.xhtml","type":"application/xhtml+xml","locations":{"progression":0.5,"totalProgression":0.6}}"""
+        val local = row(percent = 0.2, locator = """{"href":"OEBPS/ch1.xhtml","locations":{"totalProgression":0.2}}""")
+
+        val taken = adoptedRow(local, ContentFormat.EPUB, NativeProgress(0.6, locator = server))!!
+
+        assertThat(taken.percent).isEqualTo(0.6)
+        assertThat(taken.locator).isEqualTo(server)
+        assertThat(taken.toDomain().resumeStart().locatorJson).isEqualTo(server)
+        // Without one, the percentage alone moves, and the reader opens by it.
+        val byPercent = adoptedRow(local, ContentFormat.EPUB, NativeProgress(0.6))!!
+        assertThat(byPercent.toDomain().resumeStart().locatorJson).isNull()
+        assertThat(byPercent.toDomain().resumeStart().progression).isEqualTo(0.6)
+    }
 }

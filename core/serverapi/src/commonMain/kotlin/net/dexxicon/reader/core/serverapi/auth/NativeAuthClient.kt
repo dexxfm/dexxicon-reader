@@ -43,6 +43,7 @@ class NativeAuthClient(
                 api.stumpLogin(server.resolve(STUMP_LOGIN_PATH), LoginRequest(username, password))
             }.fold(::toStumpSession, ::toError)
             ServerType.CODEX -> codexLogin(server, username, password)
+            ServerType.STORYTELLER -> storytellerLogin(server, username, password)
             else -> runCatching { api.login(server.resolve(LOGIN_PATH), LoginRequest(username, password)) }
                 .fold(::toSession, ::toError)
         }
@@ -85,6 +86,24 @@ class NativeAuthClient(
                 }
             },
         )
+
+    /**
+     * issue #354 — Storyteller's token is a session id that lasts 30 days, used as a bearer.
+     * There's no refresh: a new token is a new sign-in with the stored password, like Kavita.
+     * The answer's `expires_in` is the session's expiry in milliseconds multiplied by another
+     * thousand, so the server's own 30 days are assumed instead (a day short, to renew early).
+     */
+    private suspend fun storytellerLogin(server: Server, username: String, password: String): Outcome<NativeSession> =
+        runCatching { api.storytellerToken(server.resolve(STORYTELLER_TOKEN_PATH), username, password) }
+            .fold(
+                onSuccess = { response ->
+                    val token = response.accessToken?.takeIf { it.isNotBlank() }
+                        ?: return@fold Outcome.Failure(DexxiconError.Parse("No token in Storyteller's answer"))
+                    val now = Clock.System.now().toEpochMilliseconds()
+                    Outcome.Success(NativeSession(token, refreshToken = null, expiresAtMillis = now + STORYTELLER_TTL_MILLIS))
+                },
+                onFailure = ::toError,
+            )
 
     /**
      * issue #353 — Stump's access token is a JWT that lasts a day and its refresh token a month;
@@ -185,6 +204,9 @@ class NativeAuthClient(
         const val AUDIOBOOKSHELF_REFRESH_PATH = "/auth/refresh"
         const val STUMP_LOGIN_PATH = "/api/v2/auth/login?generate_token=true&create_session=false"
         const val STUMP_REFRESH_PATH = "/api/v2/auth/refresh-token"
+        const val STORYTELLER_TOKEN_PATH = "/api/v2/token"
+        /** Storyteller's sessions last 30 days; renewed a day early. */
+        private const val STORYTELLER_TTL_MILLIS = 29 * 24 * 60 * 60 * 1000L
         const val CODEX_LOGIN_PATH = "/api/v4/auth/login"
         const val CODEX_CSRF_PATH = "/api/v4/auth/csrf"
         const val CODEX_SESSION_COOKIE = "sessionid"

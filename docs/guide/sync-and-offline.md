@@ -14,7 +14,7 @@ the book up: it opens where you left it here.
 
 | Server | How |
 |---|---|
-| BookOrbit, Grimmory, Kavita, Komga, Audiobookshelf, Stump, Codex | The server's own progress API |
+| BookOrbit, Grimmory, Kavita, Komga, Audiobookshelf, Stump, Codex, Storyteller | The server's own progress API |
 | Calibre content server | Calibre's last-read position, for a signed-in account |
 | Custom OPDS catalog | A KOReader sync account, if you add one |
 | Project Gutenberg, Open Library | Kept on this device |

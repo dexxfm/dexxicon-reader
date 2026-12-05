@@ -114,4 +114,16 @@ class ServerTest {
         val codex = Server(id = "c", displayName = "Codex", baseUrl = "https://codex.test/codex/", type = ServerType.CODEX)
         assertThat(codex.webBookUrl("12")).isEqualTo("https://codex.test/codex/read/12")
     }
+
+    /** issue #354 — Storyteller keeps To read, Reading and Read, but no ratings or annotations. */
+    @Test
+    fun storytellerOffersOnlyWhatItStores() {
+        assertThat(ServerType.STORYTELLER.supportsNativeApi).isTrue()
+        assertThat(ServerType.STORYTELLER.readingStatuses)
+            .containsExactly(ReadingStatus.UNREAD, ReadingStatus.READING, ReadingStatus.READ).inOrder()
+        assertThat(ServerType.STORYTELLER.hasRatings).isFalse()
+        assertThat(ServerType.STORYTELLER.syncsAnnotations).isFalse()
+        val storyteller = Server(id = "s", displayName = "Storyteller", baseUrl = "https://st.test/", type = ServerType.STORYTELLER)
+        assertThat(storyteller.webBookUrl("0b6f")).isEqualTo("https://st.test/books/0b6f")
+    }
 }

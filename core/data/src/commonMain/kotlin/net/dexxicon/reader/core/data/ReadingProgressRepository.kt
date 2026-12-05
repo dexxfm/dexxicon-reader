@@ -138,11 +138,14 @@ internal fun adoptedRow(
     if (sameCfi && !timeMoved) return null
     // Comics and PDFs: the server's exact page, when it sent one.
     val page = native.page?.takeIf { format == ContentFormat.COMIC || format == ContentFormat.PDF }
+    // issue #354 — an EPUB: the server's own Readium locator, when it keeps one (Storyteller).
+    val serverLocator = native.locator?.takeIf { format == ContentFormat.EPUB }
     return row.copy(
         percent = native.percent,
         locator = when {
             audioMs != null -> audiobookLocator(audioMs)
             page != null -> locatorAtPage(page, native.percent, format)
+            serverLocator != null -> serverLocator
             cfiMoved -> null
             else -> row.locator
         },
@@ -367,7 +370,8 @@ class ReadingProgressRepository(
                     serverId = serverId,
                     bookId = bookId,
                     percent = remote.percent,
-                    locator = null,
+                    // issue #354 — Storyteller's own locator, so the book opens at that spot.
+                    locator = remote.locator,
                     updatedAt = remote.updatedAtMillis ?: currentTimeMillis(),
                     format = ContentFormat.EPUB.name,
                     digestUrl = sourceUrl,
@@ -797,6 +801,9 @@ class ReadingProgressRepository(
     private fun positionOf(progress: ReadingProgress, server: Server): String? =
         if (progress.format == ContentFormat.EPUB && server.type == ServerType.BOOKORBIT) {
             progress.epubCfi
+        } else if (progress.format == ContentFormat.EPUB && server.type == ServerType.STORYTELLER) {
+            // issue #354 — Storyteller stores the reader's own Readium locator.
+            progress.locator
         } else {
             pageOf(progress)
         }

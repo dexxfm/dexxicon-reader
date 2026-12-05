@@ -54,6 +54,8 @@ data class Server(
             ServerType.STUMP -> "$normalizedBaseUrl/koreader"
             // issue #511 — Codex's KOReader sync takes a device key, not the account; synced natively instead.
             ServerType.CODEX -> "$normalizedBaseUrl/koreader"
+            // issue #354 — Storyteller has no KOReader sync; it keeps Readium positions of its own.
+            ServerType.STORYTELLER -> "$normalizedBaseUrl/koreader"
             ServerType.GENERIC -> defaultKoSyncUrlForCatalog(baseUrl)
         }
 
@@ -81,6 +83,8 @@ data class Server(
         type == ServerType.STUMP -> resolve("/books/$bookId")
         // issue #511 — Codex's web app has no book page; `/read/:pk` opens the comic in its reader.
         type == ServerType.CODEX -> resolve("/read/$bookId")
+        // issue #354 — Storyteller's web app routes a book as `/books/:uuid`.
+        type == ServerType.STORYTELLER -> resolve("/books/$bookId")
         else -> resolve("/book/$bookId")
     }
 }
@@ -152,7 +156,13 @@ enum class ServerType {
      * issue #511 — Codex, a comic server, through its own REST API (`/api/v4`) and the session
      * cookie a password sign-in sets.
      */
-    CODEX;
+    CODEX,
+
+    /**
+     * issue #354 — Storyteller, a read-along server, through its own REST API (`/api/v2`) with a
+     * bearer token from a password sign-in.
+     */
+    STORYTELLER;
 
     val supportsNativeApi: Boolean get() = this != GENERIC
 
@@ -171,12 +181,14 @@ enum class ServerType {
      * read and unread (part-way is just progress), and so do Kavita and Audiobookshelf; a
      * catalog keeps none, and neither does Calibre (issue #329). Stump (issue #353) can also
      * finish a book as "did not finish". Codex (issue #511) keeps a finished flag and a page.
+     * Storyteller (issue #354) keeps "To read", "Reading" and "Read".
      */
     val readingStatuses: List<ReadingStatus>
         get() = when (this) {
             GENERIC, CALIBRE -> emptyList()
             KOMGA, KAVITA, AUDIOBOOKSHELF, CODEX -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ)
             STUMP -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ, ReadingStatus.ABANDONED)
+            STORYTELLER -> listOf(ReadingStatus.UNREAD, ReadingStatus.READING, ReadingStatus.READ)
             BOOKORBIT, GRIMMORY -> ReadingStatus.entries
         }
 }

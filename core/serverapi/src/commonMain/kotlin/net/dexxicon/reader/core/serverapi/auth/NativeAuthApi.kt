@@ -5,6 +5,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.forms.submitForm
+import io.ktor.http.parameters
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
@@ -95,11 +97,32 @@ class NativeAuthApi(private val client: HttpClient) {
             setBody(body)
         }
 
+    /**
+     * issue #354 — Storyteller: `POST /api/v2/token`, a form with `usernameOrEmail` and
+     * `password` -> `{access_token, expires_in, token_type}`. A wrong password is a 401. Sent
+     * bare: it's what gets the token in the first place.
+     */
+    suspend fun storytellerToken(url: String, usernameOrEmail: String, password: String): StorytellerTokenResponse =
+        client.submitForm(
+            url,
+            parameters {
+                append("usernameOrEmail", usernameOrEmail)
+                append("password", password)
+            },
+        ) { header(NO_AUTH_HEADER, "1") }.body()
+
     companion object {
         /** Django's CSRF header. */
         const val CODEX_CSRF_HEADER = "X-CSRFToken"
     }
 }
+
+/** issue #354 — Storyteller's answer to a sign-in. Its `expires_in` is wrong (see NativeAuthClient). */
+@Serializable
+data class StorytellerTokenResponse(
+    @SerialName("access_token") val accessToken: String? = null,
+    @SerialName("token_type") val tokenType: String? = null,
+)
 
 /** issue #511 — every Codex v4 answer is wrapped like this. */
 @Serializable

@@ -4,6 +4,7 @@ import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.StumpApi
 import net.dexxicon.reader.core.serverapi.browse.CodexApi
+import net.dexxicon.reader.core.serverapi.browse.StorytellerApi
 import net.dexxicon.reader.core.data.auth.AuthChallenge
 import net.dexxicon.reader.core.data.auth.challengeResponse
 import io.ktor.http.Url
@@ -46,6 +47,8 @@ class ServerProber(
     private val stump: StumpApi? = null,
     /** issue #511 — so does Codex, also checked before Komga. */
     private val codex: CodexApi? = null,
+    /** issue #354 — Storyteller's OPDS sign-in document names it without credentials. */
+    private val storyteller: StorytellerApi? = null,
 ) {
     /**
      * issue #267 — a URL typed without a scheme used to become `https://` unconditionally, so a
@@ -79,6 +82,7 @@ class ServerProber(
         audiobookshelfProbe(url, username, password)?.let { return it }
         stumpProbe(url, username, password)?.let { return it }
         codexProbe(url, username, password)?.let { return it }
+        storytellerProbe(url, username, password)?.let { return it }
         if (isKomga(url, username, password)) {
             return ServerProbeResult.Success(
                 detectedType = ServerType.KOMGA,
@@ -117,7 +121,7 @@ class ServerProber(
                     )
                 is DexxiconError.Parse ->
                     ServerProbeResult.NotAServer(
-                        "That URL responded, but not like BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf, Calibre, Stump or Codex",
+                        "That URL responded, but not like BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf, Calibre, Stump, Codex or Storyteller",
                     )
                 else -> ServerProbeResult.Unreachable(unreachableMessage(url, result.error.message))
             }
@@ -226,6 +230,33 @@ class ServerProber(
             )
             is Outcome.Failure -> if (login.error is DexxiconError.Unauthorized) {
                 ServerProbeResult.InvalidCredentials("Codex didn't accept that username and password")
+            } else {
+                ServerProbeResult.Unreachable(unreachableMessage(url, login.error.message))
+            }
+        }
+    }
+
+    /**
+     * issue #354 — Storyteller serves its OPDS sign-in document (`/opds/auth/auth.json`) to anyone,
+     * linking its logo, so credentials are only sent once the server has said it's Storyteller.
+     * The document's title is the library's name. Null = it didn't (or didn't answer).
+     */
+    private suspend fun storytellerProbe(url: String, username: String, password: String): ServerProbeResult? {
+        val api = storyteller ?: return null
+        if (username.isBlank() || password.isBlank()) return null
+        val document = runCatching { api.authDocument(url.trimEnd('/') + StorytellerApi.AUTH_DOCUMENT_PATH) }.getOrNull()
+        if (document?.isStoryteller != true) return null
+        val candidate = Server(id = "", displayName = url, baseUrl = url, type = ServerType.STORYTELLER, authMode = AuthMode.NATIVE)
+        return when (val login = authClient.login(candidate, username, password)) {
+            is Outcome.Success -> ServerProbeResult.Success(
+                detectedType = ServerType.STORYTELLER,
+                detectedAuthMode = AuthMode.NATIVE,
+                serverName = document.title?.takeIf { it.isNotBlank() },
+                serverVersion = null,
+                baseUrl = url,
+            )
+            is Outcome.Failure -> if (login.error is DexxiconError.Unauthorized) {
+                ServerProbeResult.InvalidCredentials("Storyteller didn't accept that username and password")
             } else {
                 ServerProbeResult.Unreachable(unreachableMessage(url, login.error.message))
             }

@@ -1,0 +1,223 @@
+package net.dexxicon.reader.core.serverapi.browse
+
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.ResponseException
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
+import net.dexxicon.reader.core.network.NO_AUTH_HEADER
+
+/**
+ * issue #354 — Storyteller (2.x, its `/api/v2`; checked against the 2.14.23 source and server).
+ * Storyteller turns an ebook and its audiobook into a read-along EPUB; each "book" can hold any of
+ * the three files.
+ *
+ *   GET  /opds/auth/auth.json             the OPDS sign-in document, no sign-in needed (Add server's check)
+ *   POST /api/v2/token                    the sign-in (NativeAuthApi.storytellerToken)
+ *   GET  /api/v2/books                    every book the account can see, with its files, status
+ *                                         and position (no paging, no search)
+ *   GET  /api/v2/books/{uuid}             one book, the same shape
+ *   GET  /api/v2/books/{uuid}/cover       its cover
+ *   GET  /api/v2/books/{uuid}/files?format=ebook|readaloud|audiobook   a file, with range requests
+ *   GET/POST /api/v2/books/{uuid}/positions   `{locator, timestamp}`: a Readium locator and epoch ms
+ *   PUT  /api/v2/books/{uuid}/status      `{status: <status uuid>}`
+ *   GET  /api/v2/statuses                 the statuses: "To read" (every book's default), "Reading", "Read"
+ *   GET  /api/v2/collections              the collections the account can see
+ *
+ * Traps:
+ *  - The token is a session id that lasts 30 days. There is no refresh; the app signs in again.
+ *    `expires_in` is miscalculated by the server (milliseconds times 1000), so it's not used.
+ *  - A position write older than the stored one is a 409; the server's is newer, so a pull
+ *    takes it. A write also moves the status: "To read" becomes "Reading", and 98% makes it "Read".
+ *  - The positions route takes only a bearer token; HTTP Basic (which OPDS uses) gets a 401.
+ *  - SQLite booleans come back as 0 or 1, and a nested locator may come back as a JSON string.
+ */
+class StorytellerApi(private val client: HttpClient) {
+
+    /** The OPDS sign-in document, asked without credentials: anything that isn't Storyteller fails here. */
+    suspend fun authDocument(url: String): StorytellerAuthDocument =
+        LENIENT.decodeFromString(
+            StorytellerAuthDocument.serializer(),
+            client.get(url) { header(NO_AUTH_HEADER, "1") }.bodyAsText(),
+        )
+
+    suspend fun books(url: String): List<StorytellerBook> = get(url, ListSerializer(StorytellerBook.serializer()))
+
+    suspend fun book(url: String): StorytellerBook = get(url, StorytellerBook.serializer())
+
+    suspend fun collections(url: String): List<StorytellerCollection> =
+        get(url, ListSerializer(StorytellerCollection.serializer()))
+
+    suspend fun statuses(url: String): List<StorytellerStatus> = get(url, ListSerializer(StorytellerStatus.serializer()))
+
+    suspend fun setStatus(url: String, statusUuid: String) {
+        client.put(url) {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("status", statusUuid) }.toString())
+        }
+    }
+
+    /** The stored position, or null when there's none (a 404). */
+    suspend fun position(url: String): StorytellerPosition? = try {
+        get(url, StorytellerPosition.serializer())
+    } catch (e: ResponseException) {
+        if (e.response.status == HttpStatusCode.NotFound) null else throw e
+    }
+
+    /**
+     * Stores [locator] as of [timestampMillis]. False when the server already holds a later one
+     * (a 409): nothing was written, and the server's is the newer.
+     */
+    suspend fun savePosition(url: String, locator: JsonObject, timestampMillis: Long): Boolean = try {
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("locator", locator)
+                    put("timestamp", timestampMillis)
+                }.toString(),
+            )
+        }
+        true
+    } catch (e: ResponseException) {
+        if (e.response.status == HttpStatusCode.Conflict) false else throw e
+    }
+
+    private suspend fun <T> get(url: String, serializer: KSerializer<T>): T =
+        LENIENT.decodeFromString(serializer, client.get(url).bodyAsText())
+
+    companion object {
+        const val AUTH_DOCUMENT_PATH = "/opds/auth/auth.json"
+        const val BOOKS_PATH = "/api/v2/books"
+        const val COLLECTIONS_PATH = "/api/v2/collections"
+        const val STATUSES_PATH = "/api/v2/statuses"
+
+        /** The logo Storyteller's sign-in document links: what tells it apart from other OPDS servers. */
+        const val LOGO_HREF = "/Storyteller_Logo.png"
+
+        fun bookPath(uuid: String) = "$BOOKS_PATH/$uuid"
+        fun positionsPath(uuid: String) = "$BOOKS_PATH/$uuid/positions"
+        fun statusPath(uuid: String) = "$BOOKS_PATH/$uuid/status"
+        fun coverPath(uuid: String) = "$BOOKS_PATH/$uuid/cover"
+        fun filePath(uuid: String, format: String) = "$BOOKS_PATH/$uuid/files?format=$format"
+
+        private val LENIENT = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true; isLenient = true }
+
+        /** A locator that may have come back as an object or as JSON text (see the class doc). */
+        fun locatorObject(element: JsonElement?): JsonObject? = when (element) {
+            is JsonObject -> element
+            is JsonPrimitive -> element.contentOrNull?.let { text ->
+                runCatching { LENIENT.parseToJsonElement(text) as? JsonObject }.getOrNull()
+            }
+            else -> null
+        }
+
+        /** A SQLite boolean: `true`/`false`, or 1/0. */
+        fun flag(element: JsonElement?): Boolean = (element as? JsonPrimitive)?.let {
+            it.booleanOrNull ?: it.doubleOrNull?.let { n -> n != 0.0 }
+        } ?: false
+    }
+}
+
+/** The OPDS authentication document: [title] is the library's name ("Storyteller" unless renamed). */
+@Serializable
+data class StorytellerAuthDocument(
+    val id: String? = null,
+    val title: String? = null,
+    val links: List<StorytellerLink> = emptyList(),
+) {
+    val isStoryteller: Boolean
+        get() = links.any { it.href.endsWith(StorytellerApi.LOGO_HREF) } ||
+            (id == StorytellerApi.AUTH_DOCUMENT_PATH && title != null)
+}
+
+@Serializable
+data class StorytellerLink(val rel: String? = null, val href: String = "")
+
+@Serializable
+data class StorytellerBook(
+    val uuid: String,
+    val title: String = "",
+    val subtitle: String? = null,
+    val description: String? = null,
+    val language: String? = null,
+    val publicationDate: String? = null,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val authors: List<StorytellerCreator> = emptyList(),
+    val narrators: List<StorytellerCreator> = emptyList(),
+    val series: List<StorytellerSeriesRef> = emptyList(),
+    val tags: List<StorytellerNamed> = emptyList(),
+    val collections: List<StorytellerNamed> = emptyList(),
+    val status: StorytellerStatus? = null,
+    val position: StorytellerPosition? = null,
+    val ebook: StorytellerFile? = null,
+    val audiobook: StorytellerFile? = null,
+    val readaloud: StorytellerFile? = null,
+)
+
+@Serializable
+data class StorytellerCreator(val uuid: String? = null, val name: String = "")
+
+@Serializable
+data class StorytellerSeriesRef(
+    val uuid: String,
+    val name: String = "",
+    val position: Double? = null,
+    val featured: JsonElement? = null,
+)
+
+@Serializable
+data class StorytellerNamed(val uuid: String, val name: String = "")
+
+@Serializable
+data class StorytellerCollection(
+    val uuid: String,
+    val name: String = "",
+    val description: String? = null,
+)
+
+@Serializable
+data class StorytellerStatus(val uuid: String, val name: String = "")
+
+@Serializable
+data class StorytellerPosition(
+    val locator: JsonElement? = null,
+    /** Epoch millis. */
+    val timestamp: Double? = null,
+)
+
+/** One of a book's files. A readaloud has no [filepath] until it has been aligned. */
+@Serializable
+data class StorytellerFile(
+    val uuid: String? = null,
+    val filepath: String? = null,
+    val missing: JsonElement? = null,
+    val fileSize: Long? = null,
+    val pageCount: Int? = null,
+    /** Seconds, for an audiobook or a readaloud. */
+    val duration: Double? = null,
+    /** A readaloud's alignment state, e.g. `ALIGNED`. */
+    val status: String? = null,
+) {
+    /** There, and openable: on disk (not flagged missing) and, for a readaloud, aligned. */
+    val usable: Boolean get() = !filepath.isNullOrBlank() && !StorytellerApi.flag(missing)
+}
