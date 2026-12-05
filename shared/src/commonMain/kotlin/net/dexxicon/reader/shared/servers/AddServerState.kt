@@ -434,7 +434,7 @@ enum class ServerKind(
     ),
     OPDS(
         "OPDS catalog",
-        blurb = "Any OPDS 2.0 or 1.2 catalog: its feed URL, plus a username and password if it needs one.",
+        blurb = "Any OPDS 2.0 or 1.2 catalog: its feed URL (or just the site, to look for it there), plus a username and password if it needs one.",
     ),
     GUTENBERG(
         "Project Gutenberg",
