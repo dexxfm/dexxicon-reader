@@ -23,6 +23,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
+import io.ktor.http.encodeURLPathPart
 import net.dexxicon.reader.core.network.NO_AUTH_HEADER
 
 /**
@@ -37,6 +38,9 @@ import net.dexxicon.reader.core.network.NO_AUTH_HEADER
  *   GET  /api/v2/books/{uuid}             one book, the same shape
  *   GET  /api/v2/books/{uuid}/cover       its cover
  *   GET  /api/v2/books/{uuid}/files?format=ebook|readaloud|audiobook   a file, with range requests
+ *   GET  /api/v2/books/{uuid}/listen/manifest.json   an audiobook's Readium manifest: its tracks
+ *                                         (durations) and chapters (`track#t=seconds`), as the web player
+ *   GET  /api/v2/books/{uuid}/listen/{track}          one track, with range requests (issue #529)
  *   GET/POST /api/v2/books/{uuid}/positions   `{locator, timestamp}`: a Readium locator and epoch ms
  *   PUT  /api/v2/books/{uuid}/status      `{status: <status uuid>}`
  *   GET  /api/v2/statuses                 the statuses: "To read" (every book's default), "Reading", "Read"
@@ -49,6 +53,9 @@ import net.dexxicon.reader.core.network.NO_AUTH_HEADER
  *    takes it. A write also moves the status: "To read" becomes "Reading", and 98% makes it "Read".
  *  - The positions route takes only a bearer token; HTTP Basic (which OPDS uses) gets a 401.
  *  - SQLite booleans come back as 0 or 1, and a nested locator may come back as a JSON string.
+ *  - `files?format=audiobook` is a zip of every track when there's more than one, built anew for
+ *    each request: no good to stream from. `listen/` serves the tracks one by one instead; a lone
+ *    m4b is cut into its chapters there (on first ask).
  */
 class StorytellerApi(private val client: HttpClient) {
 
@@ -101,6 +108,9 @@ class StorytellerApi(private val client: HttpClient) {
         if (e.response.status == HttpStatusCode.Conflict) false else throw e
     }
 
+    /** issue #529 — an audiobook's tracks and chapters (`listen/manifest.json`). */
+    suspend fun audiobookManifest(url: String): StorytellerAudioManifest = get(url, StorytellerAudioManifest.serializer())
+
     private suspend fun <T> get(url: String, serializer: KSerializer<T>): T =
         LENIENT.decodeFromString(serializer, client.get(url).bodyAsText())
 
@@ -118,6 +128,11 @@ class StorytellerApi(private val client: HttpClient) {
         fun statusPath(uuid: String) = "$BOOKS_PATH/$uuid/status"
         fun coverPath(uuid: String) = "$BOOKS_PATH/$uuid/cover"
         fun filePath(uuid: String, format: String) = "$BOOKS_PATH/$uuid/files?format=$format"
+        fun listenManifestPath(uuid: String) = "$BOOKS_PATH/$uuid/listen/manifest.json"
+
+        /** One track of the audiobook, by its manifest `href` (a path in the book's folder). */
+        fun listenTrackPath(uuid: String, href: String) =
+            "$BOOKS_PATH/$uuid/listen/" + href.trimStart('/').split('/').joinToString("/") { it.encodeURLPathPart() }
 
         private val LENIENT = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true; isLenient = true }
 
@@ -221,3 +236,24 @@ data class StorytellerFile(
     /** There, and openable: on disk (not flagged missing) and, for a readaloud, aligned. */
     val usable: Boolean get() = !filepath.isNullOrBlank() && !StorytellerApi.flag(missing)
 }
+
+/** issue #529 — a Readium audiobook manifest as Storyteller's `listen/manifest.json` writes it. */
+@Serializable
+data class StorytellerAudioManifest(
+    val metadata: StorytellerAudioMetadata = StorytellerAudioMetadata(),
+    val readingOrder: List<StorytellerAudioLink> = emptyList(),
+    val toc: List<StorytellerAudioLink> = emptyList(),
+)
+
+@Serializable
+data class StorytellerAudioMetadata(val duration: Double? = null)
+
+@Serializable
+data class StorytellerAudioLink(
+    val href: String,
+    val type: String? = null,
+    /** Seconds. */
+    val duration: Double? = null,
+    val title: String? = null,
+    val children: List<StorytellerAudioLink> = emptyList(),
+)

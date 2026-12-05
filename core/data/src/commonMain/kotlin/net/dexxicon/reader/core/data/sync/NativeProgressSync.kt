@@ -35,6 +35,7 @@ import net.dexxicon.reader.core.serverapi.browse.BookOrbitBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.StumpApi
 import net.dexxicon.reader.core.serverapi.browse.CodexApi
 import net.dexxicon.reader.core.serverapi.browse.StorytellerApi
+import net.dexxicon.reader.core.data.catalog.StorytellerAudiobook
 import net.dexxicon.reader.core.data.catalog.StorytellerCatalogSource
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -124,6 +125,8 @@ class NativeProgressSync(
     /** issue #354 — Storyteller's statuses per server: name -> uuid (see [storytellerStatusUuid]). */
     private val storytellerStatusesMutex = Mutex()
     private val storytellerStatuses = mutableMapOf<String, Map<String, String>>()
+    private val storytellerAudiobooksMutex = Mutex()
+    private val storytellerAudiobooks = mutableMapOf<String, StorytellerAudiobook>()
 
     /** issue #353 — Stump's EPUB positions per "serverId::bookId" (see [stumpPositions]). */
     private val stumpPositionsMutex = Mutex()
@@ -282,7 +285,7 @@ class NativeProgressSync(
                 ServerType.CALIBRE -> pushCalibre(server, bookId, format, digestUrl, percent, position)
                 ServerType.STUMP -> pushStump(server, bookId, format, percent, position)
                 ServerType.CODEX -> pushCodex(server, bookId, format, percent, position)
-                ServerType.STORYTELLER -> pushStoryteller(server, bookId, format, percent, position)
+                ServerType.STORYTELLER -> pushStoryteller(server, bookId, format, percent, positionMs, position)
                 else -> {}
             }
         }.onSuccess {
@@ -545,8 +548,16 @@ class NativeProgressSync(
 
     /** One book's status and position come together; see [storytellerProgress]. */
     private suspend fun pullStoryteller(server: Server, bookId: String, format: ContentFormat): NativeProgress? {
-        if (format != ContentFormat.EPUB) return null
+        if (format != ContentFormat.EPUB && format != ContentFormat.AUDIOBOOK) return null
         val book = storytellerApi().book(server.resolve(StorytellerApi.bookPath(bookId)))
+        if (format == ContentFormat.AUDIOBOOK) {
+            return storytellerAudioProgress(
+                StorytellerCatalogSource.readingStatusOf(book.status?.name),
+                StorytellerApi.locatorObject(book.position?.locator),
+                book.position?.timestamp?.toLong(),
+                storytellerAudiobook(server, bookId),
+            )
+        }
         return storytellerProgress(
             StorytellerCatalogSource.readingStatusOf(book.status?.name),
             StorytellerApi.locatorObject(book.position?.locator),
@@ -559,13 +570,36 @@ class NativeProgressSync(
      * position (another device's): nothing to retry, and the next pull takes theirs. At 98%
      * Storyteller marks the book read by itself.
      */
-    private suspend fun pushStoryteller(server: Server, bookId: String, format: ContentFormat, percent: Double, position: String?) {
-        if (format != ContentFormat.EPUB) return
-        val locator = storytellerLocatorToSend(position, percent) ?: return
+    private suspend fun pushStoryteller(
+        server: Server,
+        bookId: String,
+        format: ContentFormat,
+        percent: Double,
+        positionMs: Long?,
+        position: String?,
+    ) {
+        val locator = when (format) {
+            ContentFormat.EPUB -> storytellerLocatorToSend(position, percent)
+            // issue #529 — where the audiobook player is, as the track and the time into it.
+            ContentFormat.AUDIOBOOK -> positionMs?.takeIf { it > 0 && percent > 0.0 }
+                ?.let { storytellerAudiobook(server, bookId).locatorAt(it) }
+            else -> null
+        } ?: return
         val now = Clock.System.now().toEpochMilliseconds()
         if (!storytellerApi().savePosition(server.resolve(StorytellerApi.positionsPath(bookId)), locator, now)) {
             Logger.i(TAG, "push STORYTELLER $bookId: the server holds a later position")
         }
+    }
+
+    /** issue #529 — an audiobook's tracks, asked once per book: they don't change while it's listened to. */
+    private suspend fun storytellerAudiobook(server: Server, bookId: String): StorytellerAudiobook {
+        val key = server.id + " " + bookId
+        storytellerAudiobooksMutex.withLock { storytellerAudiobooks[key] }?.let { return it }
+        val fetched = StorytellerAudiobook(
+            storytellerApi().audiobookManifest(server.resolve(StorytellerApi.listenManifestPath(bookId))),
+        )
+        storytellerAudiobooksMutex.withLock { storytellerAudiobooks[key] = fetched }
+        return fetched
     }
 
     /** The uuid of the server's status for [status], by name; asked once per server. */

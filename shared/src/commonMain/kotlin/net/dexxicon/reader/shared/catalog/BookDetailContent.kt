@@ -781,10 +781,15 @@ private fun ActionButtons(
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (offline) {
-                val download495 = if (readAlongInfo != null) {
-                    { readAlong.onLoadSizes(); showReadAlongDownload = true }
-                } else {
-                    onDownload
+                val download495 = when {
+                    readAlongInfo == null -> onDownload
+                    readAlongInfo.hasTextOnly -> {
+                        { readAlong.onLoadSizes(); showReadAlongDownload = true }
+                    }
+                    // issue #529 — a read-along EPUB with no plain copy beside it: nothing to choose.
+                    else -> {
+                        { readAlong.onDownload(true) }
+                    }
                 }
                 Box(Modifier.weight(1f)) { DownloadButton(download, download495, onRemoveDownload) }
             }

@@ -130,7 +130,9 @@ suspend fun AppContainer.openReader(
         wantsReadAlong && canonicalBookFileUrl(downloadRepository.get(serverId, bookId)?.sourceUrl) != readAlong?.href
     }
     val remoteHref = when {
-        readAlong != null && (wantsReadAlong || acquisition.href == readAlong.href) -> readAlong.textOnlyHref
+        // issue #529 — a book's own narration is inside the read-along EPUB: that file it is.
+        readAlong != null && readAlong.embedded && wantsReadAlong -> readAlong.href
+        readAlong != null && !readAlong.embedded && (wantsReadAlong || acquisition.href == readAlong.href) -> readAlong.textOnlyHref
         else -> acquisition.href
     }
     val url = localFile?.let { "file://$it" } ?: remoteHref

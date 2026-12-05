@@ -4,6 +4,7 @@ import net.dexxicon.reader.core.datastore.ReadAlongSentence
 import net.dexxicon.reader.core.model.HighlightStyle
 import net.dexxicon.reader.core.model.NarrationClip
 import net.dexxicon.reader.core.model.NarrationPlaylist
+import net.dexxicon.reader.core.serverapi.epub.MediaOverlays
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongScripts
 import org.readium.r2.navigator.Decoration
@@ -83,4 +84,32 @@ internal suspend fun EpubNavigatorFragment.startNarrationAtSelection(controller:
     if (ids.isEmpty()) return
     val id = ReadAlongScripts.result(evaluateJavascript(ReadAlongScripts.atSelection(ids))) ?: return
     controller.playFrom(href, id)
+}
+
+/**
+ * issue #529 — the narration this EPUB carries itself (Media Overlays), read through Readium so a
+ * streamed book works as well as a downloaded one; chapters named from the book's contents.
+ */
+internal suspend fun Publication.mediaOverlayPlaylist(): NarrationPlaylist? {
+    val labels = mutableMapOf<String, String>()
+    fun collect(links: List<org.readium.r2.shared.publication.Link>) {
+        for (link in links) {
+            val href = NarrationPlaylist.normalizeHref(link.url().toString())
+            link.title?.takeIf { it.isNotBlank() }?.let { labels.putIfAbsent(href, it) }
+            collect(link.children)
+        }
+    }
+    collect(tableOfContents)
+    return MediaOverlays.playlist(
+        read = { path ->
+            val resource = (org.readium.r2.shared.util.Url.fromDecodedPath(path) ?: org.readium.r2.shared.util.Url(path))
+                ?.let(::get) ?: return@playlist null
+            try {
+                resource.read().getOrNull()?.decodeToString()
+            } finally {
+                resource.close()
+            }
+        },
+        labels = labels,
+    )
 }

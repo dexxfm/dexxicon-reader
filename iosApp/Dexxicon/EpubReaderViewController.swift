@@ -50,6 +50,8 @@ final class EpubReaderViewController: UIViewController {
     private let loadingIndicator = UIActivityIndicatorView(style: .large)
     private var navigator: EPUBNavigatorViewController?
     private var publication: Publication?
+    /// issue #529 — the book couldn't be opened: narration stops waiting for it.
+    private var openFailed = false
     private var downloadedFonts: [DownloadedFont] = []
     private var verticalText = false
     /// Flattened table of contents — index in this array is the `TocEntry.ref` string the
@@ -681,6 +683,19 @@ final class EpubReaderViewController: UIViewController {
         }
     }
 
+    /// issue #529 — a file of the book by its decoded path from the EPUB's root (narration's
+    /// SMIL and audio), which may hold spaces or other characters a plain `AnyURL` won't take.
+    static func readEpubData(_ path: String, publication: Publication) async -> Data? {
+        guard let url = RelativeURL(path: path)?.anyURL ?? AnyURL(string: path),
+              let resource = publication.get(url) else { return nil }
+        switch await resource.read() {
+        case let .success(data): return data
+        case let .failure(error):
+            NSLog("[EpubReader] EPUB file read failed (\(path)): \(error)")
+            return nil
+        }
+    }
+
     private func readEpubResource(_ href: String, publication: Publication) async -> String? {
         guard let resourceURL = AnyURL(string: href), let resource = publication.get(resourceURL) else { return nil }
         switch await resource.read() {
@@ -755,6 +770,7 @@ final class EpubReaderViewController: UIViewController {
     }
 
     private func showError(_ message: String) {
+        openFailed = true
         loadingIndicator.stopAnimating()
         loadingIndicator.removeFromSuperview()
 
@@ -923,6 +939,11 @@ extension EpubReaderViewController {
     @MainActor
     fileprivate func prepareReadAlong() async -> (available: Bool, autoStart: Bool) {
         let player = ReadAlongAudioPlayer(authHeader: authHeader)
+        // issue #529 — a book that carries its own narration: its audio comes out of the EPUB.
+        player.bookAudio = { [weak self] path in
+            guard let publication = await self?.openedPublication() else { return nil }
+            return await Self.readEpubData(path, publication: publication)
+        }
         let page = ReadAlongSwiftPage(
             show: { [weak self] href, fragment, underline in
                 DispatchQueue.main.async {
@@ -940,6 +961,18 @@ extension EpubReaderViewController {
                 sourceUrl: url.absoluteString,
                 audio: player.audio,
                 page: page,
+                readEntry: { [weak self] path, done in
+                    Task { @MainActor in
+                        // This starts while the book downloads; its files are there once it opens.
+                        guard let publication = await self?.openedPublication(),
+                              let data = await Self.readEpubData(path, publication: publication) else {
+                            done(nil)
+                            return
+                        }
+                        done(String(data: data, encoding: .utf8))
+                    }
+                },
+                labels: { [weak self] in self?.narrationLabels() ?? [:] },
                 onReady: { available, autoStart in
                     continuation.resume(returning: (available.boolValue, autoStart.boolValue))
                 }
@@ -947,6 +980,25 @@ extension EpubReaderViewController {
         }
         if answer.0 { readAlongPlayer = player }
         return (answer.0, answer.1)
+    }
+
+    /// issue #529 — the book once it has opened (narration is set up while it downloads); nil
+    /// when it couldn't be opened.
+    fileprivate func openedPublication() async -> Publication? {
+        while publication == nil && !openFailed && !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return publication
+    }
+
+    /// The contents' chapter titles by document path, to name the narration's chapters.
+    fileprivate func narrationLabels() -> [String: String] {
+        var labels: [String: String] = [:]
+        for (_, link) in flatToc {
+            let href = link.href.components(separatedBy: "#")[0]
+            if let title = link.title, !title.isEmpty, labels[href] == nil { labels[href] = title }
+        }
+        return labels
     }
 
     /// The reading-order locator for a narrated sentence: its document, pointed at its element.

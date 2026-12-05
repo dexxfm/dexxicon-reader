@@ -65,6 +65,8 @@ internal fun readAlongBadgeLabel(info: ReadAlongInfo): String {
 
 /** What "Book only" weighs: the read-along EPUB less its audio, when both sizes are known. */
 internal fun bookOnlyBytes(info: ReadAlongInfo, audioBytes: Long?): Long? {
+    // issue #529 — a Storyteller book's "Book only" is its plain ebook, sized on its own.
+    if (info.embedded) return info.textOnlyBytes
     val whole = info.sizeBytes ?: return null
     val audio = audioBytes ?: return null
     return (whole - audio).takeIf { it > 0 }
@@ -111,7 +113,7 @@ internal fun ReadAlongDownloadSheet(
                 )
                 DownloadChoice(
                     title = "Book only",
-                    text = "Narration plays from the server when you're online.",
+                    text = if (info.embedded) "No narration." else "Narration plays from the server when you're online.",
                     size = bookOnlyBytes(info, audioBytes)?.let(::formatFileSize),
                     selected = !withNarration,
                     onSelect = { withNarration = false },
