@@ -22,7 +22,14 @@ object MediaOverlays {
      * missing). [labels] names chapters by document path, from the book's contents. Null when
      * the book has no narration.
      */
-    suspend fun playlist(read: suspend (String) -> String?, labels: Map<String, String> = emptyMap()): NarrationPlaylist? {
+    suspend fun playlist(read: suspend (String) -> String?, labels: Map<String, String> = emptyMap()): NarrationPlaylist? =
+        playlist(read) { labels }
+
+    /**
+     * As above, with [labels] asked for only once the files are read: on iOS the narration is
+     * set up while the book is still opening, and its contents are known only after that.
+     */
+    suspend fun playlist(read: suspend (String) -> String?, labels: suspend () -> Map<String, String>): NarrationPlaylist? {
         val opfPath = read(CONTAINER)?.let(::rootFile) ?: return null
         val opf = read(opfPath) ?: return null
         val pkg = parsePackage(opf, directoryOf(opfPath))
@@ -45,7 +52,7 @@ object MediaOverlays {
             }
         }
         if (clips.isEmpty()) return null
-        val normalizedLabels = labels.mapKeys { NarrationPlaylist.normalizeHref(it.key) }
+        val normalizedLabels = labels().mapKeys { NarrationPlaylist.normalizeHref(it.key) }
         val sections = spine.withIndex().map { (i, href) -> NarrationSection(i, href, normalizedLabels[href]) }
         return NarrationPlaylist(clips, sections, durationSeconds = pkg.duration)
     }

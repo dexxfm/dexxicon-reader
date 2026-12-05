@@ -60,11 +60,15 @@ fun readAlongOpen(
     page: ReadAlongSwiftPage,
     /**
      * issue #529 — reads a text file of the open book by its path from the EPUB's root (answer
-     * null when it isn't there), for a book that carries its own narration.
+     * null when it isn't there), for a book that carries its own narration. The book may still
+     * be opening: Swift answers once it has.
      */
     readEntry: (path: String, done: (String?) -> Unit) -> Unit,
-    /** The book's contents: chapter titles by document path, to name the narration's chapters. */
-    labels: Map<String, String>,
+    /**
+     * The book's contents: chapter titles by document path, to name the narration's chapters.
+     * Asked after the book's files are read, so after it has opened.
+     */
+    labels: () -> Map<String, String>,
     onReady: (available: Boolean, autoStart: Boolean) -> Unit,
 ) {
     readAlongClose()
@@ -88,7 +92,7 @@ fun readAlongOpen(
         val playlist = if (info.embedded) {
             MediaOverlays.playlist(
                 read = { path -> suspendCancellableCoroutine { done -> readEntry(path) { done.resume(it) } } },
-                labels = labels,
+                labels = { labels() },
             )
         } else {
             repository.playlist(serverId, bookId, info.fileId)
