@@ -32,6 +32,22 @@ class BookOrbitStatsApi(private val client: HttpClient) {
     suspend fun peakHours(url: String): List<BookOrbitHourStat> = lenientList(client.get(url).body())
     suspend fun favoriteDays(url: String): List<BookOrbitWeekdayStat> = lenientList(client.get(url).body())
     suspend fun sessionArchetypes(url: String): List<BookOrbitSessionPoint> = lenientList(client.get(url).body())
+
+    // issue #535 — more of the user's own stats on Me.
+    /** `activity-overview`: only its yearly goal and streaks are read. */
+    suspend fun activityOverview(url: String): BookOrbitActivityOverview = lenientObject(client.get(url).body())
+
+    /** `progress-funnel?days=&comparePrevious=true` */
+    suspend fun progressFunnel(url: String): BookOrbitFunnelComparison = lenientObject(client.get(url).body())
+
+    /** `completion-latency?days=` */
+    suspend fun completionLatency(url: String): BookOrbitCompletionLatency = lenientObject(client.get(url).body())
+
+    /** `genre-reading-time?days=` */
+    suspend fun genreReadingTime(url: String): List<BookOrbitGenreTime> = lenientList(client.get(url).body())
+
+    /** `session-timeline?year=&week=`: one ISO week's sessions (UTC weeks). */
+    suspend fun sessionTimeline(url: String): List<BookOrbitTimelineSession> = lenientList(client.get(url).body())
 }
 
 /** `UserDailyReadingStat`: [day] is `2026-03-14`. */
@@ -119,6 +135,19 @@ class GrimmoryStatsApi(private val client: HttpClient) {
 
     /** `reading/session-scatter?year=` */
     suspend fun sessionScatter(url: String): List<GrimmorySessionPoint> = lenientList(client.get(url).body())
+
+    // issue #535 — more of the user's own stats on Me.
+    /** `reading/streak`: streaks and the last 365 days. */
+    suspend fun streak(url: String): GrimmoryStreak = lenientObject(client.get(url).body())
+
+    /** `reading/genres`: all-time reading per genre. */
+    suspend fun genres(url: String): List<GrimmoryGenreTime> = lenientList(client.get(url).body())
+
+    /** `reading/book-distributions`: ratings, statuses and progress buckets. */
+    suspend fun bookDistributions(url: String): GrimmoryBookDistributions = lenientObject(client.get(url).body())
+
+    /** `reading/page-turner-scores`: finished books, best grip first. */
+    suspend fun pageTurners(url: String): List<GrimmoryPageTurner> = lenientList(client.get(url).body())
 }
 
 /** `BookTimelineResponse`: one book's sessions in the year; the dates are `2026-03-14`. */
@@ -196,3 +225,11 @@ internal inline fun <reified T> lenientList(body: JsonElement): List<T> {
     }
     return entries.mapNotNull { runCatching { statsJson.decodeFromJsonElement<T>(it) }.getOrNull() }
 }
+
+/**
+ * issue #535 — one object from a stats route, decoded loosely ([statsJson]): missing fields take
+ * their defaults and unknown ones are ignored, so a server version that adds or drops a field
+ * still answers.
+ */
+@PublishedApi
+internal inline fun <reified T> lenientObject(body: JsonElement): T = statsJson.decodeFromJsonElement(body)
