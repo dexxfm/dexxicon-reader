@@ -333,7 +333,8 @@ class AddServerState(
         var unreachable: String? = null
         for (url in candidates) {
             try {
-                val feed = opdsClient.feed(url, authorization)
+                // Issue #548 — a bare site (unglue.it) finds its catalog, e.g. at /api/opds/.
+                val feed = opdsClient.discover(url, authorization)
                 if (displayName.isBlank()) displayName = kind.presetName ?: feed.title
                 // Issue #541 — keep the address the catalog answered from, after any redirect.
                 val answered = feed.url
@@ -433,7 +434,7 @@ enum class ServerKind(
     ),
     OPDS(
         "OPDS catalog",
-        blurb = "Any OPDS 2.0 or 1.2 catalog: its feed URL, plus a username and password if it needs one.",
+        blurb = "Any OPDS 2.0 or 1.2 catalog: its feed URL (or just the site, to look for it there), plus a username and password if it needs one.",
     ),
     GUTENBERG(
         "Project Gutenberg",
