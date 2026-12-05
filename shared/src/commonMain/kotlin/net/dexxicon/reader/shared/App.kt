@@ -109,7 +109,6 @@ import net.dexxicon.reader.core.designsystem.nav.FloatingPillNavBar
 import net.dexxicon.reader.core.designsystem.nav.PillNavigationRail
 import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
 import net.dexxicon.reader.core.model.AggregatedBook
-import net.dexxicon.reader.core.model.AuthMode
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.core.model.HomeSection
@@ -135,6 +134,7 @@ import net.dexxicon.reader.shared.servers.ServersState
 import net.dexxicon.reader.shared.servers.SsoState
 import net.dexxicon.reader.shared.servers.TestState
 import net.dexxicon.reader.shared.servers.rememberLocalNetworkGate
+import net.dexxicon.reader.shared.servers.serverEditLabel
 import net.dexxicon.reader.shared.settings.AudiobookDefaultsScreen
 import net.dexxicon.reader.shared.settings.BookDefaultsScreen
 import net.dexxicon.reader.shared.settings.FontsScreen
@@ -720,18 +720,8 @@ fun ServersScreen(
                     servers = list,
                     accounts = serversState.accounts,
                     onOpen = { onOpenServer(it.id) },
-                    // NATIVE opens the field-editing form (#90); OIDC opens the reauth-only
-                    // screen instead (#94) — a BASIC server (generic OPDS) gets neither,
-                    // :shared has no add-flow for those.
-                    editLabel = { server ->
-                        when (server.authMode) {
-                            AuthMode.NATIVE -> "Edit"
-                            AuthMode.OIDC -> "Sign in again"
-                            // issue #329 — a Calibre account can be changed on the same form.
-                            AuthMode.DIGEST -> "Edit"
-                            AuthMode.BASIC -> null
-                        }
-                    },
+                    // Every server opens the same edit form (#90, #144), OPDS included (#540).
+                    editLabel = { server -> serverEditLabel(server.authMode) },
                     onEdit = { onEditServer(it.id) },
                     onRemove = { pendingDelete = it },
                     onToggle = { serversState.setEnabled(it.id, !it.enabled) },
@@ -799,7 +789,7 @@ private fun ReorderableServers(
     servers: List<Server>,
     accounts: Map<String, String>,
     onOpen: (Server) -> Unit,
-    editLabel: (Server) -> String?,
+    editLabel: (Server) -> String,
     onEdit: (Server) -> Unit,
     onRemove: (Server) -> Unit,
     onToggle: (Server) -> Unit,
@@ -882,7 +872,7 @@ private fun ReorderableServers(
 private fun ServerRow(
     server: Server,
     account: String?,
-    editLabel: String?,
+    editLabel: String,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onRemove: () -> Unit,
@@ -923,12 +913,10 @@ private fun ServerRow(
             IconButton(onClick = { menuOpen = true }) {
                 Icon(Icons.Filled.MoreVert, contentDescription = "More")
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (editLabel != null) {
-                        DropdownMenuItem(
-                            text = { Text(editLabel) },
-                            onClick = { menuOpen = false; onEdit() },
-                        )
-                    }
+                    DropdownMenuItem(
+                        text = { Text(editLabel) },
+                        onClick = { menuOpen = false; onEdit() },
+                    )
                     DropdownMenuItem(
                         text = { Text(if (server.enabled) "Turn off" else "Turn on") },
                         onClick = { menuOpen = false; onToggle() },
