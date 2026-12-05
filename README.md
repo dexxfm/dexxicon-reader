@@ -41,9 +41,10 @@ Android Auto and Apple CarPlay.
 | [Calibre content server](docs/connecting/calibre.md) ¹ | its own API | Yes, when signed in |
 | [Stump](docs/connecting/stump.md) ² | its own API | Yes, with read, unread and did not finish |
 | [Codex](docs/connecting/codex.md) ³ | its own API | Yes, with read and unread |
+| [Storyteller](docs/connecting/storyteller.md) ⁴ | its own API | Yes, with To read, Reading and Read |
 | [OPDS catalogs](docs/connecting/opds.md), including Project Gutenberg and Open Library | OPDS 2.0 / 1.2 | With a KOReader sync account |
 
-¹ New in 1.5.0. ² New in 1.6.0. ³ New in 1.7.0.
+¹ New in 1.5.0. ² New in 1.6.0. ³ New in 1.7.0. ⁴ New in 1.8.0.
 
 You can add several servers at once. Their books appear together in one library.
 

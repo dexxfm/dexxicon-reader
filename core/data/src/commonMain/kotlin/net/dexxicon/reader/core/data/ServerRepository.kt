@@ -108,6 +108,8 @@ class ServerRepository(
             ServerType.KAVITA -> "/api/Account/refresh-account"
             ServerType.AUDIOBOOKSHELF -> "/api/me"
             ServerType.STUMP -> "/api/v2/auth/me"
+            // issue #354 — `{id, name, username, email, permissions}`.
+            ServerType.STORYTELLER -> "/api/v2/user"
             else -> return@withContext server.username.takeIf { it.isNotBlank() }
         }
         runCatching { nativeUserApi.me(server.resolve(path)) }.getOrNull()?.let { me ->

@@ -117,7 +117,7 @@ class AddServerState(
     val canTest: Boolean
         get() = testState != TestState.Testing && when (kind) {
             ServerKind.NATIVE, ServerKind.KAVITA, ServerKind.KOMGA, ServerKind.AUDIOBOOKSHELF, ServerKind.STUMP,
-            ServerKind.CODEX ->
+            ServerKind.CODEX, ServerKind.STORYTELLER ->
                 baseUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
             // Credentials are optional for a catalog, and for Calibre with accounts off
             // (issue #329); a username without a password isn't.
@@ -421,6 +421,8 @@ enum class ServerKind(
     STUMP("Stump"),
     // issue #511
     CODEX("Codex"),
+    // issue #354
+    STORYTELLER("Storyteller"),
     // issue #329 — the desktop app's own server. Calibre-Web is added as an OPDS catalog.
     CALIBRE(
         "Calibre content server",
@@ -468,6 +470,7 @@ enum class ServerKind(
             ServerType.CALIBRE -> CALIBRE
             ServerType.STUMP -> STUMP
             ServerType.CODEX -> CODEX
+            ServerType.STORYTELLER -> STORYTELLER
             ServerType.GENERIC -> null
         }
 

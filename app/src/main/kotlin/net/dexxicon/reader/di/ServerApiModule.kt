@@ -5,6 +5,7 @@ import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.StumpApi
 import net.dexxicon.reader.core.serverapi.browse.CodexApi
+import net.dexxicon.reader.core.serverapi.browse.StorytellerApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import dagger.Module
 import dagger.Provides
@@ -58,6 +59,11 @@ object ServerApiModule {
     @Provides
     @Singleton
     fun provideCodexApi(client: HttpClient): CodexApi = CodexApi(client)
+
+    /** issue #354 */
+    @Provides
+    @Singleton
+    fun provideStorytellerApi(client: HttpClient): StorytellerApi = StorytellerApi(client)
 
     /** issue #328 */
     @Provides

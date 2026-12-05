@@ -34,6 +34,8 @@ import net.dexxicon.reader.core.serverapi.browse.BookOrbitAudiobookManifest
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.StumpApi
 import net.dexxicon.reader.core.serverapi.browse.CodexApi
+import net.dexxicon.reader.core.serverapi.browse.StorytellerApi
+import net.dexxicon.reader.core.data.catalog.StorytellerCatalogSource
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -60,6 +62,11 @@ data class NativeProgress(
     val updatedAtMillis: Long? = null,
     /** EPUB position from the BookOrbit file being read. */
     val epubCfi: String? = null,
+    /**
+     * issue #354 — the server's own Readium locator for an EPUB (Storyteller stores the same kind
+     * the app's reader saves), so the reader opens at the exact spot, not just the percentage.
+     */
+    val locator: String? = null,
 )
 
 /**
@@ -83,6 +90,8 @@ class NativeProgressSync(
     private val stump: StumpApi? = null,
     /** issue #511 */
     private val codex: CodexApi? = null,
+    /** issue #354 */
+    private val storyteller: StorytellerApi? = null,
 ) {
     /** Grimmory `bookFileId` per "serverId::bookId::format" — avoids re-fetching on every
      * push. A plain map guarded by [Mutex] rather than `ConcurrentHashMap` (JVM-only, not
@@ -102,7 +111,7 @@ class NativeProgressSync(
         server.type == ServerType.BOOKORBIT || server.type == ServerType.GRIMMORY ||
             server.type == ServerType.KOMGA || server.type == ServerType.KAVITA ||
             server.type == ServerType.AUDIOBOOKSHELF || server.type == ServerType.STUMP ||
-            server.type == ServerType.CODEX ||
+            server.type == ServerType.CODEX || server.type == ServerType.STORYTELLER ||
             // issue #329 — Calibre keeps positions only for a signed-in account.
             (server.type == ServerType.CALIBRE && server.username.isNotBlank())
 
@@ -117,6 +126,10 @@ class NativeProgressSync(
     /** issue #329 — see [calibreChapterLengths]. */
     private val calibreMutex = Mutex()
     private val calibreLengths = mutableMapOf<String, List<Long>>()
+
+    /** issue #354 — Storyteller's statuses per server: name -> uuid (see [storytellerStatusUuid]). */
+    private val storytellerStatusesMutex = Mutex()
+    private val storytellerStatuses = mutableMapOf<String, Map<String, String>>()
 
     /** issue #353 — Stump's EPUB positions per "serverId::bookId" (see [stumpPositions]). */
     private val stumpPositionsMutex = Mutex()
@@ -171,6 +184,13 @@ class NativeProgressSync(
                         ReadingStatus.UNREAD -> stumpApi().markUnread(server.resolve(StumpApi.GRAPHQL_PATH), bookId)
                         else -> Unit
                     }
+                    return@runCatching
+                }
+                // issue #354 — "To read", "Reading" or "Read". Unread leaves the position alone
+                // (Storyteller can't drop one), and "To read" reads as the start of the book.
+                ServerType.STORYTELLER -> {
+                    val uuid = storytellerStatusUuid(server, status) ?: return@runCatching
+                    storytellerApi().setStatus(server.resolve(StorytellerApi.statusPath(bookId)), uuid)
                     return@runCatching
                 }
                 // issue #511 — Codex's finished flag; unread also takes it back to the first page.
@@ -238,6 +258,7 @@ class NativeProgressSync(
                 ServerType.CALIBRE -> pullCalibre(server, bookId, format, digestUrl)
                 ServerType.STUMP -> pullStump(server, bookId, format)
                 ServerType.CODEX -> codexApi().reader(server.resolve("/api/v4/reader/comics/$bookId"))?.toNativeProgress(format)
+                ServerType.STORYTELLER -> pullStoryteller(server, bookId, format)
                 else -> null
             }
         }.onSuccess { syncStateStore.markSynced(server.id) }
@@ -267,6 +288,7 @@ class NativeProgressSync(
                 ServerType.CALIBRE -> pushCalibre(server, bookId, format, digestUrl, percent, position)
                 ServerType.STUMP -> pushStump(server, bookId, format, percent, position)
                 ServerType.CODEX -> pushCodex(server, bookId, format, percent, position)
+                ServerType.STORYTELLER -> pushStoryteller(server, bookId, format, percent, position)
                 else -> {}
             }
         }.onSuccess {
@@ -521,6 +543,46 @@ class NativeProgressSync(
         }
         val body = codexBookmark(percent, position, pageCount) ?: error("no page to send for $format $bookId")
         api.writeBookmark(server, bookId, body)
+    }
+
+    // ---- Storyteller (issue #354) ----
+
+    private fun storytellerApi(): StorytellerApi = storyteller ?: error("Storyteller isn't available")
+
+    /** One book's status and position come together; see [storytellerProgress]. */
+    private suspend fun pullStoryteller(server: Server, bookId: String, format: ContentFormat): NativeProgress? {
+        if (format != ContentFormat.EPUB) return null
+        val book = storytellerApi().book(server.resolve(StorytellerApi.bookPath(bookId)))
+        return storytellerProgress(
+            StorytellerCatalogSource.readingStatusOf(book.status?.name),
+            StorytellerApi.locatorObject(book.position?.locator),
+            book.position?.timestamp?.toLong(),
+        )
+    }
+
+    /**
+     * The reader's own locator ([position]), stamped now. A 409 means the server holds a later
+     * position (another device's): nothing to retry, and the next pull takes theirs. At 98%
+     * Storyteller marks the book read by itself.
+     */
+    private suspend fun pushStoryteller(server: Server, bookId: String, format: ContentFormat, percent: Double, position: String?) {
+        if (format != ContentFormat.EPUB) return
+        val locator = storytellerLocatorToSend(position, percent) ?: return
+        val now = Clock.System.now().toEpochMilliseconds()
+        if (!storytellerApi().savePosition(server.resolve(StorytellerApi.positionsPath(bookId)), locator, now)) {
+            Logger.i(TAG, "push STORYTELLER $bookId: the server holds a later position")
+        }
+    }
+
+    /** The uuid of the server's status for [status], by name; asked once per server. */
+    private suspend fun storytellerStatusUuid(server: Server, status: ReadingStatus): String? {
+        val names = StorytellerCatalogSource.statusNamesFor(status).map { it.lowercase() }
+        if (names.isEmpty()) return null
+        val byName = storytellerStatusesMutex.withLock { storytellerStatuses[server.id] }
+            ?: storytellerApi().statuses(server.resolve(StorytellerApi.STATUSES_PATH))
+                .associate { it.name.trim().lowercase() to it.uuid }
+                .also { fetched -> if (fetched.isNotEmpty()) storytellerStatusesMutex.withLock { storytellerStatuses[server.id] = fetched } }
+        return names.firstNotNullOfOrNull { byName[it] }
     }
 
     // ---- Stump (issue #353) ----

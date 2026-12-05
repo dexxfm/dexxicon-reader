@@ -4,6 +4,7 @@ import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
 import net.dexxicon.reader.core.data.catalog.CodexCatalogSource
+import net.dexxicon.reader.core.data.catalog.StorytellerCatalogSource
 import kotlinx.serialization.json.buildJsonObject
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
@@ -49,6 +50,8 @@ class LibrarySeeder(
     private val stump: StumpCatalogSource? = null,
     /** issue #511 — and Codex's from its own. */
     private val codex: CodexCatalogSource? = null,
+    /** issue #354 — and Storyteller's from its own. */
+    private val storyteller: StorytellerCatalogSource? = null,
 ) {
     /** Every in-progress book the server knows about, as progress rows ready to persist. */
     suspend fun inProgress(server: Server): List<ReadingProgress> =
@@ -72,6 +75,7 @@ class LibrarySeeder(
                     ServerType.AUDIOBOOKSHELF -> audiobookshelfRows(server)
                     ServerType.STUMP -> stumpRows(server)
                     ServerType.CODEX -> codexRows(server)
+                    ServerType.STORYTELLER -> storytellerRows(server)
                     else -> emptyList()
                 },
             )
@@ -174,6 +178,24 @@ class LibrarySeeder(
                 coverUrl = book.coverUrl,
                 format = book.format,
                 digestUrl = fileUrl,
+                series = book.series,
+                seriesIndex = book.seriesIndex,
+            )
+        }
+    }
+
+    /** issue #354 — Storyteller's books being read, most recently read first. */
+    private suspend fun storytellerRows(server: Server): List<ReadingProgress> {
+        val source = storyteller ?: return emptyList()
+        return source.inProgress(server).map { (book, percent) ->
+            ReadingProgress(
+                serverId = server.id,
+                bookId = book.id,
+                percent = percent,
+                title = book.title,
+                author = book.authorLine.takeIf { it.isNotBlank() },
+                coverUrl = book.coverUrl,
+                format = book.format,
                 series = book.series,
                 seriesIndex = book.seriesIndex,
             )
