@@ -2,6 +2,7 @@ package net.dexxicon.reader.core.serverapi.opds
 
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.RedirectResponseException
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
@@ -23,13 +24,65 @@ import io.ktor.http.takeFrom
  */
 class OpdsClient(private val client: HttpClient) {
 
-    suspend fun feed(url: String, authorization: String? = null): OpdsFeed {
-        val (body, contentType, finalUrl) = fetch(url, authorization)
+    suspend fun feed(url: String, authorization: String? = null): OpdsFeed =
+        parseFeed(fetch(url, authorization))
+
+    private fun parseFeed(fetched: Fetched): OpdsFeed {
+        val (body, contentType, finalUrl) = fetched
         return when (kindOf(body, contentType)) {
             Kind.JSON -> Opds2Parser.parseFeed(body, finalUrl)
             Kind.XML -> Opds1Parser.parseFeed(body, finalUrl)
             Kind.OTHER -> throw OpdsFormatException("That address didn't return an OPDS catalog")
         }
+    }
+
+    /**
+     * Issue #548 — Add server's test: the feed at [url], or, when [url] is just a site (no path)
+     * and isn't a feed itself, the catalog found there: first the page's OPDS auto-discovery
+     * link, then the paths catalogs commonly live at ([COMMON_PATHS]). A sign-in refusal or an
+     * unreachable site is reported as it is rather than hidden behind more guesses.
+     */
+    suspend fun discover(url: String, authorization: String? = null): OpdsFeed {
+        val siteOnly = Url(url).encodedPath.trim('/').isEmpty()
+        val page = try {
+            fetch(url, authorization)
+        } catch (e: ResponseException) {
+            if (!siteOnly || e.response.status.value in SIGN_IN_REFUSED) throw e
+            null
+        }
+        if (page != null) {
+            try {
+                return parseFeed(page)
+            } catch (e: OpdsFormatException) {
+                if (!siteOnly) throw e
+            }
+            discoveryLink(page.body, page.finalUrl)?.let { link ->
+                tryFeed(link, authorization)?.let { return it }
+            }
+        }
+        for (path in COMMON_PATHS) {
+            val candidate = URLBuilder(url).takeFrom(path).buildString()
+            tryFeed(candidate, authorization)?.let { return it }
+        }
+        throw OpdsFormatException("That address didn't return an OPDS catalog")
+    }
+
+    /** A web page's OPDS auto-discovery link, resolved against [pageUrl]. */
+    private fun discoveryLink(html: String, pageUrl: String): String? =
+        LINK_TAG.findAll(html).firstNotNullOfOrNull { tag ->
+            val type = TYPE.find(tag.value)?.groupValues?.get(1)?.lowercase().orEmpty()
+            val opds = "opds-catalog" in type || "application/opds+json" in type
+            HREF.find(tag.value)?.groupValues?.get(1)?.takeIf { opds }
+        }?.let { href -> URLBuilder(pageUrl).takeFrom(href.replace("&amp;", "&")).buildString() }
+
+    /** The feed at [url], or null when there's none there; a sign-in refusal still throws. */
+    private suspend fun tryFeed(url: String, authorization: String?): OpdsFeed? = try {
+        feed(url, authorization)
+    } catch (e: ResponseException) {
+        if (e.response.status.value in SIGN_IN_REFUSED) throw e
+        null
+    } catch (e: OpdsFormatException) {
+        null
     }
 
     /**
@@ -119,6 +172,25 @@ class OpdsClient(private val client: HttpClient) {
             entryXml.substringAfter("?>") + "</feed>"
 
     private companion object {
+        val SIGN_IN_REFUSED = setOf(401, 403)
+
+        /**
+         * Issue #548 — where catalogs usually live, most common first: Calibre-Web, calibre's
+         * content server and COPS (`/opds`); unglue.it (`/api/opds/`); Komga and Stump
+         * (`/opds/v1.2/catalog`); BookLore-style servers (`/api/v1/opds`); COPS's own feed
+         * (`/feed.php`); Ubooquity (`/opds-books/`); Standard Ebooks (`/feeds/opds`); Feedbooks-
+         * style catalogs (`/catalog.atom`).
+         */
+        val COMMON_PATHS = listOf(
+            "/opds", "/api/opds/", "/opds/v1.2/catalog", "/api/v1/opds", "/feed.php",
+            "/opds-books/", "/feeds/opds", "/catalog.atom",
+        )
+
+        /** `<link … type="…opds-catalog…" href="…">` or an OPDS 2 `application/opds+json` link. */
+        val LINK_TAG = Regex("<link\\b[^>]*>", RegexOption.IGNORE_CASE)
+        val HREF = Regex("\\bhref\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        val TYPE = Regex("\\btype\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+
         const val MAX_REDIRECTS = 5
         const val ACCEPT = "application/opds+json, application/atom+xml;profile=opds-catalog;q=0.9, " +
             "application/atom+xml;q=0.8, application/json;q=0.5, */*;q=0.1"
