@@ -43,6 +43,14 @@ interface ServerDao {
     @Query("UPDATE servers SET lastError = :error, lastTestedAt = :at WHERE id = :id")
     suspend fun setLastTest(id: String, error: String?, at: Long)
 
+    /** issue #542 — a removed sync server leaves its libraries with none. */
+    @Query("UPDATE servers SET syncServerId = NULL WHERE syncServerId = :syncServerId")
+    suspend fun clearSyncServer(syncServerId: String)
+
+    /** issue #542 — a library's old built-in KOReader account, moved to a sync server. */
+    @Query("UPDATE servers SET syncServerId = :syncServerId, koSyncUrl = NULL, koSyncUsername = NULL WHERE id = :id")
+    suspend fun adoptSyncServer(id: String, syncServerId: String)
+
     @Query("UPDATE servers SET sortOrder = :order WHERE id = :id")
     suspend fun setSortOrder(id: String, order: Int)
 

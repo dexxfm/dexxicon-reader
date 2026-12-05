@@ -36,6 +36,12 @@ data class Server(
     val lastError: String? = null,
     /** issue #544 — when that test ran (epoch millis), or null. */
     val lastTestedAt: Long? = null,
+    /**
+     * issue #542 — the [SyncServer] this library's reading progress is shared through, or null.
+     * A library without sync of its own syncs only through it; one with its own sync (BookOrbit,
+     * Komga, …) also sends its progress there, so KOReader on other devices stays in step.
+     */
+    val syncServerId: String? = null,
 ) {
     /** Base URL with any trailing slash removed. */
     val normalizedBaseUrl: String get() = baseUrl.trimEnd('/')

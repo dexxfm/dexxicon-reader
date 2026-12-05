@@ -146,8 +146,10 @@ fun DexxiconApp(
 
             // issue #430 — servers already saved on the local network need Android 17's permission.
             val servers by container.serverRepository.servers.collectAsState(initial = emptyList())
+            // issue #542 — sync servers are addresses of their own.
+            val syncs by container.syncServerRepository.syncServers.collectAsState(initial = emptyList())
             LocalNetworkStartupPrompt(
-                remember(servers) { servers.flatMap { listOfNotNull(it.baseUrl, it.koSyncUrl) } },
+                remember(servers, syncs) { servers.map { it.baseUrl } + syncs.map { it.url } },
             )
         }
     }

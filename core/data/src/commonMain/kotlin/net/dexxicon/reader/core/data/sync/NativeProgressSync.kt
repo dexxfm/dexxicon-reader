@@ -107,13 +107,7 @@ class NativeProgressSync(
     private val audiobookApiSupportCacheMutex = Mutex()
     private val audiobookApiSupportCache = mutableMapOf<String, Boolean>()
 
-    fun supports(server: Server): Boolean =
-        server.type == ServerType.BOOKORBIT || server.type == ServerType.GRIMMORY ||
-            server.type == ServerType.KOMGA || server.type == ServerType.KAVITA ||
-            server.type == ServerType.AUDIOBOOKSHELF || server.type == ServerType.STUMP ||
-            server.type == ServerType.CODEX || server.type == ServerType.STORYTELLER ||
-            // issue #329 — Calibre keeps positions only for a signed-in account.
-            (server.type == ServerType.CALIBRE && server.username.isNotBlank())
+    fun supports(server: Server): Boolean = hasOwnProgressSync(server)
 
     /** issue #328 — where each Kavita chapter sits, per "serverId::chapterId" (see [kavitaRef]). */
     private val kavitaRefsMutex = Mutex()
@@ -949,3 +943,15 @@ private fun ReadingStatus.toBookOrbit(): String = when (this) {
     ReadingStatus.READ -> "read"
     ReadingStatus.ABANDONED -> "abandoned"
 }
+
+/**
+ * The servers that keep reading positions through their own API. issue #542 — the rest sync
+ * only through a sync server; these can also send their progress to one.
+ */
+fun hasOwnProgressSync(server: Server): Boolean =
+    server.type == ServerType.BOOKORBIT || server.type == ServerType.GRIMMORY ||
+        server.type == ServerType.KOMGA || server.type == ServerType.KAVITA ||
+        server.type == ServerType.AUDIOBOOKSHELF || server.type == ServerType.STUMP ||
+        server.type == ServerType.CODEX || server.type == ServerType.STORYTELLER ||
+        // issue #329 — Calibre keeps positions only for a signed-in account.
+        (server.type == ServerType.CALIBRE && server.username.isNotBlank())

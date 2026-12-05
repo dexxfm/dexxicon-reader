@@ -57,6 +57,8 @@ class KoSyncRepository(
     private val io: CoroutineDispatcher,
     rawDeviceId: String,
     private val deviceModel: String,
+    /** issue #542 — the sync server a library uses ([SyncServerRepository.accountFor]). */
+    private val accountFor: suspend (Server) -> KoSyncAccount?,
 ) {
     private val digestCacheMutex = Mutex()
     private val digestCache = mutableMapOf<String, String>()
@@ -64,30 +66,40 @@ class KoSyncRepository(
     private val deviceId: String =
         MD5().let { it.update("dexxicon:$rawDeviceId".encodeToByteArray()); it.digest() }.toHex()
 
-    fun isConfigured(server: Server): Boolean = !server.koSyncUsername.isNullOrBlank()
+    /** issue #542 — [server] has a sync server with an account to send its progress to. */
+    suspend fun isConfigured(server: Server): Boolean = accountFor(server) != null
 
-    private suspend fun authKey(server: Server): String? {
-        val password = credentialStore.getSyncSecret(server.id, KOSYNC_CREDENTIAL_PROVIDER) ?: return null
-        return MD5().let { it.update(password.encodeToByteArray()); it.digest() }.toHex()
+    private fun keyOf(password: String): String =
+        MD5().let { it.update(password.encodeToByteArray()); it.digest() }.toHex()
+
+    private suspend fun authKey(account: KoSyncAccount): String? =
+        credentialStore.getSyncSecret(account.id, KOSYNC_CREDENTIAL_PROVIDER)?.let(::keyOf)
+
+    /** Verify a sync server's saved account against `{base}/users/auth`; a success also counts
+     *  as "synced now" for it. */
+    suspend fun verify(account: KoSyncAccount): Boolean = withContext(io) {
+        val key = authKey(account) ?: return@withContext false
+        val ok = runCatching { api.authorize("${account.url}/users/auth", account.username, key).isSuccessful }
+            .getOrDefault(false)
+        if (ok) syncStateStore.markSynced(account.id)
+        ok
     }
 
-    /** Verify credentials against `{base}/users/auth`; a success also counts as "synced now". */
-    suspend fun verify(server: Server): Boolean = withContext(io) {
-        val base = server.effectiveKoSyncUrl
-        val user = server.koSyncUsername ?: return@withContext false
-        val key = authKey(server) ?: return@withContext false
-        val ok = runCatching { api.authorize("$base/users/auth", user, key).isSuccessful }
+    /** [server]'s sync server, verified; false when it has none. */
+    suspend fun verify(server: Server): Boolean = accountFor(server)?.let { verify(it) } ?: false
+
+    /** issue #542 — Add sync server's Test connection: an account that isn't saved yet. */
+    suspend fun test(url: String, username: String, password: String): Boolean = withContext(io) {
+        runCatching { api.authorize("${url.trimEnd('/')}/users/auth", username, keyOf(password)).isSuccessful }
             .getOrDefault(false)
-        if (ok) syncStateStore.markSynced(server.id)
-        ok
     }
 
     suspend fun pull(server: Server, cacheKey: String, source: DigestSource): RemoteProgress? =
         withContext(io) {
-            if (!isConfigured(server)) return@withContext null
-            val base = server.effectiveKoSyncUrl
-            val user = server.koSyncUsername ?: return@withContext null
-            val key = authKey(server) ?: return@withContext null
+            val account = accountFor(server) ?: return@withContext null
+            val base = account.url
+            val user = account.username
+            val key = authKey(account) ?: return@withContext null
             val digest = digestFor(cacheKey, source) ?: return@withContext null
             runCatching {
                 val response = api.getProgress("$base/syncs/progress/$digest", user, key)
@@ -100,10 +112,10 @@ class KoSyncRepository(
 
     suspend fun push(server: Server, cacheKey: String, source: DigestSource, percentage: Double) =
         withContext(io) {
-            if (!isConfigured(server)) return@withContext
-            val base = server.effectiveKoSyncUrl
-            val user = server.koSyncUsername ?: return@withContext
-            val key = authKey(server) ?: return@withContext
+            val account = accountFor(server) ?: return@withContext
+            val base = account.url
+            val user = account.username
+            val key = authKey(account) ?: return@withContext
             val digest = digestFor(cacheKey, source) ?: return@withContext
             runCatching {
                 val response = api.putProgress(

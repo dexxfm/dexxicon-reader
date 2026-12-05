@@ -135,6 +135,7 @@ fun SettingsScreen(
     val prefs by state.preferences.collectAsState()
     val usedBytes by state.downloadUsedBytes.collectAsState()
     val syncRows by state.syncRows.collectAsState()
+    val syncServerRows by state.syncServerRows.collectAsState()
     val syncRefreshing by state.syncRefreshing.collectAsState()
 
     Scaffold { padding ->
@@ -288,8 +289,8 @@ fun SettingsScreen(
             SettingsSection("Reading Sync", first) {
                 SettingDescription(
                     "Reading & listening position syncs with BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf, Calibre, Stump, Codex and " +
-                        "Storyteller through their own library API (same as the web reader). A custom OPDS catalog can sync with " +
-                        "KOReader through a KOReader sync account.",
+                        "Storyteller through their own library API (same as the web reader). Any library can also share it " +
+                        "with KOReader through a sync server.",
                 )
                 // issue #534 — reading sessions, reported to BookOrbit and Grimmory.
                 SettingRow(
@@ -306,19 +307,11 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                syncRows.forEach { row ->
-                    if (row.usesNative) {
-                        NativeSyncRow(row)
-                    } else if (!row.offersKoSync) {
-                        // issue #318 — Gutenberg / Open Library: no KOReader server to sync with.
-                        KoSyncStatusRow(row)
-                    } else {
-                        KoSyncServerCard(
-                            row = row,
-                            onSave = { url, user, pass -> state.saveSync(row.serverId, url, user, pass) },
-                            onVerify = { state.verifySync(row.serverId) },
-                        )
-                    }
+                // issue #542 — set up under Servers now; this shows where each library syncs.
+                syncRows.forEach { row -> NativeSyncRow(row) }
+                syncServerRows.forEach { row -> SyncServerStatusRow(row) }
+                if (syncRows.isNotEmpty()) {
+                    SettingDescription("Add sync servers under Servers, and pick one on each library's Edit screen.")
                 }
                 if (prefs.sendReadingTime) {
                     SettingDescription(
@@ -431,140 +424,27 @@ private fun NativeSyncRow(row: SyncServerRow) {
     // issue #285 — a plain row like the rest of the section, not a card nested in its card.
     Column(Modifier.fillMaxWidth()) {
         SettingTitle(row.name)
-        SettingDescription("Syncs with the library")
+        SettingDescription(row.syncsWith)
         row.lastSyncedAt?.let { at -> SettingDescription("Last synced ${relativeTime(at)}") }
     }
 }
 
-/** issue #318 — a built-in catalog's sync status: it has no KOReader server to set up. */
+/** issue #542 — a sync server's sign-in, checked on pull-to-refresh. */
 @Composable
-private fun KoSyncStatusRow(row: SyncServerRow) {
+private fun SyncServerStatusRow(row: SyncAccountRow) {
     Column(Modifier.fillMaxWidth()) {
         SettingTitle(row.name)
-        SettingDescription(if (row.configured) "Syncs with KOReader" else "Reading position stays on this device")
+        SettingDescription(
+            when (row.verified) {
+                null -> if (row.verifying) "Checking…" else "Sync server · ${row.host}"
+                true -> "Sync server · ${row.host} · connected"
+                false -> "Sync server · ${row.host} · sign-in failed"
+            },
+        )
+        row.lastSyncedAt?.let { at -> SettingDescription("Last synced ${relativeTime(at)}") }
     }
 }
 
-@Composable
-private fun KoSyncServerCard(
-    row: SyncServerRow,
-    onSave: (customUrl: String, user: String, pass: String) -> Unit,
-    onVerify: () -> Unit,
-) {
-    var user by remember(row.serverId) { mutableStateOf(row.koSyncUsername) }
-    var pass by remember(row.serverId) { mutableStateOf("") }
-    var customUrl by remember(row.serverId) { mutableStateOf(row.customUrl) }
-    var useCustom by remember(row.serverId) { mutableStateOf(row.customUrl.isNotBlank()) }
-    var expanded by remember(row.serverId) { mutableStateOf(false) }
-
-    // issue #474 — outlined, not filled: the sections around it stand on the ground.
-    OutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(row.name, style = MaterialTheme.typography.bodyLarge)
-                    val status = when {
-                        row.verifying -> "Checking…"
-                        row.verified == true -> "(koreader) · connected"
-                        row.verified == false -> "(koreader) · sign-in failed"
-                        row.configured -> "(koreader) · configured"
-                        else -> "Not set up"
-                    }
-                    Text(
-                        status,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (row.verified == false) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                    row.lastSyncedAt?.let { at ->
-                        Text(
-                            "Last synced ${relativeTime(at)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (row.verifying) {
-                    CircularProgressIndicator(Modifier.size(18.dp))
-                }
-                TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) "Close" else "Edit")
-                }
-            }
-            if (expanded) {
-                Text(
-                    "Sync endpoint",
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-                ChoiceRow(
-                    options = listOf(false, true),
-                    selected = useCustom,
-                    label = { if (it) "Custom" else "Assumed" },
-                    onSelect = { useCustom = it },
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                if (!useCustom) {
-                    Text(
-                        row.assumedUrl,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                } else {
-                    OutlinedTextField(
-                        value = customUrl,
-                        onValueChange = { customUrl = it },
-                        label = { Text("Custom sync URL") },
-                        placeholder = { Text(row.assumedUrl) },
-                        singleLine = true,
-                        // issue #273 — no iOS autocorrect/auto-capitalisation on a URL or credentials.
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.None,
-                            autoCorrectEnabled = false,
-                            keyboardType = KeyboardType.Uri,
-                        ),
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    )
-                }
-                OutlinedTextField(
-                    value = user,
-                    onValueChange = { user = it },
-                    label = { Text("Sync username") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.None,
-                        autoCorrectEnabled = false,
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
-                OutlinedTextField(
-                    value = pass,
-                    onValueChange = { pass = it },
-                    label = { Text(if (row.configured) "Sync password (leave blank to keep)" else "Sync password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.None,
-                        autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Password,
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onVerify, enabled = row.configured) { Text("Verify") }
-                    TextButton(onClick = {
-                        onSave(if (useCustom) customUrl else "", user, pass)
-                        expanded = false
-                    }) { Text("Save") }
-                }
-            }
-        }
-    }
-}
 
 /*
  * issue #285 — Settings' building blocks. Every row title, description and control group goes

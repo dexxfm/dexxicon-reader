@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.settings
 
+import net.dexxicon.reader.core.data.sync.KoSyncAccount
+import net.dexxicon.reader.core.data.sync.hasOwnProgressSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,27 +21,34 @@ import net.dexxicon.reader.core.model.HomeLayout
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.servers.ServerKind
 
-/** Mirrors native's `SyncServerRow` (`feature/settings/KoSyncSettingsViewModel.kt`) —
- * one row per configured server in Settings' Reading sync section. */
+/** One library in Settings' Reading sync section: where its position is shared. */
 data class SyncServerRow(
     val serverId: String,
     val name: String,
-    /** BookOrbit / Grimmory sync through their own API; generic OPDS servers use KOReader. */
-    val usesNative: Boolean,
-    /** issue #318 — a custom OPDS catalog, the only kind that offers a KOReader account. */
-    val offersKoSync: Boolean,
-    val configured: Boolean,
-    /** The by-convention kosync URL for this server family (generic servers only). */
-    val assumedUrl: String,
-    /** A custom override URL, or "" when the assumed one is used. */
-    val customUrl: String,
-    val koSyncUsername: String,
-    /** null = not checked, true/false = last verify result (generic servers only). */
-    val verified: Boolean? = null,
-    val verifying: Boolean = false,
+    /** issue #542 — e.g. "Syncs with the library · also KOReader sync". */
+    val syncsWith: String,
     /** Epoch millis of the last successful progress sync, or null. */
     val lastSyncedAt: Long? = null,
 )
+
+/** issue #542 — one sync server in that section, with its last sign-in check. */
+data class SyncAccountRow(
+    val id: String,
+    val name: String,
+    val host: String,
+    /** null = not checked, true/false = last verify result. */
+    val verified: Boolean? = null,
+    val verifying: Boolean = false,
+    val lastSyncedAt: Long? = null,
+)
+
+/** issue #542 — a library's line in Settings' Reading sync section. */
+internal fun syncsWithLine(ownSync: Boolean, syncName: String?): String = when {
+    ownSync && syncName != null -> "Syncs with the library · also $syncName"
+    ownSync -> "Syncs with the library"
+    syncName != null -> "Syncs with $syncName"
+    else -> "Reading position stays on this device"
+}
 
 /**
  * Phase 4 Stage E1 (issue #136) built out the fully-portable slice of `:shared`'s Settings
@@ -158,69 +167,47 @@ class SettingsState(
 
     val syncRows: StateFlow<List<SyncServerRow>> = combine(
         container.serverRepository.servers,
-        verifyState,
+        container.syncServerRepository.syncServers,
         container.syncStateStore.lastSyncedAt,
-    ) { servers, verify, lastSynced ->
+    ) { servers, syncs, lastSynced ->
         servers.map { s ->
-            val (verified, verifying) = verify[s.id] ?: (null to false)
             SyncServerRow(
                 serverId = s.id,
                 name = s.displayName,
-                usesNative = s.type.supportsNativeApi,
-                offersKoSync = !s.type.supportsNativeApi && ServerKind.forCatalogUrl(s.baseUrl).offersKoSync,
-                configured = s.type.supportsNativeApi || !s.koSyncUsername.isNullOrBlank(),
-                assumedUrl = s.assumedKoSyncUrl,
-                customUrl = s.koSyncUrl.orEmpty(),
-                koSyncUsername = s.koSyncUsername.orEmpty(),
-                verified = verified,
-                verifying = verifying,
+                syncsWith = syncsWithLine(hasOwnProgressSync(s), syncs.firstOrNull { it.id == s.syncServerId }?.displayName),
                 lastSyncedAt = lastSynced[s.id],
             )
         }
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** [customUrl] blank → use the assumed URL (stored as null). */
-    fun saveSync(serverId: String, customUrl: String, username: String, password: String) {
-        scope.launch {
-            val server = container.serverRepository.get(serverId) ?: return@launch
-            container.serverRepository.save(
-                server = server.copy(
-                    koSyncUrl = customUrl.trim().trimEnd('/').takeIf { it.isNotBlank() },
-                    koSyncUsername = username.trim().takeIf { it.isNotBlank() },
-                ),
-                password = null,
-                koSyncPassword = password.takeIf { it.isNotBlank() },
-            )
-            verifySync(serverId)
+    val syncServerRows: StateFlow<List<SyncAccountRow>> = combine(
+        container.syncServerRepository.syncServers,
+        verifyState,
+        container.syncStateStore.lastSyncedAt,
+    ) { syncs, verify, lastSynced ->
+        syncs.map { sync ->
+            val (verified, verifying) = verify[sync.id] ?: (null to false)
+            SyncAccountRow(sync.id, sync.displayName, sync.url.substringAfter("://").substringBefore('/'), verified, verifying, lastSynced[sync.id])
         }
-    }
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
      * Pull-to-refresh on Settings: reconcile reading progress with every server (native or
-     * kosync, both directions) and re-verify the KOReader accounts.
+     * kosync, both directions) and re-check every sync server's sign-in.
      */
     fun refreshAllSync() {
         if (_syncRefreshing.value) return
         scope.launch {
             _syncRefreshing.value = true
             runCatching { container.progressRepository.syncProgress() }
-            container.serverRepository.servers.first()
-                .filter { !it.type.supportsNativeApi && !it.koSyncUsername.isNullOrBlank() }
-                .forEach { server ->
-                    setVerify(server.id, null, true)
-                    val ok = runCatching { container.koSyncRepository.verify(server) }.getOrDefault(false)
-                    setVerify(server.id, ok, false)
-                }
+            container.syncServerRepository.getAll().forEach { sync ->
+                setVerify(sync.id, null, true)
+                val ok = runCatching {
+                    container.koSyncRepository.verify(KoSyncAccount(sync.id, sync.normalizedUrl, sync.username))
+                }.getOrDefault(false)
+                setVerify(sync.id, ok, false)
+            }
             _syncRefreshing.value = false
-        }
-    }
-
-    fun verifySync(serverId: String) {
-        scope.launch {
-            setVerify(serverId, null, true)
-            val server = container.serverRepository.get(serverId)
-            val ok = server != null && container.koSyncRepository.verify(server)
-            setVerify(serverId, ok, false)
         }
     }
 

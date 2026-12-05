@@ -83,6 +83,7 @@ import net.dexxicon.reader.core.serverapi.opds.OpdsClient
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.data.font.BookOrbitFontLibrary
 import net.dexxicon.reader.core.data.sync.KoSyncRepository
+import net.dexxicon.reader.core.data.sync.SyncServerRepository
 import net.dexxicon.reader.core.data.sync.LibrarySeeder
 import net.dexxicon.reader.core.data.sync.NativeProgressSync
 import net.dexxicon.reader.core.data.sync.sessions.BookOrbitFileIds
@@ -338,6 +339,9 @@ class AppContainer(
         codex = codexSource,
         storyteller = storytellerSource,
     )
+    /** issue #542 — KOReader sync servers, picked per library. */
+    val syncServerRepository = SyncServerRepository(database.syncServerDao(), database.serverDao(), credentialStore, io)
+
     /** Phase 4 Stage H (issue #145) — public so Settings' Reading sync section can call
      * [KoSyncRepository.verify] directly, the same shape [progressRepository] already has. */
     val koSyncRepository = KoSyncRepository(
@@ -348,6 +352,7 @@ class AppContainer(
         io = io,
         rawDeviceId = koSyncRawDeviceId,
         deviceModel = koSyncDeviceModel,
+        accountFor = syncServerRepository::accountFor,
     )
     val progressRepository: ReadingProgressRepository = ReadingProgressRepository(
         dao = database.readingProgressDao(),
@@ -745,6 +750,8 @@ class AppContainer(
         // issue #206 follow-up — one-time-per-launch sweep for rows orphaned by a server
         // deleted before the delete()-time cascade existed; cheap DB-only no-op once clean.
         scope.launch { serverRepository.sweepOrphanedData() }
+        // issue #542 — pre-1.8.0 per-catalog KOReader accounts become sync servers, once.
+        scope.launch { runCatching { syncServerRepository.adoptLegacyAccounts() } }
     }
 }
 
