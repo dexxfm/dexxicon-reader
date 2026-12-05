@@ -13,6 +13,7 @@ import net.dexxicon.reader.core.data.ServerProber
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.auth.OidcAuthenticator
 import net.dexxicon.reader.core.model.defaultKoSyncUrlForCatalog
+import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.model.AuthMode
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerProbeResult
@@ -86,6 +87,13 @@ class AddServerState(
     var ssoState: SsoState by mutableStateOf(SsoState.Idle)
         private set
 
+    /**
+     * issue #544 — the form's Enabled switch. Off saves the server turned off (kept, not browsed
+     * or synced) without a connection test, e.g. one that can't be reached right now.
+     */
+    var enabled by mutableStateOf(true)
+        private set
+
     private var pendingPkce: Pkce? = null
 
     /** Set once the edit target loads; null while loading and for a plain "add" form. */
@@ -105,6 +113,7 @@ class AddServerState(
                     username = server.username
                     koSyncUrl = server.koSyncUrl.orEmpty()
                     koSyncUsername = server.koSyncUsername.orEmpty()
+                    enabled = server.enabled
                     if (reauth) discoverSso()
                 }
             }
@@ -115,7 +124,7 @@ class AddServerState(
      * form, so a server never gets saved with a type/auth-mode nobody actually verified.
      * Editing doesn't — the user may not be touching the URL/credentials at all. */
     val canTest: Boolean
-        get() = testState != TestState.Testing && when (kind) {
+        get() = enabled && testState != TestState.Testing && when (kind) {
             ServerKind.NATIVE, ServerKind.KAVITA, ServerKind.KOMGA, ServerKind.AUDIOBOOKSHELF, ServerKind.STUMP,
             ServerKind.CODEX, ServerKind.STORYTELLER ->
                 baseUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
@@ -127,7 +136,13 @@ class AddServerState(
         }
     val canSave: Boolean
         get() = displayName.isNotBlank() && baseUrl.isNotBlank() &&
-            (isEditing || testState is TestState.Success) && !saving
+            (!needsTest || testState is TestState.Success) && !saving
+
+    /** issue #544 — Save waits for a passing test: see [saveNeedsTest]. */
+    val needsTest: Boolean
+        get() = saveNeedsTest(enabled, isEditing, loadedServer?.enabled)
+
+    fun onEnabledChange(value: Boolean) { enabled = value }
 
     /** issue #291 — a built-in catalog fills in its own address and name; nothing else to type. */
     fun onKindChange(value: ServerKind) {
@@ -203,7 +218,12 @@ class AddServerState(
     fun save(onSaved: () -> Unit) {
         if (!canSave) return
         val success = testState as? TestState.Success
+        val failure = testState as? TestState.Failure
         val base = loadedServer
+        // issue #544 — a server saved turned off may never have been tested: its menu entry
+        // stands in for the type until Turn on's test finds out.
+        val type = if (kind.isOpds) ServerType.GENERIC else success?.type ?: base?.type ?: kind.defaultType
+        val testedAt = if (success != null || failure != null) currentTimeMillis() else base?.lastTestedAt
         saving = true
         scope.launch {
             serverRepository.save(
@@ -213,8 +233,9 @@ class AddServerState(
                 server = (base ?: Server(id = "", displayName = "", baseUrl = "")).copy(
                     id = editingId ?: "",
                     displayName = displayName.trim(),
-                    baseUrl = success?.baseUrl ?: normalizeUrl(baseUrl),
-                    type = if (kind.isOpds) ServerType.GENERIC else success?.type ?: base?.type ?: ServerType.GENERIC,
+                    // A built-in catalog is always at its own address.
+                    baseUrl = success?.baseUrl ?: kind.presetUrl ?: normalizeUrl(baseUrl),
+                    type = type,
                     // Keep an existing server's auth mode — editing a field shouldn't
                     // silently downgrade an SSO server to password auth. An OIDC server can
                     // still edit its name/URL/username here; re-authenticating is a separate
@@ -223,11 +244,7 @@ class AddServerState(
                     // saved, nothing is sent).
                     // issue #327 — Komga signs every request with HTTP Basic, like a catalog.
                     // issue #329 — Calibre's requests answer its sign-in challenge.
-                    authMode = when {
-                        kind.isOpds || (success?.type ?: base?.type) == ServerType.KOMGA -> AuthMode.BASIC
-                        (success?.type ?: base?.type) == ServerType.CALIBRE -> AuthMode.DIGEST
-                        else -> base?.authMode ?: AuthMode.NATIVE
-                    },
+                    authMode = if (kind.isOpds) AuthMode.BASIC else authModeFor(type, base?.authMode ?: AuthMode.NATIVE),
                     username = username.trim(),
                     // issue #318 — only a custom OPDS catalog offers KOReader sync: BookOrbit and
                     // Grimmory sync through their own API, and the built-in catalogs have no
@@ -236,6 +253,10 @@ class AddServerState(
                     koSyncUrl = koSyncUrl.trim().trimEnd('/')
                         .takeIf { kind.offersKoSync && it.isNotBlank() && koSyncUsername.isNotBlank() },
                     koSyncUsername = koSyncUsername.trim().takeIf { kind.offersKoSync && it.isNotBlank() },
+                    enabled = enabled,
+                    // issue #544 — a failed test is kept to show on the turned-off row.
+                    lastError = if (success != null) null else failure?.message ?: base?.lastError,
+                    lastTestedAt = testedAt,
                 ),
                 // Blank means "keep the stored password" when editing — never overwrite a
                 // real secret with an empty one just because the field was left untouched.
@@ -309,6 +330,9 @@ class AddServerState(
             displayName = displayName.trim().ifBlank { prettyHost(baseUrl) },
             baseUrl = (testState as? TestState.Success)?.baseUrl ?: normalizeUrl(baseUrl),
             authMode = AuthMode.OIDC,
+            // issue #544 — signing in proves it connects, so it's saved turned on.
+            enabled = true,
+            lastError = null,
             // issue #352 — the menu says it's Audiobookshelf; the others are told apart by asking.
             type = if (kind == ServerKind.AUDIOBOOKSHELF) ServerType.AUDIOBOOKSHELF else base?.type ?: ServerType.GENERIC,
         )
@@ -346,16 +370,9 @@ class AddServerState(
                     answered,
                 )
             } catch (e: ResponseException) {
-                val status = e.response.status.value
-                if (status == 401 || status == 403) {
-                    return TestState.Failure(
-                        if (authorization == null) "This catalog needs a username and password"
-                        else "The catalog didn't accept that username and password",
-                    )
-                }
-                return TestState.Failure("The catalog returned HTTP $status — check the address")
+                return TestState.Failure(opdsFailure(e, hasLogin = authorization != null))
             } catch (e: OpdsFormatException) {
-                return TestState.Failure("That address didn't return an OPDS catalog. Use the catalog's own feed URL.")
+                return TestState.Failure(opdsFailure(e, hasLogin = authorization != null))
             } catch (e: Exception) {
                 unreachable = e.message
             }
@@ -371,14 +388,7 @@ class AddServerState(
 
     /** Only for a URL that was never tested (editing a saved server): a missing scheme
      *  defaults to https, same as before issue #267. A tested URL uses [TestState.Success.baseUrl]. */
-    private fun normalizeUrl(raw: String): String {
-        val trimmed = raw.trim().trimEnd('/')
-        return if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-            trimmed
-        } else {
-            "https://$trimmed"
-        }
-    }
+    private fun normalizeUrl(raw: String): String = untestedUrl(raw, isCatalog = kind.isOpds)
 
     private fun prettyHost(url: String): String =
         url.substringAfter("://").substringBefore('/').substringBefore(':')
@@ -456,6 +466,22 @@ enum class ServerKind(
     /** Single sign-on: BookOrbit, Grimmory and Audiobookshelf (issue #352). */
     val offersSso: Boolean get() = this == NATIVE || this == AUDIOBOOKSHELF
 
+    /**
+     * issue #544 — the type saved for a server that was never tested (saved turned off). Turn on's
+     * test replaces it with what the server says it is (a Grimmory under "BookOrbit or Grimmory").
+     */
+    val defaultType: ServerType get() = when (this) {
+        NATIVE -> ServerType.BOOKORBIT
+        KAVITA -> ServerType.KAVITA
+        KOMGA -> ServerType.KOMGA
+        AUDIOBOOKSHELF -> ServerType.AUDIOBOOKSHELF
+        STUMP -> ServerType.STUMP
+        CODEX -> ServerType.CODEX
+        STORYTELLER -> ServerType.STORYTELLER
+        CALIBRE -> ServerType.CALIBRE
+        OPDS, GUTENBERG, OPEN_LIBRARY -> ServerType.GENERIC
+    }
+
     /** issue #318 — KOReader sync is offered for a custom OPDS catalog only (see save()). */
     val offersKoSync: Boolean get() = this == OPDS
 
@@ -484,5 +510,51 @@ enum class ServerKind(
                 k.presetUrl?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.") == host
             } ?: OPDS
         }
+    }
+}
+
+/**
+ * issue #544 — whether Save waits for a passing connection test. Switched off, never: the server
+ * is saved turned off. Switched on, a new server needs one (so it's never saved with a type or
+ * sign-in nobody checked), and so does a turned-off server being turned on here, as Turn on
+ * tests first; editing a server that's already on doesn't, as before.
+ */
+internal fun saveNeedsTest(enabled: Boolean, isEditing: Boolean, wasEnabled: Boolean?): Boolean =
+    enabled && (!isEditing || wasEnabled == false)
+
+/** The sign-in a server of [type] uses, keeping [previous] where the type doesn't decide it. */
+internal fun authModeFor(type: ServerType, previous: AuthMode): AuthMode = when (type) {
+    // issue #327 — Komga signs every request with HTTP Basic, like a catalog.
+    ServerType.KOMGA -> AuthMode.BASIC
+    // issue #329 — Calibre's requests answer its sign-in challenge.
+    ServerType.CALIBRE -> AuthMode.DIGEST
+    // Keep an existing server's auth mode — editing a field shouldn't silently downgrade an SSO
+    // server to password auth; a server that turned out not to be Komga/Calibre drops theirs.
+    else -> if (previous == AuthMode.BASIC || previous == AuthMode.DIGEST) AuthMode.NATIVE else previous
+}
+
+/** issue #291/#544 — why a catalog's feed couldn't be used, in the form's and the row's words. */
+internal fun opdsFailure(e: Throwable, hasLogin: Boolean): String = when (e) {
+    is ResponseException -> when (val status = e.response.status.value) {
+        401, 403 -> if (hasLogin) "The catalog didn't accept that username and password"
+            else "This catalog needs a username and password"
+        else -> "The catalog returned HTTP $status — check the address"
+    }
+    is OpdsFormatException -> "That address didn't return an OPDS catalog. Use the catalog's own feed URL."
+    else -> "Couldn't reach the catalog" + (e.message?.let { " ($it)" } ?: "")
+}
+
+/**
+ * A URL that was never tested (editing a saved server, or one saved turned off): a missing
+ * scheme defaults to https, same as before issue #267. A server's address loses a trailing
+ * slash; a catalog's doesn't (issue #544): its feed URL is used exactly, and some catalogs only
+ * answer with it (Gutenberg's `/ebooks.opds/` is a 404 without the slash).
+ */
+internal fun untestedUrl(raw: String, isCatalog: Boolean): String {
+    val trimmed = raw.trim().let { if (isCatalog) it else it.trimEnd('/') }
+    return if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+        trimmed
+    } else {
+        "https://$trimmed"
     }
 }

@@ -36,6 +36,17 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.size
+import net.dexxicon.reader.shared.servers.enabledNote
+import net.dexxicon.reader.shared.servers.testedErrorLine
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -687,10 +698,12 @@ fun ServersScreen(
     // issue #507 — turned-off servers are listed too, so they can be turned on again.
     val servers by container.serverRepository.allServers.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
-    val serversState = remember { ServersState(container.serverRepository, scope) }
+    val serversState = remember { ServersState(container.serverRepository, scope, container.serverCheck) }
     var pendingDelete by remember { mutableStateOf<Server?>(null) }
+    // issue #544 — Turn on's outcome.
+    val snackbar = remember { SnackbarHostState() }
 
-    Scaffold { padding ->
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(
                 Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
@@ -724,7 +737,29 @@ fun ServersScreen(
                     editLabel = { server -> serverEditLabel(server.authMode) },
                     onEdit = { onEditServer(it.id) },
                     onRemove = { pendingDelete = it },
-                    onToggle = { serversState.setEnabled(it.id, !it.enabled) },
+                    testingId = serversState.testingId,
+                    onToggle = { server ->
+                        if (server.enabled) {
+                            serversState.setEnabled(server.id, false)
+                        } else {
+                            // issue #544 — turned on only once it answers.
+                            serversState.turnOn(server) { connected ->
+                                scope.launch {
+                                    snackbar.currentSnackbarData?.dismiss()
+                                    if (connected) {
+                                        snackbar.showSnackbar("${server.displayName} connected and turned on.")
+                                    } else {
+                                        val result = snackbar.showSnackbar(
+                                            "${server.displayName} is still off. It couldn't connect.",
+                                            actionLabel = "Edit",
+                                            duration = SnackbarDuration.Long,
+                                        )
+                                        if (result == SnackbarResult.ActionPerformed) onEditServer(server.id)
+                                    }
+                                }
+                            }
+                        }
+                    },
                     onReorder = serversState::reorder,
                 )
                 OutlinedButton(
@@ -794,6 +829,7 @@ private fun ReorderableServers(
     onRemove: (Server) -> Unit,
     onToggle: (Server) -> Unit,
     onReorder: (List<String>) -> Unit,
+    testingId: String? = null,
 ) {
     // A local copy so the drag reflows instantly; re-synced from upstream when not dragging.
     var order by remember(servers) { mutableStateOf(servers) }
@@ -825,6 +861,7 @@ private fun ReorderableServers(
                     onEdit = { onEdit(server) },
                     onRemove = { onRemove(server) },
                     onToggle = { onToggle(server) },
+                    testing = server.id == testingId,
                     dragHandle = if (!canReorder) null else { modifier ->
                         Icon(
                             Icons.Filled.DragHandle,
@@ -877,6 +914,7 @@ private fun ServerRow(
     onEdit: () -> Unit,
     onRemove: () -> Unit,
     onToggle: () -> Unit,
+    testing: Boolean = false,
     dragHandle: (@Composable (Modifier) -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -885,24 +923,51 @@ private fun ServerRow(
     ListItem(
         headlineContent = { Text(server.displayName, dim) },
         supportingContent = {
-            Column(dim) {
-                if (!server.enabled) {
-                    Text(
+            Column {
+                when {
+                    // issue #544 — Turn on tests first.
+                    testing -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                        Text(
+                            "  Turning on · testing the connection…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    !server.enabled -> Text(
                         "Turned off · not browsed or synced",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(server.baseUrl, style = MaterialTheme.typography.bodySmall)
+                Text(server.baseUrl, dim, style = MaterialTheme.typography.bodySmall)
                 // issue #92 — "me" endpoint reads back who the app is actually signed in
                 // as; absent until that call resolves (or for a server type it doesn't
                 // apply to).
                 account?.let {
                     Text(
                         "Signed in as $it",
+                        dim,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                // issue #544 — why it's off, at full strength so it stays readable.
+                val error = server.lastError
+                if (!server.enabled && !testing && error != null) {
+                    Row(Modifier.padding(top = 2.dp)) {
+                        Icon(
+                            Icons.Filled.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp).padding(top = 1.dp),
+                        )
+                        Text(
+                            " " + testedErrorLine(error, server.lastTestedAt),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         },
@@ -919,6 +984,7 @@ private fun ServerRow(
                     )
                     DropdownMenuItem(
                         text = { Text(if (server.enabled) "Turn off" else "Turn on") },
+                        enabled = !testing,
                         onClick = { menuOpen = false; onToggle() },
                     )
                     DropdownMenuItem(
@@ -1094,6 +1160,13 @@ fun AddServerScreen(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+
+                // issue #544 — off saves the server turned off, without a test.
+                EnabledRow(
+                    enabled = state.enabled,
+                    note = enabledNote(state.enabled, state.needsTest),
+                    onChange = state::onEnabledChange,
+                )
 
                 Button(
                     onClick = { localNetwork.run(state.baseUrl, state::localNetworkRefused, state::test) },
@@ -1301,5 +1374,24 @@ private fun KoReaderSheet(
         Spacer(Modifier.height(20.dp))
         Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** issue #544 — Add/Edit server's Enabled switch, with what it means right now. */
+@Composable
+private fun EnabledRow(enabled: Boolean, note: String, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(value = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Enabled", style = MaterialTheme.typography.titleMedium)
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(16.dp))
+        Switch(checked = enabled, onCheckedChange = null)
     }
 }

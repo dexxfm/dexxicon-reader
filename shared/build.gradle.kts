@@ -37,6 +37,9 @@ kotlin {
     sourceSets {
         commonTest.dependencies {
             implementation(kotlin("test"))
+            // issue #544 — ServerCheckTest.
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.ktor.client.mock)
         }
         commonMain.dependencies {
             implementation(project(":core:model"))

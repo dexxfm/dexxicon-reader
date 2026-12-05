@@ -26,7 +26,7 @@ import net.dexxicon.reader.core.database.entity.ServerEntity
         BookmarkEntity::class,
         ReadingSessionEntity::class,
     ],
-    version = 22,
+    version = 23,
     exportSchema = true,
 )
 @ConstructedBy(DexxiconDatabaseConstructor::class)

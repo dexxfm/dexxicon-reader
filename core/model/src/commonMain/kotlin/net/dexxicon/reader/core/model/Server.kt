@@ -29,6 +29,13 @@ data class Server(
      * sign-in, but left out of browsing, Home, Stats and sync until it's turned on again.
      */
     val enabled: Boolean = true,
+    /**
+     * issue #544 — why the last connection test failed (Add/Edit server's test, or Turn on's),
+     * or null when it passed or none has run. Shown on a turned-off server's row.
+     */
+    val lastError: String? = null,
+    /** issue #544 — when that test ran (epoch millis), or null. */
+    val lastTestedAt: Long? = null,
 ) {
     /** Base URL with any trailing slash removed. */
     val normalizedBaseUrl: String get() = baseUrl.trimEnd('/')
