@@ -13,6 +13,7 @@ import kotlinx.datetime.todayIn
 import kotlinx.datetime.toLocalDateTime
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.stats.CombinedReading
+import net.dexxicon.reader.core.data.stats.MeMoreEverywhere
 import net.dexxicon.reader.core.data.stats.StatsRepository
 import net.dexxicon.reader.core.data.stats.YearEverywhere
 import net.dexxicon.reader.core.data.stats.YearInReview
@@ -48,6 +49,11 @@ class StatsState(
     val year: Int = thisYear(),
     /** issue #506 — decides whether Year in Review is on offer, and which year it covers. */
     private val today: () -> LocalDate = ::localToday,
+    /**
+     * issue #535 — the day Dexxicon started sending reading time (#534), for the note under the
+     * time-based cards; null words the note without a date.
+     */
+    private val readingTimeSince: suspend () -> LocalDate? = { null },
 ) {
     var tab by mutableStateOf(StatsTab.ME)
         private set
@@ -61,6 +67,18 @@ class StatsState(
         private set
     private val libraries = mutableStateMapOf<String, Load<LibraryStats>>()
     private var meJob: Job? = null
+
+    /** issue #535 — the Me tab's extra cards; loads beside [me] and fills in when ready. */
+    var more by mutableStateOf<Load<MeMoreEverywhere>>(Load.Loading)
+        private set
+
+    /** issue #535 — see [readingTimeSince]. */
+    var timeSince by mutableStateOf<LocalDate?>(null)
+        private set
+    private var moreJob: Job? = null
+
+    /** The day the cards count "today" as. */
+    val todayDate: LocalDate get() = today()
 
     /** issue #506 — the year the story covers, or null outside 20 December – 20 January. */
     var storyYear by mutableStateOf<Int?>(null)
@@ -171,8 +189,20 @@ class StatsState(
     private fun loadMe(refresh: Boolean): Job {
         meJob?.cancel()
         if (me !is Load.Ready) me = Load.Loading
+        loadMore()
         return scope.launch {
             me = Load.Ready(repository.readingEverywhere(year, refresh))
+            moreJob?.join()
         }.also { meJob = it }
+    }
+
+    private fun loadMore() {
+        moreJob?.cancel()
+        if (more !is Load.Ready) more = Load.Loading
+        val day = today()
+        moreJob = scope.launch {
+            timeSince = runCatching { readingTimeSince() }.getOrNull()
+            more = Load.Ready(repository.meMoreEverywhere(day))
+        }
     }
 }

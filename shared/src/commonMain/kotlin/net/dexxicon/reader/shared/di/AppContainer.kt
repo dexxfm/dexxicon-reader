@@ -65,6 +65,13 @@ import net.dexxicon.reader.core.data.auth.TokenManager
 import net.dexxicon.reader.core.data.catalog.BookOrbitCatalogSource
 import net.dexxicon.reader.core.data.catalog.GrimmoryCatalogSource
 import net.dexxicon.reader.core.data.catalog.OpdsCatalogSource
+import net.dexxicon.reader.core.data.stats.BookOrbitMeSource
+import net.dexxicon.reader.core.data.stats.BookOrbitSessionHistory
+import net.dexxicon.reader.core.data.stats.GrimmoryMeSource
+import net.dexxicon.reader.core.data.stats.GrimmorySessionHistory
+import net.dexxicon.reader.core.data.stats.ReadingSessionsRepository
+import net.dexxicon.reader.core.serverapi.sessions.BookOrbitSessionHistoryApi
+import net.dexxicon.reader.core.serverapi.sessions.GrimmorySessionHistoryApi
 import net.dexxicon.reader.core.data.stats.BookOrbitStatsSource
 import net.dexxicon.reader.core.data.stats.BookOrbitYearSource
 import net.dexxicon.reader.core.data.stats.GrimmoryYearSource
@@ -389,10 +396,21 @@ class AppContainer(
         codexSource = codexSource,
         storytellerSource = storytellerSource,
     )
+    private val bookOrbitStatsApi = BookOrbitStatsApi(httpClient)
+    private val grimmoryStatsApi = GrimmoryStatsApi(httpClient)
+
+    /** issue #535 — reading sessions read back, for book details and Stats › Me. */
+    val sessionHistory: ReadingSessionsRepository = ReadingSessionsRepository(
+        servers = serverRepository.servers,
+        bookOrbit = BookOrbitSessionHistory(BookOrbitSessionHistoryApi(httpClient), bookOrbitStatsApi),
+        grimmory = GrimmorySessionHistory(GrimmorySessionHistoryApi(httpClient), grimmoryStatsApi),
+        io = io,
+    )
+
     /** issue #455 — the Stats screen. */
     val statsRepository: StatsRepository = run {
-        val bookOrbitStats = BookOrbitStatsApi(httpClient)
-        val grimmoryStats = GrimmoryStatsApi(httpClient)
+        val bookOrbitStats = bookOrbitStatsApi
+        val grimmoryStats = grimmoryStatsApi
         val grimmory = GrimmoryStatsSource(grimmoryStats)
         StatsRepository(
             servers = serverRepository.servers,
@@ -406,6 +424,10 @@ class AppContainer(
             bookNames = {
                 database.readingProgressDao().all().associate { "${it.serverId}/${it.bookId}" to (it.title to it.author) }
             },
+            // issue #535 — more on Me.
+            bookOrbitMe = BookOrbitMeSource(bookOrbitStats),
+            grimmoryMe = GrimmoryMeSource(grimmoryStats),
+            sessions = sessionHistory,
         )
     }
     val bookActions: BookActions = BookActions(

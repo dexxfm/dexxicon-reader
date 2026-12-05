@@ -22,6 +22,7 @@ import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Download
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ReadingStatus
+import net.dexxicon.reader.core.model.stats.BookReading
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.openReader
@@ -76,6 +77,13 @@ class BookDetailState(
         container.progressRepository.observe(serverId, bookId)
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /**
+     * issue #535 — the user's sessions with this book, for "Your reading"; null while loading,
+     * for a server family without a sessions API, or when the server couldn't be asked.
+     */
+    var reading by mutableStateOf<BookReading?>(null)
+        private set
+
     /** issue #301 — a pull-to-retry after [error] is in flight. */
     var retrying by mutableStateOf(false)
         private set
@@ -85,6 +93,7 @@ class BookDetailState(
             copies = resolveCopies(copyIds.ifEmpty { listOf(serverId to bookId) })
             load()
         }
+        scope.launch { loadReading() }
     }
 
     /** issue #301 — try loading again after an error (a catalog's passing 504, a dropped
@@ -96,6 +105,11 @@ class BookDetailState(
             load()
             retrying = false
         }
+    }
+
+    /** issue #535 — fresh each time the book opens, so a sitting just read shows up. */
+    private suspend fun loadReading() {
+        reading = container.sessionHistory.forBook(serverId, bookId, refresh = true)
     }
 
     private suspend fun load() {
