@@ -108,6 +108,7 @@ import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.component.LocalCoverBadges
 import net.dexxicon.reader.core.model.AggregatedBook
+import net.dexxicon.reader.core.model.stats.BookReading
 import net.dexxicon.reader.core.model.seriesNumberLabel
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.OutlinedIconButton
@@ -152,6 +153,8 @@ fun BookDetailContent(
     onOpenBook: (serverId: String, bookId: String) -> Unit = { _, _ -> },
     /** issue #266 — this book's Highlights list; takes the title to show there. */
     onOpenHighlights: (title: String) -> Unit = {},
+    /** issue #535 — this book's Sessions list; takes the title to show there. */
+    onOpenSessions: (title: String) -> Unit = {},
 ) {
     val download by state.download.collectAsState()
     val progress by state.progress.collectAsState()
@@ -239,6 +242,8 @@ fun BookDetailContent(
                             onOpenSeries = onOpenSeries,
                             onOpenBook = onOpenBook,
                             onOpenHighlights = { onOpenHighlights(detail.summary.title) },
+                            reading = state.reading,
+                            onOpenSessions = { onOpenSessions(detail.summary.title) },
                             saveCopy = saveCopy,
                             onCoverClick = { if (detail.summary.coverUrl != null) showCover = true },
                             modifier = Modifier.padding(padding),
@@ -330,10 +335,19 @@ private fun DetailContent(
     onOpenSeries: (String) -> Unit,
     onOpenBook: (serverId: String, bookId: String) -> Unit,
     onOpenHighlights: () -> Unit,
+    reading: BookReading?,
+    onOpenSessions: () -> Unit,
     saveCopy: SaveCopyAction?,
     onCoverClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // issue #535 — placed after the actions and before About, as in the mockup.
+    val yourReading: @Composable () -> Unit = {
+        if (reading != null && reading.sittings > 0) {
+            YourReadingSection(reading, onShowSessions = onOpenSessions)
+            Spacer(Modifier.height(20.dp))
+        }
+    }
     val seriesShelf: @Composable () -> Unit = {
         detail.summary.series?.takeIf { seriesBooks.isNotEmpty() }?.let { name ->
             Spacer(Modifier.height(20.dp))
@@ -373,6 +387,7 @@ private fun DetailContent(
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState()),
                 ) {
+                    yourReading()
                     AboutSection(detail)
                     Spacer(Modifier.height(20.dp))
                     DetailsSection(detail)
@@ -397,6 +412,7 @@ private fun DetailContent(
                         onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong,
                     )
                     Spacer(Modifier.height(20.dp))
+                    yourReading()
                     AboutSection(detail)
                     Spacer(Modifier.height(20.dp))
                     DetailsSection(detail)
@@ -882,7 +898,7 @@ private fun ProgressRow(detail: BookDetail, progress: ReadingProgress?) {
 private fun List<BookCopy>.isCatalogOnly(): Boolean = isNotEmpty() && all { it.isCatalog }
 
 @Composable
-private fun SectionHeader(text: String) {
+internal fun SectionHeader(text: String) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelLarge,

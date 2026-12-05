@@ -30,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,10 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
@@ -73,12 +69,15 @@ import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.model.stats.FormatGroup
 import net.dexxicon.reader.core.model.stats.LibraryStats
 import net.dexxicon.reader.core.model.stats.NameCount
+import net.dexxicon.reader.core.model.stats.MeMore
 import net.dexxicon.reader.core.model.stats.ReadingStats
+import net.dexxicon.reader.core.data.stats.MeLimits
+import kotlinx.datetime.TimeZone
 
 /** Same breakpoint the app shell uses for its two-pane layouts. */
 private val TWO_COLUMN_BREAKPOINT = 720.dp
-private val CARD_SHAPE = RoundedCornerShape(22.dp)
-private val TILE_SHAPE = RoundedCornerShape(18.dp)
+internal val CARD_SHAPE = RoundedCornerShape(22.dp)
+internal val TILE_SHAPE = RoundedCornerShape(18.dp)
 private const val AUTHORS_SHOWN = 5
 private const val GENRES_SHOWN = 8
 
@@ -89,7 +88,14 @@ private const val GENRES_SHOWN = 8
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatsScreen(state: StatsState, modifier: Modifier = Modifier) {
+fun StatsScreen(
+    state: StatsState,
+    modifier: Modifier = Modifier,
+    /** issue #535 — a book from Recent sessions or Page-turners. */
+    onOpenBook: (serverId: String, bookId: String) -> Unit = { _, _ -> },
+    /** issue #535 — Recent sessions' "See all sessions". */
+    onOpenAllSessions: () -> Unit = {},
+) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= TWO_COLUMN_BREAKPOINT
         Column(Modifier.fillMaxSize()) {
@@ -121,7 +127,7 @@ fun StatsScreen(state: StatsState, modifier: Modifier = Modifier) {
                 ) {
                     when {
                         !state.anyWithStats -> NoStatsYet()
-                        state.tab == StatsTab.ME -> MeTab(state, wide)
+                        state.tab == StatsTab.ME -> MeTab(state, wide, onOpenBook, onOpenAllSessions)
                         else -> ServerTab(state, wide)
                     }
                 }
@@ -210,7 +216,12 @@ private fun ColumnScope.Columns(wide: Boolean, left: @Composable ColumnScope.() 
 // ---- Me ---------------------------------------------------------------------------------------
 
 @Composable
-private fun ColumnScope.MeTab(state: StatsState, wide: Boolean) {
+private fun ColumnScope.MeTab(
+    state: StatsState,
+    wide: Boolean,
+    onOpenBook: (serverId: String, bookId: String) -> Unit,
+    onOpenAllSessions: () -> Unit,
+) {
     // issue #506 — Year in Review, from 20 December to 20 January.
     val storyYear = state.storyYear
     val review = state.review
@@ -224,19 +235,64 @@ private fun ColumnScope.MeTab(state: StatsState, wide: Boolean) {
         is Load.Ready -> {
             val reading = me.value
             SourceLine(reading)
-            Columns(
-                wide,
-                left = {
-                    ProgressCard(reading.stats)
-                    MeTiles(reading.stats, state.year)
-                },
-                right = {
-                    MonthChart(reading.stats, state.year)
-                    ReadingTimeNote()
-                },
-            )
+            val extra = (state.more as? Load.Ready)?.value
+            // Year in Review's own note already names the servers the account can't see.
+            if (extra != null && storyYear == null) MeLeftOutNote(extra.noPermission)
+            val cards = meCards(extra?.more ?: MeMore.EMPTY, reading.servers.map { it.type }.toSet(), state, onOpenBook, onOpenAllSessions)
+            if (wide) {
+                Columns(
+                    wide = true,
+                    left = {
+                        ProgressCard(reading.stats)
+                        MeTiles(reading.stats, state.year)
+                        cards.left.forEach { it() }
+                    },
+                    right = {
+                        MonthChart(reading.stats, state.year)
+                        cards.right.forEach { it() }
+                    },
+                )
+            } else {
+                ProgressCard(reading.stats)
+                MeTiles(reading.stats, state.year)
+                MonthChart(reading.stats, state.year)
+                cards.all.forEach { it() }
+            }
         }
     }
+}
+
+/** issue #535 — Me's extra cards, in the mockup's order, and how they split into two columns. */
+private class MeCardList(val all: List<@Composable () -> Unit>, val left: List<@Composable () -> Unit>, val right: List<@Composable () -> Unit>)
+
+private fun meCards(
+    more: MeMore,
+    userTypes: Set<ServerType>,
+    state: StatsState,
+    onOpenBook: (serverId: String, bookId: String) -> Unit,
+    onOpenAllSessions: () -> Unit,
+): MeCardList {
+    val zone = TimeZone.currentSystemDefault()
+    val today = state.todayDate
+    val left = ArrayList<@Composable () -> Unit>()
+    val right = ArrayList<@Composable () -> Unit>()
+    val all = ArrayList<@Composable () -> Unit>()
+    fun add(column: MutableList<@Composable () -> Unit>, card: @Composable () -> Unit) {
+        column += card
+        all += card
+    }
+    more.goal?.let { add(left) { GoalCard(it.value, sourceLabel(it, userTypes)) } }
+    more.time?.let { add(left) { ReadingTimeCard(it.value, sourceLabel(it, userTypes), readingTimeNote(state.timeSince, today.year)) } }
+    more.recent?.let {
+        add(left) { RecentSessionsCard(it.value, sourceLabel(it, userTypes), today, zone, onOpenBook, onOpenAllSessions) }
+    }
+    more.rhythm?.let { add(right) { RhythmCard(it.value, sourceLabel(it, userTypes)) } }
+    more.funnel?.let { add(left) { FunnelCard(it.value, sourceLabel(it, userTypes)) } }
+    more.latency?.let { add(right) { LatencyCard(it.value, sourceLabel(it, userTypes)) } }
+    more.genres?.let { add(right) { GenresTimeCard(it.value.take(MeLimits.GENRES), sourceLabel(it, userTypes)) } }
+    more.ratings?.let { add(right) { RatingsCard(it.value, sourceLabel(it, userTypes)) } }
+    more.pageTurners?.let { add(left) { PageTurnersCard(it.value, sourceLabel(it, userTypes), onOpenBook) } }
+    return MeCardList(all, left, right)
 }
 
 @Composable
@@ -370,34 +426,6 @@ private fun MonthChart(stats: ReadingStats, year: Int) {
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ReadingTimeNote() {
-    val line = MaterialTheme.colorScheme.outlineVariant
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                drawRoundRect(
-                    color = line,
-                    cornerRadius = CornerRadius(22.dp.toPx()),
-                    style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))),
-                )
-            }
-            .padding(18.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Icon(Icons.Outlined.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Reading time", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Text(
-                "Daily heatmap, favourite days and peak hours appear here once Dexxicon sends your reading sessions to the server.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -670,14 +698,14 @@ private fun YearFigure(value: String, label: String, modifier: Modifier = Modifi
 // ---- Building blocks --------------------------------------------------------------------------
 
 @Composable
-private fun StatCard(content: @Composable ColumnScope.() -> Unit) {
+internal fun StatCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(shape = CARD_SHAPE, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 
 @Composable
-private fun CardTitle(title: String, trailing: String? = null) {
+internal fun CardTitle(title: String, trailing: String? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         if (trailing != null) {
@@ -687,7 +715,7 @@ private fun CardTitle(title: String, trailing: String? = null) {
 }
 
 @Composable
-private fun StatTile(value: String, label: String, modifier: Modifier = Modifier) {
+internal fun StatTile(value: String, label: String, modifier: Modifier = Modifier) {
     Surface(shape = TILE_SHAPE, color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.semantics(mergeDescendants = true) {}) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)

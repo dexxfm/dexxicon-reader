@@ -141,6 +141,8 @@ import net.dexxicon.reader.shared.settings.FontsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
 import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
+import net.dexxicon.reader.shared.stats.AllSessionsScreen
+import net.dexxicon.reader.shared.stats.BookSessionsScreen
 import net.dexxicon.reader.shared.stats.StatsScreen
 import net.dexxicon.reader.shared.stats.StatsState
 import net.dexxicon.reader.shared.stats.YearStoryScreen
@@ -171,6 +173,12 @@ import net.dexxicon.reader.shared.stats.YearStoryScreen
 
 /** issue #266 — one EPUB's highlights. */
 @Serializable private data class HighlightsRoute(val serverId: String, val bookId: String, val title: String)
+
+/** issue #535 — one book's reading sessions, from its "Your reading" section. */
+@Serializable private data class BookSessionsRoute(val serverId: String, val bookId: String, val title: String)
+
+/** issue #535 — every book's recent sessions, from Stats › Me. */
+@Serializable private object AllSessionsRoute
 
 /** Batch B (issues #253, #254) — one library, collection or smart shelf. */
 @Serializable private data class GroupRoute(
@@ -468,7 +476,11 @@ fun App(
                             )
                         }
                         composable<StatsRoute> {
-                            StatsScreen(state = statsState.value)
+                            StatsScreen(
+                                state = statsState.value,
+                                onOpenBook = openBookDetail,
+                                onOpenAllSessions = { nav.navigate(AllSessionsRoute) },
+                            )
                             LaunchedEffect(Unit) { statsOpened = true }
                         }
                         composable<SettingsRoute> {
@@ -535,6 +547,24 @@ fun App(
                                 onOpenSeries = openSeriesNamed,
                                 onOpenBook = openBookDetail,
                                 onOpenHighlights = { title -> nav.navigate(HighlightsRoute(route.serverId, route.bookId, title)) },
+                                onOpenSessions = { title -> nav.navigate(BookSessionsRoute(route.serverId, route.bookId, title)) },
+                            )
+                        }
+                        composable<BookSessionsRoute> { entry ->
+                            val route = entry.toRoute<BookSessionsRoute>()
+                            BookSessionsScreen(
+                                repository = container.sessionHistory,
+                                serverId = route.serverId,
+                                bookId = route.bookId,
+                                bookTitle = route.title,
+                                onBack = { nav.popBackStack() },
+                            )
+                        }
+                        composable<AllSessionsRoute> {
+                            AllSessionsScreen(
+                                repository = container.sessionHistory,
+                                onBack = { nav.popBackStack() },
+                                onOpenBook = openBookDetail,
                             )
                         }
                         composable<HighlightsRoute> { entry ->
