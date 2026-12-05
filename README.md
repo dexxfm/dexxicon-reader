@@ -12,7 +12,7 @@ Android Auto and Apple CarPlay.
 </p>
 
 <p>
-  <a href="https://testflight.apple.com/join/JGZW1hqK"><img alt="Get it on TestFlight" src="https://img.shields.io/badge/iOS-Get%20it%20on%20TestFlight-0D96F6?logo=apple&logoColor=white&style=for-the-badge"></a>
+  <a href="https://apps.apple.com/app/dexxicon-reader/id6811600657"><img alt="Get it on the App Store" src="https://img.shields.io/badge/iOS-Get%20it%20on%20the%20App%20Store-0D96F6?logo=apple&logoColor=white&style=for-the-badge"></a>
   <a href="https://github.com/dexxfm/dexxicon-reader/releases/latest"><img alt="Download the APK" src="https://img.shields.io/badge/Android-Download%20the%20APK-3DDC84?logo=android&logoColor=white&style=for-the-badge"></a>
 </p>
 
@@ -50,7 +50,9 @@ You can add several servers at once. Their books appear together in one library.
 
 ## Install
 
-- **iPhone and iPad** (iOS 16 or later): join the beta through
+- **iPhone and iPad** (iOS 16 or later): get it on the
+  [App Store](https://apps.apple.com/app/dexxicon-reader/id6811600657). To try new versions
+  before they reach the store, join the beta through
   [TestFlight](https://testflight.apple.com/join/JGZW1hqK).
 - **Android** (10 or later): download the APK from the
   [latest release](https://github.com/dexxfm/dexxicon-reader/releases/latest) and open it.
