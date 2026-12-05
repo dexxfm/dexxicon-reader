@@ -16,9 +16,9 @@ plugins {
 // apply to a KMP module. ServerApiModule/ServerAuthModule (the @Provides bindings) live in
 // :app — they can't carry @Inject in commonMain (javax.inject isn't available on iOS).
 kotlin {
-    androidLibrary {
+    android {
         namespace = "net.dexxicon.reader.core.serverapi"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         // Opt-in required by the KMP androidLibrary DSL — plain unit tests (no device) live

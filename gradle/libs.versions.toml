@@ -1,41 +1,41 @@
 [versions]
-# AGP 9.4 provides built-in Kotlin; do NOT apply org.jetbrains.kotlin.android.
+# AGP 9.5 provides built-in Kotlin; do NOT apply org.jetbrains.kotlin.android.
 # `includeBuild` convention plugins break the type-safe `libs` accessor in the first
-# Android module under Gradle 9.6 / AGP 9.4, so module build files are kept flat.
-# KSP2 (2.3.11) is decoupled enough to run against the built-in compiler.
-agp = "9.4.0"
-kotlin = "2.4.0"
-ksp = "2.3.11"
-compose-bom = "2026.08.00"
-compose-compiler = "2.4.0"
+# Android module under Gradle 9.6 / AGP 9.4+, so module build files are kept flat.
+# KSP2 (2.3.15) is decoupled enough to run against the built-in compiler.
+agp = "9.5.3"
+kotlin = "2.5.0"
+ksp = "2.3.15"
+compose-bom = "2026.12.00"
+compose-compiler = "2.5.0"
 # Compose Multiplatform — the org.jetbrains.compose plugin + its runtime libs, for :shared.
 # The Compose compiler still comes from Kotlin's own plugin (compose-compiler above).
-composeMultiplatform = "1.12.0"
+composeMultiplatform = "1.13.0"
 
-coreKtx = "1.19.0"
+coreKtx = "1.19.1"
 # Google Play's in-app rating popup (issue #408).
 playReview = "2.0.2"
 activityCompose = "1.13.0"
-lifecycle = "2.10.0"
-navigation = "2.10.0"
+lifecycle = "2.11.1"
+navigation = "2.10.2"
 material3Adaptive = "1.3.0"
 
-hilt = "2.60.1"
+hilt = "2.61"
 hiltExt = "1.4.0"
 
-room = "2.8.4"
-sqlite = "2.6.2"
-datastore = "1.2.1"
-work = "2.11.2"
+room = "2.8.5"
+sqlite = "2.7.1"
+datastore = "1.3.0"
+work = "2.12.0"
 # SyncStateStore's file-path producer (issue #126) — DataStore's multiplatform Preferences
 # API (PreferenceDataStoreFactory.createWithPath) takes an okio.Path, not an Android Context.
-okio = "3.16.4"
-fragment = "1.8.9"
+okio = "3.18.2"
+fragment = "1.9.1"
 
 coroutines = "1.11.0"
-serialization = "1.9.0"
+serialization = "1.13.0"
 # issue #291 — multiplatform XML reader for OPDS 1.2 (Atom) feeds; Readium's OPDS parser is Android-only.
-xmlutil = "1.0.2"
+xmlutil = "1.0.2.1"
 
 okhttp = "5.5.1"
 retrofit = "3.0.0"
@@ -45,7 +45,7 @@ coil = "3.6.3"
 media3 = "1.11.1"
 playServicesCast = "22.1.0"
 mediarouter = "1.8.1"
-appcompat = "1.7.1"
+appcompat = "1.8.0"
 readium = "3.4.0"
 junrar = "8.1.2"
 androidPdfViewer = "3.2.8"
@@ -57,8 +57,8 @@ multiplatformSettings = "1.3.0"
 # iOS-only for now (KMP :core:network) — backs ConnectivityMonitor's iOS actual, since
 # NWPathMonitor itself isn't reachable from Kotlin/Native. ktor is versioned separately below,
 # for the same module's new (not yet Android-wired) Ktor HttpClient.
-connectivity = "2.2.1"
-ktor = "3.5.2"
+connectivity = "2.5.4"
+ktor = "3.6.2"
 
 # :shared's Pkce (Slice 2, issue #70) — pure-Kotlin multiplatform SHA-256 + secure random,
 # so PKCE's crypto works on iOS without hand-rolled CommonCrypto/Security cinterop (same
@@ -69,17 +69,17 @@ kotlincryptoHash = "0.8.0"
 kotlincryptoRandom = "0.6.0"
 # ReadingProgressRepository/NativeProgressSync's server-timestamp parsing (issue #126) — the
 # one JVM-only bit (`java.time.Instant`) in an otherwise-portable sync path.
-kotlinxDatetime = "0.7.1"
+kotlinxDatetime = "0.8.0"
 
 junit = "4.13.2"
 androidxTestExt = "1.3.0"
 espresso = "3.7.0"
 turbine = "1.2.1"
 mockwebserver = "5.5.1"
-robolectric = "4.16"
+robolectric = "4.18.1"
 truth = "1.4.5"
-benchmark = "1.5.0-rc02"
-baselineprofile = "1.5.0-rc02"
+benchmark = "1.5.0"
+baselineprofile = "1.5.0"
 profileinstaller = "1.4.1"
 uiautomator = "2.3.0"
 androidxTestRunner = "1.7.0"
@@ -110,13 +110,23 @@ androidx-compose-material3-adaptive-navigation = { module = "androidx.compose.ma
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
 # JetBrains' Kotlin Multiplatform fork of navigation-compose — same API, iOS-capable.
 compose-ui-backhandler = { module = "org.jetbrains.compose.ui:ui-backhandler", version.ref = "composeMultiplatform" }
-navigation-compose-multiplatform = { module = "org.jetbrains.androidx.navigation:navigation-compose", version = "2.9.2" }
+# Compose Multiplatform 1.13 deprecates the plugin's `compose.*` shortcuts (issue #503); these are what
+# they resolved to. Material 3 and the icons have their own versions (the icons are frozen at 1.7.3).
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version = "1.9.0" }
+compose-material-icons-extended = { module = "org.jetbrains.compose.material:material-icons-extended", version = "1.7.3" }
+compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
+navigation-compose-multiplatform = { module = "org.jetbrains.androidx.navigation:navigation-compose", version = "2.10.0" }
 
 hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
 hilt-compiler = { module = "com.google.dagger:hilt-compiler", version.ref = "hilt" }
 hilt-navigation-compose = { module = "androidx.hilt:hilt-navigation-compose", version.ref = "hiltExt" }
 hilt-work = { module = "androidx.hilt:hilt-work", version.ref = "hiltExt" }
 hilt-ext-compiler = { module = "androidx.hilt:hilt-compiler", version.ref = "hiltExt" }
+# Hilt 2.61 reads Kotlin metadata with kotlin-metadata-jvm 2.4, which rejects Kotlin 2.5 classes;
+# its processors get the reader matching our Kotlin (issue #503). Drop once Hilt ships one.
+kotlin-metadata-jvm = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlin" }
 
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
