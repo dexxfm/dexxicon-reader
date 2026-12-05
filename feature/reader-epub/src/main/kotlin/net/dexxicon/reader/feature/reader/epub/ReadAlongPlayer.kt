@@ -20,11 +20,13 @@ import kotlinx.coroutines.launch
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongAudio
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import okhttp3.OkHttpClient
+import org.readium.r2.shared.publication.Publication
 
 /**
  * issue #495 — read-along's audio on Android: one ExoPlayer, the narration's audio files as its
  * playlist, streamed through the app's authenticated OkHttp client (BookOrbit's audio route
- * takes the same bearer token as everything else) or read from local files. Reports where it is
+ * takes the same bearer token as everything else) or read from local files — or, for a book that
+ * carries its own narration (issue #529), out of the EPUB itself. Reports where it is
  * to the [ReadAlongController] five times a second while it plays.
  *
  * It lives with the reader, not in the audiobook service: narration plays while the book is
@@ -35,6 +37,8 @@ internal class ReadAlongPlayer(
     private val context: Context,
     private val httpClient: OkHttpClient,
     private val scope: CoroutineScope,
+    /** issue #529 — set when the narration's audio is inside this book, not on a server. */
+    private val bookAudio: Publication? = null,
 ) {
     private var player: ExoPlayer? = null
     private var ticker: Job? = null
@@ -60,7 +64,10 @@ internal class ReadAlongPlayer(
     private fun load(urls: List<String>, index: Int, seconds: Double) {
         val exo = player ?: ExoPlayer.Builder(context)
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(httpClient))),
+                DefaultMediaSourceFactory(
+                    bookAudio?.let { EpubAudioDataSource.Factory(it) }
+                        ?: DefaultDataSource.Factory(context, OkHttpDataSource.Factory(httpClient)),
+                ),
             )
             .setAudioAttributes(
                 AudioAttributes.Builder()

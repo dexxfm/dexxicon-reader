@@ -12,7 +12,18 @@ data class ReadAlongInfo(
     val sizeBytes: Long?,
     /** The same EPUB without its audio ("Book only"); narration then plays from the server. */
     val textOnlyHref: String,
-)
+    /**
+     * issue #529 — the narration is only inside the EPUB (its SMIL and audio, as Storyteller makes
+     * them), read on the device: there's no server playlist or stream. [textOnlyHref] is then the
+     * book's plain ebook, with no narration at all, or [href] itself when it has none.
+     */
+    val embedded: Boolean = false,
+    /** What [textOnlyHref] weighs, when it's a file of its own ([embedded]). */
+    val textOnlyBytes: Long? = null,
+) {
+    /** Whether "Book only" is a different, narration-free file to offer. */
+    val hasTextOnly: Boolean get() = textOnlyHref != href
+}
 
 /** One sentence of narration: where its text is, and which stretch of which audio file reads it. */
 data class NarrationClip(

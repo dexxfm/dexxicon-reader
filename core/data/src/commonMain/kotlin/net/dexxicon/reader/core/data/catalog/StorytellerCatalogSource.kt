@@ -23,6 +23,7 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.ReadAlongInfo
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.serverapi.browse.StorytellerApi
@@ -32,7 +33,7 @@ import net.dexxicon.reader.core.serverapi.browse.StorytellerFile
 /**
  * issue #354 — browses Storyteller through its REST API (see [StorytellerApi]). A Storyteller
  * book can hold an ebook, an audiobook and the read-along EPUB made from the two; the app opens
- * the text: the ebook, else the read-along EPUB (as plain text: its narration isn't played yet).
+ * the text: the ebook, else the read-along EPUB, whose narration plays on the device (issue #529).
  * A book with only an audiobook isn't listed.
  *
  * Storyteller has no libraries, and its book list comes whole, with no paging or search, so the
@@ -87,6 +88,7 @@ class StorytellerCatalogSource(
                     sizeBytes = file.fileSize?.takeIf { it > 0 },
                 ),
             ),
+            readAlong = readAlongOf(server, book),
         )
     }
 
@@ -225,6 +227,25 @@ class StorytellerCatalogSource(
             book.ebook?.usable == true -> "ebook" to book.ebook!!
             book.readaloud?.usable == true -> "readaloud" to book.readaloud!!
             else -> null
+        }
+
+        /**
+         * issue #529 — a book's read-along EPUB, whose narration is inside it. "Book only" is the
+         * plain ebook when the book has one.
+         */
+        fun readAlongOf(server: Server, book: StorytellerBook): ReadAlongInfo? {
+            val readaloud = book.readaloud?.takeIf { it.usable } ?: return null
+            val href = server.resolve(StorytellerApi.filePath(book.uuid, "readaloud"))
+            val ebook = book.ebook?.takeIf { it.usable }
+            return ReadAlongInfo(
+                fileId = 0,
+                durationSeconds = readaloud.duration?.takeIf { it > 0 },
+                href = href,
+                sizeBytes = readaloud.fileSize?.takeIf { it > 0 },
+                textOnlyHref = if (ebook != null) server.resolve(StorytellerApi.filePath(book.uuid, "ebook")) else href,
+                embedded = true,
+                textOnlyBytes = ebook?.fileSize?.takeIf { it > 0 },
+            )
         }
 
         /** Storyteller's three default statuses by name; a status an admin added maps by its name if it can. */

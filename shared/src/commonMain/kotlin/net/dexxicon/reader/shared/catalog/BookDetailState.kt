@@ -187,6 +187,8 @@ class BookDetailState(
     fun loadNarrationBytes() {
         val d = detail ?: return
         val info = d.readAlong ?: return
+        // issue #529 — a book's own narration needs no server playlist to size "Book only".
+        if (info.embedded) return
         if (narrationBytesAsked) return
         narrationBytesAsked = true
         scope.launch {

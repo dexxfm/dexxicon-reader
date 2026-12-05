@@ -355,7 +355,7 @@ class EpubReaderViewModel @Inject constructor(
                 // issue #495 — narration, when the file open is the one that has it.
                 val readAlongInfo = detail?.readAlong
                 if (readAlongInfo != null && highlightSourceUrl == readAlongInfo.href) {
-                    prepareReadAlong(readAlongInfo, autoStart = wantsReadAlong)
+                    prepareReadAlong(readAlongInfo, autoStart = wantsReadAlong, book = opened.value)
                 }
                 locatorStore.noteOpened(
                     serverId = route.serverId,
@@ -372,18 +372,29 @@ class EpubReaderViewModel @Inject constructor(
         }
     }
 
-    /** issue #495 — loads the narration's playlist from BookOrbit and sets up its player. */
-    private fun prepareReadAlong(info: ReadAlongInfo, autoStart: Boolean) {
+    /**
+     * issue #495 — loads the narration's playlist from BookOrbit and sets up its player; issue
+     * #529 — or, for a book that carries its own narration, reads both from the EPUB itself.
+     */
+    private fun prepareReadAlong(info: ReadAlongInfo, autoStart: Boolean, book: Publication) {
         viewModelScope.launch {
-            val playlist = readAlongRepository.playlist(route.serverId, route.bookId, info.fileId)
+            val playlist = if (info.embedded) {
+                book.mediaOverlayPlaylist()
+            } else {
+                readAlongRepository.playlist(route.serverId, route.bookId, info.fileId)
+            }
             if (playlist == null) {
                 Logger.w("EpubReader", "This book's narration couldn't be loaded")
                 return@launch
             }
-            val urls = playlist.audioHrefs.map { href ->
-                readAlongRepository.audioUrl(route.serverId, route.bookId, info.fileId, href) ?: return@launch
+            val urls = if (info.embedded) {
+                playlist.audioHrefs.map(EpubAudioDataSource::uriFor)
+            } else {
+                playlist.audioHrefs.map { href ->
+                    readAlongRepository.audioUrl(route.serverId, route.bookId, info.fileId, href) ?: return@launch
+                }
             }
-            val player = ReadAlongPlayer(appContext, okHttpClient, viewModelScope)
+            val player = ReadAlongPlayer(appContext, okHttpClient, viewModelScope, bookAudio = book.takeIf { info.embedded })
             val controller = ReadAlongController(
                 playlist = playlist,
                 audioUrls = urls,
@@ -392,7 +403,10 @@ class EpubReaderViewModel @Inject constructor(
                 scope = viewModelScope,
                 preferences = playerPreferencesStore.readAlong,
                 updatePreferences = playerPreferencesStore::updateReadAlong,
-                save = { position, clip -> readAlongRepository.saveNarration(route.serverId, info.fileId, position, clip) },
+                // A book's own narration keeps its place through the text position, which follows it.
+                save = { position, clip ->
+                    if (!info.embedded) readAlongRepository.saveNarration(route.serverId, info.fileId, position, clip)
+                },
                 now = ::currentTimeMillis,
             )
             player.controller = controller

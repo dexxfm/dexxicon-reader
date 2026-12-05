@@ -13,6 +13,9 @@ import net.dexxicon.reader.core.data.PendingReadAlong
 import net.dexxicon.reader.core.data.canonicalBookFileUrl
 import net.dexxicon.reader.core.datastore.ReadAlongSentence
 import net.dexxicon.reader.core.model.NarrationPlaylist
+import net.dexxicon.reader.core.serverapi.epub.MediaOverlays
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import net.dexxicon.reader.shared.appContainer
 
 /**
@@ -55,6 +58,13 @@ fun readAlongOpen(
     sourceUrl: String?,
     audio: ReadAlongAudio,
     page: ReadAlongSwiftPage,
+    /**
+     * issue #529 — reads a text file of the open book by its path from the EPUB's root (answer
+     * null when it isn't there), for a book that carries its own narration.
+     */
+    readEntry: (path: String, done: (String?) -> Unit) -> Unit,
+    /** The book's contents: chapter titles by document path, to name the narration's chapters. */
+    labels: Map<String, String>,
     onReady: (available: Boolean, autoStart: Boolean) -> Unit,
 ) {
     readAlongClose()
@@ -75,8 +85,19 @@ fun readAlongOpen(
             return@launch
         }
         val repository = container.readAlongRepository
-        val playlist = repository.playlist(serverId, bookId, info.fileId)
-        val urls = playlist?.audioHrefs?.map { repository.audioUrl(serverId, bookId, info.fileId, it) }
+        val playlist = if (info.embedded) {
+            MediaOverlays.playlist(
+                read = { path -> suspendCancellableCoroutine { done -> readEntry(path) { done.resume(it) } } },
+                labels = labels,
+            )
+        } else {
+            repository.playlist(serverId, bookId, info.fileId)
+        }
+        val urls = if (info.embedded) {
+            playlist?.audioHrefs?.map(::embeddedAudioUrl)
+        } else {
+            playlist?.audioHrefs?.map { repository.audioUrl(serverId, bookId, info.fileId, it) }
+        }
         if (playlist == null || urls == null || urls.any { it == null }) {
             onReady(false, false)
             scope.cancel()
@@ -99,13 +120,38 @@ fun readAlongOpen(
             scope = scope,
             preferences = container.playerPreferences.readAlong,
             updatePreferences = container.playerPreferences::updateReadAlong,
-            save = { position, clip -> repository.saveNarration(serverId, info.fileId, position, clip) },
+            // A book's own narration keeps its place through the text position, which follows it.
+            save = { position, clip ->
+                if (!info.embedded) repository.saveNarration(serverId, info.fileId, position, clip)
+            },
             now = ::currentTimeMillis,
         )
         session.value = ReadAlongSession(controller, detail.summary.coverUrl, detail.summary.title, scope)
         onReady(true, autoStart)
     }
 }
+
+/**
+ * issue #529 — the player's address for audio file [path] inside the open book: Swift copies it
+ * out of the EPUB when narration reaches it (`epub-audio://book/` + the path, escaped).
+ */
+internal fun embeddedAudioUrl(path: String): String =
+    "$EMBEDDED_AUDIO_SCHEME://book/" + path.split('/').joinToString("/") { segment ->
+        buildString {
+            for (byte in segment.encodeToByteArray()) {
+                val c = byte.toInt() and 0xFF
+                val ch = c.toChar()
+                if (c < 0x80 && (ch.isLetterOrDigit() || ch in "-._~")) append(ch) else {
+                    append('%')
+                    append("0123456789ABCDEF"[c shr 4])
+                    append("0123456789ABCDEF"[c and 0xF])
+                }
+            }
+        }
+    }
+
+/** For Swift: the scheme of [embeddedAudioUrl]'s addresses. */
+const val EMBEDDED_AUDIO_SCHEME = "epub-audio"
 
 /** The reader is closing: narration stops and the audio player goes. */
 fun readAlongClose() {

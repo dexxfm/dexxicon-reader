@@ -681,6 +681,19 @@ final class EpubReaderViewController: UIViewController {
         }
     }
 
+    /// issue #529 — a file of the book by its decoded path from the EPUB's root (narration's
+    /// SMIL and audio), which may hold spaces or other characters a plain `AnyURL` won't take.
+    static func readEpubData(_ path: String, publication: Publication) async -> Data? {
+        guard let url = RelativeURL(path: path)?.anyURL ?? AnyURL(string: path),
+              let resource = publication.get(url) else { return nil }
+        switch await resource.read() {
+        case let .success(data): return data
+        case let .failure(error):
+            NSLog("[EpubReader] EPUB file read failed (\(path)): \(error)")
+            return nil
+        }
+    }
+
     private func readEpubResource(_ href: String, publication: Publication) async -> String? {
         guard let resourceURL = AnyURL(string: href), let resource = publication.get(resourceURL) else { return nil }
         switch await resource.read() {
@@ -923,6 +936,16 @@ extension EpubReaderViewController {
     @MainActor
     fileprivate func prepareReadAlong() async -> (available: Bool, autoStart: Bool) {
         let player = ReadAlongAudioPlayer(authHeader: authHeader)
+        // issue #529 — a book that carries its own narration: its audio comes out of the EPUB.
+        player.bookAudio = { [weak self] path in
+            guard let publication = self?.publication else { return nil }
+            return await Self.readEpubData(path, publication: publication)
+        }
+        var labels: [String: String] = [:]
+        for (_, link) in flatToc {
+            let href = link.href.components(separatedBy: "#")[0]
+            if let title = link.title, !title.isEmpty, labels[href] == nil { labels[href] = title }
+        }
         let page = ReadAlongSwiftPage(
             show: { [weak self] href, fragment, underline in
                 DispatchQueue.main.async {
@@ -940,6 +963,17 @@ extension EpubReaderViewController {
                 sourceUrl: url.absoluteString,
                 audio: player.audio,
                 page: page,
+                readEntry: { [weak self] path, done in
+                    Task { @MainActor in
+                        guard let self, let publication = self.publication,
+                              let data = await Self.readEpubData(path, publication: publication) else {
+                            done(nil)
+                            return
+                        }
+                        done(String(data: data, encoding: .utf8))
+                    }
+                },
+                labels: labels,
                 onReady: { available, autoStart in
                     continuation.resume(returning: (available.boolValue, autoStart.boolValue))
                 }

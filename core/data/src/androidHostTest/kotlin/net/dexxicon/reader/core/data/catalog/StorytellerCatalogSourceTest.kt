@@ -113,6 +113,40 @@ class StorytellerCatalogSourceTest {
     private fun <T> Outcome<T>.value(): T = (this as Outcome.Success).value
 
     @Test
+    fun aReadAlongBookCarriesItsOwnNarration() = runTest {
+        // issue #529 — Anathem has only its read-along EPUB: that's what opens and what narrates.
+        val anathem = source().detail(server, "b2").value()
+        val info = anathem.readAlong!!
+        assertThat(info.embedded).isTrue()
+        assertThat(info.href).isEqualTo("https://st.test/api/v2/books/b2/files?format=readaloud")
+        assertThat(anathem.primaryAcquisition?.href).isEqualTo(info.href)
+        assertThat(info.sizeBytes).isEqualTo(90000L)
+        // No plain ebook beside it: nothing to choose between when downloading.
+        assertThat(info.hasTextOnly).isFalse()
+        assertThat(source().detail(server, "b1").value().readAlong).isNull()
+    }
+
+    @Test
+    fun withAnEbookTooBookOnlyIsTheEbook() {
+        val both = Json { ignoreUnknownKeys = true; explicitNulls = false }.decodeFromString(
+            net.dexxicon.reader.core.serverapi.browse.StorytellerBook.serializer(),
+            book(
+                "b6", "Both", "2026-10-06 10:00:00",
+                ebook = file(2000),
+                readaloud = """{"uuid":"r","filepath":"/books/both.epub","missing":0,"fileSize":80000,"duration":3600.5,"status":"ALIGNED"}""",
+            ),
+        )
+        val info = StorytellerCatalogSource.readAlongOf(server, both)!!
+        assertThat(info.textOnlyHref).isEqualTo("https://st.test/api/v2/books/b6/files?format=ebook")
+        assertThat(info.textOnlyBytes).isEqualTo(2000L)
+        assertThat(info.hasTextOnly).isTrue()
+        assertThat(info.durationSeconds).isEqualTo(3600.5)
+        // Flagged missing: no narration to offer.
+        val missing = both.copy(readaloud = both.readaloud!!.copy(missing = Json.parseToJsonElement("1")))
+        assertThat(StorytellerCatalogSource.readAlongOf(server, missing)).isNull()
+    }
+
+    @Test
     fun onlyBooksWithTextAreListedNewestFirst() = runTest {
         val page = source().books(server, null, null, BookSort.RECENT, 0, 10).value()
 

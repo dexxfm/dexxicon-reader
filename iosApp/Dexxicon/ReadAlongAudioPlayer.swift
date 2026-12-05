@@ -25,6 +25,10 @@ final class ReadAlongAudioPlayer {
     private var pendingSeek: Double?
     private var speed: Float = 1
     private var wantsToPlay = false
+    /// issue #529 — reads an audio file out of the open book, for narration the EPUB carries
+    /// itself (`epub-audio://book/<path>` URLs). Each file is copied to the caches folder once.
+    var bookAudio: ((String) async -> Data?)?
+    private var extracting: Task<Void, Never>?
 
     init(authHeader: String?) {
         self.authHeader = authHeader
@@ -77,6 +81,12 @@ final class ReadAlongAudioPlayer {
     private func setItem(_ newIndex: Int, at seconds: Double) {
         guard let player, urls.indices.contains(newIndex), let remote = URL(string: urls[newIndex]) else { return }
         index = newIndex
+        if remote.scheme == ReadAlongBridgeKt.EMBEDDED_AUDIO_SCHEME {
+            extractThenSet(remote, index: newIndex, at: seconds)
+            return
+        }
+        extracting?.cancel()
+        extracting = nil
         let asset: AVURLAsset
         if remote.isFileURL {
             asset = AVURLAsset(url: remote)
@@ -104,6 +114,42 @@ final class ReadAlongAudioPlayer {
         player.replaceCurrentItem(with: item)
         if wantsToPlay { player.playImmediately(atRate: speed) }
     }
+
+    /// issue #529 — copies the book's audio file out of the EPUB (once), then plays it from there.
+    private func extractThenSet(_ url: URL, index newIndex: Int, at seconds: Double) {
+        let path = url.path.hasPrefix("/") ? String(url.path.dropFirst()) : url.path
+        let cached = Self.cacheFolder.appendingPathComponent(path)
+        if FileManager.default.fileExists(atPath: cached.path) {
+            urls[newIndex] = cached.absoluteString
+            setItem(newIndex, at: seconds)
+            return
+        }
+        extracting?.cancel()
+        pendingSeek = seconds > 0 ? seconds : nil
+        extracting = Task { @MainActor [weak self] in
+            guard let data = await self?.bookAudio?(path), !Task.isCancelled, let self else {
+                if !Task.isCancelled { ReadAlongBridgeKt.readAlongFailed(message: "Couldn't play the narration") }
+                return
+            }
+            do {
+                try FileManager.default.createDirectory(
+                    at: cached.deletingLastPathComponent(), withIntermediateDirectories: true
+                )
+                try data.write(to: cached, options: .atomic)
+            } catch {
+                NSLog("[ReadAlong] Couldn't keep the narration audio: \(error)")
+                ReadAlongBridgeKt.readAlongFailed(message: "Couldn't play the narration")
+                return
+            }
+            guard self.index == newIndex, self.player != nil else { return }
+            self.urls[newIndex] = cached.absoluteString
+            self.setItem(newIndex, at: seconds)
+        }
+    }
+
+    /// Where the open book's narration audio is copied to; emptied when the reader closes.
+    static let cacheFolder: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("readalong-audio", isDirectory: true)
 
     private func itemStatusChanged(_ item: AVPlayerItem) {
         guard item === player?.currentItem else { return }
@@ -189,6 +235,8 @@ final class ReadAlongAudioPlayer {
     }
 
     func release() {
+        extracting?.cancel()
+        extracting = nil
         wantsToPlay = false
         if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
@@ -200,5 +248,6 @@ final class ReadAlongAudioPlayer {
         player?.replaceCurrentItem(with: nil)
         player = nil
         loader = nil
+        if bookAudio != nil { try? FileManager.default.removeItem(at: Self.cacheFolder) }
     }
 }

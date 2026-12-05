@@ -35,6 +35,19 @@ class ReadAlongBookPartsTest {
     }
 
     @Test
+    fun aStorytellerBookOnlyIsItsPlainEbook() {
+        // issue #529 — the narration is inside the read-along EPUB; "Book only" is another file.
+        val embedded = info().copy(
+            textOnlyHref = "https://st.example/api/v2/books/b/files?format=ebook",
+            embedded = true,
+            textOnlyBytes = 1_500_000,
+        )
+        assertEquals(1_500_000L, bookOnlyBytes(embedded, audioBytes = null))
+        assertTrue(embedded.hasTextOnly)
+        assertFalse(embedded.copy(textOnlyHref = embedded.href).hasTextOnly)
+    }
+
+    @Test
     fun scriptAnswersReadTheSameOnBothPlatforms() {
         // Android hands back the value's JSON; iOS the value itself.
         assertEquals("text3-s5", ReadAlongScripts.result("\"text3-s5\""))
