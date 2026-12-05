@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.ServerRepository
+import net.dexxicon.reader.core.model.AuthMode
 import net.dexxicon.reader.core.model.Server
 
 /**
@@ -65,4 +66,15 @@ class ServersState(
     fun reorder(orderedIds: List<String>) {
         scope.launch { serverRepository.reorder(orderedIds) }
     }
+}
+
+/**
+ * The servers list's menu label for changing a server. Every server can be edited on the same
+ * form (issue #144); an SSO server's way back in is signing in again. Issue #540: OPDS catalogs
+ * and Komga (HTTP Basic) once had no add flow in `:shared`, so they got no item at all, and
+ * kept losing it after the OPDS form arrived (#291).
+ */
+fun serverEditLabel(authMode: AuthMode): String = when (authMode) {
+    AuthMode.OIDC -> "Sign in again"
+    AuthMode.NATIVE, AuthMode.BASIC, AuthMode.DIGEST -> "Edit"
 }
