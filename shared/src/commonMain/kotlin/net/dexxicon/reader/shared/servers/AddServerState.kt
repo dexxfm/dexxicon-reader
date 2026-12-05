@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.servers
 
+import net.dexxicon.reader.core.data.sync.hasOwnProgressSync
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,7 +13,6 @@ import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.ServerProber
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.auth.OidcAuthenticator
-import net.dexxicon.reader.core.model.defaultKoSyncUrlForCatalog
 import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.model.AuthMode
 import net.dexxicon.reader.core.model.Server
@@ -74,11 +74,8 @@ class AddServerState(
         private set
     var password by mutableStateOf("")
         private set
-    var koSyncUrl by mutableStateOf("")
-        private set
-    var koSyncUsername by mutableStateOf("")
-        private set
-    var koSyncPassword by mutableStateOf("")
+    /** issue #542 — the sync server picked under Reading sync, or null for none. */
+    var syncServerId: String? by mutableStateOf(null)
         private set
     var testState: TestState by mutableStateOf(TestState.Idle)
         private set
@@ -111,8 +108,7 @@ class AddServerState(
                     displayName = server.displayName
                     baseUrl = server.baseUrl
                     username = server.username
-                    koSyncUrl = server.koSyncUrl.orEmpty()
-                    koSyncUsername = server.koSyncUsername.orEmpty()
+                    syncServerId = server.syncServerId
                     enabled = server.enabled
                     if (reauth) discoverSso()
                 }
@@ -167,17 +163,16 @@ class AddServerState(
     }
     fun onUsernameChange(value: String) { username = value; testState = TestState.Idle }
     fun onPasswordChange(value: String) { password = value; testState = TestState.Idle }
-    fun onKoSyncUrlChange(value: String) { koSyncUrl = value }
+    /** issue #542 — Reading sync's picker. */
+    fun onSyncServerChange(id: String?) { syncServerId = id }
 
-    /** issue #318 — opening the KOReader sheet fills an empty sync URL with the likeliest one
-     *  for this catalog's host, as an editable starting point. */
-    fun onOpenKoReader() {
-        if (koSyncUrl.isNotBlank() || baseUrl.isBlank()) return
-        val catalog = (testState as? TestState.Success)?.baseUrl ?: normalizeUrl(baseUrl)
-        koSyncUrl = defaultKoSyncUrlForCatalog(catalog)
-    }
-    fun onKoSyncUsernameChange(value: String) { koSyncUsername = value }
-    fun onKoSyncPasswordChange(value: String) { koSyncPassword = value }
+    /** issue #542 — keeps positions through its own API, so a sync server is an "also". */
+    val hasOwnSync: Boolean
+        get() {
+            val type = if (kind.isOpds) ServerType.GENERIC
+            else (testState as? TestState.Success)?.type ?: loadedServer?.type ?: kind.defaultType
+            return hasOwnProgressSync(Server(id = "", displayName = "", baseUrl = "", type = type, username = username.trim()))
+        }
 
     fun test() {
         if (!canTest) return
@@ -246,13 +241,8 @@ class AddServerState(
                     // issue #329 — Calibre's requests answer its sign-in challenge.
                     authMode = if (kind.isOpds) AuthMode.BASIC else authModeFor(type, base?.authMode ?: AuthMode.NATIVE),
                     username = username.trim(),
-                    // issue #318 — only a custom OPDS catalog offers KOReader sync: BookOrbit and
-                    // Grimmory sync through their own API, and the built-in catalogs have no
-                    // KOReader server.
-                    // A URL without an account (e.g. just the pre-filled default) isn't kept.
-                    koSyncUrl = koSyncUrl.trim().trimEnd('/')
-                        .takeIf { kind.offersKoSync && it.isNotBlank() && koSyncUsername.isNotBlank() },
-                    koSyncUsername = koSyncUsername.trim().takeIf { kind.offersKoSync && it.isNotBlank() },
+                    // issue #542 — sync servers replace the per-catalog KOReader account.
+                    syncServerId = syncServerId,
                     enabled = enabled,
                     // issue #544 — a failed test is kept to show on the turned-off row.
                     lastError = if (success != null) null else failure?.message ?: base?.lastError,
@@ -261,7 +251,6 @@ class AddServerState(
                 // Blank means "keep the stored password" when editing — never overwrite a
                 // real secret with an empty one just because the field was left untouched.
                 password = password.takeIf { it.isNotBlank() },
-                koSyncPassword = koSyncPassword.takeIf { kind.offersKoSync && it.isNotBlank() },
             )
             saving = false
             onSaved()
@@ -332,6 +321,7 @@ class AddServerState(
             authMode = AuthMode.OIDC,
             // issue #544 — signing in proves it connects, so it's saved turned on.
             enabled = true,
+            syncServerId = syncServerId,
             lastError = null,
             // issue #352 — the menu says it's Audiobookshelf; the others are told apart by asking.
             type = if (kind == ServerKind.AUDIOBOOKSHELF) ServerType.AUDIOBOOKSHELF else base?.type ?: ServerType.GENERIC,
@@ -481,9 +471,6 @@ enum class ServerKind(
         CALIBRE -> ServerType.CALIBRE
         OPDS, GUTENBERG, OPEN_LIBRARY -> ServerType.GENERIC
     }
-
-    /** issue #318 — KOReader sync is offered for a custom OPDS catalog only (see save()). */
-    val offersKoSync: Boolean get() = this == OPDS
 
     companion object {
         /** The entry a saved server belongs under. */

@@ -140,6 +140,18 @@ import net.dexxicon.reader.shared.library.label
 import net.dexxicon.reader.shared.nav.TopLevelDestination
 import net.dexxicon.reader.shared.player.MiniPlayer
 import net.dexxicon.reader.shared.servers.AddServerState
+import net.dexxicon.reader.shared.servers.AddSyncServerScreen
+import net.dexxicon.reader.shared.servers.ReadingSyncRow
+import net.dexxicon.reader.shared.servers.ReadingSyncSheet
+import net.dexxicon.reader.shared.servers.ServersSectionLabel
+import net.dexxicon.reader.shared.servers.SyncServersSection
+import net.dexxicon.reader.shared.servers.readingSyncLine
+import net.dexxicon.reader.shared.servers.readingSyncSummary
+import net.dexxicon.reader.core.data.sync.hasOwnProgressSync
+import net.dexxicon.reader.core.model.SyncServer
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.DialogProperties
 import net.dexxicon.reader.shared.servers.ServerKind
 import net.dexxicon.reader.shared.servers.ServersState
 import net.dexxicon.reader.shared.servers.SsoState
@@ -169,6 +181,8 @@ import net.dexxicon.reader.shared.stats.YearStoryScreen
 // the platform host supplies, not a screen this NavHost owns itself.
 @Serializable private object ManageServersRoute
 @Serializable private object AddServerRoute
+/** issue #542 — Add (null) or Edit a sync server. */
+@Serializable private data class SyncServerRoute(val syncServerId: String? = null)
 @Serializable private data class EditServerRoute(val serverId: String, val reauth: Boolean = false)
 @Serializable private object LibraryRoute
 @Serializable private object HomeRoute
@@ -483,6 +497,8 @@ fun App(
                                 onBack = { nav.popBackStack() },
                                 onAddServer = { nav.navigate(AddServerRoute) },
                                 onEditServer = { serverId -> nav.navigate(EditServerRoute(serverId)) },
+                                onAddSyncServer = { nav.navigate(SyncServerRoute()) },
+                                onEditSyncServer = { id -> nav.navigate(SyncServerRoute(id)) },
                                 onOpenServer = { serverId -> nav.navigate(BooksRoute(serverId)) },
                             )
                         }
@@ -535,6 +551,14 @@ fun App(
                                 onBack = { nav.popBackStack() },
                                 onSaved = { nav.popBackStack() },
                                 reauth = route.reauth,
+                            )
+                        }
+                        composable<SyncServerRoute> { entry ->
+                            AddSyncServerScreen(
+                                container = container,
+                                editingId = entry.toRoute<SyncServerRoute>().syncServerId,
+                                onBack = { nav.popBackStack() },
+                                onSaved = { nav.popBackStack() },
                             )
                         }
                         composable<BooksRoute> { entry ->
@@ -694,9 +718,14 @@ fun ServersScreen(
     onAddServer: () -> Unit,
     onEditServer: (serverId: String) -> Unit,
     onOpenServer: (serverId: String) -> Unit,
+    onAddSyncServer: () -> Unit = {},
+    onEditSyncServer: (syncServerId: String) -> Unit = {},
 ) {
     // issue #507 — turned-off servers are listed too, so they can be turned on again.
     val servers by container.serverRepository.allServers.collectAsState(initial = null)
+    // issue #542 — sync servers, in their own section.
+    val syncs by container.syncServerRepository.syncServers.collectAsState(initial = emptyList())
+    var pendingSyncDelete by remember { mutableStateOf<SyncServer?>(null) }
     val scope = rememberCoroutineScope()
     val serversState = remember { ServersState(container.serverRepository, scope, container.serverCheck) }
     var pendingDelete by remember { mutableStateOf<Server?>(null) }
@@ -720,6 +749,7 @@ fun ServersScreen(
                 else -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 ) {
+                    ServersSectionLabel("Libraries")
                     if (list.size > 1) {
                     Text(
                         "Press and hold the handle to reorder. This order sets which library's " +
@@ -732,6 +762,9 @@ fun ServersScreen(
                 ReorderableServers(
                     servers = list,
                     accounts = serversState.accounts,
+                    syncLine = { server ->
+                        readingSyncLine(hasOwnProgressSync(server), syncs.firstOrNull { it.id == server.syncServerId }?.displayName)
+                    },
                     onOpen = { onOpenServer(it.id) },
                     // Every server opens the same edit form (#90, #144), OPDS included (#540).
                     editLabel = { server -> serverEditLabel(server.authMode) },
@@ -769,9 +802,39 @@ fun ServersScreen(
                     Icon(Icons.Filled.Add, contentDescription = null)
                     Text("  Add server")
                 }
+                SyncServersSection(
+                    syncs = syncs,
+                    libraries = list,
+                    onAdd = onAddSyncServer,
+                    onEdit = { onEditSyncServer(it.id) },
+                    onRemove = { pendingSyncDelete = it },
+                )
+                Spacer(Modifier.height(24.dp))
                 }
             }
         }
+    }
+
+    // issue #542 — a removed sync server leaves its libraries with none.
+    pendingSyncDelete?.let { sync ->
+        val users = servers.orEmpty().filter { it.syncServerId == sync.id }.map { it.displayName }
+        AlertDialog(
+            onDismissRequest = { pendingSyncDelete = null },
+            title = { Text("Remove ${sync.displayName}?") },
+            text = {
+                Text(
+                    (if (users.isEmpty()) "" else "${users.joinToString(", ")} will have no reading sync. ") +
+                        "Nothing changes on the sync server itself.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { container.syncServerRepository.remove(sync.id) }
+                    pendingSyncDelete = null
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { pendingSyncDelete = null }) { Text("Cancel") } },
+        )
     }
 
     // A confirmation dialog, not a swipe gesture — issue #72 deliberately keeps this to a
@@ -823,6 +886,7 @@ private fun EmptyServersState(modifier: Modifier, onAddServer: () -> Unit) {
 private fun ReorderableServers(
     servers: List<Server>,
     accounts: Map<String, String>,
+    syncLine: (Server) -> String,
     onOpen: (Server) -> Unit,
     editLabel: (Server) -> String,
     onEdit: (Server) -> Unit,
@@ -856,6 +920,7 @@ private fun ReorderableServers(
                 ServerRow(
                     server = server,
                     account = accounts[server.id],
+                    syncLine = syncLine(server),
                     editLabel = editLabel(server),
                     onOpen = { onOpen(server) },
                     onEdit = { onEdit(server) },
@@ -909,6 +974,7 @@ private fun ReorderableServers(
 private fun ServerRow(
     server: Server,
     account: String?,
+    syncLine: String,
     editLabel: String,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
@@ -952,6 +1018,15 @@ private fun ServerRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                // issue #542 — where its reading progress is shared.
+                Text(
+                    syncLine,
+                    dim,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (syncLine.endsWith(": none")) null else FontWeight.SemiBold,
+                    color = if (syncLine.endsWith(": none")) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.primary,
+                )
                 // issue #544 — why it's off, at full strength so it stays readable.
                 val error = server.lastError
                 if (!server.enabled && !testing && error != null) {
@@ -1027,7 +1102,10 @@ fun AddServerScreen(
             reauth = reauth,
         )
     }
-    var showKoReader by remember { mutableStateOf(false) }
+    // issue #542 — Reading sync's picker, and Add sync server over the form (so its edits stay).
+    var showSyncPicker by remember { mutableStateOf(false) }
+    var showAddSync by remember { mutableStateOf(false) }
+    val syncs by container.syncServerRepository.syncServers.collectAsState(initial = emptyList())
     var showPassword by remember { mutableStateOf(false) }
 
     // While the browser step is in progress, the SSO WebView replaces the form entirely —
@@ -1173,16 +1251,11 @@ fun AddServerScreen(
                     enabled = state.canTest,
                 ) { Text("Test connection") }
 
-                // issue #318 — a custom OPDS catalog's optional KOReader sync account.
-                if (state.kind.offersKoSync) {
-                    KoReaderRow(
-                        summary = koReaderSummary(state.koSyncUrl, state.koSyncUsername),
-                        onClick = {
-                            state.onOpenKoReader()
-                            showKoReader = true
-                        },
-                    )
-                }
+                // issue #542 — where this library's reading progress is shared.
+                ReadingSyncRow(
+                    summary = readingSyncSummary(state.hasOwnSync, syncs.firstOrNull { it.id == state.syncServerId }),
+                    onClick = { showSyncPicker = true },
+                )
 
                 // Phase 4 Stage G (issue #144) — always shown, matching native's form exactly:
                 // SSO is one more optional action on the same form, not a different screen for
@@ -1227,16 +1300,29 @@ fun AddServerScreen(
         }
     }
 
-    if (showKoReader && state.kind.offersKoSync) {
-        ModalBottomSheet(onDismissRequest = { showKoReader = false }) {
-            KoReaderSheet(
-                url = state.koSyncUrl,
-                username = state.koSyncUsername,
-                password = state.koSyncPassword,
-                onUrlChange = state::onKoSyncUrlChange,
-                onUsernameChange = state::onKoSyncUsernameChange,
-                onPasswordChange = state::onKoSyncPasswordChange,
-                onDone = { showKoReader = false },
+    if (showSyncPicker) {
+        ModalBottomSheet(onDismissRequest = { showSyncPicker = false }) {
+            ReadingSyncSheet(
+                serverName = state.displayName.trim(),
+                ownSync = state.hasOwnSync,
+                syncs = syncs,
+                selectedId = state.syncServerId,
+                onSelect = state::onSyncServerChange,
+                onAddSyncServer = { showSyncPicker = false; showAddSync = true },
+                onDone = { showSyncPicker = false },
+            )
+        }
+    }
+    if (showAddSync) {
+        Dialog(onDismissRequest = { showAddSync = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            AddSyncServerScreen(
+                container = container,
+                editingId = null,
+                onBack = { showAddSync = false },
+                onSaved = { saved ->
+                    state.onSyncServerChange(saved.id)
+                    showAddSync = false
+                },
             )
         }
     }
@@ -1275,108 +1361,6 @@ private fun ServerKindDropdown(selected: ServerKind, onSelect: (ServerKind) -> U
 }
 
 /** Same summary rule as native's `AddEditServerScreen.koReaderSummary` (issue #144). */
-private fun koReaderSummary(url: String, username: String): String {
-    val host = url.substringAfter("://").substringBefore('/').trim()
-    // issue #318 — the URL alone may just be the pre-filled default; it's set up once there's an account.
-    return when {
-        username.isBlank() -> "Not set up"
-        host.isNotBlank() -> "$username · $host"
-        else -> username
-    }
-}
-
-@Composable
-private fun KoReaderRow(summary: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Icon(Icons.Filled.Sync, contentDescription = null)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("KOReader sync (optional)")
-            Text(
-                summary,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun KoReaderSheet(
-    url: String,
-    username: String,
-    password: String,
-    onUrlChange: (String) -> Unit,
-    onUsernameChange: (String) -> Unit,
-    onPasswordChange: (String) -> Unit,
-    onDone: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 12.dp)
-            .navigationBarsPadding(),
-    ) {
-        Text("KOReader (optional)", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Share this catalog's reading progress with the KOReader app and other devices, " +
-                "through a KOReader sync server account.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
-        )
-        OutlinedTextField(
-            value = url,
-            onValueChange = onUrlChange,
-            label = { Text("Sync server URL") },
-            placeholder = { Text("https://host/koreader") },
-            singleLine = true,
-            // issue #273 — no iOS autocorrect on a URL.
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Uri,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = username,
-            onValueChange = onUsernameChange,
-            label = { Text("Sync username") },
-            singleLine = true,
-            // issue #177: same fix as the main login form's credential fields — without this,
-            // iOS's default autocorrect/smart-punctuation silently mangled characters like `'`
-            // as they were typed.
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = password,
-            onValueChange = onPasswordChange,
-            label = { Text("Sync password") },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Password,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Done") }
-        Spacer(Modifier.height(8.dp))
-    }
-}
-
 /** issue #544 — Add/Edit server's Enabled switch, with what it means right now. */
 @Composable
 private fun EnabledRow(enabled: Boolean, note: String, onChange: (Boolean) -> Unit) {

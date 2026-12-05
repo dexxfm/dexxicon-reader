@@ -29,6 +29,8 @@ data class ServerEntity(
     /** issue #544 — the last connection test's failure, and when it ran. */
     val lastError: String? = null,
     val lastTestedAt: Long? = null,
+    /** issue #542 — the sync server this library uses. */
+    val syncServerId: String? = null,
 ) {
     fun toDomain(): Server = Server(
         id = id,
@@ -51,6 +53,7 @@ data class ServerEntity(
         enabled = enabled,
         lastError = lastError,
         lastTestedAt = lastTestedAt,
+        syncServerId = syncServerId,
     )
 
     companion object {
@@ -72,6 +75,7 @@ data class ServerEntity(
             enabled = server.enabled,
             lastError = server.lastError,
             lastTestedAt = server.lastTestedAt,
+            syncServerId = server.syncServerId,
         )
     }
 }

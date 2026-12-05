@@ -29,6 +29,9 @@ import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.auth.TokenManager
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.data.sync.KoSyncRepository
+import net.dexxicon.reader.core.data.sync.SyncServerRepository
+import net.dexxicon.reader.core.database.dao.ServerDao
+import net.dexxicon.reader.core.database.dao.SyncServerDao
 import net.dexxicon.reader.core.data.sync.LibrarySeeder
 import net.dexxicon.reader.core.data.sync.NativeProgressSync
 import net.dexxicon.reader.core.database.dao.ReadingProgressDao
@@ -95,6 +98,7 @@ object ProgressSyncModule {
     @Provides
     @Singleton
     fun provideKoSyncRepository(
+        syncServers: SyncServerRepository,
         api: KoSyncApi,
         credentialStore: CredentialStore,
         syncStateStore: SyncStateStore,
@@ -114,8 +118,19 @@ object ProgressSyncModule {
             io = io,
             rawDeviceId = rawDeviceId,
             deviceModel = Build.MODEL ?: "Android",
+            accountFor = syncServers::accountFor,
         )
     }
+
+    /** issue #542 */
+    @Provides
+    @Singleton
+    fun provideSyncServerRepository(
+        syncServerDao: SyncServerDao,
+        serverDao: ServerDao,
+        credentialStore: CredentialStore,
+        @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
+    ): SyncServerRepository = SyncServerRepository(syncServerDao, serverDao, credentialStore, io)
 
     @Provides
     @Singleton

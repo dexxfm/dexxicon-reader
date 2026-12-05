@@ -394,8 +394,19 @@ class ReadingProgressRepository(
     /** True when [server] syncs progress through its native API rather than kosync. */
     private fun usesNative(server: Server): Boolean = nativeSync.supports(server)
 
-    private fun usesKoSync(server: Server): Boolean =
+    private suspend fun usesKoSync(server: Server): Boolean =
         !usesNative(server) && koSync.isConfigured(server)
+
+    /**
+     * issue #542 — a server with its own sync can also send its progress to a sync server, so
+     * KOReader on other devices stays in step. Sent only: the server's own position stays the
+     * one the app reads back. KOReader has no audiobooks, so those aren't sent.
+     */
+    private suspend fun alsoSendToSyncServer(server: Server, progress: ReadingProgress, percent: Double) {
+        if (!usesNative(server) || progress.format == ContentFormat.AUDIOBOOK || !koSync.isConfigured(server)) return
+        val source = digestSourceFor(progress.serverId, progress.bookId, progress.digestUrl) ?: return
+        runCatching { koSync.push(server, progress.key, source, percent.coerceIn(0.0, 1.0)) }
+    }
 
     /**
      * Persist a position update. Metadata fields ([ReadingProgress.title] etc.) are merged —
@@ -648,10 +659,12 @@ class ReadingProgressRepository(
         // the token is still fresh, and it keeps idle OIDC refresh tokens alive.
         allServers.forEach { server -> runCatching { tokenManager.refreshIfStale(server) } }
 
-        // Touch every configured kosync (generic OPDS) account so each records a "last synced"
+        // Touch every sync server a library uses (issue #542) so each records a "last synced"
         // time even with nothing in progress right now.
         allServers
-            .filter { usesKoSync(it) }
+            .filter { it.enabled }
+            .mapNotNull { server -> server.syncServerId?.takeIf { koSync.isConfigured(server) }?.let { server } }
+            .distinctBy { it.syncServerId }
             .forEach { server -> runCatching { koSync.verify(server) } }
 
         // Pull each native server's own "continue" lists so books in progress elsewhere show
@@ -716,6 +729,7 @@ class ReadingProgressRepository(
                     positionOf(domain, server),
                 )
                 if (pushed) confirmPushed(domain)
+                alsoSendToSyncServer(server, domain, localPercent)
             } else {
                 val native = nativeSync.pull(server, row.bookId, format, row.digestUrl)
                 if (native != null) saves.withLock {
@@ -785,6 +799,7 @@ class ReadingProgressRepository(
             false
         }
         if (pushed) confirmPushed(progress)
+        alsoSendToSyncServer(server, progress, percent)
     }
 
     /** Takes turns with [save], so a save that read the row while it was still dirty can't write

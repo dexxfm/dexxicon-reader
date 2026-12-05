@@ -15,6 +15,7 @@ import net.dexxicon.reader.core.database.dao.DownloadDao
 import net.dexxicon.reader.core.database.dao.HighlightDao
 import net.dexxicon.reader.core.database.dao.ReadingProgressDao
 import net.dexxicon.reader.core.database.dao.ServerDao
+import net.dexxicon.reader.core.database.dao.SyncServerDao
 import net.dexxicon.reader.core.database.finish
 import net.dexxicon.reader.core.database.getDatabaseBuilder
 import javax.inject.Singleton
@@ -39,6 +40,10 @@ object DatabaseModule {
 
     @Provides
     fun provideServerDao(database: DexxiconDatabase): ServerDao = database.serverDao()
+
+    /** issue #542 */
+    @Provides
+    fun provideSyncServerDao(database: DexxiconDatabase): SyncServerDao = database.syncServerDao()
 
     @Provides
     fun provideReadingProgressDao(database: DexxiconDatabase): ReadingProgressDao =
