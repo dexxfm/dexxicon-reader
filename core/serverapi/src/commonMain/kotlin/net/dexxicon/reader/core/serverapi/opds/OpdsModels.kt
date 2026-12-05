@@ -35,7 +35,13 @@ data class OpdsFacetGroup(val title: String, val facets: List<OpdsFacet>)
 
 data class OpdsFacet(val title: String, val href: String, val active: Boolean = false, val count: Int? = null)
 
-data class OpdsLink(val title: String, val href: String, val type: String? = null)
+data class OpdsLink(
+    val title: String,
+    val href: String,
+    val type: String? = null,
+    /** issue #543 — a navigation entry's own short description or item count, if it has one. */
+    val subtitle: String? = null,
+)
 
 data class OpdsGroup(
     val title: String,

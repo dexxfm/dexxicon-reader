@@ -17,6 +17,8 @@ import net.dexxicon.reader.core.datastore.CoverTapAction
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.BookViewMode
+import net.dexxicon.reader.core.model.CatalogFolderLink
+import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.model.ContentFilter
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingStatus
@@ -59,6 +61,31 @@ class BooksState(
         container.serverRepository.server(serverId)
             .map { it != null && !it.type.supportsNativeApi }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** issue #543 — an OPDS catalog, which can be browsed by its own folders. */
+    var isOpds: Boolean by mutableStateOf(false)
+        private set
+
+    /** issue #543 — browsing this catalog's folders rather than one list; remembered per server. */
+    var folderView: Boolean by mutableStateOf(false)
+        private set
+
+    /** issue #543 — where the folder view is. */
+    var trail: FolderTrail by mutableStateOf(FolderTrail())
+        private set
+
+    /** issue #543 — the open folder's own folders, shown above its books. */
+    var folders: List<CatalogFolderLink> by mutableStateOf(emptyList())
+        private set
+
+    /** The open folder's feed, which pages its books further. */
+    private var folderUrl: String? = null
+
+    /** A search covers the whole catalog, so its results replace the folder until cleared. */
+    val searching: Boolean get() = activeQuery != null
+
+    /** Showing a folder (not the flat list, not search results). */
+    val inFolders: Boolean get() = folderView && !searching
 
     /** What's currently typed, before [search] commits it as [activeQuery]. */
     var queryDraft: String by mutableStateOf("")
@@ -125,8 +152,54 @@ class BooksState(
                 coverTapAction = it
             }
         }
+        // The first load waits for both, so a catalog left in folder view opens there directly.
+        scope.launch {
+            combine(
+                container.serverRepository.server(serverId).map { it?.type == ServerType.GENERIC },
+                container.appPreferences.preferences.map { serverId in it.folderViewServers },
+            ) { opds, folders -> opds to (opds && folders) }
+                .distinctUntilChanged()
+                .collect { (opds, folders) ->
+                    isOpds = opds
+                    if (folders != folderView) trail = FolderTrail()
+                    folderView = folders
+                    refresh()
+                }
+        }
+    }
+
+    /** issue #543 — switches between the folders and the flat list, remembered for this server. */
+    fun toggleFolderView() {
+        val next = !folderView
+        scope.launch { container.appPreferences.setFolderView(serverId, next) }
+    }
+
+    fun openFolder(link: CatalogFolderLink) {
+        trail = trail.open(link)
         refresh()
     }
+
+    /** One folder up; false at the root, where back leaves the screen instead. */
+    fun goUp(): Boolean {
+        val up = trail.up() ?: return false
+        trail = up
+        refresh()
+        return true
+    }
+
+    /** The back pill: up a folder when there's one to go up to, else false (leave the screen). */
+    fun goUpIfInFolder(): Boolean = inFolders && goUp()
+
+    /** A breadcrumb tap: straight back to that step. */
+    fun jumpTo(index: Int) {
+        val to = trail.upTo(index)
+        if (to == trail) return
+        trail = to
+        refresh()
+    }
+
+    /** The format chips are hidden in folder view, so they don't narrow its searches either. */
+    private val formats get() = if (folderView) null else filter.formats
 
     /** Persists this screen's own sort choice — the Settings default is untouched. The
      *  actual [sort] update and [refresh] happen when that write is reflected back through
@@ -197,12 +270,18 @@ class BooksState(
         page = 0
         loading = true
         error = null
+        if (inFolders) {
+            loadFolder(token)
+            return
+        }
         scope.launch {
             val result = container.catalogRepository.books(
-                serverId, null, activeQuery, sort, page = 0, formats = filter.formats,
+                serverId, null, activeQuery, sort, page = 0, formats = formats,
             )
             if (token != requestToken) return@launch // a newer filter change already superseded this
             loading = false
+            folders = emptyList()
+            folderUrl = null
             when (result) {
                 is Outcome.Success -> {
                     books = result.value.books
@@ -217,14 +296,40 @@ class BooksState(
         }
     }
 
+    private fun loadFolder(token: Int) {
+        val url = trail.current.url
+        scope.launch {
+            val result = container.catalogRepository.folder(serverId, url)
+            if (token != requestToken) return@launch
+            loading = false
+            when (result) {
+                is Outcome.Success -> {
+                    folders = result.value.folders
+                    folderUrl = result.value.url
+                    books = result.value.books.books
+                    hasMore = result.value.books.hasMore
+                }
+                is Outcome.Failure -> {
+                    folders = emptyList()
+                    folderUrl = null
+                    books = emptyList()
+                    hasMore = false
+                    error = result.error.message ?: "Couldn't open this folder"
+                }
+            }
+        }
+    }
+
     fun loadMore() {
         if (loadingMore || !hasMore) return
         val token = requestToken
         val nextPage = page + 1
         loadingMore = true
         scope.launch {
+            // In a folder, its own feed pages further (issue #543).
+            val shelf = if (inFolders) folderUrl else null
             val result = container.catalogRepository.books(
-                serverId, null, activeQuery, sort, page = nextPage, formats = filter.formats,
+                serverId, shelf, activeQuery, sort, page = nextPage, formats = formats,
             )
             if (token != requestToken) return@launch
             loadingMore = false

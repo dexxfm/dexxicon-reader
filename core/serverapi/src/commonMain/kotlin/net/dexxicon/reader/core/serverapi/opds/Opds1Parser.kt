@@ -18,6 +18,7 @@ internal object Opds1Parser {
     private val GUTENBERG_DOWNLOADS = Regex("""[\d,]+ downloads?""")
     private val GUTENBERG_LIST = Regex("""^https?://(www\.|m\.)?gutenberg\.org/ebooks/search\.opds/""")
     private const val FACET = "http://opds-spec.org/facet"
+    private val GUTENBERG_HOST = Regex("""^https?://([a-z]+\.)?gutenberg\.org(/|$)""")
 
     fun parseFeed(body: String, url: String): OpdsFeed {
         val feed = XmlTree.parse(body)
@@ -107,6 +108,16 @@ internal object Opds1Parser {
         "Title", "Author", "EBook No.", "Published", "Downloads", "Language", "Subject", "LoCC", "Category", "Rights",
     )
 
+    /**
+     * issue #543 — a folder's line under its title: its `<content>`/`<summary>` when that's a
+     * short line of its own ("214 authors"), else the link's `thr:count` as an item count.
+     */
+    private fun navigationSubtitle(e: XmlTree.Node, link: XmlTree.Node, title: String): String? {
+        val text = (e.child("content") ?: e.child("summary"))?.let(::paragraphs)?.joinToString(" ")?.trim()
+        if (!text.isNullOrBlank() && text.length <= 80 && !text.equals(title, ignoreCase = true)) return text
+        return link.attr("count")?.toIntOrNull()?.let { itemCount(it) }
+    }
+
     /** An OpenSearch description's Atom (OPDS) template, else its first one. */
     fun parseOpenSearchTemplate(body: String, url: String): String? {
         val urls = XmlTree.parse(body).all("Url")
@@ -140,7 +151,10 @@ internal object Opds1Parser {
         val isPublication = acquisitions.isNotEmpty() || (entryLink != null && (cover ?: thumbnail) != null) || gutenberg != null
         if (!isPublication) {
             val href = feedLink?.attr("href") ?: return Entry.Skip
-            return Entry.Navigation(OpdsLink(title, resolveUrl(base, href), feedLink.attr("type")))
+            // issue #543 — Gutenberg's "Latest" lists its Facebook/Bluesky/Mastodon pages as
+            // sub-catalogs; they aren't feeds, so they'd be folders that can't open.
+            if (GUTENBERG_HOST.containsMatchIn(base) && !GUTENBERG_HOST.containsMatchIn(resolveUrl(base, href))) return Entry.Skip
+            return Entry.Navigation(OpdsLink(title, resolveUrl(base, href), feedLink.attr("type"), navigationSubtitle(e, feedLink, title)))
         }
 
         // issue #295 — Gutenberg's own book entries (`/ebooks/<n>.opds`) name authors "Last, First".
@@ -175,6 +189,9 @@ internal object Opds1Parser {
         )
     }
 }
+
+/** issue #543 — a folder's count, as both parsers word it. */
+internal fun itemCount(n: Int): String = if (n == 1) "1 item" else "$n items"
 
 /**
  * An absolute URL for [href] relative to [base] (RFC 3986's common cases). `data:` URIs pass

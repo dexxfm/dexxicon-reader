@@ -7,6 +7,23 @@ data class CatalogShelf(
     val bookCount: Int? = null,
 )
 
+/**
+ * issue #543 — one level of a catalog's own folder structure (an OPDS navigation feed): the
+ * folders it links to and the first page of the books it lists. Either may be empty — a
+ * catalog's root is usually folders only, an author's feed books only.
+ */
+data class CatalogFolder(
+    /** This folder's feed — also the shelf id that pages its books further. */
+    val url: String,
+    val title: String,
+    val folders: List<CatalogFolderLink>,
+    val books: BookPage,
+)
+
+/** A folder inside a [CatalogFolder]. [subtitle] is the catalog's own line about it, if any
+ *  ("214 authors", "Books sorted by title"). */
+data class CatalogFolderLink(val url: String, val title: String, val subtitle: String? = null)
+
 /** One page of book results. */
 data class BookPage(
     val books: List<BookSummary>,
