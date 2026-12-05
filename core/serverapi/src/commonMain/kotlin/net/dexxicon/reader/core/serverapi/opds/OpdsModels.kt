@@ -108,3 +108,6 @@ data class OpdsAcquisition(
 
 /** The response wasn't an OPDS feed (HTML, an error page, some other JSON). */
 class OpdsFormatException(message: String) : Exception(message)
+
+/** Issue #558 — the catalog advertises search, but its search can't be reached. */
+class OpdsSearchUnavailableException : Exception("This catalog's search isn't working right now")

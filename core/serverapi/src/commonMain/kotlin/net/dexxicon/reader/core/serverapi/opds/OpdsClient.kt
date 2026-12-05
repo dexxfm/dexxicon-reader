@@ -106,13 +106,28 @@ class OpdsClient(private val client: HttpClient) {
         }
     }
 
-    /** A search URL for [query]: OPDS 2 templates expand directly; an OpenSearch description
-     *  (OPDS 1) is fetched for its template first. Null if the catalog can't be searched. */
-    suspend fun searchUrl(search: OpdsSearch, query: String): String? = when (search) {
+    /**
+     * A search URL for [query]: OPDS 2 templates expand directly; an OpenSearch description
+     * (OPDS 1) is fetched for its template first.
+     *
+     * Issue #558 — Gutenberg still links an OpenSearch description it no longer serves (404).
+     * When a description can't be loaded or has no template, a catalog whose search address is
+     * known gets that instead; any other throws [OpdsSearchUnavailableException]. A network
+     * failure is left to surface as one.
+     */
+    suspend fun searchUrl(search: OpdsSearch, query: String): String = when (search) {
         is OpdsSearch.Template -> search.expand(query)
         is OpdsSearch.Description -> {
-            val (body, _, finalUrl) = fetch(search.url, null)
-            Opds1Parser.parseOpenSearchTemplate(body, finalUrl)?.let { OpdsSearch.Template(it).expand(query) }
+            val template = try {
+                val (body, _, finalUrl) = fetch(search.url, null)
+                Opds1Parser.parseOpenSearchTemplate(body, finalUrl)
+            } catch (e: ResponseException) {
+                null
+            } catch (e: OpdsFormatException) {
+                null
+            }
+            (template ?: knownSearchTemplate(search.url))?.let { OpdsSearch.Template(it).expand(query) }
+                ?: throw OpdsSearchUnavailableException()
         }
     }
 
@@ -171,7 +186,16 @@ class OpdsClient(private val client: HttpClient) {
         "<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>entry</title>" +
             entryXml.substringAfter("?>") + "</feed>"
 
-    private companion object {
+    internal companion object {
+        /** Issue #558 — search addresses for catalogs whose own description is broken. */
+        fun knownSearchTemplate(descriptionUrl: String): String? {
+            val host = runCatching { Url(descriptionUrl).host.lowercase() }.getOrNull() ?: return null
+            return when (host.removePrefix("www.")) {
+                "gutenberg.org" -> "https://www.gutenberg.org/ebooks/search.opds/?query={searchTerms}"
+                else -> null
+            }
+        }
+
         val SIGN_IN_REFUSED = setOf(401, 403)
 
         /**

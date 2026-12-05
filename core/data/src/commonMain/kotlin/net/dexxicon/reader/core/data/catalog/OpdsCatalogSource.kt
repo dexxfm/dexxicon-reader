@@ -29,6 +29,7 @@ import net.dexxicon.reader.core.serverapi.opds.OpdsFeed
 import net.dexxicon.reader.core.serverapi.opds.OpdsFormatException
 import net.dexxicon.reader.core.serverapi.opds.OpdsLink
 import net.dexxicon.reader.core.serverapi.opds.OpdsPublication
+import net.dexxicon.reader.core.serverapi.opds.OpdsSearchUnavailableException
 
 /**
  * issue #291 — browsing an OPDS catalog (a generic server: Project Gutenberg, Open Library, or
@@ -102,7 +103,7 @@ class OpdsCatalogSource(private val client: OpdsClient) : CatalogSource {
             !query.isNullOrBlank() -> {
                 val root = client.feed(server.baseUrl)
                 val search = root.search ?: return@call BookPage(emptyList(), page, hasMore = false)
-                client.searchUrl(search, query.trim()) ?: return@call BookPage(emptyList(), page, hasMore = false)
+                client.searchUrl(search, query.trim())
             }
             shelfId != null -> shelfId
             else -> server.baseUrl
@@ -258,6 +259,9 @@ class OpdsCatalogSource(private val client: OpdsClient) : CatalogSource {
         }
     } catch (e: OpdsFormatException) {
         Outcome.Failure(DexxiconError.Parse(e.message))
+    } catch (e: OpdsSearchUnavailableException) {
+        // Issue #558 — not "no longer in the catalog": the catalog is fine, its search isn't.
+        Outcome.Failure(DexxiconError.Network(e.message ?: "Search isn't available"))
     } catch (e: IOException) {
         Outcome.Failure(DexxiconError.Network(e.message ?: "Network error", cause = e))
     } catch (e: Exception) {
