@@ -23,6 +23,7 @@ import net.dexxicon.reader.core.model.BookPage
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.CatalogFolder
 import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.SeriesPage
 import net.dexxicon.reader.core.model.seriesKey
@@ -111,6 +112,12 @@ class CatalogRepository(
             )
             else -> result
         }
+    }
+
+    /** issue #543 — one level of a catalog's own folders ([url], or its root when null). */
+    suspend fun folder(serverId: String, url: String?): Outcome<CatalogFolder> = withContext(io) {
+        val (server, source) = resolve(serverId) ?: return@withContext notFound()
+        source.folder(server, url)
     }
 
     suspend fun detail(serverId: String, bookId: String): Outcome<BookDetail> = withContext(io) {

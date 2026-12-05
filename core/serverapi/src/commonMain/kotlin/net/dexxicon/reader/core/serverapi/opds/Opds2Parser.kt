@@ -78,7 +78,12 @@ internal object Opds2Parser {
     private fun navigation(items: List<JsonElement>, base: String): List<OpdsLink> = items.mapNotNull { item ->
         val link = item as? JsonObject ?: return@mapNotNull null
         val href = link.href(base) ?: return@mapNotNull null
-        OpdsLink(title = link.string("title") ?: href, href = href, type = link.string("type"))
+        OpdsLink(
+            title = link.string("title") ?: href,
+            href = href,
+            type = link.string("type"),
+            subtitle = link.obj("properties")?.long("numberOfItems")?.let { itemCount(it.toInt()) },
+        )
     }
 
     private fun publication(p: JsonObject, base: String): OpdsPublication? {

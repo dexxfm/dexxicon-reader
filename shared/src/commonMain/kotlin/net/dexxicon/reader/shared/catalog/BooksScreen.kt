@@ -1,7 +1,10 @@
 package net.dexxicon.reader.shared.catalog
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,7 +28,11 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -43,8 +50,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +66,7 @@ import net.dexxicon.reader.core.designsystem.component.BookContextMenu
 import net.dexxicon.reader.core.designsystem.component.ContentFilterChips
 import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import net.dexxicon.reader.core.designsystem.component.CoverImage
+import net.dexxicon.reader.core.designsystem.component.FolderViewToggle
 import net.dexxicon.reader.core.designsystem.component.LocalCoverBadges
 import net.dexxicon.reader.core.model.seriesPositionText
 import net.dexxicon.reader.core.designsystem.component.ViewModeToggle
@@ -62,6 +74,7 @@ import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.BookViewMode
+import net.dexxicon.reader.core.model.CatalogFolderLink
 import net.dexxicon.reader.core.model.ContentFilter
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingStatus
@@ -91,7 +104,7 @@ private data class BooksItemActions(
  * load through [AppContainer.imageLoader] via [CoverImage] — the same authenticated Ktor
  * client every other call uses.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun BooksScreen(
     container: AppContainer,
@@ -103,6 +116,9 @@ fun BooksScreen(
     val scope = rememberCoroutineScope()
     val state = remember(serverId) { BooksState(container, serverId, scope) }
     val serverName by state.serverName.collectAsState()
+    // issue #543 — in a folder, back goes up one folder; at the root it leaves as usual.
+    val inSubfolder = state.inFolders && state.trail.depth > 0
+    BackHandler(enabled = inSubfolder) { state.goUp() }
 
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -110,11 +126,11 @@ fun BooksScreen(
                 Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BackPill(onBack)
+                BackPill(onBack = { if (!state.goUpIfInFolder()) onBack() })
                 Spacer(Modifier.width(12.dp))
                 Text(serverName, style = MaterialTheme.typography.headlineSmall)
             }
-            BooksBody(state = state, container = container, onOpenBook = onOpenBook, onOpenReader = onOpenReader)
+            BooksBody(state = state, serverName = serverName, onOpenBook = onOpenBook, onOpenReader = onOpenReader)
         }
     }
 }
@@ -122,7 +138,7 @@ fun BooksScreen(
 @Composable
 private fun BooksBody(
     state: BooksState,
-    container: AppContainer,
+    serverName: String,
     onOpenBook: (bookId: String) -> Unit,
     onOpenReader: OnOpenReader,
 ) {
@@ -153,27 +169,55 @@ private fun BooksBody(
         OutlinedTextField(
             value = state.queryDraft,
             onValueChange = { state.queryDraft = it },
-            label = { Text("Search") },
+            label = { Text(if (state.folderView) "Search the whole catalog" else "Search") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { state.search() }),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         )
 
-        ContentFilterChips(state.filter, state::onFilterSelected)
+        if (state.folderView) {
+            // issue #543 — the catalog's own folders: where you are, then what's in it.
+            if (state.inFolders) FolderBreadcrumbs(state.trail, serverName, state::jumpTo)
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val count = folderCountText(state.folders.size, state.books.size, state.hasMore)
+                Text(
+                    when {
+                        state.loading || state.error != null -> ""
+                        state.searching -> "Search results · $count"
+                        else -> count
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FolderViewToggle(on = true, onToggle = state::toggleFolderView)
+                    if (state.books.isNotEmpty()) ViewModeToggle(state.viewMode, state::toggleViewMode)
+                }
+            }
+        } else {
+            ContentFilterChips(state.filter, state::onFilterSelected)
 
-        Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val next = BookSort.entries[(state.sort.ordinal + 1) % BookSort.entries.size]
-            FilterChip(
-                selected = false,
-                onClick = { state.onSortChange(next) },
-                label = { Text("Sort: ${state.sort.name.lowercase()}") },
-            )
-            ViewModeToggle(state.viewMode, state::toggleViewMode)
+            Row(
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val next = BookSort.entries[(state.sort.ordinal + 1) % BookSort.entries.size]
+                FilterChip(
+                    selected = false,
+                    onClick = { state.onSortChange(next) },
+                    label = { Text("Sort: ${state.sort.name.lowercase()}") },
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (state.isOpds) FolderViewToggle(on = false, onToggle = state::toggleFolderView)
+                    ViewModeToggle(state.viewMode, state::toggleViewMode)
+                }
+            }
         }
     }
 
@@ -201,8 +245,15 @@ private fun BooksGrid(
             TextButton(onClick = state::retry) { Text("Retry") }
         }
         state.loading -> CenterMessage { CircularProgressIndicator() }
-        state.books.isEmpty() -> CenterMessage {
-            Text("No books match this filter.", style = MaterialTheme.typography.bodyMedium)
+        state.books.isEmpty() && state.folders.isEmpty() -> CenterMessage {
+            Text(
+                when {
+                    state.inFolders -> "This folder is empty."
+                    state.searching -> "No books found."
+                    else -> "No books match this filter."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
         state.viewMode == BookViewMode.GRID -> BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = CoverAspects.gridColumns(maxWidth)
@@ -215,6 +266,7 @@ private fun BooksGrid(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            folderItems(state)
             itemsIndexed(state.books, key = { _, it -> it.id }) { index, book ->
                 BookGridCard(
                     book = book,
@@ -234,6 +286,7 @@ private fun BooksGrid(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 4.dp, bottom = FloatingNavClearance),
         ) {
+            folderItems(state)
             items(state.books, key = { it.id }) { book ->
                 BookRow(
                     book = book,
@@ -245,6 +298,77 @@ private fun BooksGrid(
                 HorizontalDivider()
             }
             loadMoreItem(state)
+        }
+    }
+}
+
+/** issue #543 — a folder's own folders, above its books (full width in the grid). */
+private fun LazyGridScope.folderItems(state: BooksState) {
+    if (!state.inFolders) return
+    state.folders.forEach { link ->
+        item(key = "folder:${link.url}", span = { GridItemSpan(maxLineSpan) }) {
+            FolderRow(link, onClick = { state.openFolder(link) }, inGrid = true)
+        }
+    }
+}
+
+private fun LazyListScope.folderItems(state: BooksState) {
+    if (!state.inFolders) return
+    state.folders.forEach { link ->
+        item(key = "folder:${link.url}") {
+            FolderRow(link, onClick = { state.openFolder(link) }, inGrid = false)
+            HorizontalDivider()
+        }
+    }
+}
+
+@Composable
+private fun FolderRow(link: CatalogFolderLink, onClick: () -> Unit, inGrid: Boolean) {
+    ListItem(
+        headlineContent = { Text(link.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = link.subtitle?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        leadingContent = { Icon(Icons.Outlined.Folder, contentDescription = null) },
+        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+        modifier = Modifier
+            .fillMaxWidth()
+            // The grid's own side padding already insets it; the list's rows run edge to edge.
+            .padding(horizontal = if (inGrid) 0.dp else 4.dp)
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = listOfNotNull("Folder", link.title, link.subtitle).joinToString(", ")
+            },
+    )
+}
+
+/**
+ * issue #543 — "Calibre-Web › Authors › Austen, Jane": each earlier step is a link back to it,
+ * the last is where you are. Scrolls sideways when the path is long.
+ */
+@Composable
+private fun FolderBreadcrumbs(trail: FolderTrail, serverName: String, onJump: (Int) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState(), reverseScrolling = true)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        trail.crumbs.forEachIndexed { index, crumb ->
+            val title = if (index == 0) serverName else crumb.title
+            if (index > 0) {
+                Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 2.dp))
+            }
+            if (index == trail.depth) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp).semantics { heading() },
+                )
+            } else {
+                TextButton(onClick = { onJump(index) }) { Text(title, maxLines = 1) }
+            }
         }
     }
 }

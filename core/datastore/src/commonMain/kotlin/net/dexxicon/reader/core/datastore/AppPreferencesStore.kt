@@ -44,6 +44,8 @@ data class AppPreferences(
     val browseSort: BookSort = BookSort.RECENT,
     /** A server catalog's current sort — its own choice, falls back to [bookSortDefault]. */
     val catalogSort: BookSort = BookSort.RECENT,
+    /** issue #543 — the OPDS catalogs browsed by their own folders rather than as one list. */
+    val folderViewServers: Set<String> = emptySet(),
     /** What tapping a cover does in the catalog / Browse screens. */
     val coverTapAction: CoverTapAction = CoverTapAction.OPEN_DETAILS,
     /** Colour-coded file-type tag on covers (issue #252). */
@@ -126,6 +128,7 @@ class AppPreferencesStore(context: PlatformStorageContext) {
         val BOOK_SORT_DEFAULT = stringPreferencesKey("book_sort")
         val BROWSE_SORT = stringPreferencesKey("book_sort_browse")
         val CATALOG_SORT = stringPreferencesKey("book_sort_catalog")
+        val FOLDER_VIEW_SERVERS = stringSetPreferencesKey("catalog_folder_view_servers")
         val COVER_TAP_ACTION = stringPreferencesKey("cover_tap_action")
         val SHOW_FORMAT_BADGES = booleanPreferencesKey("show_format_badges")
         val SHOW_SERIES_NUMBERS = booleanPreferencesKey("show_series_numbers")
@@ -182,6 +185,7 @@ class AppPreferencesStore(context: PlatformStorageContext) {
             bookSortDefault = sortDefault,
             browseSort = p.sort(Keys.BROWSE_SORT) ?: sortDefault,
             catalogSort = p.sort(Keys.CATALOG_SORT) ?: sortDefault,
+            folderViewServers = p[Keys.FOLDER_VIEW_SERVERS].orEmpty(),
             coverTapAction = p[Keys.COVER_TAP_ACTION]
                 ?.let { runCatching { CoverTapAction.valueOf(it) }.getOrNull() }
                 ?: CoverTapAction.OPEN_DETAILS,
@@ -237,6 +241,14 @@ class AppPreferencesStore(context: PlatformStorageContext) {
     /** A server catalog's own layout toggle — leaves the Settings default alone. */
     suspend fun setCatalogView(mode: BookViewMode) {
         dataStore.edit { it[Keys.CATALOG_VIEW] = mode.name }
+    }
+
+    /** issue #543 — browse [serverId]'s catalog by its folders, or as one list. */
+    suspend fun setFolderView(serverId: String, on: Boolean) {
+        dataStore.edit {
+            val servers = it[Keys.FOLDER_VIEW_SERVERS].orEmpty()
+            it[Keys.FOLDER_VIEW_SERVERS] = if (on) servers + serverId else servers - serverId
+        }
     }
 
     /** Change the Settings default and snap every screen's current sort back to it. */

@@ -10,6 +10,7 @@ import net.dexxicon.reader.core.model.BookPage
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.BookSummary
+import net.dexxicon.reader.core.model.CatalogFolder
 import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.Server
 
@@ -39,6 +40,14 @@ interface CatalogSource {
     ): Outcome<BookPage>
 
     suspend fun detail(server: Server, bookId: String): Outcome<BookDetail>
+
+    /**
+     * issue #543 — one level of the catalog's own folders: [url]'s, or the root's when null.
+     * Only OPDS catalogs have one; its books page further through [books] with the folder's
+     * url as the shelf.
+     */
+    suspend fun folder(server: Server, url: String?): Outcome<CatalogFolder> =
+        Outcome.Failure(DexxiconError.NotFound("Not supported by this server"))
 
     /**
      * Books the user has flagged as wanting to read on the server ("On Deck").

@@ -16,6 +16,8 @@ import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.core.model.BookPage
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
+import net.dexxicon.reader.core.model.CatalogFolder
+import net.dexxicon.reader.core.model.CatalogFolderLink
 import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Facet
@@ -112,9 +114,30 @@ class OpdsCatalogSource(private val client: OpdsClient) : CatalogSource {
             sections(feed).firstOrNull()?.let { first -> feed = client.feed(first.href) }
         }
         rememberNext(server, start, page, feed.nextUrl)
+        pageOf(server, feed, page)
+    }
+
+    /**
+     * issue #543 — a folder is the feed itself, as the catalog laid it out: its sections as
+     * folders and its own books, with no stand-in for a navigation-only root. Its later pages
+     * come through [books] with [url] as the shelf, so they're remembered under that start.
+     */
+    override suspend fun folder(server: Server, url: String?): Outcome<CatalogFolder> = call {
+        val start = url ?: server.baseUrl
+        val feed = client.feed(start)
+        rememberNext(server, start, 0, feed.nextUrl)
+        CatalogFolder(
+            url = start,
+            title = feed.title,
+            folders = sections(feed).map { CatalogFolderLink(it.href, it.title, it.subtitle) },
+            books = pageOf(server, feed, 0),
+        )
+    }
+
+    private suspend fun pageOf(server: Server, feed: OpdsFeed, page: Int): BookPage {
         val publications = publicationsOf(feed)
         lock.withLock { publications.forEach { recent[bookId(it, feed.url)] = it } }
-        BookPage(
+        return BookPage(
             books = publications.map { it.toSummary(server, bookId(it, feed.url)) },
             page = page,
             hasMore = feed.nextUrl != null,
