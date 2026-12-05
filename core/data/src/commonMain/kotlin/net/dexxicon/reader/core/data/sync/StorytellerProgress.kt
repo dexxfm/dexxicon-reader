@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import net.dexxicon.reader.core.data.catalog.StorytellerAudiobook
 import net.dexxicon.reader.core.model.ReadingStatus
 
 /**
@@ -36,6 +37,34 @@ internal fun storytellerProgress(status: ReadingStatus?, locator: JsonObject?, t
             }
         }
     }
+
+/**
+ * issue #529 — an audiobook's place from the book's stored position: the time into a track
+ * Storyteller's apps saved, else (a place saved while reading the text) its share of the book.
+ */
+internal fun storytellerAudioProgress(
+    status: ReadingStatus?,
+    locator: JsonObject?,
+    timestampMillis: Long?,
+    audiobook: StorytellerAudiobook,
+): NativeProgress? {
+    val durationMs = (audiobook.durationSeconds * 1000).toLong()
+    return when (status) {
+        ReadingStatus.UNREAD -> NativeProgress(0.0, positionMs = 0L, updatedAtMillis = timestampMillis)
+        ReadingStatus.READ -> NativeProgress(1.0, positionMs = durationMs.takeIf { it > 0 }, updatedAtMillis = timestampMillis)
+        else -> {
+            locator ?: return null
+            val positionMs = audiobook.positionMsOf(locator)
+                ?: locator.totalProgressionOrNull()?.takeIf { durationMs > 0 }?.let { (it.coerceIn(0.0, 1.0) * durationMs).toLong() }
+                ?: return null
+            NativeProgress(
+                percent = if (durationMs > 0) (positionMs.toDouble() / durationMs).coerceIn(0.0, 1.0) else 0.0,
+                positionMs = positionMs,
+                updatedAtMillis = timestampMillis,
+            )
+        }
+    }
+}
 
 /**
  * issue #354 — the app's saved locator [json] as Storyteller stores it, or null when there's

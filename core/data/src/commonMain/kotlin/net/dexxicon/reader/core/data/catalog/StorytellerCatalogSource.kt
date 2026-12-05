@@ -34,7 +34,7 @@ import net.dexxicon.reader.core.serverapi.browse.StorytellerFile
  * issue #354 — browses Storyteller through its REST API (see [StorytellerApi]). A Storyteller
  * book can hold an ebook, an audiobook and the read-along EPUB made from the two; the app opens
  * the text: the ebook, else the read-along EPUB, whose narration plays on the device (issue #529).
- * A book with only an audiobook isn't listed.
+ * A book with only an audiobook is listed as one and plays in the audiobook player (issue #529).
  *
  * Storyteller has no libraries, and its book list comes whole, with no paging or search, so the
  * list is fetched once a minute at most and searched, sorted and paged here. Its collections
@@ -61,13 +61,12 @@ class StorytellerCatalogSource(
         formats: Set<ContentFormat>?,
         facetHref: String?,
     ): Outcome<BookPage> = call {
-        if (formats != null && ContentFormat.EPUB !in formats) return@call BookPage(emptyList(), page, hasMore = false, total = 0)
-        pageOf(server, sorted(readable(server).filter { it.matches(query) }, sort), page, pageSize)
+        pageOf(server, sorted(readable(server).filter { it.matches(query) && it.isIn(formats) }, sort), page, pageSize)
     }
 
     override suspend fun detail(server: Server, bookId: String): Outcome<BookDetail> = call {
         val book = api.book(server.resolve(StorytellerApi.bookPath(bookId)))
-        val (format, file) = textFileOf(book) ?: throw NotFoundException()
+        val (format, file) = textFileOf(book) ?: return@call audiobookDetail(server, book)
         BookDetail(
             summary = book.toSummary(server),
             description = book.description?.htmlToPlainText()?.takeIf { it.isNotBlank() },
@@ -93,12 +92,46 @@ class StorytellerCatalogSource(
     }
 
     /**
+     * issue #529 — an audiobook alone: its tracks and chapters from the web player's manifest,
+     * streamed one by one (`listen/`). A single track is also what "Make available offline" keeps.
+     */
+    private suspend fun audiobookDetail(server: Server, book: StorytellerBook): BookDetail {
+        if (book.audiobook?.usable != true) throw NotFoundException()
+        val audiobook = StorytellerAudiobook(api.audiobookManifest(server.resolve(StorytellerApi.listenManifestPath(book.uuid))))
+        if (audiobook.isEmpty) throw NotFoundException()
+        val trackUrl = { href: String -> server.resolve(StorytellerApi.listenTrackPath(book.uuid, href)) }
+        val first = audiobook.tracks.first()
+        val single = audiobook.tracks.size == 1
+        return BookDetail(
+            summary = book.toSummary(server),
+            description = book.description?.htmlToPlainText()?.takeIf { it.isNotBlank() },
+            publishedDate = book.publicationDate?.take(10)?.takeIf { it.isNotBlank() },
+            language = book.language?.takeIf { it.isNotBlank() },
+            narrators = book.narrators.map { it.name }.filter { it.isNotBlank() }.distinct(),
+            categories = book.tags.map { it.name }.filter { it.isNotBlank() }.distinct(),
+            readingStatus = readingStatusOf(book.status?.name),
+            fileExtension = first.href.substringAfterLast('.', "").lowercase().takeIf { it.isNotEmpty() },
+            fileSizeBytes = book.audiobook?.fileSize?.takeIf { it > 0 && single },
+            audio = audiobook.info(trackUrl),
+            acquisitions = listOf(
+                Acquisition(
+                    href = trackUrl(first.href),
+                    mediaType = first.type ?: ContentFormat.AUDIOBOOK.name,
+                    format = ContentFormat.AUDIOBOOK,
+                    relation = AcquisitionRelation.ACQUIRE,
+                    sizeBytes = book.audiobook?.fileSize?.takeIf { it > 0 && single },
+                ),
+            ),
+        )
+    }
+
+    /**
      * Books part-way through ("Reading", with a position), most recently read first, each with
      * how far through it is. Always asked fresh. Throws on failure, for the seeder.
      */
     suspend fun inProgress(server: Server): List<Pair<BookSummary, Double?>> =
         fetch(server).asSequence()
-            .filter { textFileOf(it) != null && readingStatusOf(it.status?.name) == ReadingStatus.READING && it.position != null }
+            .filter { formatOf(it) != null && readingStatusOf(it.status?.name) == ReadingStatus.READING && it.position != null }
             .sortedByDescending { it.position?.timestamp ?: 0.0 }
             .map { it.toSummary(server) to it.percentRead() }
             .toList()
@@ -155,8 +188,7 @@ class StorytellerCatalogSource(
         formats: Set<ContentFormat>?,
         facetHref: String?,
     ): Outcome<BookPage> = call {
-        if (formats != null && ContentFormat.EPUB !in formats) return@call BookPage(emptyList(), page, hasMore = false, total = 0)
-        val books = readable(server).filter { it.matches(query) }
+        val books = readable(server).filter { it.matches(query) && it.isIn(formats) }
         when (group.kind) {
             BookGroupKind.COLLECTION ->
                 pageOf(server, sorted(books.filter { book -> book.collections.any { it.uuid == group.id } }, sort), page, pageSize)
@@ -175,7 +207,7 @@ class StorytellerCatalogSource(
     private suspend fun readable(server: Server): List<StorytellerBook> {
         val key = "${server.id}::${server.normalizedBaseUrl}"
         cacheMutex.withLock { cache[key] }?.takeIf { it.at.elapsedNow() < CACHE_FOR }?.let { return it.books }
-        val books = fetch(server).filter { textFileOf(it) != null }
+        val books = fetch(server).filter { formatOf(it) != null }
         cacheMutex.withLock { cache[key] = Cached(books, TimeSource.Monotonic.markNow()) }
         return books
     }
@@ -229,6 +261,15 @@ class StorytellerCatalogSource(
             else -> null
         }
 
+        /** What the app opens a book as: its text when it has some, else (issue #529) its audiobook. */
+        fun formatOf(book: StorytellerBook): ContentFormat? = when {
+            textFileOf(book) != null -> ContentFormat.EPUB
+            book.audiobook?.usable == true -> ContentFormat.AUDIOBOOK
+            else -> null
+        }
+
+        private fun StorytellerBook.isIn(formats: Set<ContentFormat>?): Boolean = formats == null || formatOf(this) in formats
+
         /**
          * issue #529 — a book's read-along EPUB, whose narration is inside it. "Book only" is the
          * plain ebook when the book has one.
@@ -275,7 +316,7 @@ class StorytellerCatalogSource(
                 series = series?.name?.takeIf { it.isNotBlank() },
                 seriesIndex = series?.position,
                 coverUrl = coverUrl(server, uuid),
-                format = ContentFormat.EPUB,
+                format = formatOf(this) ?: ContentFormat.EPUB,
                 seriesId = series?.uuid,
             )
         }

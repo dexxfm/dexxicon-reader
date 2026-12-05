@@ -96,6 +96,11 @@ class StorytellerCatalogSourceTest {
                 "/api/v2/books/b1" -> books[0]
                 "/api/v2/books/b2" -> books[1]
                 "/api/v2/books/b3" -> books[2]
+                "/api/v2/books/b3/listen/manifest.json" -> """
+                    {"metadata":{"duration":90.0},"readingOrder":[
+                      {"href":"00000-00001.mp3","type":"audio/mpeg","duration":60.0,"title":"One"},
+                      {"href":"00000-00002.mp3","type":"audio/mpeg","duration":30.0,"title":"Two"}],"toc":[]}
+                """.trimIndent()
                 else -> return@MockEngine respond("""{"message":"no"}""", HttpStatusCode.NotFound)
             }
             respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
@@ -147,12 +152,13 @@ class StorytellerCatalogSourceTest {
     }
 
     @Test
-    fun onlyBooksWithTextAreListedNewestFirst() = runTest {
+    fun booksThatOpenAreListedNewestFirst() = runTest {
         val page = source().books(server, null, null, BookSort.RECENT, 0, 10).value()
 
-        // An audiobook alone, and an ebook flagged missing, can't be opened.
-        assertThat(page.books.map { it.title }).containsExactly("Anathem", "Cryptonomicon", "Seveneves").inOrder()
-        assertThat(page.total).isEqualTo(3)
+        // An ebook flagged missing can't be opened; an audiobook alone plays (issue #529).
+        assertThat(page.books.map { it.title }).containsExactly("Audio only", "Anathem", "Cryptonomicon", "Seveneves").inOrder()
+        assertThat(page.total).isEqualTo(4)
+        assertThat(page.books.first().format).isEqualTo(ContentFormat.AUDIOBOOK)
         val seveneves = page.books.last()
         assertThat(seveneves.id).isEqualTo("b1")
         assertThat(seveneves.format).isEqualTo(ContentFormat.EPUB)
@@ -171,22 +177,24 @@ class StorytellerCatalogSourceTest {
         val found = source.books(server, null, "someone", BookSort.TITLE, 0, 10).value()
         val narrated = source.books(server, null, "kowal", BookSort.TITLE, 0, 10).value()
 
-        assertThat(first.books.map { it.title }).containsExactly("Anathem", "Cryptonomicon").inOrder()
+        assertThat(first.books.map { it.title }).containsExactly("Anathem", "Audio only").inOrder()
         assertThat(first.hasMore).isTrue()
-        assertThat(second.books.map { it.title }).containsExactly("Seveneves")
+        assertThat(second.books.map { it.title }).containsExactly("Cryptonomicon", "Seveneves").inOrder()
         assertThat(second.hasMore).isFalse()
         assertThat(found.books.map { it.title }).containsExactly("Cryptonomicon")
-        assertThat(narrated.books).hasSize(3)
+        assertThat(narrated.books).hasSize(4)
         assertThat(requests.count { it.url.encodedPath == "/api/v2/books" }).isEqualTo(1)
     }
 
     @Test
-    fun onlyEpubsAreOffered() = runTest {
+    fun epubsAndAudiobooksAreOffered() = runTest {
         val comics = source().books(server, null, null, BookSort.TITLE, 0, 10, formats = setOf(ContentFormat.COMIC)).value()
         val epubs = source().books(server, null, null, BookSort.TITLE, 0, 10, formats = setOf(ContentFormat.EPUB)).value()
+        val audio = source().books(server, null, null, BookSort.TITLE, 0, 10, formats = setOf(ContentFormat.AUDIOBOOK)).value()
 
         assertThat(comics.books).isEmpty()
         assertThat(epubs.books).hasSize(3)
+        assertThat(audio.books.map { it.title }).containsExactly("Audio only")
     }
 
     @Test
@@ -225,10 +233,10 @@ class StorytellerCatalogSourceTest {
 
         // So the Library tab's filter can narrow to this server like any other.
         assertThat(library.name).isEqualTo("Books")
-        assertThat(library.bookCount).isEqualTo(3)
+        assertThat(library.bookCount).isEqualTo(4)
         assertThat(library.serverId).isEqualTo(server.id)
         val books = source.groupBooks(server, library, null, BookSort.TITLE, 0, 10).value()
-        assertThat(books.books.map { it.title }).containsExactly("Anathem", "Cryptonomicon", "Seveneves").inOrder()
+        assertThat(books.books.map { it.title }).containsExactly("Anathem", "Audio only", "Cryptonomicon", "Seveneves").inOrder()
         val found = source.groupBooks(server, library, "someone", BookSort.TITLE, 0, 10).value()
         assertThat(found.books.map { it.title }).containsExactly("Cryptonomicon")
     }
@@ -259,10 +267,27 @@ class StorytellerCatalogSourceTest {
     }
 
     @Test
-    fun anAudiobookAloneHasNothingToOpen() = runTest {
-        val result = source().detail(server, "b3")
+    fun anAudiobookAlonePlaysTrackByTrack() = runTest {
+        // issue #529 — its tracks streamed from `listen/`, the files as its chapters.
+        val detail = source().detail(server, "b3").value()
 
-        assertThat((result as Outcome.Failure).error).isInstanceOf(DexxiconError.NotFound::class.java)
+        assertThat(detail.summary.format).isEqualTo(ContentFormat.AUDIOBOOK)
+        val audio = detail.audio!!
+        assertThat(audio.durationMs).isEqualTo(90_000)
+        assertThat(audio.chapters.map { it.title to it.startMs }).containsExactly("One" to 0L, "Two" to 60_000L).inOrder()
+        assertThat(audio.tracks.map { it.url }).containsExactly(
+            "https://st.test/api/v2/books/b3/listen/00000-00001.mp3",
+            "https://st.test/api/v2/books/b3/listen/00000-00002.mp3",
+        ).inOrder()
+        val acquisition = detail.acquisitions.single()
+        assertThat(acquisition.format).isEqualTo(ContentFormat.AUDIOBOOK)
+        assertThat(acquisition.href).isEqualTo(audio.tracks.first().url)
+        assertThat(detail.fileExtension).isEqualTo("mp3")
+        assertThat(detail.readAlong).isNull()
+    }
+
+    @Test
+    fun aBookThatIsGoneIsNotFound() = runTest {
         assertThat((source().detail(server, "gone") as Outcome.Failure).error).isInstanceOf(DexxiconError.NotFound::class.java)
     }
 
