@@ -88,6 +88,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.shared.share.ShareButton
 import net.dexxicon.reader.core.designsystem.theme.CoverShapeMedium
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.model.BookCopy
@@ -160,6 +161,8 @@ fun BookDetailContent(
     onOpenReview: () -> Unit = {},
     /** issue #551 — the review editor, for a book you haven't reviewed yet. */
     onWriteReview: () -> Unit = {},
+    /** issue #567 — the share button beside Back; null hides it. */
+    onShare: (() -> Unit)? = null,
 ) {
     val download by state.download.collectAsState()
     val progress by state.progress.collectAsState()
@@ -254,6 +257,7 @@ fun BookDetailContent(
                             },
                             saveCopy = saveCopy,
                             onCoverClick = { if (detail.summary.coverUrl != null) showCover = true },
+                            onShare = onShare,
                             modifier = Modifier.padding(padding),
                         )
                     }
@@ -348,8 +352,17 @@ private fun DetailContent(
     review: ReviewSlot?,
     saveCopy: SaveCopyAction?,
     onCoverClick: () -> Unit,
+    onShare: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    // issue #567 — Back on the left, Share on the right.
+    val topBar: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            BackPill(onBack)
+            Spacer(Modifier.weight(1f))
+            onShare?.let { ShareButton(onClick = it) }
+        }
+    }
     // issue #551 — after About and Details, as in the mockup.
     val yourReview: @Composable () -> Unit = {
         review?.let {
@@ -388,7 +401,7 @@ private fun DetailContent(
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    BackPill(onBack)
+                    topBar()
                     Spacer(Modifier.height(12.dp))
                     HeroBlock(detail, copies, onSetStatus, onSetRating, onOpenSeries, stacked = true, onCoverClick = onCoverClick)
                     Spacer(Modifier.height(16.dp))
@@ -420,7 +433,7 @@ private fun DetailContent(
                         .verticalScroll(rememberScrollState())
                         .padding(20.dp),
                 ) {
-                    BackPill(onBack)
+                    topBar()
                     Spacer(Modifier.height(12.dp))
                     HeroBlock(detail, copies, onSetStatus, onSetRating, onOpenSeries, stacked = false, onCoverClick = onCoverClick)
                     Spacer(Modifier.height(20.dp))

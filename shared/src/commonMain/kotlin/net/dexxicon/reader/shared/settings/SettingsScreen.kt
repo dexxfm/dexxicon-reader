@@ -46,6 +46,8 @@ import kotlin.math.abs
 import kotlin.math.round
 import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.datastore.TourPrefs
+import net.dexxicon.reader.core.datastore.DEFAULT_SHARE_HASHTAGS
+import net.dexxicon.reader.shared.share.normalizeHashtags
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.CoverTapAction
 import net.dexxicon.reader.core.designsystem.component.ChoiceRow
@@ -125,6 +127,8 @@ fun SettingsScreen(
     /** PR #374 — BookOrbit font families for EPUB books. */
     onOpenFonts: () -> Unit,
     onOpenHomeLayout: () -> Unit,
+    /** issue #567 — Settings › Sharing: the hashtags added to every post. */
+    onOpenSharing: () -> Unit = {},
     /** issue #557 — Settings › Help › Show the welcome again. */
     onShowWelcome: () -> Unit = {},
     onReportProblem: (() -> Unit)? = null,
@@ -142,6 +146,7 @@ fun SettingsScreen(
     val syncServerRows by state.syncServerRows.collectAsState()
     val syncRefreshing by state.syncRefreshing.collectAsState()
     val tour by container.appPreferences.tour.collectAsState(initial = TourPrefs())
+    val hashtags by container.appPreferences.shareHashtags.collectAsState(initial = DEFAULT_SHARE_HASHTAGS)
 
     Scaffold { padding ->
         PullToRefreshBox(
@@ -343,6 +348,17 @@ fun SettingsScreen(
                 if (prefs.showFormatBadges) FormatLegend()
             }
         }
+        // issue #567 — what every post gets added.
+        val sharing: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("Sharing", first) {
+                val tags = normalizeHashtags(hashtags)
+                NavRow(
+                    title = "Hashtags",
+                    subtitle = if (tags.isEmpty()) "None: posts go without hashtags." else "Added to every post: $tags",
+                    onClick = onOpenSharing,
+                )
+            }
+        }
         // issue #557 — the tour's switch, and the welcome once more.
         val help: @Composable (Boolean) -> Unit = { first ->
             SettingsSection("Help", first) {
@@ -420,6 +436,7 @@ fun SettingsScreen(
                             bookDefaults(true)
                             downloads(false)
                             coverBadges(false)
+                            sharing(false)
                             help(false)
                             feedback(false)
                             about(false)
@@ -434,6 +451,7 @@ fun SettingsScreen(
                         downloads(false)
                         readingSync(false)
                         coverBadges(false)
+                        sharing(false)
                         help(false)
                         feedback(false)
                         about(false)

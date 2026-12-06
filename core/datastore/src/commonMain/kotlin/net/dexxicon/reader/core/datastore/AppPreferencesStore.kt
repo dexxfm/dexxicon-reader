@@ -24,6 +24,9 @@ enum class AppTheme { SYSTEM, LIGHT, DARK }
  * they're a separate, deliberate shortcut, not a generic "cover tap." */
 enum class CoverTapAction { OPEN_DETAILS, OPEN_BOOK }
 
+/** issue #567 — the hashtags a shared post gets until the user changes them. */
+const val DEFAULT_SHARE_HASHTAGS = "#mybooks #readingupdate"
+
 /**
  * issue #557 — the first-open welcome and the tour.
  *
@@ -153,6 +156,7 @@ class AppPreferencesStore(context: PlatformStorageContext) {
         val WELCOME_DONE = booleanPreferencesKey("welcome_done")
         val TOUR_ON = booleanPreferencesKey("tour_on")
         val TOUR_SEEN = stringSetPreferencesKey("tour_seen")
+        val SHARE_HASHTAGS = stringPreferencesKey("share_hashtags")
     }
 
     /** issue #557 — the welcome and the tour. */
@@ -175,6 +179,21 @@ class AppPreferencesStore(context: PlatformStorageContext) {
             it[Keys.TOUR_ON] = on
             if (on) it.remove(Keys.TOUR_SEEN)
         }
+    }
+
+    /**
+     * issue #567 — the hashtags added to every shared post, as typed (space-separated). Never
+     * set means [DEFAULT_SHARE_HASHTAGS]; an empty string means none.
+     */
+    val shareHashtags: Flow<String> = dataStore.data.map { it[Keys.SHARE_HASHTAGS] ?: DEFAULT_SHARE_HASHTAGS }
+
+    suspend fun setShareHashtags(tags: String) {
+        dataStore.edit { it[Keys.SHARE_HASHTAGS] = tags }
+    }
+
+    /** issue #567 — back to [DEFAULT_SHARE_HASHTAGS]. */
+    suspend fun resetShareHashtags() {
+        dataStore.edit { it.remove(Keys.SHARE_HASHTAGS) }
     }
 
     /** issue #557 — [screen]'s tip has been shown, so it doesn't show again. */

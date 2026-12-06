@@ -1,10 +1,16 @@
 package net.dexxicon.reader.shared.catalog
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.datetime.TimeZone
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
+import net.dexxicon.reader.shared.share.ShareSheet
+import net.dexxicon.reader.shared.share.bookShareSubject
 
 /**
  * Phase 4 restructure (issue #126) — a thin platform entry point now: [BookDetailState] +
@@ -36,6 +42,7 @@ fun BookDetailScreen(
     val state = remember(serverId, bookId) {
         BookDetailState(container, serverId, bookId, copyIds = emptyList(), scope)
     }
+    var sharing by remember { mutableStateOf(false) }
     BookDetailContent(
         state = state,
         onBack = onBack,
@@ -46,5 +53,16 @@ fun BookDetailScreen(
         onOpenSessions = onOpenSessions,
         onOpenReview = onOpenReview,
         onWriteReview = onWriteReview,
+        onShare = { sharing = true },
     )
+    // issue #567 — what's shared is read when the sheet opens, so it's the page as it is now.
+    if (sharing) {
+        ShareSheet(
+            container = container,
+            load = {
+                state.detail?.let { bookShareSubject(it, state.progress.value, state.reading, TimeZone.currentSystemDefault()) }
+            },
+            onDismiss = { sharing = false },
+        )
+    }
 }

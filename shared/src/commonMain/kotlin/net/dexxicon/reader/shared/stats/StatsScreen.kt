@@ -72,6 +72,7 @@ import net.dexxicon.reader.core.model.stats.NameCount
 import net.dexxicon.reader.core.model.stats.MeMore
 import net.dexxicon.reader.core.model.stats.ReadingStats
 import net.dexxicon.reader.core.data.stats.MeLimits
+import net.dexxicon.reader.shared.share.ShareButton
 import kotlinx.datetime.TimeZone
 
 /** Same breakpoint the app shell uses for its two-pane layouts. */
@@ -95,6 +96,8 @@ fun StatsScreen(
     onOpenBook: (serverId: String, bookId: String) -> Unit = { _, _ -> },
     /** issue #535 — Recent sessions' "See all sessions". */
     onOpenAllSessions: () -> Unit = {},
+    /** issue #567 — share this month's (and last month's) reading; null hides the button. */
+    onShareMonth: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= TWO_COLUMN_BREAKPOINT
@@ -127,7 +130,7 @@ fun StatsScreen(
                 ) {
                     when {
                         !state.anyWithStats -> NoStatsYet()
-                        state.tab == StatsTab.ME -> MeTab(state, wide, onOpenBook, onOpenAllSessions)
+                        state.tab == StatsTab.ME -> MeTab(state, wide, onOpenBook, onOpenAllSessions, onShareMonth)
                         else -> ServerTab(state, wide)
                     }
                 }
@@ -221,6 +224,7 @@ private fun ColumnScope.MeTab(
     wide: Boolean,
     onOpenBook: (serverId: String, bookId: String) -> Unit,
     onOpenAllSessions: () -> Unit,
+    onShareMonth: (() -> Unit)?,
 ) {
     // issue #506 — Year in Review, from 20 December to 20 January.
     val storyYear = state.storyYear
@@ -234,7 +238,11 @@ private fun ColumnScope.MeTab(
         is Load.Failed -> Problem(me.message, state::refresh)
         is Load.Ready -> {
             val reading = me.value
-            SourceLine(reading)
+            // issue #567 — the month's share sits beside where the numbers come from.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SourceLine(reading) }
+                onShareMonth?.let { ShareButton(onClick = it) }
+            }
             val extra = (state.more as? Load.Ready)?.value
             // Year in Review's own note already names the servers the account can't see.
             if (extra != null && storyYear == null) MeLeftOutNote(extra.noPermission)
