@@ -1,0 +1,73 @@
+package net.dexxicon.reader.core.datastore
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import okio.Path.Companion.toPath
+
+/**
+ * issue #569 — what Social keeps on the device for servers that have no follows of their own
+ * (Kavita): the readers you follow on each server, and the readers the app has come across in
+ * reviews (a reader who isn't an admin can't list a server's readers, so Friends offers those).
+ * Hardcover's follows live on Hardcover and aren't kept here.
+ *
+ * Keys are "serverId::readerId"; values the reader's name.
+ */
+class SocialStore(context: PlatformStorageContext) {
+    private val dataStore: DataStore<Preferences> = dataStoreFor(socialFilePath(context))
+
+    /** "serverId::readerId" → name, for the readers you follow. */
+    val following: Flow<Map<String, String>> = prefixed(FOLLOW)
+
+    /** "serverId::readerId" → name, for the readers seen in reviews. */
+    val seen: Flow<Map<String, String>> = prefixed(SEEN)
+
+    suspend fun setFollowing(key: String, name: String?) = put(FOLLOW + key, name)
+
+    /** Remembers readers seen in reviews; names already kept are refreshed. */
+    suspend fun addSeen(readers: Map<String, String>) {
+        if (readers.isEmpty()) return
+        dataStore.edit { prefs -> readers.forEach { (key, name) -> prefs[stringPreferencesKey(SEEN + key)] = name } }
+    }
+
+    /** A server was removed: forget its readers. */
+    suspend fun forgetServer(serverId: String) {
+        dataStore.edit { prefs ->
+            prefs.asMap().keys.filter { k ->
+                k.name.startsWith("$FOLLOW$serverId::") || k.name.startsWith("$SEEN$serverId::")
+            }.forEach { prefs.remove(it) }
+        }
+    }
+
+    private fun prefixed(prefix: String): Flow<Map<String, String>> = dataStore.data.map { prefs ->
+        prefs.asMap().mapNotNull { (k, v) ->
+            if (k.name.startsWith(prefix) && v is String) k.name.removePrefix(prefix) to v else null
+        }.toMap()
+    }.distinctUntilChanged()
+
+    private suspend fun put(name: String, value: String?) {
+        dataStore.edit { if (value == null) it.remove(stringPreferencesKey(name)) else it[stringPreferencesKey(name)] = value }
+    }
+
+    private companion object {
+        const val FOLLOW = "follow:"
+        const val SEEN = "seen:"
+
+        /** One DataStore per file per process — see [SyncStateStore]'s doc comment. */
+        private val dataStores = mutableMapOf<String, DataStore<Preferences>>()
+
+        private fun dataStoreFor(path: String): DataStore<Preferences> =
+            dataStores.getOrPut(path) {
+                PreferenceDataStoreFactory.createWithPath(produceFile = { path.toPath() })
+            }
+    }
+}
+
+/** Beside Hardcover's file, in the same folder on each platform. */
+internal fun socialFilePath(context: PlatformStorageContext): String =
+    hardcoverFilePath(context).replace("hardcover.preferences_pb", "social.preferences_pb")

@@ -109,6 +109,56 @@ class HardcoverApiTest {
         assertEquals(528, hit.pages)
     }
 
+    /** issue #569 */
+    @Test
+    fun friendsBooksAskForYourFollowsAndReadEachLatest() = runTest {
+        val api = HardcoverApi(
+            client(
+                body = """{"data":{"me":[{"followed_users":[
+                    {"followed_user":{"id":7,"username":"mayar","name":"Maya R.","image":null,"user_books":[
+                      {"id":9,"status_id":2,"rating":null,"review_raw":null,"has_review":false,"review_has_spoilers":false,
+                       "reviewed_at":null,"updated_at":"2026-12-03T10:00:00+00:00",
+                       "book":{"id":188628,"title":"Middlemarch","slug":"middlemarch","image":{"url":"https://img/m.jpg"},
+                         "contributions":[{"author":{"name":"George Eliot"}}]},
+                       "user_book_reads":[{"id":3,"progress":41.2,"started_at":"2026-11-30","finished_at":null}]}]}},
+                    {"followed_user":{"id":8,"username":"theo","name":null,"user_books":[
+                      {"id":10,"status_id":3,"updated_at":"2026-12-05T10:00:00+00:00","book":{"id":5,"title":"Emma"}}]}}]}]}}""",
+            ),
+        )
+        val rows = api.friendsBooks("tok", bookId = 188628)
+        val sent = ((requests.single().body as? TextContent)?.text ?: (requests.single().body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+        assertTrue("\"book_id\":{\"_eq\":188628}" in sent)
+        assertTrue("\"has_review\":{\"_eq\":true}" in sent)
+        // Newest first across everyone you follow.
+        assertEquals(listOf("theo", "mayar"), rows.map { it.user.username })
+        val row = rows.last()
+        assertEquals("mayar", row.user.username)
+        assertEquals("George Eliot", row.book.contributions.single().author?.name)
+        assertEquals(2, row.userBook.statusId)
+        assertEquals(41.2, row.userBook.reads.single().progress)
+    }
+
+    @Test
+    fun followingGivesTheCountAndThePeople() = runTest {
+        val api = HardcoverApi(
+            client(
+                body = """{"data":{"me":[{"followed_users_count":12,"followed_users":[
+                    {"followed_user":{"id":7,"username":"mayar","name":"Maya R.","image":{"url":"https://img/a.jpg"}}}]}]}}""",
+            ),
+        )
+        val following = api.following("tok")
+        assertEquals(12, following.count)
+        assertEquals("Maya R.", following.users.single().name)
+        assertEquals("https://img/a.jpg", following.users.single().image?.url)
+    }
+
+    @Test
+    fun aReadersProfileIsTheirAtNameOnHardcover() {
+        assertEquals("https://hardcover.app/@mayar", HardcoverOAuth.profileUrl("mayar"))
+        assertEquals("https://hardcover.app/@theo", HardcoverOAuth.profileUrl(" @theo "))
+        assertEquals("https://hardcover.app/@a%20b", HardcoverOAuth.profileUrl("a b"))
+    }
+
     @Test
     fun aRotatedRefreshTokenComesBack() = runTest {
         val auth = HardcoverAuthApi(client(body = """{"access_token":"hc_at_2","refresh_token":"hc_rt_2","expires_in":604800,"token_type":"Bearer"}"""))

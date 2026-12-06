@@ -21,12 +21,17 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.SeriesReview
+import net.dexxicon.reader.core.data.social.SocialEntry
+import net.dexxicon.reader.core.data.social.SocialLoad
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.shared.catalog.ReviewTarget
 import net.dexxicon.reader.shared.catalog.SectionHeader
 import net.dexxicon.reader.shared.catalog.YourReviewSection
 import net.dexxicon.reader.shared.di.AppContainer
+import net.dexxicon.reader.shared.hardcover.HardcoverLoadingLine
+import net.dexxicon.reader.shared.hardcover.HardcoverProblem
+import net.dexxicon.reader.shared.social.FriendsSection
 
 /**
  * issue #553 — the top of a Kavita series' screen: what the series is about, then your review
@@ -36,7 +41,7 @@ import net.dexxicon.reader.shared.di.AppContainer
 class SeriesHeaderState(
     private val container: AppContainer,
     val group: BookGroup,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
 ) {
     var about by mutableStateOf<String?>(null)
         private set
@@ -44,6 +49,12 @@ class SeriesHeaderState(
     var review by mutableStateOf<SeriesReview?>(null)
         private set
     var serverName by mutableStateOf(group.serverName ?: "your server")
+        private set
+    /** issue #569 — reviews of this series by readers you follow on its server. */
+    var friends by mutableStateOf<SocialLoad<List<SocialEntry>>>(SocialLoad.Loading)
+        private set
+    /** Whether you follow anyone on this series' server: only then is loading or a failure shown. */
+    var followsHere by mutableStateOf(false)
         private set
 
     val target = ReviewTarget.Series(group.serverId, group.id, group.name, group.coverUrl)
@@ -56,11 +67,21 @@ class SeriesHeaderState(
         scope.launch {
             container.seriesReviews.load(group.serverId, group.id).onSuccess { review = it }
         }
+        // issue #569 — on its own, so a slow server never holds up the series.
+        scope.launch {
+            container.social.following.collect { all -> followsHere = all.keys.any { it.startsWith("${group.serverId}::") } }
+        }
+        loadFriends()
         scope.launch {
             container.seriesReviews.edit(group.serverId, group.id).collect { edit ->
                 if (edit != null) review = edit
             }
         }
+    }
+
+    fun loadFriends() {
+        friends = SocialLoad.Loading
+        scope.launch { friends = container.social.seriesFriends(group.serverId, group.id, group.name, group.coverUrl) }
     }
 
     companion object {
@@ -108,7 +129,9 @@ private const val ABOUT_LINES = 4
 fun SeriesHeader(state: SeriesHeaderState, onShowReview: () -> Unit, onWriteReview: () -> Unit) {
     val about = state.about
     val review = state.review
-    if (about == null && review == null) return
+    val friends = state.friends
+    val showFriends = (friends as? SocialLoad.Ready)?.value?.isNotEmpty() == true || (friends !is SocialLoad.Ready && state.followsHere)
+    if (about == null && review == null && !showFriends) return
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         about?.let { SeriesAbout(it) }
         review?.let {
@@ -120,6 +143,13 @@ fun SeriesHeader(state: SeriesHeaderState, onShowReview: () -> Unit, onWriteRevi
                 series = true,
                 shared = true,
             )
+        }
+        if (showFriends) {
+            when (friends) {
+                is SocialLoad.Ready -> FriendsSection(friends.value)
+                is SocialLoad.Failed -> HardcoverProblem("Couldn't load friends’ reviews", friends.message, state::loadFriends)
+                SocialLoad.Loading -> HardcoverLoadingLine("Loading friends’ reviews…")
+            }
         }
     }
 }

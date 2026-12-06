@@ -49,7 +49,9 @@ import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.core.data.hardcover.HardcoverBookPanel
 import net.dexxicon.reader.core.data.hardcover.HardcoverGoalView
 import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
+import net.dexxicon.reader.core.serverapi.hardcover.HardcoverOAuth
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverReview
+import net.dexxicon.reader.shared.social.FriendsSection
 
 /**
  * issue #568 — book details' Hardcover part as it loads: a quiet line while Hardcover is
@@ -118,6 +120,8 @@ internal fun HardcoverProblem(title: String, reason: String, onRetry: () -> Unit
 fun HardcoverBookSection(panel: HardcoverBookPanel) {
     val uriHandler = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // issue #569 — people you follow on Hardcover with this book, before everyone else.
+        FriendsSection(panel.friends, Modifier.padding(bottom = 10.dp))
         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -177,7 +181,7 @@ private fun averageLine(panel: HardcoverBookPanel): String? {
     return "$rounded average$count"
 }
 
-private fun starsText(rating: Double): String =
+internal fun starsText(rating: Double): String =
     if (rating % 1.0 == 0.0) rating.toInt().toString() else rating.toString()
 
 internal fun groupThousands(n: Int): String =
@@ -187,11 +191,21 @@ internal fun groupThousands(n: Int): String =
 private fun ReviewCard(review: HardcoverReview, spoilerShown: Boolean, onShowSpoiler: () -> Unit) {
     var expanded by remember(review.id) { mutableStateOf(false) }
     val name = review.user?.name?.takeIf { it.isNotBlank() } ?: review.user?.username ?: "Hardcover reader"
+    // issue #569 — the reviewer opens their hardcover.app profile, where you can follow them.
+    val profile = review.user?.username?.takeIf { it.isNotBlank() }?.let(HardcoverOAuth::profileUrl)
+    val uriHandler = LocalUriHandler.current
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Name and stars take what's left after the date, so the date always sits at the end.
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(
+                        enabled = profile != null,
+                        role = Role.Button,
+                        onClickLabel = "Open $name’s profile on Hardcover",
+                    ) { profile?.let { runCatching { uriHandler.openUri(it) } } },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Avatar(review.user?.image?.url, name, 28)
                     Text(
                         name,
@@ -232,7 +246,7 @@ private fun ReviewCard(review: HardcoverReview, spoilerShown: Boolean, onShowSpo
 
 /** Hardcover's half stars, as five star icons. */
 @Composable
-private fun Stars(rating: Double, modifier: Modifier = Modifier) {
+internal fun Stars(rating: Double, modifier: Modifier = Modifier) {
     val tint = MaterialTheme.colorScheme.primary
     Row(modifier.clearAndSetSemantics { contentDescription = "${starsText(rating)} out of 5 stars" }) {
         for (i in 1..5) {

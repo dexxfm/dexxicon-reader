@@ -5,6 +5,7 @@ import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.setBody
 import io.ktor.http.HttpMethod
 import io.ktor.http.URLBuilder
+import io.ktor.http.encodeURLPathPart
 import io.ktor.http.Url
 import io.ktor.http.parameters
 import kotlinx.serialization.SerialName
@@ -32,6 +33,9 @@ object HardcoverOAuth {
     const val ISSUER = "https://api.hardcover.app"
     const val GRAPHQL_URL = "https://api.hardcover.app/v1/graphql"
     const val WEB_URL = "https://hardcover.app"
+
+    /** A reader's public profile on hardcover.app, where you can follow them (issue #569). */
+    fun profileUrl(username: String): String = "$WEB_URL/@${username.trim().removePrefix("@").encodeURLPathPart()}"
 
     val SCOPES: String = listOf(
         "read:me", "read:catalog", "read:library", "write:library", "write:reviews",
