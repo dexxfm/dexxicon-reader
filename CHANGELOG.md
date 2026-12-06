@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.8.0 — 2026-12-05
+
+- **New: Storyteller** (#354), through its own API: sign-in, the library, series and
+  collections, downloads, statuses, and position sync both ways.
+- **New: Storyteller read-along and audiobooks** (#529): a read-along book plays the narration
+  it carries, with each sentence highlighted, on the same player as BookOrbit's read-along.
+  Books that are only an audiobook play in the audiobook player, with their place kept in step
+  with Storyteller's own apps.
+- **New: reading sessions** (#534): time spent reading and listening is reported to BookOrbit
+  and Grimmory, so their reading-time stats and Year in Review include Dexxicon. It can be
+  turned off in Settings › Reading Sync.
+- **New: more Stats › Me** (#535): how books get finished, time to finish, your reading goal,
+  ratings and page-turners, recent sessions, and a book's own sessions from its details.
+- **New: KOReader sync servers in their own list** (#542), reported by RobinD42: add them under
+  Settings › Servers › Sync servers and pick one on each library's Edit screen. Accounts set up
+  on catalogs before move over by themselves.
+- **New: browse an OPDS catalog by its folders** (#543), reported by RobinD42, with the folder
+  button beside grid/list.
+- **New: a server can be saved switched off** (#544), reported by RobinD42, with an Enabled
+  switch on its form; Turn on tests it first.
+- **New: keep OPDS catalog books offline** (#545), reported by RobinD42: download and Make
+  available offline for catalog books with a file.
+- **Improved: adding an OPDS catalog** finds it when only the site is typed, e.g. at
+  /api/opds/ (#548).
+- **Fixed:** OPDS catalogs that redirect (unglue.it) signed in with an error (#541), and Edit was
+  missing from an OPDS catalog's and Komga's menu (#540), both reported by RobinD42.
+- **Fixed:** Project Gutenberg search, after Gutenberg removed its search description (#558).
+- **Fixed:** a plain-HTTP server typed without http:// couldn't be added since 1.7.0 (#563).
+- **Updated:** Kotlin 2.5, Android Gradle Plugin 9.5, Compose Multiplatform 1.13, Gradle 9.9.3,
+  Google Cast SDK 23 (#503, #504, #532).
+
 ## 1.7.0 — 2026-12-04
 
 - **New: Codex** (#511), through its own API: libraries, publishers and series, comics and PDFs,
