@@ -16,7 +16,7 @@ import net.dexxicon.reader.core.network.AuthHeaderProvider
 import net.dexxicon.reader.core.security.CredentialStore
 
 /**
- * Resolves a request URL to a saved server (by host:port) and returns Basic or Bearer. Holds
+ * Resolves a request URL to a saved server (by its address, issue #578) and returns Basic or Bearer. Holds
  * a plain snapshot of servers so it can answer synchronously — [AuthHeaderProvider]'s
  * contract is deliberately non-suspend so it can be called from OkHttp's synchronous
  * `Interceptor` chain (androidMain's `AuthInterceptor`) as well as from Ktor's `HttpSend`
@@ -49,16 +49,13 @@ class AuthHeaderProviderImpl(
 
     private val challenges = ChallengeSessions()
 
+    /** Every saved server; issue #578 — matched by their whole address, not host and port alone. */
     @Volatile
-    private var serversByAuthority: Map<String, Server> = emptyMap()
+    private var servers: List<Server>? = null
 
     init {
         scope.launch {
-            serverDao.observeAll().collect { entities ->
-                serversByAuthority = entities
-                    .map { it.toDomain() }
-                    .associateBy { authorityOf(it.baseUrl) }
-            }
+            serverDao.observeAll().collect { entities -> servers = entities.map { it.toDomain() } }
         }
     }
 
@@ -72,7 +69,7 @@ class AuthHeaderProviderImpl(
 
     // issue #511 — Codex turns a lapsed or missing session down with 403, never 401.
     override fun isAuthRejection(url: Url, status: Int): Boolean =
-        status == 401 || (status == 403 && lookup(serversByAuthority, url)?.type == ServerType.CODEX)
+        status == 401 || (status == 403 && ServerAddresses.serverFor(servers.orEmpty(), url)?.type == ServerType.CODEX)
 
     override suspend fun awaitAuthHeader(url: Url, method: String): String? = header(url, method, mayAsk = true)
 
@@ -128,18 +125,13 @@ class AuthHeaderProviderImpl(
     }
 
     private suspend fun serverFor(url: Url): Server? {
-        lookup(serversByAuthority, url)?.let { return it }
-        // Cold-start race: the observeAll() collector may not have emitted yet. Load once.
-        val fresh = serverDao.getAll()
-            .map { it.toDomain() }
-            .associateBy { authorityOf(it.baseUrl) }
-        serversByAuthority = fresh
-        return lookup(fresh, url)
+        servers?.let { known -> ServerAddresses.serverFor(known, url)?.let { return it } }
+        // Cold-start race: the observeAll() collector may not have emitted yet; or the server
+        // was saved a moment ago. Load once.
+        val fresh = serverDao.getAll().map { it.toDomain() }
+        servers = fresh
+        return ServerAddresses.serverFor(fresh, url)
     }
-
-    private fun lookup(map: Map<String, Server>, url: Url): Server? =
-        map["${url.host}:${url.port}"]
-            ?: map.values.firstOrNull { url.toString().startsWith(it.normalizedBaseUrl) }
 
     private suspend fun basicHeader(server: Server): String? {
         val password = credentialStore.getPassword(server.id) ?: return null
@@ -155,7 +147,4 @@ class AuthHeaderProviderImpl(
         /** A small page every Calibre content server has, asked only for its challenge. */
         const val CHALLENGE_PATH = "/ajax/library-info"
     }
-
-    private fun authorityOf(baseUrl: String): String =
-        runCatching { Url(baseUrl) }.getOrNull()?.let { "${it.host}:${it.port}" } ?: baseUrl
 }
