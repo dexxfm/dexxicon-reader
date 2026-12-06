@@ -55,6 +55,7 @@ import net.dexxicon.reader.core.data.social.SocialKind
 import net.dexxicon.reader.core.data.social.SocialLoad
 import net.dexxicon.reader.core.data.social.SocialRules
 import net.dexxicon.reader.core.data.social.SocialSource
+import net.dexxicon.reader.core.data.social.TrendingBook
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.shared.hardcover.Avatar
@@ -62,6 +63,7 @@ import net.dexxicon.reader.shared.hardcover.HardcoverLoadingLine
 import net.dexxicon.reader.shared.hardcover.HardcoverProblem
 import net.dexxicon.reader.shared.hardcover.Muted
 import net.dexxicon.reader.shared.hardcover.Stars
+import net.dexxicon.reader.shared.nav.rememberFieldMenuWidth
 
 private val CARD = RoundedCornerShape(16.dp)
 
@@ -75,10 +77,22 @@ fun SocialScreen(
     state: SocialFeedState,
     onOpenEntry: (SocialEntry) -> Unit,
     onOpenFriends: () -> Unit,
+    /** issue #576 */
+    trending: TrendingState,
+    onOpenTrending: (TrendingBook) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { state.opened() }
     Column(modifier.fillMaxSize()) {
+        SocialViewSwitch(
+            trending = state.trendingShown,
+            onPick = { state.trendingShown = it },
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).widthIn(max = 520.dp),
+        )
+        if (state.trendingShown) {
+            TrendingPane(trending, onOpenTrending, Modifier.weight(1f))
+            return@Column
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -131,10 +145,12 @@ private fun SourcePicker(state: SocialFeedState, modifier: Modifier = Modifier) 
     val sources = state.sources.orEmpty()
     var open by remember { mutableStateOf(false) }
     val picked = sources.firstOrNull { it.id == state.filter }
+    val menuWidth = rememberFieldMenuWidth()
     Box(modifier) {
         Row(
             Modifier
                 .fillMaxWidth()
+                .then(menuWidth.field)
                 .heightIn(min = 48.dp)
                 .clip(CARD)
                 .background(colors.surfaceContainer)
@@ -154,7 +170,7 @@ private fun SourcePicker(state: SocialFeedState, modifier: Modifier = Modifier) 
             }
             if (sources.size > 1) Icon(Icons.Filled.ExpandMore, contentDescription = null)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = menuWidth.menu) {
             PickerItem("All sources", "Everyone you follow", selected = state.filter == null) { state.pick(null); open = false }
             sources.forEach { source ->
                 PickerItem(source.label, sourceLine(state, source), selected = state.filter == source.id) {

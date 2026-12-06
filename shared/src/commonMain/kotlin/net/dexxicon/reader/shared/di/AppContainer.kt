@@ -104,6 +104,7 @@ import net.dexxicon.reader.core.datastore.AppPreferencesStore
 import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.SocialStore
 import net.dexxicon.reader.core.data.social.SocialRepository
+import net.dexxicon.reader.core.data.social.TrendingRepository
 import net.dexxicon.reader.core.serverapi.review.KavitaSocialApi
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
@@ -494,6 +495,19 @@ class AppContainer(
         kavita = KavitaSocialApi(httpClient),
         store = socialStore,
         serverRepository = serverRepository,
+        now = { currentTimeMillis() },
+    )
+
+    /** issue #576 — Trending on Hardcover, in Social. */
+    val trending = TrendingRepository(
+        api = hardcoverApi,
+        account = hardcoverAccount,
+        matcher = hardcoverMatcher,
+        social = social,
+        catalog = catalogRepository,
+        serverRepository = serverRepository,
+        hardcoverStore = hardcoverStore,
+        store = socialStore,
         now = { currentTimeMillis() },
     )
     val hardcoverInfo = HardcoverInfo(

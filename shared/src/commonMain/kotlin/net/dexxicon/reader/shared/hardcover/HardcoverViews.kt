@@ -188,7 +188,7 @@ internal fun groupThousands(n: Int): String =
     n.toString().reversed().chunked(3).joinToString(",").reversed()
 
 @Composable
-private fun ReviewCard(review: HardcoverReview, spoilerShown: Boolean, onShowSpoiler: () -> Unit) {
+internal fun ReviewCard(review: HardcoverReview, spoilerShown: Boolean, onShowSpoiler: () -> Unit) {
     var expanded by remember(review.id) { mutableStateOf(false) }
     val name = review.user?.name?.takeIf { it.isNotBlank() } ?: review.user?.username ?: "Hardcover reader"
     // issue #569 — the reviewer opens their hardcover.app profile, where you can follow them.

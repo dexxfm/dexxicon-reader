@@ -94,6 +94,10 @@ class SocialRepository(
     fun othersAbout(entry: SocialEntry): List<SocialEntry> =
         loaded.value.values.filter { it.bookKey == entry.bookKey && it.key != entry.key }.sortedByDescending { it.sortKey }
 
+    /** issue #576 — the loaded entries about one book ("hc:<id>"), newest first. */
+    fun loadedAbout(bookKey: String): List<SocialEntry> =
+        loaded.value.values.filter { it.bookKey == bookKey }.sortedByDescending { it.sortKey }
+
     private suspend fun hardcoverFeed(): List<SocialEntry> {
         if (account.profile.value == null) return emptyList()
         val rows = account.call { hardcoverApi.friendsBooks(it) }

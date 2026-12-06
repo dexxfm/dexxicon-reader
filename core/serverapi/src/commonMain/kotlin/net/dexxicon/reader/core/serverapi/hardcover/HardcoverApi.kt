@@ -189,6 +189,46 @@ class HardcoverApi(
         )
     }
 
+    /**
+     * issue #576 — the ids of the books Hardcover readers added most over [period], best first,
+     * [limit] from [offset]. The period is its `duration`; its `from` and `to` dates change
+     * nothing (checked 6 Dec 2026).
+     */
+    suspend fun trending(token: String, period: HardcoverTrendingPeriod, limit: Int, offset: Int): List<Int> {
+        val data = query(
+            token,
+            """
+            query(${'$'}d: TrendingDuration!, ${'$'}n: Int!, ${'$'}o: Int!) {
+              books_trending(duration: ${'$'}d, limit: ${'$'}n, offset: ${'$'}o) { ids error }
+            }
+            """.trimIndent(),
+            buildJsonObject { put("d", period.value); put("n", limit); put("o", offset) },
+        )
+        val answer = json.decodeFromJsonElement<HardcoverTrendingIds>(data.getValue("books_trending"))
+        answer.error?.takeIf { it.isNotBlank() }?.let { throw HardcoverApiException(it, null) }
+        return answer.ids
+    }
+
+    /** issue #576 — books by id, in the order of [ids], with what a list and a book page show. */
+    suspend fun booksByIds(token: String, ids: List<Int>): List<HardcoverBook> {
+        if (ids.isEmpty()) return emptyList()
+        val data = query(
+            token,
+            """
+            query(${'$'}ids: [Int!]!) {
+              books(where: {id: {_in: ${'$'}ids}}) {
+                id slug title pages release_year description rating ratings_count users_count reviews_count
+                image { url }
+                contributions(limit: 4) { contribution author { name } }
+              }
+            }
+            """.trimIndent(),
+            buildJsonObject { put("ids", JsonArray(ids.map { JsonPrimitive(it) })) },
+        )
+        val books = json.decodeFromJsonElement<List<HardcoverBook>>(data.getValue("books")).associateBy { it.id }
+        return ids.mapNotNull { books[it] }
+    }
+
     /** The [limit] most-liked reviews of [bookId], by anyone. */
     suspend fun topReviews(token: String, bookId: Int, limit: Int = 5): List<HardcoverReview> {
         val data = query(
@@ -388,7 +428,24 @@ data class HardcoverBook(
     @SerialName("users_count") val usersCount: Int? = null,
     @SerialName("reviews_count") val reviewsCount: Int? = null,
     @SerialName("default_audio_edition") val defaultAudioEdition: HardcoverAudioEdition? = null,
-)
+    /** issue #576 — asked for by [HardcoverApi.booksByIds] only. */
+    @SerialName("release_year") val releaseYear: Int? = null,
+    val description: String? = null,
+    val image: HardcoverImage? = null,
+    val contributions: List<HardcoverContribution> = emptyList(),
+) {
+    /** The first author (not a cover artist or narrator). */
+    val author: String? get() = contributions.firstOrNull { it.isAuthor }?.author?.name
+}
+
+/** issue #576 — Hardcover's TrendingDuration. */
+enum class HardcoverTrendingPeriod(val value: String) {
+    WEEK("week"), MONTH("month"), THREE_MONTHS("three_month"), YEAR("one_year"), ALL_TIME("all"),
+}
+
+/** issue #576 */
+@Serializable
+internal data class HardcoverTrendingIds(val ids: List<Int> = emptyList(), val error: String? = null)
 
 data class HardcoverSearchHit(
     val bookId: Int,

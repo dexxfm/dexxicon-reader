@@ -35,6 +35,11 @@ class SocialStore(context: PlatformStorageContext) {
         dataStore.edit { prefs -> readers.forEach { (key, name) -> prefs[stringPreferencesKey(SEEN + key)] = name } }
     }
 
+    /** issue #576 — the Trending period last picked (a Hardcover duration name), or null. */
+    val trendingPeriod: Flow<String?> = dataStore.data.map { it[stringPreferencesKey(TRENDING_PERIOD)] }.distinctUntilChanged()
+
+    suspend fun setTrendingPeriod(value: String) = put(TRENDING_PERIOD, value)
+
     /** A server was removed: forget its readers. */
     suspend fun forgetServer(serverId: String) {
         dataStore.edit { prefs ->
@@ -57,6 +62,7 @@ class SocialStore(context: PlatformStorageContext) {
     private companion object {
         const val FOLLOW = "follow:"
         const val SEEN = "seen:"
+        const val TRENDING_PERIOD = "trending_period"
 
         /** One DataStore per file per process — see [SyncStateStore]'s doc comment. */
         private val dataStores = mutableMapOf<String, DataStore<Preferences>>()

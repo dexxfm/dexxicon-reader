@@ -72,6 +72,7 @@ import net.dexxicon.reader.core.model.stats.NameCount
 import net.dexxicon.reader.core.model.stats.MeMore
 import net.dexxicon.reader.core.model.stats.ReadingStats
 import net.dexxicon.reader.core.data.stats.MeLimits
+import net.dexxicon.reader.shared.nav.rememberFieldMenuWidth
 import net.dexxicon.reader.shared.share.ShareButton
 import kotlinx.datetime.TimeZone
 
@@ -511,10 +512,12 @@ private fun ServerPicker(state: StatsState, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val selected = state.selected ?: return
     var open by remember { mutableStateOf(false) }
+    val menuWidth = rememberFieldMenuWidth()
     Box(modifier) {
         Row(
             Modifier
                 .fillMaxWidth()
+                .then(menuWidth.field)
                 .heightIn(min = 52.dp)
                 .clip(TILE_SHAPE)
                 .background(colors.surfaceContainer)
@@ -537,7 +540,7 @@ private fun ServerPicker(state: StatsState, modifier: Modifier = Modifier) {
             }
             Icon(Icons.Filled.ExpandMore, contentDescription = null)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = menuWidth.menu) {
             state.servers.forEach { server ->
                 val hasStats = StatsRepository.hasStats(server)
                 DropdownMenuItem(
