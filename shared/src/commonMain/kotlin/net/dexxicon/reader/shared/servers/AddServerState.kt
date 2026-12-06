@@ -8,11 +8,13 @@ import io.ktor.client.plugins.ResponseException
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.ServerProber
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.auth.OidcAuthenticator
+import net.dexxicon.reader.core.data.auth.ServerAddresses
 import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.model.AuthMode
 import net.dexxicon.reader.core.model.Server
@@ -178,7 +180,7 @@ class AddServerState(
         if (!canTest) return
         testState = TestState.Testing
         if (kind.isOpds) {
-            scope.launch { testState = testOpds() }
+            scope.launch { testState = notTaken(testOpds()) }
             return
         }
         scope.launch {
@@ -187,7 +189,7 @@ class AddServerState(
             // (confirmed live on iOS: the submitted username failed a round-trip trim check)
             // makes the connection test fail even though the exact same credentials work
             // everywhere else, since save() would have trimmed it but test() never got that far.
-            testState = when (val result = serverProber.probe(baseUrl, username.trim(), password)) {
+            testState = notTaken(when (val result = serverProber.probe(baseUrl, username.trim(), password)) {
                 is ServerProbeResult.Success -> {
                     if (displayName.isBlank()) displayName = prettyHost(result.baseUrl)
                     // issue #347 — the address is what it is: if it turned out to be another
@@ -202,8 +204,21 @@ class AddServerState(
                 is ServerProbeResult.InvalidCredentials -> TestState.Failure(result.message)
                 is ServerProbeResult.Unreachable -> TestState.Failure(result.message)
                 is ServerProbeResult.NotAServer -> TestState.Failure(result.message)
-            }
+            })
         }
+    }
+
+    /**
+     * issue #578 — the saved server already at [address], other than the one being edited: two
+     * entries at one address would share one sign-in, so a second is refused.
+     */
+    private suspend fun takenBy(address: String): Server? =
+        ServerAddresses.takenBy(serverRepository.allServers.first(), address, exceptId = editingId)
+
+    /** A passing test at an address another server already uses fails, saying which. */
+    private suspend fun notTaken(result: TestState): TestState {
+        if (result !is TestState.Success) return result
+        return takenBy(result.baseUrl)?.let { TestState.Failure(ServerAddresses.takenMessage(it)) } ?: result
     }
 
     /** issue #430 — the user didn't allow the local network access this address needs. */
@@ -219,8 +234,15 @@ class AddServerState(
         // stands in for the type until Turn on's test finds out.
         val type = if (kind.isOpds) ServerType.GENERIC else success?.type ?: base?.type ?: kind.defaultType
         val testedAt = if (success != null || failure != null) currentTimeMillis() else base?.lastTestedAt
+        val address = success?.baseUrl ?: kind.presetUrl ?: normalizeUrl(baseUrl)
         saving = true
         scope.launch {
+            // issue #578 — also when saved untested (turned off).
+            takenBy(address)?.let {
+                testState = TestState.Failure(ServerAddresses.takenMessage(it))
+                saving = false
+                return@launch
+            }
             serverRepository.save(
                 // issue #96: copy from the loaded server, not a bare Server(...) — editing
                 // only ever changes the fields this form surfaces; building from scratch
@@ -229,7 +251,7 @@ class AddServerState(
                     id = editingId ?: "",
                     displayName = displayName.trim(),
                     // A built-in catalog is always at its own address.
-                    baseUrl = success?.baseUrl ?: kind.presetUrl ?: normalizeUrl(baseUrl),
+                    baseUrl = address,
                     type = type,
                     // Keep an existing server's auth mode — editing a field shouldn't
                     // silently downgrade an SSO server to password auth. An OIDC server can
@@ -262,8 +284,14 @@ class AddServerState(
         if (baseUrl.isBlank() || ssoState == SsoState.Discovering) return
         ssoState = SsoState.Discovering
         scope.launch {
+            val candidate = ssoCandidateServer()
+            // issue #578 — as for a password sign-in.
+            takenBy(candidate.baseUrl)?.let {
+                ssoState = SsoState.Error(ServerAddresses.takenMessage(it))
+                return@launch
+            }
             val pkce = Pkce.generate()
-            when (val result = oidcAuthenticator.beginHandshake(ssoCandidateServer(), pkce.challenge)) {
+            when (val result = oidcAuthenticator.beginHandshake(candidate, pkce.challenge)) {
                 is Outcome.Success -> {
                     pendingPkce = pkce
                     ssoState = SsoState.Ready(result.value, pkce)
