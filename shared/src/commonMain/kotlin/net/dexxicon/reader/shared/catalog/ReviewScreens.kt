@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.catalog
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -67,6 +69,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.REVIEW_MAX_CHARS
+import net.dexxicon.reader.core.data.SeriesReview
 import net.dexxicon.reader.core.data.ReviewEdit
 import net.dexxicon.reader.core.data.reviewToSave
 import net.dexxicon.reader.core.data.withReviewEdit
@@ -83,20 +86,33 @@ import kotlin.time.ExperimentalTime
 
 // issue #551 — your own review of a book: the card on book details, the "Your review" screen and
 // the full-screen editor. BookOrbit keeps it (its personal note); only you can see it.
+// issue #553 — the same for a whole series on Kavita, where the server's other readers see it too.
 
 @OptIn(ExperimentalTime::class)
 private fun localToday(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 
-/** What the review card on book details says, with and without a review. */
-fun reviewCardText(review: BookReview?, serverName: String, today: LocalDate, zone: TimeZone): String {
-    val kept = "Your review is kept on $serverName, and only you can see it."
+/**
+ * What the review card says, with and without a review: on book details, or on a [series]
+ * screen. [shared] reviews are seen by the server's other readers (Kavita).
+ */
+fun reviewCardText(
+    review: BookReview?,
+    serverName: String,
+    today: LocalDate,
+    zone: TimeZone,
+    series: Boolean = false,
+    shared: Boolean = false,
+): String {
+    val who = if (shared) "other readers on this server can see it" else "only you can see it"
+    val kept = "Your review is kept on $serverName, and $who."
     if (review == null) return "What did you think? $kept"
     val on = review.updatedAt?.let { " on " + formatShortDate(it, today, zone) }.orEmpty()
-    return "You reviewed this book$on. $kept"
+    return "You reviewed this ${if (series) "series" else "book"}$on. $kept"
 }
 
 /** The line under a review: who can see it and where it's kept. */
-fun reviewPrivacyText(serverName: String): String = "Only you can see this. Saved on $serverName."
+fun reviewPrivacyText(serverName: String, shared: Boolean = false): String =
+    if (shared) "Other readers on $serverName can see this." else "Only you can see this. Saved on $serverName."
 
 /** The editor's character count, e.g. `1,204 / 10,000`. */
 fun reviewCounterText(length: Int): String = formatCount(length) + " / " + formatCount(REVIEW_MAX_CHARS)
@@ -107,13 +123,15 @@ fun reviewCounterText(length: Int): String = formatCount(length) + " / " + forma
  */
 fun ratingToSave(picked: Int, current: Int?): Int? = picked.takeIf { it in 1..5 && it != current }
 
-/** Book details' "Your review" section: what you've written, if anything, and a button. */
+/** The "Your review" section of book details or a series: whether you've written one, and a button. */
 @Composable
 fun YourReviewSection(
     review: BookReview?,
     serverName: String,
     onShow: () -> Unit,
     onWrite: () -> Unit,
+    series: Boolean = false,
+    shared: Boolean = false,
     today: LocalDate = localToday(),
     zone: TimeZone = TimeZone.currentSystemDefault(),
 ) {
@@ -122,7 +140,7 @@ fun YourReviewSection(
         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    reviewCardText(review, serverName, today, zone),
+                    reviewCardText(review, serverName, today, zone, series, shared),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -146,14 +164,40 @@ fun YourReviewSection(
     }
 }
 
-/** The book and your review of it, for the "Your review" screen and the editor. */
+/** What the review screens are about: one book (BookOrbit) or a whole series (Kavita). */
+sealed interface ReviewTarget {
+    val serverId: String
+
+    data class Book(override val serverId: String, val bookId: String) : ReviewTarget
+
+    data class Series(override val serverId: String, val seriesId: String, val name: String, val coverUrl: String?) : ReviewTarget
+}
+
+/** What the review screens show: the book or series, your rating and your review. */
+data class ReviewSubject(
+    val title: String,
+    val authorLine: String,
+    val coverUrl: String?,
+    val rating: Int?,
+    val review: BookReview?,
+    val series: Boolean = false,
+    /** Seen by the server's other readers (Kavita), not just you. */
+    val shared: Boolean = false,
+)
+
+private fun BookDetail.reviewSubject() =
+    ReviewSubject(summary.title, summary.authorLine, summary.coverUrl, rating, review)
+
+private fun ReviewTarget.Series.subject(r: SeriesReview) =
+    ReviewSubject(name, "Series", coverUrl, r.rating, r.review, series = true, shared = true)
+
+/** The book or series and your review of it, for the "Your review" screen and the editor. */
 class ReviewState(
     private val container: AppContainer,
-    val serverId: String,
-    val bookId: String,
+    val target: ReviewTarget,
     private val scope: CoroutineScope,
 ) {
-    var detail by mutableStateOf<BookDetail?>(null)
+    var subject by mutableStateOf<ReviewSubject?>(null)
         private set
     var loading by mutableStateOf(true)
         private set
@@ -166,12 +210,21 @@ class ReviewState(
     var saveError by mutableStateOf<String?>(null)
         private set
 
-    private var lastEdit: ReviewEdit? = null
-
     init {
         scope.launch {
-            container.serverRepository.get(serverId)?.displayName?.let { serverName = it }
-            val (result, local) = container.detailForOpening(serverId, bookId)
+            container.serverRepository.get(target.serverId)?.displayName?.let { serverName = it }
+        }
+        when (target) {
+            is ReviewTarget.Book -> loadBook(target)
+            is ReviewTarget.Series -> loadSeries(target)
+        }
+    }
+
+    private fun loadBook(target: ReviewTarget.Book) {
+        var detail: BookDetail? = null
+        var lastEdit: ReviewEdit? = null
+        scope.launch {
+            val (result, local) = container.detailForOpening(target.serverId, target.bookId)
             val loaded = when (result) {
                 is Outcome.Success -> result.value
                 is Outcome.Failure -> local.also {
@@ -179,18 +232,39 @@ class ReviewState(
                 }
             }
             detail = lastEdit?.let { loaded?.withReviewEdit(it) } ?: loaded
+            subject = detail?.reviewSubject()
             loading = false
         }
         scope.launch {
-            container.bookActions.reviewEdit(serverId, bookId).collect { edit ->
+            container.bookActions.reviewEdit(target.serverId, target.bookId).collect { edit ->
                 lastEdit = edit
-                if (edit != null) detail = detail?.withReviewEdit(edit)
+                if (edit != null) {
+                    detail = detail?.withReviewEdit(edit)
+                    subject = detail?.reviewSubject()
+                }
             }
         }
     }
 
-    /** Saves [text] (empty deletes the review) and [rating] (null leaves it), then [onSaved]. */
-    fun save(text: String, rating: Int?, onSaved: () -> Unit) = send(reviewToSave(text), rating, onSaved)
+    private fun loadSeries(target: ReviewTarget.Series) {
+        scope.launch {
+            container.seriesReviews.load(target.serverId, target.seriesId)
+                .onSuccess { r ->
+                    if (r == null) error = "This account can't review series on $serverName." else subject = target.subject(r)
+                }
+                .onFailure { error = "Couldn't load your review" }
+            loading = false
+        }
+        scope.launch {
+            container.seriesReviews.edit(target.serverId, target.seriesId).collect { r ->
+                if (r != null && !loading) subject = target.subject(r)
+            }
+        }
+    }
+
+    /** Saves [text] (empty deletes the review) and [stars] (only if changed), then [onSaved]. */
+    fun save(text: String, stars: Int, onSaved: () -> Unit) =
+        send(reviewToSave(text), ratingToSave(stars, subject?.rating), onSaved)
 
     fun delete(onDeleted: () -> Unit) = send(null, null, onDeleted)
 
@@ -199,7 +273,13 @@ class ReviewState(
         saving = true
         saveError = null
         scope.launch {
-            val result = container.bookActions.saveReview(serverId, bookId, text, rating)
+            val result = when (val t = target) {
+                is ReviewTarget.Book -> container.bookActions.saveReview(t.serverId, t.bookId, text, rating)
+                is ReviewTarget.Series -> {
+                    val before = subject.let { SeriesReview(it?.review, it?.rating) }
+                    container.seriesReviews.save(t.serverId, t.seriesId, text, rating, before)
+                }
+            }
             saving = false
             result
                 .onSuccess { onDone() }
@@ -208,23 +288,22 @@ class ReviewState(
     }
 }
 
-/** Your review of one book, on its own screen, with Edit. */
+/** Your review of one book or series, on its own screen, with Edit. */
 @Composable
 fun YourReviewScreen(
     container: AppContainer,
-    serverId: String,
-    bookId: String,
+    target: ReviewTarget,
     onBack: () -> Unit,
     onEdit: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val state = remember(serverId, bookId) { ReviewState(container, serverId, bookId, scope) }
-    YourReviewContent(state.detail, state.serverName, state.loading, state.error, onBack, onEdit)
+    val state = remember(target) { ReviewState(container, target, scope) }
+    YourReviewContent(state.subject, state.serverName, state.loading, state.error, onBack, onEdit)
 }
 
 @Composable
 fun YourReviewContent(
-    detail: BookDetail?,
+    subject: ReviewSubject?,
     serverName: String,
     loading: Boolean,
     error: String?,
@@ -243,28 +322,29 @@ fun YourReviewContent(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
             )
-            FilledTonalButton(onClick = onEdit, enabled = detail != null, modifier = Modifier.heightIn(min = 44.dp)) {
+            FilledTonalButton(onClick = onEdit, enabled = subject != null, modifier = Modifier.heightIn(min = 44.dp)) {
                 Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                 Text("Edit", fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
             }
         }
         when {
             loading -> Centered { CircularProgressIndicator() }
-            detail == null -> Centered {
+            subject == null -> Centered {
                 Text(error ?: "Couldn't load this book", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
             else -> {
-                BookLine(detail, serverName, stars = detail.rating ?: 0)
-                val review = detail.review
+                BookLine(subject, serverName, stars = subject.rating ?: 0)
+                val review = subject.review
+                val what = if (subject.series) "series" else "book"
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            review?.text ?: "You haven't written a review of this book yet. Edit to write one.",
+                            review?.text ?: "You haven't written a review of this $what yet. Edit to write one.",
                             style = MaterialTheme.typography.bodyLarge,
                             lineHeight = 26.sp,
                             color = if (review != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        PrivacyLine(serverName, trailing = review?.updatedAt?.let { formatShortDate(it, today, zone) })
+                        PrivacyLine(serverName, subject.shared, trailing = review?.updatedAt?.let { formatShortDate(it, today, zone) })
                     }
                 }
             }
@@ -276,29 +356,28 @@ fun YourReviewContent(
 @Composable
 fun ReviewEditorScreen(
     container: AppContainer,
-    serverId: String,
-    bookId: String,
+    target: ReviewTarget,
     onClose: () -> Unit,
     onDeleted: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val state = remember(serverId, bookId) { ReviewState(container, serverId, bookId, scope) }
-    val detail = state.detail
+    val state = remember(target) { ReviewState(container, target, scope) }
+    val subject = state.subject
     when {
         state.loading -> ReviewFrame { Centered { CircularProgressIndicator() } }
-        detail == null -> ReviewFrame {
+        subject == null -> ReviewFrame {
             BackPill(onClose)
             Centered {
                 Text(state.error ?: "Couldn't load this book", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
         }
         else -> ReviewEditorContent(
-            detail = detail,
+            subject = subject,
             serverName = state.serverName,
             saving = state.saving,
             saveError = state.saveError,
             onCancel = onClose,
-            onSave = { text, rating -> state.save(text, ratingToSave(rating, detail.rating), onClose) },
+            onSave = { text, rating -> state.save(text, rating, onClose) },
             onDelete = { state.delete(onDeleted) },
         )
     }
@@ -307,7 +386,7 @@ fun ReviewEditorScreen(
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun ReviewEditorContent(
-    detail: BookDetail,
+    subject: ReviewSubject,
     serverName: String,
     saving: Boolean,
     saveError: String?,
@@ -315,12 +394,12 @@ fun ReviewEditorContent(
     onSave: (text: String, rating: Int) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val original = detail.review?.text.orEmpty()
+    val original = subject.review?.text.orEmpty()
     var text by rememberSaveable { mutableStateOf(original) }
-    var rating by rememberSaveable { mutableIntStateOf(detail.rating ?: 0) }
+    var rating by rememberSaveable { mutableIntStateOf(subject.rating ?: 0) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val changed = text != original || rating != (detail.rating ?: 0)
+    val changed = text != original || rating != (subject.rating ?: 0)
     val cancel = { if (changed) confirmDiscard = true else onCancel() }
     BackHandler(enabled = changed && !saving) { confirmDiscard = true }
 
@@ -349,7 +428,7 @@ fun ReviewEditorContent(
                         }
                     }
                 }
-                BookLine(detail, serverName, stars = null)
+                BookLine(subject, serverName, stars = null)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeader("Your rating")
                     StarPicker(rating, onPick = { rating = it })
@@ -363,9 +442,9 @@ fun ReviewEditorContent(
                     textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
                     modifier = Modifier.fillMaxWidth().weight(1f).semantics { contentDescription = "Your review" },
                 )
-                PrivacyLine(serverName, trailing = reviewCounterText(text.length))
+                PrivacyLine(serverName, subject.shared, trailing = reviewCounterText(text.length))
                 saveError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-                if (detail.review != null) {
+                if (subject.review != null) {
                     TextButton(onClick = { confirmDelete = true }, enabled = !saving) {
                         Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                         Text("Delete review", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
@@ -417,8 +496,7 @@ private fun StarPicker(rating: Int, onPick: (Int) -> Unit) {
 
 /** The small cover, title and "author · server" at the top of both screens. */
 @Composable
-private fun BookLine(detail: BookDetail, serverName: String, stars: Int?) {
-    val s = detail.summary
+private fun BookLine(s: ReviewSubject, serverName: String, stars: Int?) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val context = LocalPlatformContext.current
         val cover = s.coverUrl
@@ -427,7 +505,11 @@ private fun BookLine(detail: BookDetail, serverName: String, stars: Int?) {
                 model = remember(cover) { ImageRequest.Builder(context).data(cover).build() },
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.width(44.dp).heightIn(min = 66.dp, max = 66.dp).clip(RoundedCornerShape(5.dp)),
+                modifier = Modifier
+                    .width(44.dp)
+                    .heightIn(min = 66.dp, max = 66.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -464,11 +546,16 @@ private fun Stars(rating: Int, size: Dp) {
 }
 
 @Composable
-private fun PrivacyLine(serverName: String, trailing: String?) {
+private fun PrivacyLine(serverName: String, shared: Boolean, trailing: String?) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+        Icon(
+            if (shared) Icons.Filled.Group else Icons.Filled.Lock,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(13.dp),
+        )
         Text(
-            reviewPrivacyText(serverName),
+            reviewPrivacyText(serverName, shared),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),

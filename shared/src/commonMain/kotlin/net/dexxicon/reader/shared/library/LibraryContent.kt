@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -151,6 +152,8 @@ fun LibraryBooksPane(
     modifier: Modifier = Modifier,
     lead: @Composable () -> Unit = {},
     trailing: @Composable () -> Unit = {},
+    /** issue #553 — scrolls above the books (a Kavita series' About and your review). */
+    header: (@Composable () -> Unit)? = null,
 ) {
     val uiState by state.uiState.collectAsState()
     val overlays by state.overlays.collectAsState()
@@ -324,6 +327,11 @@ fun LibraryBooksPane(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
+                    header?.let { h ->
+                        item(key = HEADER_KEY, span = { GridItemSpan(maxLineSpan) }) {
+                            Box(Modifier.padding(horizontal = 4.dp)) { h() }
+                        }
+                    }
                     itemsIndexed(uiState.books, key = { _, it -> it.key }) { index, book ->
                         LibraryGridCard(
                             book = book,
@@ -343,6 +351,7 @@ fun LibraryBooksPane(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 4.dp, bottom = FloatingNavClearance),
                 ) {
+                    header?.let { h -> item(key = HEADER_KEY) { Box(Modifier.padding(horizontal = 16.dp)) { h() } } }
                     items(uiState.books, key = { it.key }) { book ->
                         LibraryRow(
                             book = book,
@@ -358,6 +367,9 @@ fun LibraryBooksPane(
         }
     }
 }
+
+/** issue #553 — the header's list key, apart from any book's. */
+private const val HEADER_KEY = "header::series"
 
 /** issue #448 — above the downloaded books the Books tab lists while no server answers. */
 @Composable

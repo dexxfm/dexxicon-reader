@@ -65,6 +65,9 @@ interface CatalogSource {
     suspend fun groups(server: Server, kind: BookGroupKind): Outcome<List<BookGroup>> =
         Outcome.Success(emptyList())
 
+    /** issue #553 — what a series is about, for the top of its screen; null where unknown. */
+    suspend fun groupAbout(server: Server, group: BookGroup): String? = null
+
     /** A page of this server's series by name (issue #256), narrowed by [query] if given. */
     suspend fun series(server: Server, query: String?, page: Int, pageSize: Int): Outcome<BookGroupPage> =
         Outcome.Success(BookGroupPage(emptyList(), hasMore = false))

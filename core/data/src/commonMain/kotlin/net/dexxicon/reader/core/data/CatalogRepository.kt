@@ -120,6 +120,12 @@ class CatalogRepository(
         source.folder(server, url)
     }
 
+    /** issue #553 — what [group] is about, if its server says; null otherwise or on failure. */
+    suspend fun groupAbout(group: BookGroup): String? = withContext(io) {
+        val (server, source) = resolve(group.serverId) ?: return@withContext null
+        runCatching { source.groupAbout(server, group) }.getOrNull()
+    }
+
     suspend fun detail(serverId: String, bookId: String): Outcome<BookDetail> = withContext(io) {
         val (server, source) = resolve(serverId) ?: return@withContext notFound()
         source.detail(server, bookId)

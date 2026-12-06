@@ -230,6 +230,13 @@ class KavitaCatalogSource(
         }
     }
 
+    /** issue #553 — the series' summary, which Kavita keeps as HTML. */
+    override suspend fun groupAbout(server: Server, group: BookGroup): String? {
+        if (group.kind != BookGroupKind.SERIES) return null
+        return api.seriesMetadata(server.resolve("/api/Series/metadata?seriesId=${group.id}"))
+            .summary?.htmlToPlainText()?.takeIf { it.isNotBlank() }
+    }
+
     override suspend fun series(server: Server, query: String?, page: Int, pageSize: Int): Outcome<BookGroupPage> = call {
         val response = api.seriesPage(
             server.resolve("/api/Series/all-v2?PageNumber=${page + 1}&PageSize=$pageSize"),
