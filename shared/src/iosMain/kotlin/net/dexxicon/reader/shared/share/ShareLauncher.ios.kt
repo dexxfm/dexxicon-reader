@@ -48,7 +48,8 @@ private class IosShareLauncher : ShareLauncher {
                 TEXT_COPIED
             }
             ShareTarget.MORE -> {
-                present(listOf(text, image))
+                // The picture first, so the sheet's header shows it rather than the text.
+                present(listOf(image, text))
                 null
             }
         }
