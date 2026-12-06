@@ -3,11 +3,13 @@ package net.dexxicon.reader.shared.hardcover
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.data.hardcover.HardcoverErrors
 import net.dexxicon.reader.core.datastore.HardcoverSwitch
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
@@ -71,7 +73,7 @@ class HardcoverSettingsState(private val container: AppContainer, private val sc
                 scope.launch {
                     container.hardcoverAccount.connect(result.code, browsing.pkce.verifier)
                         .onSuccess { signIn = HardcoverSignIn.Idle }
-                        .onFailure { signIn = HardcoverSignIn.Failed(it.message ?: "Couldn't sign in to Hardcover") }
+                        .onFailure { signIn = HardcoverSignIn.Failed(HardcoverErrors.describe(it)) }
                 }
             }
         }
@@ -102,9 +104,10 @@ class HardcoverSettingsState(private val container: AppContainer, private val sc
         finding = true
         findError = null
         scope.launch {
+            container.hardcoverAccount.retryNow()
             runCatching { container.hardcoverMatcher.search(text.trim()) }
                 .onSuccess { findResults = it }
-                .onFailure { findError = it.message ?: "Couldn't search Hardcover" }
+                .onFailure { if (it is CancellationException) throw it else findError = HardcoverErrors.describe(it) }
             finding = false
         }
     }

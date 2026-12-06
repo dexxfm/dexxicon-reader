@@ -84,6 +84,15 @@ class HardcoverApiTest {
         val api = HardcoverApi(client(body = """{"data":{"update_user_book":{"id":null,"error":"Not allowed"}}}"""))
         val e = assertFailsWith<HardcoverApiException> { api.updateUserBook("tok", 9, kotlinx.serialization.json.JsonObject(emptyMap())) }
         assertEquals("Not allowed", e.message)
+        assertNull(e.status)
+    }
+
+    @Test
+    fun theRequestLimitAndServerErrorsCarryTheirStatus() = runTest {
+        val busy = assertFailsWith<HardcoverApiException> { HardcoverApi(client(HttpStatusCode.TooManyRequests, "{}")).me("tok") }
+        assertEquals(429, busy.status)
+        val down = assertFailsWith<HardcoverApiException> { HardcoverApi(client(HttpStatusCode.BadGateway, "")).me("tok") }
+        assertEquals(502, down.status)
     }
 
     @Test

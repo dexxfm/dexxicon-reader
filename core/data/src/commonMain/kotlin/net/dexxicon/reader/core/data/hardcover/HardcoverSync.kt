@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
@@ -63,7 +64,15 @@ data class HardcoverSwitches(val status: Boolean = true, val progress: Boolean =
 sealed interface HardcoverSyncRun {
     data object Idle : HardcoverSyncRun
     data class Running(val done: Int, val total: Int) : HardcoverSyncRun
-    data class Finished(val sent: Int, val notFound: Int, val failed: Int) : HardcoverSyncRun
+    /** [problem] says why books couldn't be sent; [stopped] when the run gave up early
+     *  because Hardcover couldn't be reached (the books left count as [failed]). */
+    data class Finished(
+        val sent: Int,
+        val notFound: Int,
+        val failed: Int,
+        val problem: String? = null,
+        val stopped: Boolean = false,
+    ) : HardcoverSyncRun
 }
 
 /**
@@ -117,14 +126,14 @@ class HardcoverSync(
     private fun scheduleProgress(serverId: String, bookId: String) {
         val key = HardcoverMatcher.key(serverId, bookId)
         progressJobs.remove(key)?.cancel()
-        progressJobs[key] = scope.launch {
+        progressJobs[key] = scope.launch(HardcoverBackground) {
             delay(progressQuietMillis)
             push(serverId, bookId) { it }
         }
     }
 
     fun onStatus(copies: List<Pair<String, String>>, status: ReadingStatus) = copies.distinct().forEach { (s, b) ->
-        scope.launch {
+        scope.launch(HardcoverBackground) {
             push(s, b) { desired ->
                 desired.copy(
                     status = status,
@@ -139,11 +148,11 @@ class HardcoverSync(
     }
 
     fun onRating(copies: List<Pair<String, String>>, rating: Int) = copies.distinct().forEach { (s, b) ->
-        scope.launch { push(s, b) { it.copy(rating = rating) } }
+        scope.launch(HardcoverBackground) { push(s, b) { it.copy(rating = rating) } }
     }
 
     fun onReview(serverId: String, bookId: String, text: String?, rating: Int?) {
-        scope.launch { push(serverId, bookId) { it.copy(review = text, rating = rating ?: it.rating) } }
+        scope.launch(HardcoverBackground) { push(serverId, bookId) { it.copy(review = text, rating = rating ?: it.rating) } }
     }
 
     /** Book details opened: send whatever changed on the server since last time. True when
@@ -151,34 +160,51 @@ class HardcoverSync(
     suspend fun onDetails(serverId: String, detail: BookDetail): Boolean =
         push(serverId, detail.summary.id, known = detail) { it } == PushResult.SENT
 
-    /** Sync now: every book the app has progress for, one after another. */
-    suspend fun syncNow() {
-        if (_run.value is HardcoverSyncRun.Running) return
+    /** Sync now: every book the app has progress for, one after another. Stops at the first
+     *  sign that Hardcover can't be reached, rather than waiting it out book by book. */
+    suspend fun syncNow() = withContext(HardcoverBackground) {
+        if (_run.value is HardcoverSyncRun.Running) return@withContext
+        account.retryNow()
         val rows = progressRepository.observeAll().first().values.toList()
         var sent = 0
         var notFound = 0
         var failed = 0
+        var problem: String? = null
         _run.value = HardcoverSyncRun.Running(0, rows.size)
         rows.forEachIndexed { index, row ->
-            when (push(row.serverId, row.bookId) { it }) {
+            var error: Throwable? = null
+            when (push(row.serverId, row.bookId, onError = { error = it }) { it }) {
                 PushResult.SENT -> sent++
                 PushResult.NOT_FOUND -> notFound++
-                PushResult.FAILED -> failed++
+                PushResult.FAILED -> {
+                    failed++
+                    val e = error
+                    if (e != null) {
+                        problem = problem ?: HardcoverErrors.describe(e)
+                        if (HardcoverErrors.isUnreachable(e)) {
+                            _run.value = HardcoverSyncRun.Finished(sent, notFound, failed + rows.size - index - 1, problem, stopped = true)
+                            return@withContext
+                        }
+                    }
+                }
                 PushResult.SKIPPED -> {}
                 PushResult.SIGNED_OUT -> {
-                    _run.value = HardcoverSyncRun.Finished(sent, notFound, failed + rows.size - index)
-                    return
+                    _run.value = HardcoverSyncRun.Finished(
+                        sent, notFound, failed + rows.size - index,
+                        HardcoverErrors.describe(HardcoverAuthException("signed out")), stopped = true,
+                    )
+                    return@withContext
                 }
             }
             _run.value = HardcoverSyncRun.Running(index + 1, rows.size)
         }
         store.setLastSyncAt(now())
-        _run.value = HardcoverSyncRun.Finished(sent, notFound, failed)
+        _run.value = HardcoverSyncRun.Finished(sent, notFound, failed, problem)
     }
 
     /** Pushes one book after a manual match from Find. */
     fun pushNow(serverId: String, bookId: String) {
-        scope.launch { push(serverId, bookId) { it } }
+        scope.launch(HardcoverBackground) { push(serverId, bookId) { it } }
     }
 
     internal enum class PushResult { SENT, SKIPPED, NOT_FOUND, FAILED, SIGNED_OUT }
@@ -187,6 +213,7 @@ class HardcoverSync(
         serverId: String,
         bookId: String,
         known: BookDetail? = null,
+        onError: (Throwable) -> Unit = {},
         change: (HardcoverDesired) -> HardcoverDesired,
     ): PushResult = lockFor(serverId, bookId).withLock {
         try {
@@ -197,6 +224,7 @@ class HardcoverSync(
             throw e
         } catch (e: Exception) {
             Logger.w("HardcoverSync", "push failed: ${e.message}")
+            onError(e)
             PushResult.FAILED
         }
     }
@@ -241,8 +269,16 @@ class HardcoverSync(
             plan.userBook.isNotEmpty() -> current.id.also { id -> account.call { api.updateUserBook(it, id, plan.userBook) } }
             else -> current.id
         }
-        plan.updateRead?.let { (readId, fields) -> account.call { api.updateRead(it, readId, fields) } }
-        plan.insertRead?.let { fields -> account.call { api.insertRead(it, userBookId, fields) } }
+        // A new status makes Hardcover open or finish a read itself, so plan the reads again
+        // against what it has now rather than adding a second one.
+        val reads = if ("status_id" in plan.userBook && (plan.updateRead != null || plan.insertRead != null)) {
+            val now = account.call { api.myUserBook(it, hardcoverBookId) }
+            HardcoverPlan.plan(target, now, match, switches, today)
+        } else {
+            plan
+        }
+        reads.updateRead?.let { (readId, fields) -> account.call { api.updateRead(it, readId, fields) } }
+        reads.insertRead?.let { fields -> account.call { api.insertRead(it, userBookId, fields) } }
         store.setPushed(key, json.encodeToString(HardcoverPushed.serializer(), target))
         return PushResult.SENT
     }
@@ -330,6 +366,11 @@ internal object HardcoverPlan {
                     fields["review_slate"] = JsonNull
                 }
             }
+        }
+        // Hardcover marks a book Read when it gets a rating alone; saying the status in the same
+        // write keeps a book you're still reading (or paused, or want to read) where it is.
+        if ("rating" in fields && switches.status && target.statusId != null) {
+            fields["status_id"] = JsonPrimitive(target.statusId)
         }
         if (current == null && fields.isEmpty()) {
             return HardcoverWrites(JsonObject(emptyMap()), null, null)

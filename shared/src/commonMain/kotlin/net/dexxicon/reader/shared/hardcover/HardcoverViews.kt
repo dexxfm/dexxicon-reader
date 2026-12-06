@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.StarHalf
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,7 +48,67 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.core.data.hardcover.HardcoverBookPanel
 import net.dexxicon.reader.core.data.hardcover.HardcoverGoalView
+import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverReview
+
+/**
+ * issue #568 — book details' Hardcover part as it loads: a quiet line while Hardcover is
+ * asked (the rest of the page is already there), then the panel, or what went wrong with Retry.
+ */
+@Composable
+fun HardcoverBookArea(load: HardcoverLoad<HardcoverBookPanel?>, onRetry: () -> Unit) {
+    when (load) {
+        HardcoverLoad.Loading -> HardcoverLoadingLine("Checking this book on Hardcover…")
+        is HardcoverLoad.Failed -> HardcoverProblem("Couldn't load this book from Hardcover", load.message, onRetry)
+        is HardcoverLoad.Ready -> load.value?.let { HardcoverBookSection(it) }
+    }
+}
+
+/** A Hardcover part still loading: a small spinner and what it's waiting for. */
+@Composable
+internal fun HardcoverLoadingLine(text: String) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)
+                .semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 12.dp),
+            )
+        }
+    }
+}
+
+/** A Hardcover part that failed: what failed, why, and Retry. */
+@Composable
+internal fun HardcoverProblem(title: String, reason: String, onRetry: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(16.dp), color = colors.errorContainer) {
+        Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.CloudOff, contentDescription = null, tint = colors.onErrorContainer, modifier = Modifier.size(20.dp))
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.onErrorContainer,
+                    modifier = Modifier.padding(start = 10.dp),
+                )
+            }
+            Text(
+                reason,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onErrorContainer,
+                modifier = Modifier.padding(start = 30.dp, top = 4.dp, end = 8.dp),
+            )
+            TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End)) { Text("Retry") }
+        }
+    }
+}
 
 /**
  * issue #568 — book details' Hardcover part: where the book stands on your Hardcover shelves,
@@ -128,17 +190,19 @@ private fun ReviewCard(review: HardcoverReview, spoilerShown: Boolean, onShowSpo
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(review.user?.image?.url, name, 28)
-                Text(
-                    name,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false),
-                )
-                review.rating?.takeIf { it > 0 }?.let { Stars(it, Modifier.padding(start = 8.dp)) }
-                Box(Modifier.weight(1f))
-                reviewWhen(review.reviewedAt)?.let { Muted(it) }
+                // Name and stars take what's left after the date, so the date always sits at the end.
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(review.user?.image?.url, name, 28)
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false),
+                    )
+                    review.rating?.takeIf { it > 0 }?.let { Stars(it, Modifier.padding(start = 8.dp)) }
+                }
+                reviewWhen(review.reviewedAt)?.let { Muted(it, Modifier.padding(start = 8.dp)) }
             }
             val text = review.text?.trim().orEmpty()
             if (review.hasSpoilers && !spoilerShown) {
@@ -197,8 +261,8 @@ internal fun reviewWhen(raw: String?): String? {
  * its bar, pace and days left. Tapping opens your goals on hardcover.app.
  */
 @Composable
-fun HardcoverGoalsSection(goals: List<HardcoverGoalView>, goalsUrl: String) {
-    if (goals.isEmpty()) return
+fun HardcoverGoalsSection(load: HardcoverLoad<List<HardcoverGoalView>>, goalsUrl: String, onRetry: () -> Unit) {
+    if (load is HardcoverLoad.Ready && load.value.isEmpty()) return
     val uriHandler = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
@@ -211,7 +275,17 @@ fun HardcoverGoalsSection(goals: List<HardcoverGoalView>, goalsUrl: String) {
             )
             Muted("From Hardcover")
         }
-        goals.forEach { goal -> GoalCard(goal) { runCatching { uriHandler.openUri(goalsUrl) } } }
+        when (load) {
+            HardcoverLoad.Loading -> {
+                HardcoverLoadingLine("Loading your reading goals…")
+                return@Column
+            }
+            is HardcoverLoad.Failed -> {
+                HardcoverProblem("Couldn't load your reading goals", load.message, onRetry)
+                return@Column
+            }
+            is HardcoverLoad.Ready -> load.value.forEach { goal -> GoalCard(goal) { runCatching { uriHandler.openUri(goalsUrl) } } }
+        }
         Muted(
             "Hardcover counts the books it knows you finished, so these match your servers while " +
                 "Settings › Hardcover syncs reading status.",

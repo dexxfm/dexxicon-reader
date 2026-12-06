@@ -1,6 +1,9 @@
 package net.dexxicon.reader.core.data.hardcover
 
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -12,7 +15,17 @@ import net.dexxicon.reader.core.datastore.HardcoverSwitch
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverApi
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverOAuth
+import net.dexxicon.reader.core.serverapi.hardcover.HardcoverBook
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverReview
+import net.dexxicon.reader.core.serverapi.hardcover.HardcoverUserBook
+
+/** Something a screen loads from Hardcover, on its own after the screen itself has shown. */
+sealed interface HardcoverLoad<out T> {
+    data object Loading : HardcoverLoad<Nothing>
+    data class Ready<T>(val value: T) : HardcoverLoad<T>
+    /** [message] says what went wrong, for the reader ([HardcoverErrors.describe]). */
+    data class Failed(val message: String) : HardcoverLoad<Nothing>
+}
 
 /** The Hardcover part of book details. */
 data class HardcoverBookPanel(
@@ -44,50 +57,81 @@ class HardcoverInfo(
     private val lock = Mutex()
     private val panels = mutableMapOf<String, Pair<Long, HardcoverBookPanel?>>()
 
-    /** The panel for [detail], or null when not connected or the book isn't on Hardcover. */
-    suspend fun bookPanel(serverId: String, detail: BookDetail): HardcoverBookPanel? {
-        if (!account.isConnected() || account.expired.value) return null
+    /**
+     * The panel for [detail]: Ready(null) when not connected or the book isn't on Hardcover,
+     * Failed with a reason a reader understands when Hardcover couldn't be asked. Only answers
+     * are kept, so a Retry after a failure asks again.
+     */
+    suspend fun bookPanel(serverId: String, detail: BookDetail): HardcoverLoad<HardcoverBookPanel?> {
+        if (!account.isConnected() || account.expired.value) return HardcoverLoad.Ready(null)
         val key = HardcoverMatcher.key(serverId, detail.summary.id)
-        lock.withLock { panels[key]?.takeIf { now() - it.first < keepMillis }?.let { return it.second } }
-        val server = serverRepository.get(serverId)
-        val match = runCatching { matcher.matchFor(serverId, server?.displayName, detail) }.getOrNull() ?: return null
-        val bookId = match.bookId ?: return null
-        val panel = runCatching {
-            val mine = account.call { api.myUserBook(it, bookId) }
-            val book = account.call { api.book(it, bookId) }
-            val showReviews = store.switch(HardcoverSwitch.REVIEWS_ON_DETAILS).first()
-            val reviews = if (showReviews) account.call { api.topReviews(it, bookId, 5) } else emptyList()
-            val slug = book?.slug ?: match.slug
-            HardcoverBookPanel(
-                yourStatus = mine?.let { userBook ->
-                    val label = HardcoverRules.statusLabel(userBook.statusId) ?: return@let null
-                    val read = userBook.reads.firstOrNull()?.takeIf { it.finishedAt == null }
-                    val percent = read?.progress?.takeIf { userBook.statusId == HardcoverRules.READING && it > 0 }
-                    if (percent != null) "$label, ${percent.toInt()}%" else label
-                },
-                yourRating = mine?.rating?.takeIf { it > 0 },
-                yourReview = mine?.hasReview == true,
-                average = book?.rating?.takeIf { it > 0 },
-                ratingsCount = book?.ratingsCount,
-                reviews = reviews,
-                url = slug?.let { "${HardcoverOAuth.WEB_URL}/books/$it" } ?: HardcoverOAuth.WEB_URL,
-            )
-        }.getOrNull()
-        lock.withLock { panels[key] = now() to panel }
-        return panel
+        lock.withLock { panels[key]?.takeIf { now() - it.first < keepMillis }?.let { return HardcoverLoad.Ready(it.second) } }
+        return try {
+            val server = serverRepository.get(serverId)
+            val match = matcher.matchFor(serverId, server?.displayName, detail)
+            val bookId = match.bookId
+            val panel = if (bookId == null) null else coroutineScope {
+                // Three requests at once rather than one after another.
+                val mine = async { account.call { api.myUserBook(it, bookId) } }
+                val book = async { account.call { api.book(it, bookId) } }
+                val showReviews = store.switch(HardcoverSwitch.REVIEWS_ON_DETAILS).first()
+                val reviews = async { if (showReviews) account.call { api.topReviews(it, bookId, 5) } else emptyList() }
+                panelOf(mine.await(), book.await(), reviews.await(), match)
+            }
+            lock.withLock { panels[key] = now() to panel }
+            HardcoverLoad.Ready(panel)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            HardcoverLoad.Failed(HardcoverErrors.describe(e))
+        }
+    }
+
+    private fun panelOf(
+        mine: HardcoverUserBook?,
+        book: HardcoverBook?,
+        reviews: List<HardcoverReview>,
+        match: HardcoverMatch,
+    ): HardcoverBookPanel {
+        val slug = book?.slug ?: match.slug
+        return HardcoverBookPanel(
+            yourStatus = mine?.let { userBook ->
+                val label = HardcoverRules.statusLabel(userBook.statusId) ?: return@let null
+                val read = userBook.reads.firstOrNull()?.takeIf { it.finishedAt == null }
+                val percent = read?.progress?.takeIf { userBook.statusId == HardcoverRules.READING && it > 0 }
+                if (percent != null) "$label, ${percent.toInt()}%" else label
+            },
+            yourRating = mine?.rating?.takeIf { it > 0 },
+            yourReview = mine?.hasReview == true,
+            average = book?.rating?.takeIf { it > 0 },
+            ratingsCount = book?.ratingsCount,
+            reviews = reviews,
+            url = slug?.let { "${HardcoverOAuth.WEB_URL}/books/$it" } ?: HardcoverOAuth.WEB_URL,
+        )
     }
 
     /** Drops a kept panel, after a push changed what it would say. */
     suspend fun forget(serverId: String, bookId: String) = lock.withLock { panels.remove(HardcoverMatcher.key(serverId, bookId)) }
 
-    /** Your active reading goals, for Stats › Me; empty when not connected. */
-    suspend fun goals(): List<HardcoverGoalView> {
-        if (!account.isConnected() || account.expired.value) return emptyList()
+    /** Your active reading goals, for Stats › Me; Ready(empty) when not connected. */
+    suspend fun goals(): HardcoverLoad<List<HardcoverGoalView>> {
+        if (!account.isConnected() || account.expired.value) return HardcoverLoad.Ready(emptyList())
         val today = Instant.fromEpochMilliseconds(now()).toLocalDateTime(TimeZone.currentSystemDefault()).date
-        return runCatching { account.call { api.goals(it) } }.getOrDefault(emptyList())
-            .filter { it.state == null || it.state == "active" }
-            .mapNotNull { HardcoverRules.goalView(it, today) }
+        return try {
+            HardcoverLoad.Ready(
+                account.call { api.goals(it) }
+                    .filter { it.state == null || it.state == "active" }
+                    .mapNotNull { HardcoverRules.goalView(it, today) },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            HardcoverLoad.Failed(HardcoverErrors.describe(e))
+        }
     }
+
+    /** A Retry the user asked for: ask Hardcover now even if it failed a moment ago. */
+    fun retryNow() = account.retryNow()
 
     /** Where a goal opens: your goals page on hardcover.app. */
     fun goalsUrl(): String = account.profile.value?.username

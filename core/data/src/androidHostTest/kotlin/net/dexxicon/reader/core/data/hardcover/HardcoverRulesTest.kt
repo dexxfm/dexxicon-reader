@@ -164,6 +164,15 @@ class HardcoverRulesTest {
     }
 
     @Test
+    fun `new stars carry the status, so Hardcover doesn't mark a book you're reading as Read`() {
+        val target = HardcoverPlan.target(HardcoverDesired(ReadingStatus.READING, 3, null, null), match, all)
+        val current = HardcoverUserBook(id = 9, bookId = 188628, statusId = 2, rating = 4.0)
+        val writes = HardcoverPlan.plan(target, current, match, all, today)
+        assertThat(writes.userBook["rating"]).isEqualTo(JsonPrimitive(3))
+        assertThat(writes.userBook["status_id"]).isEqualTo(JsonPrimitive(2))
+    }
+
+    @Test
     fun `switched-off parts are left alone`() {
         val off = HardcoverSwitches(status = true, progress = false, ratings = false)
         val target = HardcoverPlan.target(HardcoverDesired(ReadingStatus.READING, 5, "Great", 0.5), match, off)

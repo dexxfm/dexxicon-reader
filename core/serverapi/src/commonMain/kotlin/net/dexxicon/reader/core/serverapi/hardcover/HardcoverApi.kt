@@ -247,8 +247,8 @@ class HardcoverApi(
             })
         }
         if (response.code() == 401 || response.code() == 403) throw HardcoverAuthException("Hardcover sign-in expired")
-        if (response.code() == 429) throw HardcoverApiException("Hardcover is busy — try again in a minute")
-        val body = response.body() ?: throw HardcoverApiException("Hardcover didn't answer (HTTP ${response.code()})")
+        if (response.code() == 429) throw HardcoverApiException("Hardcover is busy — try again in a minute", status = 429)
+        val body = response.body() ?: throw HardcoverApiException("Hardcover didn't answer (HTTP ${response.code()})", status = response.code())
         (body["errors"] as? JsonArray)?.takeIf { it.isNotEmpty() }?.let { errors ->
             val first = errors.first() as? JsonObject
             val message = first?.string("message") ?: "Hardcover error"
@@ -267,7 +267,9 @@ class HardcoverApi(
     }
 }
 
-class HardcoverApiException(message: String) : Exception(message)
+/** Hardcover answered but didn't do it: [status] is the HTTP status when that was the trouble
+ *  (429 for its request limit), null for a GraphQL error in an HTTP 200. */
+class HardcoverApiException(message: String, val status: Int? = null) : Exception(message)
 
 private fun JsonObject.string(key: String): String? =
     (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull

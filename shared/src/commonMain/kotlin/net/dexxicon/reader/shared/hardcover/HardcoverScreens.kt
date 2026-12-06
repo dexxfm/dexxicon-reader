@@ -56,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.data.hardcover.HardcoverGoalView
+import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
 import net.dexxicon.reader.core.data.hardcover.HardcoverUnmatched
 import net.dexxicon.reader.core.datastore.HardcoverSwitch
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverOAuth
@@ -175,8 +177,17 @@ private fun ColumnScope.Connected(state: HardcoverSettingsState, onOpenNotFound:
                     if (r.notFound > 0) append(", ${r.notFound} not found")
                     if (r.failed > 0) append(", ${r.failed} couldn't be sent")
                     append(".")
+                    if (r.stopped) append(" Sync stopped early.")
                 },
             )
+            r.problem?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
         HardcoverSyncRun.Idle -> {}
     }
@@ -495,11 +506,21 @@ private fun FindSheet(
 @Composable
 fun HardcoverGoals(container: AppContainer) {
     val profile by container.hardcoverAccount.profile.collectAsState()
-    var goals by remember { mutableStateOf<List<net.dexxicon.reader.core.data.hardcover.HardcoverGoalView>>(emptyList()) }
-    androidx.compose.runtime.LaunchedEffect(profile) {
-        goals = if (profile == null) emptyList() else container.hardcoverInfo.goals()
+    // Loads on its own once Stats is up, so a slow Hardcover never holds Stats back.
+    var goals by remember { mutableStateOf<HardcoverLoad<List<HardcoverGoalView>>>(HardcoverLoad.Ready(emptyList())) }
+    var attempt by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(profile, attempt) {
+        if (profile == null) {
+            goals = HardcoverLoad.Ready(emptyList())
+            return@LaunchedEffect
+        }
+        if (goals !is HardcoverLoad.Ready || (goals as HardcoverLoad.Ready).value.isEmpty()) goals = HardcoverLoad.Loading
+        goals = container.hardcoverInfo.goals()
     }
-    HardcoverGoalsSection(goals, container.hardcoverInfo.goalsUrl())
+    HardcoverGoalsSection(goals, container.hardcoverInfo.goalsUrl()) {
+        container.hardcoverInfo.retryNow()
+        attempt++
+    }
 }
 
 /** issue #568 — asks once per BookOrbit server, while Hardcover is connected; see [BookOrbitSheet]. */

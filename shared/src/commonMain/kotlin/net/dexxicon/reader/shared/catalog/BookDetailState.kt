@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -18,6 +19,7 @@ import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.data.PendingReadAlong
 import net.dexxicon.reader.core.data.ReviewEdit
 import net.dexxicon.reader.core.data.hardcover.HardcoverBookPanel
+import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
 import net.dexxicon.reader.core.data.withReviewEdit
 import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
@@ -87,10 +89,12 @@ class BookDetailState(
     var reading by mutableStateOf<BookReading?>(null)
         private set
 
-    /** issue #568 — this book on Hardcover (your shelf, the most-liked reviews); null when
+    /** issue #568 — this book on Hardcover (your shelf, the most-liked reviews), loaded on its
+     *  own once the page is up so a slow Hardcover never holds the page back. Ready(null) when
      *  Hardcover isn't connected or doesn't have the book. */
-    var hardcover by mutableStateOf<HardcoverBookPanel?>(null)
+    var hardcover by mutableStateOf<HardcoverLoad<HardcoverBookPanel?>>(HardcoverLoad.Ready(null))
         private set
+    private var hardcoverJob: Job? = null
 
     /** issue #301 — a pull-to-retry after [error] is in flight. */
     var retrying by mutableStateOf(false)
@@ -165,12 +169,29 @@ class BookDetailState(
     /** issue #568 — sends what changed on the server first (the server wins), then shows
      *  what Hardcover says. */
     private fun loadHardcover(detail: BookDetail) {
-        scope.launch {
+        hardcoverJob?.cancel()
+        hardcoverJob = scope.launch {
+            if (!container.hardcoverAccount.isConnected()) {
+                hardcover = HardcoverLoad.Ready(null)
+                return@launch
+            }
+            // Keep what's shown while refreshing; show Loading only the first time.
+            if (hardcover !is HardcoverLoad.Ready || (hardcover as HardcoverLoad.Ready).value == null) {
+                hardcover = HardcoverLoad.Loading
+            }
             if (container.hardcoverSync.onDetails(serverId, detail)) {
                 container.hardcoverInfo.forget(serverId, detail.summary.id)
             }
             hardcover = container.hardcoverInfo.bookPanel(serverId, detail)
         }
+    }
+
+    /** Retry on the Hardcover part after it failed. */
+    fun retryHardcover() {
+        val shown = detail ?: return
+        container.hardcoverInfo.retryNow()
+        hardcover = HardcoverLoad.Loading
+        loadHardcover(shown)
     }
 
     private suspend fun resolveCopies(ids: List<Pair<String, String>>): List<BookCopy> =
