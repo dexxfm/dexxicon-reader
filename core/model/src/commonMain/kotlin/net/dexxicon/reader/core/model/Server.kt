@@ -189,6 +189,10 @@ enum class ServerType {
     /** issue #327 — whether the server keeps a per-user rating (BookOrbit, Grimmory). */
     val hasRatings: Boolean get() = this == BOOKORBIT || this == GRIMMORY
 
+    /** issue #551 — whether the server keeps your own written review of a book (BookOrbit's
+     *  personal note). */
+    val hasReviews: Boolean get() = this == BOOKORBIT
+
     /**
      * issue #327 — the reading statuses this server can store, in menu order. Komga only knows
      * read and unread (part-way is just progress), and so do Kavita and Audiobookshelf; a

@@ -15,7 +15,9 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import net.dexxicon.reader.core.serverapi.browse.CalibreBook
 import net.dexxicon.reader.core.serverapi.browse.KomgaBook
 import net.dexxicon.reader.core.network.ApiResponse
@@ -265,6 +267,18 @@ class NativeProgressApi(private val client: HttpClient) {
             contentType(ContentType.Application.Json)
             setBody(body)
         }
+
+    // ---- your review (issue #551) ----
+    //  BookOrbit  PATCH  /api/v1/books/{id}/personal-note  {note: string | null}
+    //  Up to 10,000 characters; `null` clears it (a missing key would change nothing, so the
+    //  null is written out rather than left to the shared JSON config, which drops nulls).
+
+    suspend fun bookOrbitSetPersonalNote(url: String, note: String?): ApiResponse<Unit> =
+        client.apiResponse(url) {
+            method = HttpMethod.Patch
+            contentType(ContentType.Application.Json)
+            setBody(personalNoteBody(note))
+        }
 }
 
 @Serializable
@@ -308,6 +322,10 @@ data class GrimmoryStatusUpdate(val bookIds: List<Long>, val status: String)
  *  leaves the rest of the book's metadata untouched. */
 @Serializable
 data class BookOrbitRatingUpdate(val rating: Int)
+
+/** issue #551 — BookOrbit's personal-note body; a null [note] clears the review. */
+fun personalNoteBody(note: String?): JsonObject =
+    JsonObject(mapOf("note" to (note?.let(::JsonPrimitive) ?: JsonNull)))
 
 /** Grimmory's rating route is bulk-shaped even for a single book. */
 @Serializable

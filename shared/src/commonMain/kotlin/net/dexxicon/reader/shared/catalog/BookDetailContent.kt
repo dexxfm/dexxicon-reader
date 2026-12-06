@@ -92,6 +92,7 @@ import net.dexxicon.reader.core.designsystem.theme.CoverShapeMedium
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.model.BookCopy
 import net.dexxicon.reader.core.model.BookDetail
+import net.dexxicon.reader.core.model.BookReview
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Download
 import net.dexxicon.reader.core.model.DownloadStatus
@@ -155,6 +156,10 @@ fun BookDetailContent(
     onOpenHighlights: (title: String) -> Unit = {},
     /** issue #535 — this book's Sessions list; takes the title to show there. */
     onOpenSessions: (title: String) -> Unit = {},
+    /** issue #551 — your review of this book, on its own screen. */
+    onOpenReview: () -> Unit = {},
+    /** issue #551 — the review editor, for a book you haven't reviewed yet. */
+    onWriteReview: () -> Unit = {},
 ) {
     val download by state.download.collectAsState()
     val progress by state.progress.collectAsState()
@@ -244,6 +249,9 @@ fun BookDetailContent(
                             onOpenHighlights = { onOpenHighlights(detail.summary.title) },
                             reading = state.reading,
                             onOpenSessions = { onOpenSessions(detail.summary.title) },
+                            review = state.reviewServerName?.let { name ->
+                                ReviewSlot(detail.review, name, onShow = onOpenReview, onWrite = onWriteReview)
+                            },
                             saveCopy = saveCopy,
                             onCoverClick = { if (detail.summary.coverUrl != null) showCover = true },
                             modifier = Modifier.padding(padding),
@@ -337,10 +345,18 @@ private fun DetailContent(
     onOpenHighlights: () -> Unit,
     reading: BookReading?,
     onOpenSessions: () -> Unit,
+    review: ReviewSlot?,
     saveCopy: SaveCopyAction?,
     onCoverClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // issue #551 — after About and Details, as in the mockup.
+    val yourReview: @Composable () -> Unit = {
+        review?.let {
+            Spacer(Modifier.height(20.dp))
+            YourReviewSection(it.review, it.serverName, onShow = it.onShow, onWrite = it.onWrite)
+        }
+    }
     // issue #535 — placed after the actions and before About, as in the mockup.
     val yourReading: @Composable () -> Unit = {
         if (reading != null && reading.sittings > 0) {
@@ -391,6 +407,7 @@ private fun DetailContent(
                     AboutSection(detail)
                     Spacer(Modifier.height(20.dp))
                     DetailsSection(detail)
+                    yourReview()
                     seriesShelf()
                 }
             }
@@ -416,12 +433,21 @@ private fun DetailContent(
                     AboutSection(detail)
                     Spacer(Modifier.height(20.dp))
                     DetailsSection(detail)
+                    yourReview()
                     seriesShelf()
                 }
             }
         }
     }
 }
+
+/** issue #551 — what book details needs for "Your review". */
+internal class ReviewSlot(
+    val review: BookReview?,
+    val serverName: String,
+    val onShow: () -> Unit,
+    val onWrite: () -> Unit,
+)
 
 /**
  * issue #256 — "More in <series>": the series' other volumes in series order, merged across

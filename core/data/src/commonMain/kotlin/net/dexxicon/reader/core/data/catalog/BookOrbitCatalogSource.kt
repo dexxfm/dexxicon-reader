@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data.catalog
 
+import net.dexxicon.reader.core.data.bookOrbitReview
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.htmlToPlainText
@@ -203,6 +204,7 @@ class BookOrbitCatalogSource(
             categories = book.genres,
             readingStatus = net.dexxicon.reader.core.model.ReadingStatus.fromServer(book.readStatus?.status),
             rating = book.rating,
+            review = bookOrbitReview(book.personalNote, book.personalNoteUpdatedAt),
             fileExtension = fileExtensionOf(file?.format, file?.filename),
             fileSizeBytes = file?.sizeBytes,
             audio = book.audioMetadata?.takeIf { summary.format == ContentFormat.AUDIOBOOK }?.let { am ->

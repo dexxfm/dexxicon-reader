@@ -1,12 +1,19 @@
 package net.dexxicon.reader.core.data
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.data.sync.NativeProgressSync
 import net.dexxicon.reader.core.model.BookDetail
+import net.dexxicon.reader.core.model.BookReview
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingProgress
@@ -28,7 +35,33 @@ class BookActions(
     private val serverRepository: ServerRepository,
     private val nativeProgressSync: NativeProgressSync,
     private val scope: CoroutineScope,
+    /** issue #551 — the time a review is saved at, in epoch milliseconds. */
+    private val now: () -> Long = ::nowMillis,
 ) {
+    /** issue #551 — see [ReviewEdit]; keyed by "serverId::bookId". */
+    private val reviewEdits = MutableStateFlow<Map<String, ReviewEdit>>(emptyMap())
+
+    /** issue #551 — the review and rating last saved here for this book, if any. */
+    fun reviewEdit(serverId: String, bookId: String): Flow<ReviewEdit?> =
+        reviewEdits.map { it[reviewKey(serverId, bookId)] }.distinctUntilChanged()
+
+    /**
+     * issue #551 — saves your review of a book ([text] null deletes it) and, when [rating] isn't
+     * null, your rating with it, behind the editor's one Save. The review goes first: if the
+     * server turns it down, nothing else is sent and the failure comes back. Runs on the
+     * application scope, so leaving the editor mid-save doesn't cut it off.
+     */
+    suspend fun saveReview(serverId: String, bookId: String, text: String?, rating: Int?): Result<Unit> =
+        scope.async {
+            val server = serverRepository.get(serverId)
+                ?: return@async Result.failure(IllegalStateException("This server isn't set up any more"))
+            nativeProgressSync.pushReview(server, bookId, text).onSuccess {
+                if (rating != null) nativeProgressSync.pushRating(server, bookId, rating)
+                val edit = ReviewEdit(review = text?.let { BookReview(it, now()) }, rating = rating)
+                reviewEdits.update { it + (reviewKey(serverId, bookId) to edit) }
+            }
+        }.await()
+
     /**
      * Set the server's per-user reading status. **Read** / **Unread** also nudge the
      * reading percentage to 100 % / 0 % so the position and the status attribute agree.

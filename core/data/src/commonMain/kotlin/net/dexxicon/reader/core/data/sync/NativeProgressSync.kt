@@ -239,6 +239,27 @@ class NativeProgressSync(
         Unit
     }
 
+    /**
+     * issue #551 — saves your review of a book, or clears it when [text] is null. Unlike the
+     * pushes above it reports a failure, so the editor can stay open and say so.
+     */
+    suspend fun pushReview(server: Server, bookId: String, text: String?): Result<Unit> = withContext(io) {
+        runCatching {
+            val response = when (server.type) {
+                ServerType.BOOKORBIT -> api.bookOrbitSetPersonalNote(
+                    server.resolve("/api/v1/books/$bookId/personal-note"),
+                    text,
+                )
+                else -> error("${server.type} keeps no reviews")
+            }
+            if (!response.isSuccessful) {
+                error("review ${server.type} $bookId -> HTTP ${response.code()}")
+            }
+            syncStateStore.markSynced(server.id)
+            Logger.i(TAG, "pushReview ${server.type} $bookId ok")
+        }.onFailure { Logger.w(TAG, "pushReview ${server.type} $bookId failed: ${it.message}") }
+    }
+
     suspend fun pull(
         server: Server,
         bookId: String,
