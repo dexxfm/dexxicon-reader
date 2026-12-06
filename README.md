@@ -25,7 +25,7 @@ Android Auto and Apple CarPlay.
   <tr>
     <td align="center"><img src="docs/screenshots/reader.png" width="200" alt="Ebook reader"><br><sub>Reader</sub></td>
     <td align="center"><img src="docs/screenshots/player.png" width="200" alt="Audiobook player"><br><sub>Audiobook player</sub></td>
-    <td align="center"><img src="docs/screenshots/settings.png" width="200" alt="Settings screen"><br><sub>Settings</sub></td>
+    <td align="center"><img src="docs/screenshots/social.png" width="200" alt="Social feed"><br><sub>Social</sub></td>
   </tr>
 </table>
 
