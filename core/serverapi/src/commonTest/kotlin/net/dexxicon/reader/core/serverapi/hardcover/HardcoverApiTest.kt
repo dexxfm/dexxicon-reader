@@ -1,0 +1,127 @@
+package net.dexxicon.reader.core.serverapi.hardcover
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.HttpRequestData
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.content.TextContent
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+
+/** issue #568 — Hardcover's sign-in redirect, and its GraphQL answers. */
+class HardcoverApiTest {
+
+    private val requests = mutableListOf<HttpRequestData>()
+
+    private fun client(status: HttpStatusCode = HttpStatusCode.OK, body: String) = HttpClient(
+        MockEngine { request ->
+            requests += request
+            respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
+        },
+    ) {
+        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; explicitNulls = false }) }
+    }
+
+    @Test
+    fun redirectGivesTheCodeOnlyWithTheRightStateAndIssuer() {
+        val ok = HardcoverOAuth.readRedirect("dexxicon://hardcover?code=abc&state=s1&iss=https%3A%2F%2Fapi.hardcover.app", "s1")
+        assertEquals(HardcoverRedirect.Code("abc"), ok)
+        assertIs<HardcoverRedirect.Failed>(HardcoverOAuth.readRedirect("dexxicon://hardcover?code=abc&state=other", "s1"))
+        assertIs<HardcoverRedirect.Failed>(
+            HardcoverOAuth.readRedirect("dexxicon://hardcover?code=abc&state=s1&iss=https%3A%2F%2Fevil.example", "s1"),
+        )
+        assertEquals(HardcoverRedirect.Cancelled, HardcoverOAuth.readRedirect("dexxicon://hardcover?error=access_denied&state=s1", "s1"))
+    }
+
+    @Test
+    fun authorizeUrlAsksForPkceAndTheAppsRedirect() {
+        val url = HardcoverOAuth.authorizeUrl("s1", "challenge")
+        assertTrue(url.startsWith("https://hardcover.app/oauth2/authorize?"))
+        assertTrue("code_challenge_method=S256" in url)
+        assertTrue("redirect_uri=dexxicon%3A%2F%2Fhardcover" in url)
+        assertTrue("client_id=${HardcoverOAuth.CLIENT_ID}" in url)
+    }
+
+    @Test
+    fun queriesSendTheTokenAndReadTopReviews() = runTest {
+        val api = HardcoverApi(
+            client(
+                body = """{"data":{"user_books":[{"id":1,"rating":4.5,"likes_count":3,"review_has_spoilers":true,
+                    "review_raw":"Good","reviewed_at":"2021-10-08T00:00:00","user":{"username":"ek","name":null}}]}}""",
+            ),
+        )
+        val reviews = api.topReviews("tok", 188628)
+        assertEquals("Bearer tok", requests.single().headers[HttpHeaders.Authorization])
+        val sent = ((requests.single().body as? TextContent)?.text ?: (requests.single().body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+        assertTrue("\"b\":188628" in sent)
+        assertEquals(4.5, reviews.single().rating)
+        assertTrue(reviews.single().hasSpoilers)
+        assertNull(reviews.single().user?.name)
+    }
+
+    @Test
+    fun anExpiredTokenIsAnAuthError() = runTest {
+        val api = HardcoverApi(client(body = """{"errors":[{"message":"Could not verify JWT: JWTExpired","extensions":{"code":"invalid-jwt"}}]}"""))
+        assertFailsWith<HardcoverAuthException> { api.me("tok") }
+        val unauthorized = HardcoverApi(client(HttpStatusCode.Unauthorized, "{}"))
+        assertFailsWith<HardcoverAuthException> { unauthorized.me("tok") }
+    }
+
+    @Test
+    fun aMutationErrorIsReported() = runTest {
+        val api = HardcoverApi(client(body = """{"data":{"update_user_book":{"id":null,"error":"Not allowed"}}}"""))
+        val e = assertFailsWith<HardcoverApiException> { api.updateUserBook("tok", 9, kotlinx.serialization.json.JsonObject(emptyMap())) }
+        assertEquals("Not allowed", e.message)
+        assertNull(e.status)
+    }
+
+    @Test
+    fun theRequestLimitAndServerErrorsCarryTheirStatus() = runTest {
+        val busy = assertFailsWith<HardcoverApiException> { HardcoverApi(client(HttpStatusCode.TooManyRequests, "{}")).me("tok") }
+        assertEquals(429, busy.status)
+        val down = assertFailsWith<HardcoverApiException> { HardcoverApi(client(HttpStatusCode.BadGateway, "")).me("tok") }
+        assertEquals(502, down.status)
+    }
+
+    @Test
+    fun searchReadsTypesenseHits() = runTest {
+        val api = HardcoverApi(
+            client(
+                body = """{"data":{"search":{"results":{"hits":[{"document":{"id":"33437","title":"Ivanhoe",
+                    "author_names":["Sir Walter Scott"],"pages":528,"users_count":493,"release_year":1819,"slug":"ivanhoe"}}]}}}}""",
+            ),
+        )
+        val hit = api.searchBooks("tok", "Ivanhoe Walter Scott").single()
+        assertEquals(33437, hit.bookId)
+        assertEquals(listOf("Sir Walter Scott"), hit.authors)
+        assertEquals(528, hit.pages)
+    }
+
+    @Test
+    fun aRotatedRefreshTokenComesBack() = runTest {
+        val auth = HardcoverAuthApi(client(body = """{"access_token":"hc_at_2","refresh_token":"hc_rt_2","expires_in":604800,"token_type":"Bearer"}"""))
+        val tokens = auth.refresh("hc_rt_1")
+        assertEquals("hc_rt_2", tokens.refreshToken)
+        val form = (requests.single().body as OutgoingContent).let { (it as? io.ktor.client.request.forms.FormDataContent)?.formData }
+        assertEquals("refresh_token", form?.get("grant_type"))
+        assertEquals(HardcoverOAuth.CLIENT_ID, form?.get("client_id"))
+    }
+
+    @Test
+    fun aTurnedAwayRefreshIsAnAuthError() = runTest {
+        val auth = HardcoverAuthApi(client(HttpStatusCode.BadRequest, """{"error":"invalid_grant"}"""))
+        assertFailsWith<HardcoverAuthException> { auth.refresh("hc_rt_old") }
+    }
+}

@@ -9,6 +9,8 @@ import net.dexxicon.reader.core.model.PageStreamInfo
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import net.dexxicon.reader.core.serverapi.review.KavitaReviewApi
+import net.dexxicon.reader.core.serverapi.hardcover.HardcoverApi
+import net.dexxicon.reader.core.serverapi.hardcover.HardcoverAuthApi
 import net.dexxicon.reader.core.data.SeriesReviews
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
 import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
@@ -51,6 +53,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.BookActions
+import net.dexxicon.reader.core.data.hardcover.HardcoverAccount
+import net.dexxicon.reader.core.data.hardcover.HardcoverInfo
+import net.dexxicon.reader.core.data.hardcover.HardcoverMatcher
+import net.dexxicon.reader.core.data.hardcover.HardcoverSync
 import net.dexxicon.reader.core.data.ReadAlongRepository
 import net.dexxicon.reader.core.data.canonicalBookFileUrl
 import net.dexxicon.reader.core.data.BookmarkRepository
@@ -95,6 +101,7 @@ import net.dexxicon.reader.core.data.sync.sessions.ServerSessionPoster
 import net.dexxicon.reader.core.serverapi.sessions.ReadingSessionReportApi
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
+import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 import net.dexxicon.reader.core.datastore.SyncStateStore
@@ -221,6 +228,8 @@ class AppContainer(
      * why it moved to commonMain. */
     val readerPreferences: ReaderPreferencesStore,
     val playerPreferences: PlayerPreferencesStore,
+    /** issue #568 — Hardcover's account, switches and book matches. */
+    hardcoverStore: HardcoverStore,
     fontDirectory: String,
     /** Phase 4 Stage E1 (issue #136) — Settings' About row. Resolved once per platform, same
      * "plain value, no expect/actual needed" shape as [koSyncRawDeviceId]/[koSyncDeviceModel]:
@@ -446,6 +455,39 @@ class AppContainer(
             sessions = sessionHistory,
         )
     }
+    /** issue #568 — Hardcover: sign-in, one-way sync from the servers, and what's shown from it. */
+    val hardcoverStore: HardcoverStore = hardcoverStore
+    private val hardcoverApi = HardcoverApi(httpClient)
+    val hardcoverAuthApi = HardcoverAuthApi(httpClient)
+    val hardcoverAccount = HardcoverAccount(
+        api = hardcoverApi,
+        authApi = hardcoverAuthApi,
+        credentials = credentialStore,
+        store = hardcoverStore,
+        scope = scope,
+        now = { currentTimeMillis() },
+    )
+    val hardcoverMatcher = HardcoverMatcher(hardcoverApi, hardcoverAccount, hardcoverStore, { currentTimeMillis() })
+    val hardcoverSync = HardcoverSync(
+        api = hardcoverApi,
+        account = hardcoverAccount,
+        matcher = hardcoverMatcher,
+        store = hardcoverStore,
+        serverRepository = serverRepository,
+        catalogRepository = catalogRepository,
+        progressRepository = progressRepository,
+        scope = scope,
+        now = { currentTimeMillis() },
+    )
+    val hardcoverInfo = HardcoverInfo(
+        api = hardcoverApi,
+        account = hardcoverAccount,
+        matcher = hardcoverMatcher,
+        store = hardcoverStore,
+        serverRepository = serverRepository,
+        now = { currentTimeMillis() },
+    )
+
     val bookActions: BookActions = BookActions(
         catalogRepository = catalogRepository,
         downloadRepository = downloadRepository,
@@ -453,6 +495,7 @@ class AppContainer(
         serverRepository = serverRepository,
         nativeProgressSync = nativeProgressSync,
         scope = scope,
+        hardcover = hardcoverSync,
     )
 
     /** issue #553 — your review of a series, on Kavita. */
@@ -757,6 +800,7 @@ class AppContainer(
         scope.launch { serverRepository.sweepOrphanedData() }
         // issue #542 — pre-1.8.0 per-catalog KOReader accounts become sync servers, once.
         scope.launch { runCatching { syncServerRepository.adoptLegacyAccounts() } }
+        hardcoverSync.start()
     }
 }
 

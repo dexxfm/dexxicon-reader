@@ -79,6 +79,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import net.dexxicon.reader.core.data.hardcover.HardcoverBookPanel
+import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
+import net.dexxicon.reader.shared.hardcover.HardcoverBookArea
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -256,6 +259,8 @@ fun BookDetailContent(
                                 ReviewSlot(detail.review, name, onShow = onOpenReview, onWrite = onWriteReview)
                             },
                             saveCopy = saveCopy,
+                            hardcover = state.hardcover,
+                            onRetryHardcover = state::retryHardcover,
                             onCoverClick = { if (detail.summary.coverUrl != null) showCover = true },
                             onShare = onShare,
                             modifier = Modifier.padding(padding),
@@ -351,6 +356,8 @@ private fun DetailContent(
     onOpenSessions: () -> Unit,
     review: ReviewSlot?,
     saveCopy: SaveCopyAction?,
+    hardcover: HardcoverLoad<HardcoverBookPanel?>,
+    onRetryHardcover: () -> Unit,
     onCoverClick: () -> Unit,
     onShare: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -368,6 +375,11 @@ private fun DetailContent(
         review?.let {
             Spacer(Modifier.height(20.dp))
             YourReviewSection(it.review, it.serverName, onShow = it.onShow, onWrite = it.onWrite)
+        }
+        // issue #568 — then the book on Hardcover, and its most-liked reviews there.
+        if (hardcover !is HardcoverLoad.Ready || hardcover.value != null) {
+            Spacer(Modifier.height(20.dp))
+            HardcoverBookArea(hardcover, onRetry = onRetryHardcover)
         }
     }
     // issue #535 — placed after the actions and before About, as in the mockup.
