@@ -35,19 +35,19 @@ and a 1.25× fox would push the ears out of the adaptive-icon safe zone.
 | `promotional-1024x500.png` | 1024×500 | Amazon promotional image / Play feature graphic (landscape). |
 | `screenshots/play-phone/` | 1280×2560 | Google Play phone screenshots (Play allows at most 2:1). |
 | `screenshots/play-tablet/` | 2560×1600 | Google Play tablet screenshots, landscape; also Amazon's largest accepted size. |
-| `screenshots/appstore-iphone-6.9/` | 1320×2868 | App Store 6.9" iPhone (iPhone 18 Pro Max simulator). |
+| `screenshots/appstore-iphone-6.3/` | 1206×2622 | App Store 6.3" iPhone (iPhone 18 Pro simulator). |
 | `screenshots/appstore-ipad-13/` | 2064×2752 | App Store 13" iPad (iPad Pro 13-inch (M5) simulator), portrait. |
 | `screenshots/appstore-iphone-duo-cover/` | 1398×2034 | App Store iPhone Duo, cover screen. |
 | `screenshots/appstore-iphone-duo-inner/` | 2853×2007 | App Store iPhone Duo, inner screen, landscape. |
 
-## Store screenshots (issue #459)
+## Store screenshots (issues #459, #581)
 
 Plain screenshots of the dark theme, numbered in listing order: Home, Library, book details,
-reader, player, Settings (the tablet and iPad sets show the book details beside the Library, so
-they have no separate details shot). Taken with 1.5.0 against made-up content: a local
-`calibre-server` library of invented books (each with its own blurb) called "Home library", and a
-stand-in Audiobookshelf server with two audiobooks part-listened. Status bars use demo mode (9:41,
-full battery and signal, no notifications).
+reader, player, Settings, Social. Retaken with 2.0.0 (#581) against made-up content: a
+`calibre-server` library of invented books (each with its own blurb) called "Home library", a
+stand-in Audiobookshelf server with two audiobooks part-listened, and a stand-in Kavita server
+("Book club") whose invented readers (Priya, Tomas, Juno) share reviews of the same books for the
+Social feed. Status bars use demo mode (9:41, full battery and signal, no notifications).
 
 - **Android:** `adb reverse tcp:8085 tcp:8085` (and 8086) so the app reaches the servers at
   `127.0.0.1`; `adb shell settings put global sysui_demo_allowed 1` plus the `com.android.systemui.demo`
