@@ -408,7 +408,7 @@ private fun OfflineNote(error: String?, onRetry: () -> Unit) {
     }
 }
 
-private fun AggregatedBook.progressFrom(overlays: BookOverlays): Float? =
+internal fun AggregatedBook.progressFrom(overlays: BookOverlays): Float? =
     copies.mapNotNull { overlays.progress["${it.serverId}::${it.bookId}"] }.maxOrNull()
 
 private fun AggregatedBook.downloadedIn(overlays: BookOverlays): Boolean =

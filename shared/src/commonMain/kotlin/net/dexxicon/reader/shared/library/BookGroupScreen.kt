@@ -31,6 +31,10 @@ import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.catalog.ReviewTarget
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.HomeState
+import net.dexxicon.reader.shared.share.ShareButton
+import net.dexxicon.reader.shared.share.ShareSheet
+import net.dexxicon.reader.shared.share.collectionShareSubject
+import net.dexxicon.reader.shared.share.seriesShareSubject
 
 /**
  * One library, collection, smart shelf or series as its own screen (issues #253, #254, #256):
@@ -61,6 +65,26 @@ fun BookGroupScreen(
     }
     val pins = remember { HomePins(container, coroutineScope) }
     val layout by pins.layout.collectAsState()
+    // issue #567 — a series or a collection (or smart shelf) can be shared; a library can't.
+    val collection = scope is LibraryScope.Groups && scope.groups.isNotEmpty() &&
+        scope.groups.all { it.kind == BookGroupKind.COLLECTION || it.kind == BookGroupKind.SMART }
+    val shareable = scope.isSeries || collection
+    var sharing by remember { mutableStateOf(false) }
+    if (sharing) {
+        ShareSheet(
+            container = container,
+            load = {
+                val books = state.uiState.value.books.takeIf { it.isNotEmpty() } ?: return@ShareSheet null
+                val overlays = state.overlays.value
+                if (scope.isSeries) {
+                    seriesShareSubject(title, books) { (it.progressFrom(overlays) ?: 0f) >= FINISHED_AT }
+                } else {
+                    collectionShareSubject(title, books)
+                }
+            },
+            onDismiss = { sharing = false },
+        )
+    }
 
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -76,6 +100,7 @@ fun BookGroupScreen(
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (shareable) ShareButton(onClick = { sharing = true }, modifier = Modifier.padding(end = 4.dp))
                 pinnable?.let { group -> PinButton(layout.isPinned(group)) { pins.toggle(group) } }
             }
             // A series screen always numbers its covers, whatever the cover-badge setting — the
@@ -102,6 +127,9 @@ fun BookGroupScreen(
         }
     }
 }
+
+/** issue #567 — a book counts as read in a series share from here (as the reader's own "finished"). */
+private const val FINISHED_AT = 0.99f
 
 /** "Collection · My Server" and so on — the line under a group screen's title. */
 fun BookGroupKind.label(): String = when (this) {

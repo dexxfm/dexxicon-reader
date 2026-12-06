@@ -163,6 +163,7 @@ import net.dexxicon.reader.shared.settings.BookDefaultsScreen
 import net.dexxicon.reader.shared.settings.FontsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
 import net.dexxicon.reader.shared.settings.SettingsScreen
+import net.dexxicon.reader.shared.settings.SharingSettingsScreen
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
 import net.dexxicon.reader.shared.stats.AllSessionsScreen
 import net.dexxicon.reader.shared.stats.BookSessionsScreen
@@ -171,6 +172,8 @@ import net.dexxicon.reader.shared.catalog.ReviewTarget
 import net.dexxicon.reader.shared.catalog.YourReviewScreen
 import net.dexxicon.reader.shared.stats.StatsScreen
 import net.dexxicon.reader.shared.stats.StatsState
+import net.dexxicon.reader.shared.stats.monthsShareSubject
+import net.dexxicon.reader.shared.share.ShareSheet
 import net.dexxicon.reader.shared.stats.YearStoryScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import net.dexxicon.reader.shared.tour.FirstOpen
@@ -211,6 +214,7 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private object BookDefaultsRoute
 @Serializable private object FontsRoute
 @Serializable private object HomeLayoutRoute
+@Serializable private object SharingRoute
 @Serializable private data class BooksRoute(val serverId: String)
 @Serializable private data class BookDetailRoute(val serverId: String, val bookId: String)
 
@@ -551,11 +555,20 @@ fun App(
                             )
                         }
                         composable<StatsRoute> {
+                            var sharingMonth by remember { mutableStateOf(false) }
                             StatsScreen(
                                 state = statsState.value,
                                 onOpenBook = openBookDetail,
                                 onOpenAllSessions = { nav.navigate(AllSessionsRoute) },
+                                onShareMonth = { sharingMonth = true },
                             )
+                            if (sharingMonth) {
+                                ShareSheet(
+                                    container = container,
+                                    load = { monthsShareSubject(statsState.value, container.sessionHistory) },
+                                    onDismiss = { sharingMonth = false },
+                                )
+                            }
                             LaunchedEffect(Unit) { statsOpened = true }
                         }
                         composable<SettingsRoute> {
@@ -566,6 +579,7 @@ fun App(
                                 onOpenBookDefaults = { nav.navigate(BookDefaultsRoute) },
                                 onOpenFonts = { nav.navigate(FontsRoute) },
                                 onOpenHomeLayout = { nav.navigate(HomeLayoutRoute) },
+                                onOpenSharing = { nav.navigate(SharingRoute) },
                                 onShowWelcome = { welcomeAgain = true },
                                 onReportProblem = onReportProblem,
                                 onRateApp = onRateApp,
@@ -583,6 +597,9 @@ fun App(
                         }
                         composable<HomeLayoutRoute> {
                             HomeLayoutScreen(container = container, onBack = { nav.popBackStack() })
+                        }
+                        composable<SharingRoute> {
+                            SharingSettingsScreen(container = container, onBack = { nav.popBackStack() })
                         }
                         composable<AddServerRoute> {
                             AddServerScreen(
