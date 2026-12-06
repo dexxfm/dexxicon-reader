@@ -16,6 +16,8 @@ import net.dexxicon.reader.core.model.BookCopy
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.data.PendingReadAlong
+import net.dexxicon.reader.core.data.ReviewEdit
+import net.dexxicon.reader.core.data.withReviewEdit
 import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
 import net.dexxicon.reader.core.model.ContentFormat
@@ -88,12 +90,28 @@ class BookDetailState(
     var retrying by mutableStateOf(false)
         private set
 
+    /** issue #551 — the review last saved from the editor, laid over what the server sent. */
+    private var lastReviewEdit: ReviewEdit? = null
+
+    /**
+     * issue #551 — the server name for "Your review" on book details, when this book's server
+     * keeps reviews; null hides the section.
+     */
+    val reviewServerName: String?
+        get() = copies.firstOrNull { it.serverId == serverId && it.hasReview }?.serverName
+
     init {
         scope.launch {
             copies = resolveCopies(copyIds.ifEmpty { listOf(serverId to bookId) })
             load()
         }
         scope.launch { loadReading() }
+        scope.launch {
+            container.bookActions.reviewEdit(serverId, bookId).collect { edit ->
+                lastReviewEdit = edit
+                if (edit != null) detail = detail?.withReviewEdit(edit)
+            }
+        }
     }
 
     /** issue #301 — try loading again after an error (a catalog's passing 504, a dropped
@@ -117,7 +135,7 @@ class BookDetailState(
         val (result, local) = container.detailForOpening(serverId, bookId)
         when (result) {
             is Outcome.Success -> {
-                detail = result.value
+                detail = lastReviewEdit?.let { result.value.withReviewEdit(it) } ?: result.value
                 error = null
                 loading = false
                 loadSeries(result.value)
@@ -148,6 +166,7 @@ class BookDetailState(
                 isCatalog = server?.type?.supportsNativeApi == false,
                 hasRating = server?.type?.hasRatings ?: true,
                 statuses = server?.type?.readingStatuses ?: ReadingStatus.entries,
+                hasReview = server?.type?.hasReviews ?: false,
             )
         }
 

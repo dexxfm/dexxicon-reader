@@ -28,6 +28,9 @@ fun BookDetailScreen(
     onOpenHighlights: (title: String) -> Unit = {},
     /** issue #535 — this book's Sessions list. */
     onOpenSessions: (title: String) -> Unit = {},
+    /** issue #551 — your review of this book, and the editor for a first one. */
+    onOpenReview: () -> Unit = {},
+    onWriteReview: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val state = remember(serverId, bookId) {
@@ -41,5 +44,7 @@ fun BookDetailScreen(
         onOpenBook = onOpenBook,
         onOpenHighlights = onOpenHighlights,
         onOpenSessions = onOpenSessions,
+        onOpenReview = onOpenReview,
+        onWriteReview = onWriteReview,
     )
 }

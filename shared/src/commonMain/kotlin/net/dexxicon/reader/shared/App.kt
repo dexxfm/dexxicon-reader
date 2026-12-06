@@ -166,6 +166,8 @@ import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
 import net.dexxicon.reader.shared.stats.AllSessionsScreen
 import net.dexxicon.reader.shared.stats.BookSessionsScreen
+import net.dexxicon.reader.shared.catalog.ReviewEditorScreen
+import net.dexxicon.reader.shared.catalog.YourReviewScreen
 import net.dexxicon.reader.shared.stats.StatsScreen
 import net.dexxicon.reader.shared.stats.StatsState
 import net.dexxicon.reader.shared.stats.YearStoryScreen
@@ -198,6 +200,9 @@ import net.dexxicon.reader.shared.stats.YearStoryScreen
 
 /** issue #266 — one EPUB's highlights. */
 @Serializable private data class HighlightsRoute(val serverId: String, val bookId: String, val title: String)
+/** issue #551 — your review of a book, and its editor. */
+@Serializable private data class ReviewRoute(val serverId: String, val bookId: String)
+@Serializable private data class ReviewEditRoute(val serverId: String, val bookId: String)
 
 /** issue #535 — one book's reading sessions, from its "Your reading" section. */
 @Serializable private data class BookSessionsRoute(val serverId: String, val bookId: String, val title: String)
@@ -583,6 +588,29 @@ fun App(
                                 onOpenBook = openBookDetail,
                                 onOpenHighlights = { title -> nav.navigate(HighlightsRoute(route.serverId, route.bookId, title)) },
                                 onOpenSessions = { title -> nav.navigate(BookSessionsRoute(route.serverId, route.bookId, title)) },
+                                onOpenReview = { nav.navigate(ReviewRoute(route.serverId, route.bookId)) },
+                                onWriteReview = { nav.navigate(ReviewEditRoute(route.serverId, route.bookId)) },
+                            )
+                        }
+                        composable<ReviewRoute> { entry ->
+                            val route = entry.toRoute<ReviewRoute>()
+                            YourReviewScreen(
+                                container = container,
+                                serverId = route.serverId,
+                                bookId = route.bookId,
+                                onBack = { nav.popBackStack() },
+                                onEdit = { nav.navigate(ReviewEditRoute(route.serverId, route.bookId)) },
+                            )
+                        }
+                        composable<ReviewEditRoute> { entry ->
+                            val route = entry.toRoute<ReviewEditRoute>()
+                            ReviewEditorScreen(
+                                container = container,
+                                serverId = route.serverId,
+                                bookId = route.bookId,
+                                onClose = { nav.popBackStack() },
+                                // A deleted review leaves nothing to show: back to book details.
+                                onDeleted = { nav.popBackStack<BookDetailRoute>(inclusive = false) },
                             )
                         }
                         composable<BookSessionsRoute> { entry ->

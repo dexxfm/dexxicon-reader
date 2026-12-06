@@ -83,6 +83,18 @@ data class BookCopy(
     val hasRating: Boolean = !isCatalog,
     /** issue #327 — the reading statuses this copy's server can store. */
     val statuses: List<ReadingStatus> = if (isCatalog) emptyList() else ReadingStatus.entries,
+    /** issue #551 — whether this copy's server keeps your own review of a book (BookOrbit). */
+    val hasReview: Boolean = false,
+)
+
+/**
+ * issue #551 — your own written review of a book, as the server keeps it. BookOrbit calls it a
+ * personal note; only you can see it.
+ */
+data class BookReview(
+    val text: String,
+    /** When it was last changed, in epoch milliseconds, when the server says. */
+    val updatedAt: Long? = null,
 )
 
 /**
@@ -179,6 +191,8 @@ data class BookDetail(
     val pageStream: PageStreamInfo? = null,
     /** issue #495 — set when the book's EPUB has narration to read along with (BookOrbit). */
     val readAlong: ReadAlongInfo? = null,
+    /** issue #551 — your own review of this book, on a server that keeps one. */
+    val review: BookReview? = null,
 ) {
     val narratorLine: String get() = narrators.joinToString(", ")
 

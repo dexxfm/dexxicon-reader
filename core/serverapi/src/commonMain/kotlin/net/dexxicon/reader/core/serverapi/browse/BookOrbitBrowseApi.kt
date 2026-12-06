@@ -173,6 +173,10 @@ data class BookOrbitBook(
     /** The current user's own 1–5 rating (issue #264) — distinct from `communityRatings`
      *  (external providers' aggregate scores), which this app doesn't surface. */
     val rating: Int? = null,
+    /** issue #551 — your own review of the book ("Personal review" in BookOrbit's web app; the
+     *  API calls it a personal note). Only on the book detail, and only yours. */
+    val personalNote: String? = null,
+    val personalNoteUpdatedAt: String? = null,
     val files: List<BookOrbitFile> = emptyList(),
     val audioMetadata: BookOrbitAudioMeta? = null,
 ) {
