@@ -210,6 +210,75 @@ class HardcoverApi(
         return json.decodeFromJsonElement(data.getValue("user_books"))
     }
 
+    /** issue #569 — the people you follow on Hardcover (following is done on hardcover.app). */
+    suspend fun following(token: String, limit: Int = 100): HardcoverFollowing {
+        val data = query(
+            token,
+            """
+            query(${'$'}n: Int!) {
+              me {
+                followed_users_count
+                followed_users(limit: ${'$'}n, order_by: {id: desc}) { followed_user { id username name image { url } } }
+              }
+            }
+            """.trimIndent(),
+            buildJsonObject { put("n", limit) },
+        )
+        val me = data.getValue("me").jsonArray.firstOrNull()?.jsonObject ?: return HardcoverFollowing(0, emptyList())
+        val users = (me["followed_users"] as? JsonArray).orEmpty().mapNotNull { row ->
+            (row as? JsonObject)?.get("followed_user")?.let { json.decodeFromJsonElement<HardcoverUser>(it) }
+        }
+        val count = (me["followed_users_count"] as? JsonPrimitive)?.intOrNull ?: users.size
+        return HardcoverFollowing(count, users)
+    }
+
+    /**
+     * issue #569 — what the people you follow did lately: each one's latest books they're
+     * reading, finished or reviewed, newest first across everyone. [bookId] narrows it to one
+     * book (book details). One request: the books ride inside your follows (Hardcover's own
+     * `followed_user_books` view came back empty for real follows, so it isn't used).
+     */
+    suspend fun friendsBooks(token: String, bookId: Int? = null, perPerson: Int = 6, limit: Int = 60): List<HardcoverFriendBook> {
+        val where = buildJsonObject {
+            put("_or", JsonArray(listOf(
+                buildJsonObject { put("status_id", buildJsonObject { put("_in", JsonArray(listOf(JsonPrimitive(2), JsonPrimitive(3)))) }) },
+                buildJsonObject { put("has_review", buildJsonObject { put("_eq", true) }) },
+            )))
+            if (bookId != null) put("book_id", buildJsonObject { put("_eq", bookId) })
+        }
+        val data = query(
+            token,
+            """
+            query(${'$'}w: user_books_bool_exp!, ${'$'}n: Int!) {
+              me {
+                followed_users(limit: 100) {
+                  followed_user {
+                    id username name image { url }
+                    user_books(where: ${'$'}w, order_by: {updated_at: desc}, limit: ${'$'}n) {
+                      id status_id rating review_raw has_review review_has_spoilers reviewed_at updated_at
+                      book { id title slug image { url } contributions(limit: 4) { contribution author { name } } }
+                      user_book_reads(order_by: {id: desc}, limit: 1) { id progress started_at finished_at }
+                    }
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+            buildJsonObject { put("w", where); put("n", perPerson) },
+        )
+        val me = data.getValue("me").jsonArray.firstOrNull()?.jsonObject ?: return emptyList()
+        val rows = (me["followed_users"] as? JsonArray).orEmpty().flatMap { follow ->
+            val person = (follow as? JsonObject)?.get("followed_user") as? JsonObject ?: return@flatMap emptyList()
+            val user = runCatching { json.decodeFromJsonElement<HardcoverUser>(person) }.getOrNull() ?: return@flatMap emptyList()
+            (person["user_books"] as? JsonArray).orEmpty().mapNotNull { row ->
+                val userBook = runCatching { json.decodeFromJsonElement<HardcoverFriendUserBook>(row) }.getOrNull()
+                val book = userBook?.book ?: return@mapNotNull null
+                HardcoverFriendBook(user, book, userBook)
+            }
+        }
+        return rows.sortedByDescending { it.userBook.updatedAt.orEmpty() }.take(limit)
+    }
+
     /** Your reading goals, newest first. */
     suspend fun goals(token: String): List<HardcoverGoal> {
         val data = query(
@@ -371,6 +440,48 @@ data class HardcoverReview(
     @SerialName("review_has_spoilers") val hasSpoilers: Boolean = false,
     @SerialName("review_raw") val text: String? = null,
     val user: HardcoverReviewer? = null,
+)
+
+/** issue #569 — who you follow: [count] in all, [users] the first of them. */
+data class HardcoverFollowing(val count: Int, val users: List<HardcoverUser>)
+
+@Serializable
+data class HardcoverAuthor(val name: String? = null)
+
+/** [contribution] is the role: null or "Author" for an author, else e.g. "Cover Artist". */
+@Serializable
+data class HardcoverContribution(val author: HardcoverAuthor? = null, val contribution: String? = null) {
+    val isAuthor: Boolean get() = contribution == null || contribution.equals("Author", ignoreCase = true)
+}
+
+@Serializable
+data class HardcoverFriendBookRef(
+    val id: Int,
+    val title: String? = null,
+    val slug: String? = null,
+    val image: HardcoverImage? = null,
+    val contributions: List<HardcoverContribution> = emptyList(),
+)
+
+@Serializable
+data class HardcoverFriendUserBook(
+    val id: Int,
+    @SerialName("status_id") val statusId: Int? = null,
+    val rating: Double? = null,
+    @SerialName("review_raw") val reviewRaw: String? = null,
+    @SerialName("has_review") val hasReview: Boolean? = null,
+    @SerialName("review_has_spoilers") val reviewHasSpoilers: Boolean? = null,
+    @SerialName("reviewed_at") val reviewedAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("user_book_reads") val reads: List<HardcoverRead> = emptyList(),
+    val book: HardcoverFriendBookRef? = null,
+)
+
+/** issue #569 — one followed reader's latest with one book. */
+data class HardcoverFriendBook(
+    val user: HardcoverUser,
+    val book: HardcoverFriendBookRef,
+    val userBook: HardcoverFriendUserBook,
 )
 
 @Serializable

@@ -74,6 +74,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.produceState
+import net.dexxicon.reader.core.common.currentTimeMillis
+import net.dexxicon.reader.core.data.social.SocialEntry
+import net.dexxicon.reader.shared.social.FriendReviewScreen
+import net.dexxicon.reader.shared.social.FriendsScreen
+import net.dexxicon.reader.shared.social.LocalOpenSocialEntry
+import net.dexxicon.reader.shared.social.SocialFeedState
+import net.dexxicon.reader.shared.social.SocialScreen
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -214,6 +222,10 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private data class HomeSectionRoute(val section: String)
 @Serializable private object SettingsRoute
 @Serializable private object StatsRoute
+/** issue #569 — the Social tab, Friends, and one friend's entry (by its feed key). */
+@Serializable private object SocialRoute
+@Serializable private object FriendsRoute
+@Serializable private data class FriendEntryRoute(val key: String)
 @Serializable private object AudiobookDefaultsRoute
 @Serializable private object BookDefaultsRoute
 @Serializable private object FontsRoute
@@ -289,6 +301,7 @@ private val LIBRARY_PANE_WIDTH = 360.dp
 private fun TopLevelDestination.toRoute(): Any = when (this) {
     TopLevelDestination.HOME -> HomeRoute
     TopLevelDestination.LIBRARY -> LibraryRoute
+    TopLevelDestination.SOCIAL -> SocialRoute
     TopLevelDestination.STATS -> StatsRoute
     TopLevelDestination.SETTINGS -> SettingsRoute
 }
@@ -330,6 +343,8 @@ fun App(
     val homeState = remember { lazy { HomeState(container, appScope) } }
     // issue #455 — kept for the session, like Library's, so switching tabs doesn't reload it.
     val statsState = remember { lazy { StatsState(container.statsRepository, appScope) } }
+    // issue #569 — likewise Social's feed: lazy, so nothing is asked until the tab is opened.
+    val socialState = remember { lazy { SocialFeedState(container.social, appScope, now = { currentTimeMillis() }) } }
     // issue #506 — snapshot state, unlike Lazy.isInitialized(), so the Year in Review overlay
     // starts watching the story as soon as Stats is first opened.
     var statsOpened by remember { mutableStateOf(false) }
@@ -375,6 +390,9 @@ fun App(
             val group = book.opensGroup
             if (group != null) openGroup(group) else nav.navigate(BookDetailRoute(book.primary.serverId, book.primary.bookId))
         }
+        // issue #569 — a friend's entry, from Social, book details or a series.
+        val openSocialEntry: (SocialEntry) -> Unit = { entry -> nav.navigate(FriendEntryRoute(entry.key)) }
+        CompositionLocalProvider(LocalOpenSocialEntry provides openSocialEntry) {
         val backStackEntry by nav.currentBackStackEntryAsState()
         val currentDestination: NavDestination? = backStackEntry?.destination
         val currentTopLevel = TopLevelDestination.entries.firstOrNull { destination ->
@@ -559,6 +577,54 @@ fun App(
                                 onAddSyncServer = { nav.navigate(SyncServerRoute()) },
                                 onEditSyncServer = { id -> nav.navigate(SyncServerRoute(id)) },
                                 onOpenServer = { serverId -> nav.navigate(BooksRoute(serverId)) },
+                            )
+                        }
+                        composable<SocialRoute> {
+                            SocialScreen(
+                                state = socialState.value,
+                                onOpenEntry = openSocialEntry,
+                                onOpenFriends = { nav.navigate(FriendsRoute) },
+                            )
+                        }
+                        composable<FriendsRoute> {
+                            FriendsScreen(repository = container.social, onBack = { nav.popBackStack() })
+                        }
+                        composable<FriendEntryRoute> { entry ->
+                            val key = entry.toRoute<FriendEntryRoute>().key
+                            val friend = remember(key) { container.social.entry(key) }
+                            val here = friend?.library
+                            val canReview by produceState(false, here) {
+                                value = here != null && container.serverRepository.get(here.serverId)?.type?.let { type ->
+                                    if (here.seriesId != null) type.hasSeriesReviews else type.hasReviews
+                                } == true
+                            }
+                            FriendReviewScreen(
+                                entry = friend,
+                                others = remember(key) { friend?.let { container.social.othersAbout(it) }.orEmpty() },
+                                onBack = { nav.popBackStack() },
+                                onOpenBook = here?.let { link ->
+                                    {
+                                        val bookId = link.bookId
+                                        val seriesId = link.seriesId
+                                        when {
+                                            bookId != null -> nav.navigate(BookDetailRoute(link.serverId, bookId))
+                                            seriesId != null -> nav.navigate(SeriesRoute(link.seriesName ?: friend.title, listOf(link.serverId), listOf(seriesId)))
+                                        }
+                                    }
+                                },
+                                onWriteReview = if (!canReview || here == null) null else {
+                                    {
+                                        val bookId = here.bookId
+                                        val seriesId = here.seriesId
+                                        when {
+                                            seriesId != null -> nav.navigate(
+                                                SeriesReviewEditRoute(here.serverId, seriesId, here.seriesName ?: friend.title, friend.coverUrl),
+                                            )
+                                            bookId != null -> nav.navigate(ReviewEditRoute(here.serverId, bookId))
+                                        }
+                                    }
+                                },
+                                onOpenOther = openSocialEntry,
                             )
                         }
                         composable<StatsRoute> {
@@ -872,6 +938,7 @@ fun App(
                     }
                 }
             }
+        }
         }
     }
 }

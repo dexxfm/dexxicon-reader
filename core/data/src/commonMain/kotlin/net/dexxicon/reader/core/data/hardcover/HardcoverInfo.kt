@@ -10,6 +10,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import net.dexxicon.reader.core.data.ServerRepository
+import net.dexxicon.reader.core.data.social.SocialEntry
+import net.dexxicon.reader.core.data.social.SocialLibraryLink
 import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.HardcoverSwitch
 import net.dexxicon.reader.core.model.BookDetail
@@ -35,9 +37,11 @@ data class HardcoverBookPanel(
     val yourReview: Boolean,
     val average: Double?,
     val ratingsCount: Int?,
-    /** The 5 most-liked reviews, or empty when that switch is off. */
+    /** The 5 most-liked reviews, or empty when that switch is off — friends' left out (issue #569). */
     val reviews: List<HardcoverReview>,
     val url: String,
+    /** issue #569 — people you follow on Hardcover, with this book: reviews first. */
+    val friends: List<SocialEntry> = emptyList(),
 )
 
 /**
@@ -53,6 +57,8 @@ class HardcoverInfo(
     private val serverRepository: ServerRepository,
     private val now: () -> Long,
     private val keepMillis: Long = 5 * 60 * 1000L,
+    /** issue #569 — friends with a Hardcover book ([net.dexxicon.reader.core.data.social.SocialRepository.hardcoverFriendsOf]). */
+    private val friendsOf: suspend (hardcoverBookId: Int, here: SocialLibraryLink) -> List<SocialEntry> = { _, _ -> emptyList() },
 ) {
     private val lock = Mutex()
     private val panels = mutableMapOf<String, Pair<Long, HardcoverBookPanel?>>()
@@ -71,12 +77,15 @@ class HardcoverInfo(
             val match = matcher.matchFor(serverId, server?.displayName, detail)
             val bookId = match.bookId
             val panel = if (bookId == null) null else coroutineScope {
-                // Three requests at once rather than one after another.
+                // Four requests at once rather than one after another.
                 val mine = async { account.call { api.myUserBook(it, bookId) } }
                 val book = async { account.call { api.book(it, bookId) } }
                 val showReviews = store.switch(HardcoverSwitch.REVIEWS_ON_DETAILS).first()
-                val reviews = async { if (showReviews) account.call { api.topReviews(it, bookId, 5) } else emptyList() }
-                panelOf(mine.await(), book.await(), reviews.await(), match)
+                // A few extra, so there are still 5 once friends' reviews are left out.
+                val reviews = async { if (showReviews) account.call { api.topReviews(it, bookId, 5 + FRIENDS_ROOM) } else emptyList() }
+                val here = SocialLibraryLink(serverId, server?.displayName, bookId = detail.summary.id)
+                val friends = async { friendsOf(bookId, here) }
+                panelOf(mine.await(), book.await(), reviews.await(), match, friends.await())
             }
             lock.withLock { panels[key] = now() to panel }
             HardcoverLoad.Ready(panel)
@@ -92,7 +101,9 @@ class HardcoverInfo(
         book: HardcoverBook?,
         reviews: List<HardcoverReview>,
         match: HardcoverMatch,
+        friends: List<SocialEntry>,
     ): HardcoverBookPanel {
+        val friendHandles = friends.mapNotNull { it.person.handle }.toSet()
         val slug = book?.slug ?: match.slug
         return HardcoverBookPanel(
             yourStatus = mine?.let { userBook ->
@@ -105,7 +116,8 @@ class HardcoverInfo(
             yourReview = mine?.hasReview == true,
             average = book?.rating?.takeIf { it > 0 },
             ratingsCount = book?.ratingsCount,
-            reviews = reviews,
+            reviews = reviews.filter { it.user?.username !in friendHandles }.take(5),
+            friends = friends.sortedWith(compareByDescending<SocialEntry> { it.hasReview }.thenByDescending { it.sortKey }),
             url = slug?.let { "${HardcoverOAuth.WEB_URL}/books/$it" } ?: HardcoverOAuth.WEB_URL,
         )
     }
@@ -128,6 +140,11 @@ class HardcoverInfo(
         } catch (e: Exception) {
             HardcoverLoad.Failed(HardcoverErrors.describe(e))
         }
+    }
+
+    private companion object {
+        /** Extra most-liked reviews asked for, in case friends wrote some of them. */
+        const val FRIENDS_ROOM = 3
     }
 
     /** A Retry the user asked for: ask Hardcover now even if it failed a moment ago. */

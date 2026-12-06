@@ -46,15 +46,15 @@ object HardcoverErrors {
 
     private const val OFFLINE = "You're offline, so Hardcover can't be reached. Connect to the internet and try again."
 
-    private fun looksOffline(e: Throwable): Boolean {
+    internal fun looksOffline(e: Throwable): Boolean {
         val text = "${e::class.simpleName} ${e.message}".lowercase()
         return listOf("unknownhost", "unable to resolve host", "no address associated", "offline", "-1009", "network is unreachable")
             .any { it in text }
     }
 
-    private fun looksLikeTimeout(e: Throwable) = e::class.simpleName.orEmpty().contains("Timeout")
+    internal fun looksLikeTimeout(e: Throwable) = e::class.simpleName.orEmpty().contains("Timeout")
 
-    private fun firstLine(e: Throwable): String =
+    internal fun firstLine(e: Throwable): String =
         e.message?.lineSequence()?.first()?.take(120)?.trimEnd('.')?.takeIf { it.isNotBlank() } ?: (e::class.simpleName ?: "unknown error")
 }
 

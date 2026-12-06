@@ -13,6 +13,7 @@ import net.dexxicon.reader.core.database.getDatabaseBuilder
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
 import net.dexxicon.reader.core.datastore.PlatformStorageContext
 import net.dexxicon.reader.core.datastore.HardcoverStore
+import net.dexxicon.reader.core.datastore.SocialStore
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 import net.dexxicon.reader.core.datastore.SyncStateStore
@@ -97,6 +98,7 @@ fun createAppContainer(
         readerPreferences = ReaderPreferencesStore(PlatformStorageContext(appContext)),
         playerPreferences = PlayerPreferencesStore(PlatformStorageContext(appContext)),
         hardcoverStore = HardcoverStore(PlatformStorageContext(appContext)),
+        socialStore = SocialStore(PlatformStorageContext(appContext)),
         fontDirectory = appContext.filesDir.resolve("fonts").absolutePath,
         bookFileWriter = AndroidBookFileWriter(appContext),
         appVersionName = runCatching {

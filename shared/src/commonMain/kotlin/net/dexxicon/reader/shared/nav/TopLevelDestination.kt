@@ -3,6 +3,7 @@ package net.dexxicon.reader.shared.nav
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -24,6 +25,9 @@ enum class TopLevelDestination(
 ) {
     HOME("Home", Icons.Filled.Home, "house"),
     LIBRARY("Library", Icons.AutoMirrored.Filled.LibraryBooks, "books.vertical"),
+
+    /** issue #569 — friends' reading and reviews. */
+    SOCIAL("Social", Icons.Filled.Group, "person.2"),
 
     /** issue #455 */
     STATS("Stats", Icons.Filled.BarChart, "chart.bar"),

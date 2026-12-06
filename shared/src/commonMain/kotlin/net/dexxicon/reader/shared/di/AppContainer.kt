@@ -102,6 +102,9 @@ import net.dexxicon.reader.core.serverapi.sessions.ReadingSessionReportApi
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
 import net.dexxicon.reader.core.datastore.HardcoverStore
+import net.dexxicon.reader.core.datastore.SocialStore
+import net.dexxicon.reader.core.data.social.SocialRepository
+import net.dexxicon.reader.core.serverapi.review.KavitaSocialApi
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 import net.dexxicon.reader.core.datastore.SyncStateStore
@@ -230,6 +233,8 @@ class AppContainer(
     val playerPreferences: PlayerPreferencesStore,
     /** issue #568 — Hardcover's account, switches and book matches. */
     hardcoverStore: HardcoverStore,
+    /** issue #569 — the Kavita readers you follow, and those seen in reviews. */
+    socialStore: SocialStore,
     fontDirectory: String,
     /** Phase 4 Stage E1 (issue #136) — Settings' About row. Resolved once per platform, same
      * "plain value, no expect/actual needed" shape as [koSyncRawDeviceId]/[koSyncDeviceModel]:
@@ -479,6 +484,18 @@ class AppContainer(
         scope = scope,
         now = { currentTimeMillis() },
     )
+
+    /** issue #569 — Social: friends' reading and reviews from Hardcover and Kavita. */
+    val social = SocialRepository(
+        hardcoverApi = hardcoverApi,
+        account = hardcoverAccount,
+        hardcoverStore = hardcoverStore,
+        matcher = hardcoverMatcher,
+        kavita = KavitaSocialApi(httpClient),
+        store = socialStore,
+        serverRepository = serverRepository,
+        now = { currentTimeMillis() },
+    )
     val hardcoverInfo = HardcoverInfo(
         api = hardcoverApi,
         account = hardcoverAccount,
@@ -486,6 +503,7 @@ class AppContainer(
         store = hardcoverStore,
         serverRepository = serverRepository,
         now = { currentTimeMillis() },
+        friendsOf = { bookId, here -> social.hardcoverFriendsOf(bookId, here) },
     )
 
     val bookActions: BookActions = BookActions(

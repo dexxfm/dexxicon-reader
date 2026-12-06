@@ -1,6 +1,7 @@
 package net.dexxicon.reader.core.data.hardcover
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -123,6 +124,15 @@ class HardcoverMatcher(
         val updated = match.copy(audioSeconds = seconds)
         store.setMatch(key(serverId, bookId), encode(updated))
         return updated
+    }
+
+    /** issue #569 — Hardcover book id → the server book matched to it (serverId to bookId). */
+    suspend fun libraryIndex(): Map<Int, Pair<String, String>> = buildMap {
+        store.matches.first().forEach { (key, raw) ->
+            val bookId = decode(raw)?.bookId ?: return@forEach
+            val place = splitKey(key) ?: return@forEach
+            if (bookId !in this) put(bookId, place)
+        }
     }
 
     private fun fromHit(hit: HardcoverSearchHit) = HardcoverMatch(bookId = hit.bookId, slug = hit.slug, pages = hit.pages)
