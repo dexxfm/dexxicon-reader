@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.0.0 — 2026-12-06
+
+- **New: Social** (#569), a fifth tab between Library and Stats: one feed of what the people you
+  follow reviewed, finished and are reading, from Hardcover and Kavita, with a source dropdown.
+  Friends lists your Hardcover follows and the Kavita readers you follow. Book details and
+  Kavita series show which friends have the book.
+- **New: Trending on Hardcover** (#576), next to My feed in Social: the books Hardcover readers
+  added most this week, month, three months, year or all time. Each book says if it's in your
+  library. Books you don't have open their own page with Want to read and Open on Hardcover.
+- **New: Hardcover** (#568): sign in, and your servers' reading status, progress, ratings and
+  reviews sync to it. Its most liked reviews show on book details, and your reading goals on
+  Stats › Me.
+- **New: share** a book, series, collection or a month's stats (#567) as a picture with post text,
+  to X, Bluesky, Facebook, Instagram or the share sheet. Hashtags are set in Settings › Sharing.
+- **New: your own reviews** on BookOrbit books (#551) and Kavita series (#553): write, read, edit
+  and delete them from book details or the series screen.
+- **New: a welcome and a tour** (#557): a new install opens on a short welcome with a first
+  server, and an optional tour of Home, Library and Stats. Settings › Help shows them again.
+- **Fixed:** two servers on one host under different paths (e.g. /kavita and /komga behind a
+  proxy) shared one sign-in, and Add server now refuses a second entry at the same address (#578).
+
 ## 1.8.0 — 2026-12-05
 
 - **New: Storyteller** (#354), through its own API: sign-in, the library, series and
