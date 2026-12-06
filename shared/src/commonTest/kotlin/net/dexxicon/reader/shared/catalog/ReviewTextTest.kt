@@ -41,6 +41,19 @@ class ReviewTextTest {
     }
 
     @Test
+    fun aKavitaSeriesReviewIsSharedWithTheServersReaders() {
+        assertEquals(
+            "You reviewed this series. Your review is kept on Comics, and other readers on this server can see it.",
+            reviewCardText(BookReview("Bed walks.", null), "Comics", today, utc, series = true, shared = true),
+        )
+        assertEquals(
+            "What did you think? Your review is kept on Comics, and other readers on this server can see it.",
+            reviewCardText(null, "Comics", today, utc, series = true, shared = true),
+        )
+        assertEquals("Other readers on Comics can see this.", reviewPrivacyText("Comics", shared = true))
+    }
+
+    @Test
     fun theCounterCountsToTenThousand() {
         assertEquals("0 / 10,000", reviewCounterText(0))
         assertEquals("1,204 / 10,000", reviewCounterText(1204))

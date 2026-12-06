@@ -8,6 +8,8 @@ import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.model.PageStreamInfo
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
+import net.dexxicon.reader.core.serverapi.review.KavitaReviewApi
+import net.dexxicon.reader.core.data.SeriesReviews
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
 import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
 import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
@@ -452,6 +454,9 @@ class AppContainer(
         nativeProgressSync = nativeProgressSync,
         scope = scope,
     )
+
+    /** issue #553 — your review of a series, on Kavita. */
+    val seriesReviews: SeriesReviews = SeriesReviews(KavitaReviewApi(httpClient), { serverRepository.get(it) }, scope)
 
     /** issue #534 — reading and listening sessions, reported to BookOrbit and Grimmory. One per
      *  app: Android's readers and player reach this same instance through Hilt. */

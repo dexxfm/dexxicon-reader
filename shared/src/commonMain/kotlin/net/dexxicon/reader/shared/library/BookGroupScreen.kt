@@ -11,8 +11,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -25,6 +28,7 @@ import net.dexxicon.reader.core.model.AggregatedBook
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.shared.OnOpenReader
+import net.dexxicon.reader.shared.catalog.ReviewTarget
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.HomeState
 
@@ -45,9 +49,16 @@ fun BookGroupScreen(
     /** The group Home would pin, or null where pinning isn't offered (series). */
     pinnable: BookGroup? = null,
     homeState: HomeState? = null,
+    /** issue #553 — your review of this series (Kavita), on its own screen or in the editor. */
+    onOpenSeriesReview: (ReviewTarget.Series) -> Unit = {},
+    onWriteSeriesReview: (ReviewTarget.Series) -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
     val state = remember(scope) { LibraryState(container, coroutineScope, initialScope = scope, homeState = homeState) }
+    var series by remember(scope) { mutableStateOf<SeriesHeaderState?>(null) }
+    LaunchedEffect(scope) {
+        series = SeriesHeaderState.reviewableSeries(container, scope)?.let { SeriesHeaderState(container, it, coroutineScope) }
+    }
     val pins = remember { HomePins(container, coroutineScope) }
     val layout by pins.layout.collectAsState()
 
@@ -73,7 +84,20 @@ fun BookGroupScreen(
             CompositionLocalProvider(
                 LocalCoverBadges provides if (scope.isSeries) badges.copy(showSeriesNumber = true) else badges,
             ) {
-                LibraryBooksPane(state = state, onOpenBook = onOpenBook, onOpenReader = onOpenReader)
+                LibraryBooksPane(
+                    state = state,
+                    onOpenBook = onOpenBook,
+                    onOpenReader = onOpenReader,
+                    header = series?.let { s ->
+                        {
+                            SeriesHeader(
+                                s,
+                                onShowReview = { onOpenSeriesReview(s.target) },
+                                onWriteReview = { onWriteSeriesReview(s.target) },
+                            )
+                        }
+                    },
+                )
             }
         }
     }

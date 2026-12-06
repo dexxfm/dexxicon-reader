@@ -167,6 +167,7 @@ import net.dexxicon.reader.shared.sso.SsoWebViewScreen
 import net.dexxicon.reader.shared.stats.AllSessionsScreen
 import net.dexxicon.reader.shared.stats.BookSessionsScreen
 import net.dexxicon.reader.shared.catalog.ReviewEditorScreen
+import net.dexxicon.reader.shared.catalog.ReviewTarget
 import net.dexxicon.reader.shared.catalog.YourReviewScreen
 import net.dexxicon.reader.shared.stats.StatsScreen
 import net.dexxicon.reader.shared.stats.StatsState
@@ -203,6 +204,14 @@ import net.dexxicon.reader.shared.stats.YearStoryScreen
 /** issue #551 — your review of a book, and its editor. */
 @Serializable private data class ReviewRoute(val serverId: String, val bookId: String)
 @Serializable private data class ReviewEditRoute(val serverId: String, val bookId: String)
+/** issue #553 — your review of a Kavita series, and its editor. */
+@Serializable private data class SeriesReviewRoute(val serverId: String, val seriesId: String, val name: String, val coverUrl: String? = null)
+@Serializable private data class SeriesReviewEditRoute(val serverId: String, val seriesId: String, val name: String, val coverUrl: String? = null)
+
+private fun ReviewTarget.Series.route() = SeriesReviewRoute(serverId, seriesId, name, coverUrl)
+private fun ReviewTarget.Series.editRoute() = SeriesReviewEditRoute(serverId, seriesId, name, coverUrl)
+private fun SeriesReviewRoute.target() = ReviewTarget.Series(serverId, seriesId, name, coverUrl)
+private fun SeriesReviewEditRoute.target() = ReviewTarget.Series(serverId, seriesId, name, coverUrl)
 
 /** issue #535 — one book's reading sessions, from its "Your reading" section. */
 @Serializable private data class BookSessionsRoute(val serverId: String, val bookId: String, val title: String)
@@ -217,6 +226,8 @@ import net.dexxicon.reader.shared.stats.YearStoryScreen
     val id: String,
     val name: String,
     val serverName: String? = null,
+    /** issue #553 — for the series' review screens. */
+    val coverUrl: String? = null,
 )
 
 /** issue #256 — one series, merged across servers. [serverIds]/[ids] (parallel lists) are the
@@ -320,7 +331,7 @@ fun App(
         }
         val openSeriesNamed: (String) -> Unit = { name -> nav.navigate(SeriesRoute(name)) }
         val openGroup: (BookGroup) -> Unit = { group ->
-            nav.navigate(GroupRoute(group.serverId, group.kind.name, group.id, group.name, group.serverName))
+            nav.navigate(GroupRoute(group.serverId, group.kind.name, group.id, group.name, group.serverName, group.coverUrl))
         }
         val openBookDetail: (String, String) -> Unit = { serverId, bookId -> nav.navigate(BookDetailRoute(serverId, bookId)) }
         // issue #328 — a Library card can stand for a whole series (Kavita): it opens the list.
@@ -462,7 +473,7 @@ fun App(
                         composable<GroupRoute> { entry ->
                             val route = entry.toRoute<GroupRoute>()
                             val kind = BookGroupKind.valueOf(route.kind)
-                            val group = BookGroup(route.serverId, kind, route.id, route.name, serverName = route.serverName)
+                            val group = BookGroup(route.serverId, kind, route.id, route.name, serverName = route.serverName, coverUrl = route.coverUrl)
                             BookGroupScreen(
                                 container = container,
                                 scope = LibraryScope.Groups(route.name, listOf(group)),
@@ -472,6 +483,8 @@ fun App(
                                 onOpenBook = openLibraryBook,
                                 onOpenReader = onOpenReader,
                                 pinnable = group.takeIf { kind != BookGroupKind.SERIES },
+                                onOpenSeriesReview = { nav.navigate(it.route()) },
+                                onWriteSeriesReview = { nav.navigate(it.editRoute()) },
                             )
                         }
                         composable<SeriesRoute> { entry ->
@@ -494,6 +507,8 @@ fun App(
                                 onBack = { nav.popBackStack() },
                                 onOpenBook = openLibraryBook,
                                 onOpenReader = onOpenReader,
+                                onOpenSeriesReview = { nav.navigate(it.route()) },
+                                onWriteSeriesReview = { nav.navigate(it.editRoute()) },
                             )
                         }
                         composable<ManageServersRoute> {
@@ -596,8 +611,7 @@ fun App(
                             val route = entry.toRoute<ReviewRoute>()
                             YourReviewScreen(
                                 container = container,
-                                serverId = route.serverId,
-                                bookId = route.bookId,
+                                target = ReviewTarget.Book(route.serverId, route.bookId),
                                 onBack = { nav.popBackStack() },
                                 onEdit = { nav.navigate(ReviewEditRoute(route.serverId, route.bookId)) },
                             )
@@ -606,11 +620,31 @@ fun App(
                             val route = entry.toRoute<ReviewEditRoute>()
                             ReviewEditorScreen(
                                 container = container,
-                                serverId = route.serverId,
-                                bookId = route.bookId,
+                                target = ReviewTarget.Book(route.serverId, route.bookId),
                                 onClose = { nav.popBackStack() },
                                 // A deleted review leaves nothing to show: back to book details.
                                 onDeleted = { nav.popBackStack<BookDetailRoute>(inclusive = false) },
+                            )
+                        }
+                        composable<SeriesReviewRoute> { entry ->
+                            val route = entry.toRoute<SeriesReviewRoute>()
+                            YourReviewScreen(
+                                container = container,
+                                target = route.target(),
+                                onBack = { nav.popBackStack() },
+                                onEdit = { nav.navigate(route.target().editRoute()) },
+                            )
+                        }
+                        composable<SeriesReviewEditRoute> { entry ->
+                            val route = entry.toRoute<SeriesReviewEditRoute>()
+                            ReviewEditorScreen(
+                                container = container,
+                                target = route.target(),
+                                onClose = { nav.popBackStack() },
+                                // A deleted review leaves nothing to show: back to the series.
+                                onDeleted = {
+                                    if (!nav.popBackStack<SeriesReviewRoute>(inclusive = true)) nav.popBackStack()
+                                },
                             )
                         }
                         composable<BookSessionsRoute> { entry ->
