@@ -20,7 +20,12 @@ import net.dexxicon.reader.core.designsystem.theme.Pill
 
 /** The search field at the top of a Library view (issue #405). */
 @Composable
-internal fun LibrarySearchField(query: String, placeholder: String, onQueryChange: (String) -> Unit) {
+internal fun LibrarySearchField(
+    query: String,
+    placeholder: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     TextField(
         value = query,
         onValueChange = onQueryChange,
@@ -34,7 +39,7 @@ internal fun LibrarySearchField(query: String, placeholder: String, onQueryChang
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp).then(modifier),
     )
 }
 

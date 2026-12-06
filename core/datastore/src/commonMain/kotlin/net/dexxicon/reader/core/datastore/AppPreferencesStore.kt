@@ -24,6 +24,19 @@ enum class AppTheme { SYSTEM, LIGHT, DARK }
  * they're a separate, deliberate shortcut, not a generic "cover tap." */
 enum class CoverTapAction { OPEN_DETAILS, OPEN_BOOK }
 
+/**
+ * issue #557 — the first-open welcome and the tour.
+ *
+ * [welcomeDone] is null until the app has decided what a first open shows (the welcome for a new
+ * user, the tour offer for one updating), and true once that's been answered. [tourOn] is the
+ * Settings switch; [tourSeen] holds the screens whose tip has been shown.
+ */
+data class TourPrefs(
+    val welcomeDone: Boolean? = null,
+    val tourOn: Boolean = false,
+    val tourSeen: Set<String> = emptySet(),
+)
+
 /** 10 GB — the out-of-the-box cap on downloaded media. */
 const val DEFAULT_DOWNLOAD_LIMIT_BYTES: Long = 10L * 1024 * 1024 * 1024
 
@@ -137,6 +150,36 @@ class AppPreferencesStore(context: PlatformStorageContext) {
         val SAVE_COPIES_FOLDER_NAME = stringPreferencesKey("save_copies_folder_name")
         val COVER_SHAPES = stringPreferencesKey("cover_shapes")
         val SEND_READING_TIME = booleanPreferencesKey("send_reading_time")
+        val WELCOME_DONE = booleanPreferencesKey("welcome_done")
+        val TOUR_ON = booleanPreferencesKey("tour_on")
+        val TOUR_SEEN = stringSetPreferencesKey("tour_seen")
+    }
+
+    /** issue #557 — the welcome and the tour. */
+    val tour: Flow<TourPrefs> = dataStore.data.map { p ->
+        TourPrefs(
+            welcomeDone = p[Keys.WELCOME_DONE],
+            tourOn = p[Keys.TOUR_ON] ?: false,
+            tourSeen = p[Keys.TOUR_SEEN].orEmpty(),
+        )
+    }
+
+    /** issue #557 — the welcome (or, for an existing user, the tour offer) has been answered. */
+    suspend fun setWelcomeDone() {
+        dataStore.edit { it[Keys.WELCOME_DONE] = true }
+    }
+
+    /** issue #557 — the tour switch. Turning it on shows every screen's tip again. */
+    suspend fun setTourOn(on: Boolean) {
+        dataStore.edit {
+            it[Keys.TOUR_ON] = on
+            if (on) it.remove(Keys.TOUR_SEEN)
+        }
+    }
+
+    /** issue #557 — [screen]'s tip has been shown, so it doesn't show again. */
+    suspend fun markTourSeen(screen: String) {
+        dataStore.edit { it[Keys.TOUR_SEEN] = it[Keys.TOUR_SEEN].orEmpty() + screen }
     }
 
     /** Cover shapes (width / height) the servers have declared, by cover URL, so Home can draw
