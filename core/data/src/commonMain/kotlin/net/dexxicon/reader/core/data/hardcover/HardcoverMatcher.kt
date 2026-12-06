@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.model.BookDetail
+import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverApi
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverSearchHit
@@ -115,6 +116,22 @@ class HardcoverMatcher(
         )
         store.setMatch(key(serverId, bookId), encode(picked))
         store.setPushed(key(serverId, bookId), null)
+    }
+
+    /**
+     * issue #576 — a server book found to be [hardcoverBookId] by searching the server for a
+     * Hardcover book (the other way round from [matchFor]). Kept like any other match, so it
+     * syncs and shows In your library; a match already kept is left alone.
+     */
+    suspend fun remember(serverId: String, serverName: String?, book: BookSummary, hardcoverBookId: Int, slug: String?, pages: Int?) {
+        val key = key(serverId, book.id)
+        if (book.opensGroup != null || cached(serverId, book.id)?.bookId != null) return
+        val match = HardcoverMatch(
+            bookId = hardcoverBookId, slug = slug, pages = pages,
+            title = book.title, author = book.authors.firstOrNull(), serverName = serverName,
+            audio = book.format == ContentFormat.AUDIOBOOK, checkedAt = now(),
+        )
+        store.setMatch(key, encode(match))
     }
 
     /** Fills in the audiobook length a match lacks (asked once, then kept). */

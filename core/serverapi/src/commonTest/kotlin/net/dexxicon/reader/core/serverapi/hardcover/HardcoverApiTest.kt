@@ -174,4 +174,42 @@ class HardcoverApiTest {
         val auth = HardcoverAuthApi(client(HttpStatusCode.BadRequest, """{"error":"invalid_grant"}"""))
         assertFailsWith<HardcoverAuthException> { auth.refresh("hc_rt_old") }
     }
+
+    @Test
+    fun trendingSendsThePeriodAndPageAndReadsTheIds() = runTest {
+        val api = HardcoverApi(client(body = """{"data":{"books_trending":{"ids":[3,1,2],"error":null}}}"""))
+        val ids = api.trending("tok", HardcoverTrendingPeriod.THREE_MONTHS, limit = 20, offset = 40)
+        assertEquals(listOf(3, 1, 2), ids)
+        val sent = ((requests.single().body as? TextContent)?.text ?: (requests.single().body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+        assertTrue("\"d\":\"three_month\"" in sent)
+        assertTrue("\"n\":20" in sent)
+        assertTrue("\"o\":40" in sent)
+    }
+
+    @Test
+    fun trendingWithAnErrorFails() = runTest {
+        val api = HardcoverApi(client(body = """{"data":{"books_trending":{"ids":[],"error":"Too many"}}}"""))
+        assertFailsWith<HardcoverApiException> { api.trending("tok", HardcoverTrendingPeriod.WEEK, 20, 0) }
+    }
+
+    @Test
+    fun booksByIdsKeepTheAskedOrderAndTheFirstAuthor() = runTest {
+        val api = HardcoverApi(
+            client(
+                body = """{"data":{"books":[
+                    {"id":1,"title":"One","release_year":2021,"image":{"url":"https://x/1.jpg"},
+                     "contributions":[{"contribution":"Narrator","author":{"name":"Reader"}},{"contribution":null,"author":{"name":"Writer"}}]},
+                    {"id":3,"title":"Three","contributions":[]}
+                ]}}""",
+            ),
+        )
+        val books = api.booksByIds("tok", listOf(3, 2, 1))
+        assertEquals(listOf(3, 1), books.map { it.id })
+        assertEquals("Writer", books[1].author)
+        assertEquals(2021, books[1].releaseYear)
+        assertEquals("https://x/1.jpg", books[1].image?.url)
+        assertNull(books[0].author)
+        assertTrue(api.booksByIds("tok", emptyList()).isEmpty())
+        assertEquals(1, requests.size)
+    }
 }

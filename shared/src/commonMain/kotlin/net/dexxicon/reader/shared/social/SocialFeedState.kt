@@ -40,6 +40,9 @@ class SocialFeedState(
     var refreshing by mutableStateOf(false)
         private set
 
+    /** issue #576 — Trending picked in the My feed | Trending switch; kept while the app runs. */
+    var trendingShown by mutableStateOf(false)
+
     /** Each source's last good answer, still shown while it reloads or after a reload fails. */
     private val lastGood = mutableStateMapOf<String, List<SocialEntry>>()
     private val jobs = mutableMapOf<String, Job>()

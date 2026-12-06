@@ -82,6 +82,8 @@ import net.dexxicon.reader.shared.social.FriendsScreen
 import net.dexxicon.reader.shared.social.LocalOpenSocialEntry
 import net.dexxicon.reader.shared.social.SocialFeedState
 import net.dexxicon.reader.shared.social.SocialScreen
+import net.dexxicon.reader.shared.social.TrendingBookScreen
+import net.dexxicon.reader.shared.social.TrendingState
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -226,6 +228,8 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private object SocialRoute
 @Serializable private object FriendsRoute
 @Serializable private data class FriendEntryRoute(val key: String)
+/** issue #576 — a trending book from Social › Trending, by its Hardcover id. */
+@Serializable private data class TrendingBookRoute(val id: Int)
 @Serializable private object AudiobookDefaultsRoute
 @Serializable private object BookDefaultsRoute
 @Serializable private object FontsRoute
@@ -345,6 +349,8 @@ fun App(
     val statsState = remember { lazy { StatsState(container.statsRepository, appScope) } }
     // issue #569 — likewise Social's feed: lazy, so nothing is asked until the tab is opened.
     val socialState = remember { lazy { SocialFeedState(container.social, appScope, now = { currentTimeMillis() }) } }
+    // issue #576 — Social › Trending; also lazy.
+    val trendingState = remember { lazy { TrendingState(container.trending, appScope) } }
     // issue #506 — snapshot state, unlike Lazy.isInitialized(), so the Year in Review overlay
     // starts watching the story as soon as Stats is first opened.
     var statsOpened by remember { mutableStateOf(false) }
@@ -584,6 +590,24 @@ fun App(
                                 state = socialState.value,
                                 onOpenEntry = openSocialEntry,
                                 onOpenFriends = { nav.navigate(FriendsRoute) },
+                                trending = trendingState.value,
+                                onOpenTrending = { book ->
+                                    val link = book.library
+                                    val here = link?.bookId
+                                    if (link != null && here != null) {
+                                        nav.navigate(BookDetailRoute(link.serverId, here))
+                                    } else {
+                                        nav.navigate(TrendingBookRoute(book.id))
+                                    }
+                                },
+                            )
+                        }
+                        composable<TrendingBookRoute> { entry ->
+                            TrendingBookScreen(
+                                repository = container.trending,
+                                bookId = entry.toRoute<TrendingBookRoute>().id,
+                                onBack = { nav.popBackStack() },
+                                onOpenBook = { link -> link.bookId?.let { nav.navigate(BookDetailRoute(link.serverId, it)) } },
                             )
                         }
                         composable<FriendsRoute> {
