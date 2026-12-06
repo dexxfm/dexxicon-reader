@@ -171,6 +171,21 @@ import net.dexxicon.reader.shared.catalog.YourReviewScreen
 import net.dexxicon.reader.shared.stats.StatsScreen
 import net.dexxicon.reader.shared.stats.StatsState
 import net.dexxicon.reader.shared.stats.YearStoryScreen
+import androidx.compose.runtime.CompositionLocalProvider
+import net.dexxicon.reader.shared.tour.FirstOpen
+import net.dexxicon.reader.shared.tour.LibraryCoachMarks
+import net.dexxicon.reader.shared.tour.LibraryTip
+import net.dexxicon.reader.shared.tour.LocalTourTargets
+import net.dexxicon.reader.shared.tour.OnboardingScreen
+import net.dexxicon.reader.shared.tour.TourDialog
+import net.dexxicon.reader.shared.tour.TourOfferScreen
+import net.dexxicon.reader.shared.tour.TourStop
+import net.dexxicon.reader.shared.tour.TourTargets
+import net.dexxicon.reader.shared.tour.firstOpen
+import net.dexxicon.reader.shared.tour.homeTip
+import net.dexxicon.reader.shared.tour.libraryTips
+import net.dexxicon.reader.shared.tour.statsTip
+import net.dexxicon.reader.shared.tour.tipDue
 
 // Phase 2: the real app shell — a servers list (with a "no servers yet" empty state, now
 // reached from Settings — issue #133) behind a NavHost, an add-server form (native login,
@@ -296,6 +311,16 @@ fun App(
     // issue #506 — snapshot state, unlike Lazy.isInitialized(), so the Year in Review overlay
     // starts watching the story as soon as Stats is first opened.
     var statsOpened by remember { mutableStateOf(false) }
+    // issue #557 — what this open shows first (the welcome for a new user, the tour offer for one
+    // updating), decided once; the welcome again from Settings; and where Library's controls are.
+    var opening by remember { mutableStateOf<FirstOpen?>(null) }
+    var welcomeAgain by remember { mutableStateOf(false) }
+    val tour by container.appPreferences.tour.collectAsState(initial = null)
+    val tourTargets = remember { TourTargets() }
+    LaunchedEffect(Unit) {
+        val prefs = container.appPreferences.tour.first()
+        opening = firstOpen(prefs.welcomeDone, hasServers = container.serverRepository.servers.first().isNotEmpty())
+    }
     // Declared cover shapes outlive the process so Home can frame covers before any re-fetch.
     LaunchedEffect(Unit) {
         snapshotFlow { CoverAspects.declaredSnapshot() }.drop(1).collectLatest { shapes ->
@@ -451,13 +476,16 @@ fun App(
                             )
                         }
                         composable<LibraryRoute> {
-                            LibraryScreen(
-                                state = libraryState.value,
-                                onOpenBook = openLibraryBook,
-                                onOpenReader = onOpenReader,
-                                onOpenSeries = openSeries,
-                                onOpenGroup = openGroup,
-                            )
+                            // issue #557 — only the main Library's controls get the tour's tips.
+                            CompositionLocalProvider(LocalTourTargets provides tourTargets) {
+                                LibraryScreen(
+                                    state = libraryState.value,
+                                    onOpenBook = openLibraryBook,
+                                    onOpenReader = onOpenReader,
+                                    onOpenSeries = openSeries,
+                                    onOpenGroup = openGroup,
+                                )
+                            }
                         }
                         composable<GroupRoute> { entry ->
                             val route = entry.toRoute<GroupRoute>()
@@ -523,6 +551,7 @@ fun App(
                                 onOpenBookDefaults = { nav.navigate(BookDefaultsRoute) },
                                 onOpenFonts = { nav.navigate(FontsRoute) },
                                 onOpenHomeLayout = { nav.navigate(HomeLayoutRoute) },
+                                onShowWelcome = { welcomeAgain = true },
                                 onReportProblem = onReportProblem,
                                 onRateApp = onRateApp,
                                 onPickSaveFolder = onPickSaveFolder,
@@ -714,6 +743,59 @@ fun App(
                         val story = stats.shownStory
                         if (story != null) {
                             YearStoryScreen(story = story, onClose = stats::closeStory)
+                        }
+                    }
+                    // issue #557 — the welcome, the tour offer and the tour's tips, over everything.
+                    val openingNow = opening
+                    val prefs = tour
+                    when {
+                        // A moment, while the app works out whether this is a first open.
+                        openingNow == null -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+                        openingNow == FirstOpen.WELCOME || welcomeAgain -> OnboardingScreen(
+                            container = container,
+                            onTourAnswer = { on -> appScope.launch { container.appPreferences.setTourOn(on) } },
+                            onFinish = {
+                                appScope.launch { container.appPreferences.setWelcomeDone() }
+                                opening = FirstOpen.NONE
+                                welcomeAgain = false
+                                nav.switchTopLevel(TopLevelDestination.HOME)
+                            },
+                            onClose = if (welcomeAgain) ({ welcomeAgain = false }) else null,
+                        )
+                        openingNow == FirstOpen.TOUR_OFFER -> TourOfferScreen { on ->
+                            appScope.launch {
+                                container.appPreferences.setTourOn(on)
+                                container.appPreferences.setWelcomeDone()
+                            }
+                            opening = FirstOpen.NONE
+                        }
+                        prefs == null -> Unit
+                        currentDestination?.hasRoute(HomeRoute::class) == true && prefs.tipDue(TourStop.HOME) -> TourDialog(
+                            title = "Your Home shelves",
+                            items = homeTip,
+                            foot = "Reorder or hide shelves in Settings, under Arrange Home.",
+                            onGotIt = { appScope.launch { container.appPreferences.markTourSeen(TourStop.HOME.key) } },
+                            onTurnOff = { appScope.launch { container.appPreferences.setTourOn(false) } },
+                        )
+                        currentDestination?.hasRoute(StatsRoute::class) == true && prefs.tipDue(TourStop.STATS) -> TourDialog(
+                            title = "Two kinds of stats",
+                            items = statsTip,
+                            foot = "Stats come from every server you\u2019ve added and turned on.",
+                            onGotIt = { appScope.launch { container.appPreferences.markTourSeen(TourStop.STATS.key) } },
+                            onTurnOff = { appScope.launch { container.appPreferences.setTourOn(false) } },
+                        )
+                        currentDestination?.hasRoute(LibraryRoute::class) == true && prefs.tipDue(TourStop.LIBRARY) -> {
+                            // The tips are for the controls showing once Library has laid out.
+                            var tips by remember { mutableStateOf<List<LibraryTip>?>(null) }
+                            LaunchedEffect(Unit) {
+                                delay(600)
+                                tips = libraryTips(tourTargets.bounds.keys)
+                            }
+                            tips?.takeIf { it.isNotEmpty() }?.let {
+                                LibraryCoachMarks(tourTargets, it) {
+                                    appScope.launch { container.appPreferences.markTourSeen(TourStop.LIBRARY.key) }
+                                }
+                            }
                         }
                     }
                 }
@@ -1116,6 +1198,11 @@ fun AddServerScreen(
     onBack: () -> Unit,
     onSaved: () -> Unit,
     reauth: Boolean = false,
+    /** issue #557 — the welcome's add step opens this form with the kind already picked. */
+    initialKind: ServerKind? = null,
+    /** issue #557 — Skip for now, in the welcome. */
+    onSkip: (() -> Unit)? = null,
+    saveLabel: String = "Save",
 ) {
     val scope = rememberCoroutineScope()
     val localNetwork = rememberLocalNetworkGate()
@@ -1128,7 +1215,7 @@ fun AddServerScreen(
             scope,
             editingId = editingId,
             reauth = reauth,
-        )
+        ).also { state -> initialKind?.let(state::onKindChange) }
     }
     // issue #542 — Reading sync's picker, and Add sync server over the form (so its edits stay).
     var showSyncPicker by remember { mutableStateOf(false) }
@@ -1160,7 +1247,12 @@ fun AddServerScreen(
             ) {
                 BackPill(onBack)
                 Spacer(Modifier.width(12.dp))
-                Text(if (state.isEditing) "Edit server" else "Add server", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    if (state.isEditing) "Edit server" else "Add server",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onSkip != null) TextButton(onClick = onSkip) { Text("Skip for now", fontWeight = FontWeight.Bold) }
             }
             Column(
                 modifier = Modifier
@@ -1321,7 +1413,7 @@ fun AddServerScreen(
                     enabled = state.canSave,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (state.saving) "Saving…" else "Save")
+                    Text(if (state.saving) "Saving…" else saveLabel)
                 }
                 Spacer(Modifier.height(12.dp))
             }

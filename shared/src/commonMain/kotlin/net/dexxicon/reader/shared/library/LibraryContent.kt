@@ -23,6 +23,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import net.dexxicon.reader.shared.tour.LibraryTip
+import net.dexxicon.reader.shared.tour.tourTarget
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -117,7 +119,9 @@ fun LibraryContent(
     // issue #405 — the choice of view opens the controls row of whichever view is showing, under
     // its search field. issue #450 — without a "Library" title; the menu pill names the screen.
     val lead: @Composable () -> Unit = {
-        ChoicePill(LibraryTab.entries, state.tab, { it.label }, { state.tab = it }, name = "View")
+        Box(Modifier.tourTarget(LibraryTip.VIEW)) {
+            ChoicePill(LibraryTab.entries, state.tab, { it.label }, { state.tab = it }, name = "View")
+        }
     }
     Column(modifier.fillMaxSize()) {
         // Batch B (issues #253, #254, #256) — Books keeps the merged grid (now with a
@@ -225,20 +229,27 @@ fun LibraryBooksPane(
 
     Column(modifier.fillMaxSize()) {
         if (!uiState.scope.isSeries) {
-            LibrarySearchField(uiState.query, "Search titles, authors…", state::onQueryChange)
+            LibrarySearchField(
+                uiState.query,
+                "Search titles, authors…",
+                state::onQueryChange,
+                modifier = Modifier.tourTarget(LibraryTip.SEARCH),
+            )
         }
 
         LibraryControlRow {
             lead()
-            ChoicePill(
-                ContentFilter.entries,
-                uiState.filter,
-                { it.label },
-                state::onFilterSelected,
-                name = "Type",
-                highlighted = uiState.filter != ContentFilter.ALL,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.tourTarget(LibraryTip.TYPE)) {
+                ChoicePill(
+                    ContentFilter.entries,
+                    uiState.filter,
+                    { it.label },
+                    state::onFilterSelected,
+                    name = "Type",
+                    highlighted = uiState.filter != ContentFilter.ALL,
+                )
+            }
+            Row(Modifier.tourTarget(LibraryTip.SORT), verticalAlignment = Alignment.CenterVertically) {
                 val catalogSort = uiState.facets.firstOrNull { it.isSort }
                 if (uiState.scope.isSeries) {
                     // A series is always shown in series order — there's nothing to sort.
@@ -274,8 +285,8 @@ fun LibraryBooksPane(
             // issue #451 — the library picker, then the grid/list toggle closing the row; the two
             // stay side by side, wrapping together if they must.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                trailing()
-                ViewModeToggle(uiState.viewMode, state::toggleViewMode, Modifier.size(40.dp))
+                Box(Modifier.tourTarget(LibraryTip.LIBRARY)) { trailing() }
+                ViewModeToggle(uiState.viewMode, state::toggleViewMode, Modifier.size(40.dp).tourTarget(LibraryTip.LAYOUT))
             }
         }
 

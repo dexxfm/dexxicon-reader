@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.round
 import net.dexxicon.reader.core.datastore.AppTheme
+import net.dexxicon.reader.core.datastore.TourPrefs
+import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.CoverTapAction
 import net.dexxicon.reader.core.designsystem.component.ChoiceRow
 import net.dexxicon.reader.core.designsystem.component.FormatLegend
@@ -123,6 +125,8 @@ fun SettingsScreen(
     /** PR #374 — BookOrbit font families for EPUB books. */
     onOpenFonts: () -> Unit,
     onOpenHomeLayout: () -> Unit,
+    /** issue #557 — Settings › Help › Show the welcome again. */
+    onShowWelcome: () -> Unit = {},
     onReportProblem: (() -> Unit)? = null,
     /** issue #408 — opens this app's page in the device's store; null hides the row. */
     onRateApp: (() -> Unit)? = null,
@@ -137,6 +141,7 @@ fun SettingsScreen(
     val syncRows by state.syncRows.collectAsState()
     val syncServerRows by state.syncServerRows.collectAsState()
     val syncRefreshing by state.syncRefreshing.collectAsState()
+    val tour by container.appPreferences.tour.collectAsState(initial = TourPrefs())
 
     Scaffold { padding ->
         PullToRefreshBox(
@@ -338,6 +343,25 @@ fun SettingsScreen(
                 if (prefs.showFormatBadges) FormatLegend()
             }
         }
+        // issue #557 — the tour's switch, and the welcome once more.
+        val help: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("Help", first) {
+                SettingRow(
+                    title = "Show the tour",
+                    subtitle = "A short tip the first time you open Home, Library and Stats.",
+                ) {
+                    Switch(
+                        checked = tour.tourOn,
+                        onCheckedChange = { on -> scope.launch { container.appPreferences.setTourOn(on) } },
+                    )
+                }
+                NavRow(
+                    title = "Show the welcome again",
+                    subtitle = "The first-open welcome, once more. Your servers stay as they are.",
+                    onClick = onShowWelcome,
+                )
+            }
+        }
         val feedback: @Composable (Boolean) -> Unit = { first ->
             if (onReportProblem != null || onRateApp != null) {
                 SettingsSection("Feedback", first) {
@@ -396,6 +420,7 @@ fun SettingsScreen(
                             bookDefaults(true)
                             downloads(false)
                             coverBadges(false)
+                            help(false)
                             feedback(false)
                             about(false)
                         }
@@ -409,6 +434,7 @@ fun SettingsScreen(
                         downloads(false)
                         readingSync(false)
                         coverBadges(false)
+                        help(false)
                         feedback(false)
                         about(false)
                     }
