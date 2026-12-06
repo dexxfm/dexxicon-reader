@@ -162,6 +162,10 @@ import net.dexxicon.reader.shared.settings.AudiobookDefaultsScreen
 import net.dexxicon.reader.shared.settings.BookDefaultsScreen
 import net.dexxicon.reader.shared.settings.FontsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
+import net.dexxicon.reader.shared.hardcover.BookOrbitQuestion
+import net.dexxicon.reader.shared.hardcover.HardcoverGoals
+import net.dexxicon.reader.shared.hardcover.HardcoverNotFoundScreen
+import net.dexxicon.reader.shared.hardcover.HardcoverSettingsScreen
 import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.settings.SharingSettingsScreen
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
@@ -215,6 +219,9 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private object FontsRoute
 @Serializable private object HomeLayoutRoute
 @Serializable private object SharingRoute
+/** issue #568 — Settings › Hardcover, and its Not found list. */
+@Serializable private object HardcoverRoute
+@Serializable private object HardcoverNotFoundRoute
 @Serializable private data class BooksRoute(val serverId: String)
 @Serializable private data class BookDetailRoute(val serverId: String, val bookId: String)
 
@@ -561,6 +568,7 @@ fun App(
                                 onOpenBook = openBookDetail,
                                 onOpenAllSessions = { nav.navigate(AllSessionsRoute) },
                                 onShareMonth = { sharingMonth = true },
+                                goals = { HardcoverGoals(container) },
                             )
                             if (sharingMonth) {
                                 ShareSheet(
@@ -580,6 +588,7 @@ fun App(
                                 onOpenFonts = { nav.navigate(FontsRoute) },
                                 onOpenHomeLayout = { nav.navigate(HomeLayoutRoute) },
                                 onOpenSharing = { nav.navigate(SharingRoute) },
+                                onOpenHardcover = { nav.navigate(HardcoverRoute) },
                                 onShowWelcome = { welcomeAgain = true },
                                 onReportProblem = onReportProblem,
                                 onRateApp = onRateApp,
@@ -600,6 +609,16 @@ fun App(
                         }
                         composable<SharingRoute> {
                             SharingSettingsScreen(container = container, onBack = { nav.popBackStack() })
+                        }
+                        composable<HardcoverRoute> {
+                            HardcoverSettingsScreen(
+                                container = container,
+                                onBack = { nav.popBackStack() },
+                                onOpenNotFound = { nav.navigate(HardcoverNotFoundRoute) },
+                            )
+                        }
+                        composable<HardcoverNotFoundRoute> {
+                            HardcoverNotFoundScreen(container = container, onBack = { nav.popBackStack() })
                         }
                         composable<AddServerRoute> {
                             AddServerScreen(
@@ -788,6 +807,8 @@ fun App(
                             modifier = Modifier.align(sideColumn.alignment).width(sideColumn.width),
                         )
                     }
+                    // issue #568 — BookOrbit may sync to Hardcover itself: ask once per server.
+                    BookOrbitQuestion(container)
                     // issue #506 — Year in Review covers the whole screen, nav and system bars too.
                     if (statsOpened) {
                         val stats = statsState.value

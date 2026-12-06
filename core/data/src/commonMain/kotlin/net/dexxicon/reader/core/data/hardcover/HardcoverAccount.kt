@@ -1,0 +1,164 @@
+package net.dexxicon.reader.core.data.hardcover
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import net.dexxicon.reader.core.datastore.HardcoverStore
+import net.dexxicon.reader.core.security.CredentialStore
+import net.dexxicon.reader.core.serverapi.hardcover.HardcoverApi
+import net.dexxicon.reader.core.serverapi.hardcover.HardcoverAuthApi
+import net.dexxicon.reader.core.serverapi.hardcover.HardcoverAuthException
+import net.dexxicon.reader.core.serverapi.hardcover.HardcoverTokens
+
+/** The signed-in Hardcover account, as Settings shows it. */
+@Serializable
+data class HardcoverProfile(
+    val id: Int,
+    val username: String,
+    val name: String? = null,
+    val avatarUrl: String? = null,
+)
+
+@Serializable
+internal data class StoredHardcoverTokens(
+    val access: String,
+    val refresh: String? = null,
+    /** Epoch millis; 0 when Hardcover didn't say. */
+    val expiresAt: Long = 0,
+)
+
+/**
+ * issue #568 — the user's Hardcover sign-in. The tokens are kept in the credential store (the
+ * keystore/keychain), under the made-up server id [CREDENTIAL_ID]; the profile in
+ * [HardcoverStore].
+ *
+ * Every API call goes through [call], which:
+ *  - spaces requests at least [minSpacingMillis] apart, under Hardcover's 60 a minute;
+ *  - refreshes the access token when it's about to run out, or once after Hardcover turns it
+ *    away, saving the new refresh token **before** using it (Hardcover rotates them, and an
+ *    old one sent again revokes the lot);
+ *  - marks the account [expired] when even the refresh is turned away, so Settings can ask
+ *    the user to sign in again instead of failing quietly.
+ */
+class HardcoverAccount(
+    private val api: HardcoverApi,
+    private val authApi: HardcoverAuthApi,
+    private val credentials: CredentialStore,
+    private val store: HardcoverStore,
+    scope: CoroutineScope,
+    private val now: () -> Long,
+    private val minSpacingMillis: Long = 1_100,
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val tokenLock = Mutex()
+    private val paceLock = Mutex()
+    private var lastRequestAt = 0L
+
+    val profile: StateFlow<HardcoverProfile?> = store.account
+        .map { raw -> raw?.let { runCatching { json.decodeFromString<HardcoverProfile>(it) }.getOrNull() } }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    private val _expired = MutableStateFlow(false)
+
+    /** True after Hardcover turned the saved sign-in away: Settings offers to sign in again. */
+    val expired: StateFlow<Boolean> = _expired.asStateFlow()
+
+    /** Whether an account is saved (read straight from storage, for work started early). */
+    suspend fun isConnected(): Boolean = credentials.getSession(CREDENTIAL_ID) != null
+
+    /** Finishes "Sign in with Hardcover": swaps the code for tokens and loads the profile. */
+    suspend fun connect(code: String, codeVerifier: String): Result<HardcoverProfile> = runCatching {
+        val tokens = authApi.exchange(code, codeVerifier)
+        save(tokens, previousRefresh = null)
+        val user = api.me(tokens.accessToken)
+        val profile = HardcoverProfile(user.id, user.username, user.name, user.image?.url)
+        store.setAccount(json.encodeToString(HardcoverProfile.serializer(), profile))
+        _expired.value = false
+        profile
+    }
+
+    /** Signs out: revokes the tokens on Hardcover (best effort) and forgets everything. */
+    suspend fun disconnect() {
+        val saved = loadTokens()
+        credentials.removeSession(CREDENTIAL_ID)
+        store.clear()
+        _expired.value = false
+        saved?.refresh?.let { authApi.revoke(it, "refresh_token") }
+        saved?.access?.let { authApi.revoke(it, "access_token") }
+    }
+
+    /** Runs [block] with a valid access token; see the class comment. */
+    suspend fun <T> call(block: suspend (token: String) -> T): T {
+        pace()
+        val token = validToken()
+        return try {
+            block(token)
+        } catch (e: HardcoverAuthException) {
+            val fresh = refresh(rejected = token) ?: throw e
+            pace()
+            block(fresh)
+        }
+    }
+
+    private suspend fun pace() = paceLock.withLock {
+        val wait = lastRequestAt + minSpacingMillis - now()
+        if (wait > 0) delay(wait)
+        lastRequestAt = now()
+    }
+
+    private suspend fun validToken(): String {
+        val saved = loadTokens() ?: throw HardcoverAuthException("Not signed in to Hardcover")
+        if (saved.expiresAt == 0L || saved.expiresAt - now() > REFRESH_MARGIN_MILLIS) return saved.access
+        return refresh(rejected = saved.access) ?: saved.access
+    }
+
+    /** A new access token, or null when the refresh token was turned away (sign-in expired). */
+    private suspend fun refresh(rejected: String): String? = tokenLock.withLock {
+        val saved = loadTokens() ?: return@withLock null
+        // Someone else refreshed while this call waited: use theirs.
+        if (saved.access != rejected) return@withLock saved.access
+        val refreshToken = saved.refresh ?: return@withLock expire()
+        val tokens = try {
+            authApi.refresh(refreshToken)
+        } catch (e: HardcoverAuthException) {
+            return@withLock expire()
+        }
+        save(tokens, previousRefresh = refreshToken)
+        tokens.accessToken
+    }
+
+    private fun expire(): String? {
+        _expired.value = true
+        return null
+    }
+
+    private suspend fun save(tokens: HardcoverTokens, previousRefresh: String?) {
+        val stored = StoredHardcoverTokens(
+            access = tokens.accessToken,
+            // A refresh that sends no new refresh token leaves the old one in use.
+            refresh = tokens.refreshToken ?: previousRefresh,
+            expiresAt = tokens.expiresIn?.let { now() + it * 1000 } ?: 0L,
+        )
+        credentials.putSession(CREDENTIAL_ID, json.encodeToString(StoredHardcoverTokens.serializer(), stored))
+    }
+
+    private suspend fun loadTokens(): StoredHardcoverTokens? =
+        credentials.getSession(CREDENTIAL_ID)?.let { runCatching { json.decodeFromString<StoredHardcoverTokens>(it) }.getOrNull() }
+
+    companion object {
+        /** Not a server: the credential store slot Hardcover's tokens are kept under. */
+        const val CREDENTIAL_ID = "hardcover"
+
+        /** Refresh a day early rather than let a request fail on the last minute of a week. */
+        private const val REFRESH_MARGIN_MILLIS = 24 * 60 * 60 * 1000L
+    }
+}

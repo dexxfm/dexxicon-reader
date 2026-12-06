@@ -17,6 +17,7 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.data.PendingReadAlong
 import net.dexxicon.reader.core.data.ReviewEdit
+import net.dexxicon.reader.core.data.hardcover.HardcoverBookPanel
 import net.dexxicon.reader.core.data.withReviewEdit
 import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
@@ -86,6 +87,11 @@ class BookDetailState(
     var reading by mutableStateOf<BookReading?>(null)
         private set
 
+    /** issue #568 — this book on Hardcover (your shelf, the most-liked reviews); null when
+     *  Hardcover isn't connected or doesn't have the book. */
+    var hardcover by mutableStateOf<HardcoverBookPanel?>(null)
+        private set
+
     /** issue #301 — a pull-to-retry after [error] is in flight. */
     var retrying by mutableStateOf(false)
         private set
@@ -140,6 +146,7 @@ class BookDetailState(
                 loading = false
                 loadSeries(result.value)
                 refreshSeriesBadges(result.value)
+                loadHardcover(result.value)
             }
             is Outcome.Failure -> {
                 // Offline? Fall back to what the downloaded copy remembers.
@@ -152,6 +159,17 @@ class BookDetailState(
                 }
                 loading = false
             }
+        }
+    }
+
+    /** issue #568 — sends what changed on the server first (the server wins), then shows
+     *  what Hardcover says. */
+    private fun loadHardcover(detail: BookDetail) {
+        scope.launch {
+            if (container.hardcoverSync.onDetails(serverId, detail)) {
+                container.hardcoverInfo.forget(serverId, detail.summary.id)
+            }
+            hardcover = container.hardcoverInfo.bookPanel(serverId, detail)
         }
     }
 

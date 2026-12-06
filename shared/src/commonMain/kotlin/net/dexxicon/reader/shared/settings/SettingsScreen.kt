@@ -129,6 +129,8 @@ fun SettingsScreen(
     onOpenHomeLayout: () -> Unit,
     /** issue #567 — Settings › Sharing: the hashtags added to every post. */
     onOpenSharing: () -> Unit = {},
+    /** issue #568 — Settings › Hardcover. */
+    onOpenHardcover: () -> Unit = {},
     /** issue #557 — Settings › Help › Show the welcome again. */
     onShowWelcome: () -> Unit = {},
     onReportProblem: (() -> Unit)? = null,
@@ -147,6 +149,7 @@ fun SettingsScreen(
     val syncRefreshing by state.syncRefreshing.collectAsState()
     val tour by container.appPreferences.tour.collectAsState(initial = TourPrefs())
     val hashtags by container.appPreferences.shareHashtags.collectAsState(initial = DEFAULT_SHARE_HASHTAGS)
+    val hardcoverProfile by container.hardcoverAccount.profile.collectAsState()
 
     Scaffold { padding ->
         PullToRefreshBox(
@@ -330,6 +333,17 @@ fun SettingsScreen(
                 }
             }
         }
+        // issue #568 — the Hardcover integration has its own screen.
+        val hardcover: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("Hardcover", first) {
+                NavRow(
+                    title = "Hardcover",
+                    subtitle = hardcoverProfile?.let { "Connected as @${it.username}" }
+                        ?: "Keep your Hardcover shelves up to date from every server, and see its reviews.",
+                    onClick = onOpenHardcover,
+                )
+            }
+        }
         val coverBadges: @Composable (Boolean) -> Unit = { first ->
             SettingsSection("Cover Badges", first) {
                 SettingRow(
@@ -431,6 +445,7 @@ fun SettingsScreen(
                             homeScreen(false)
                             appearance(false)
                             readingSync(false)
+                            hardcover(false)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SECTION_GAP)) {
                             bookDefaults(true)
@@ -450,6 +465,7 @@ fun SettingsScreen(
                         bookDefaults(false)
                         downloads(false)
                         readingSync(false)
+                        hardcover(false)
                         coverBadges(false)
                         sharing(false)
                         help(false)

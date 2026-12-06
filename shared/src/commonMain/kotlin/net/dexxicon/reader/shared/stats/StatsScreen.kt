@@ -98,6 +98,8 @@ fun StatsScreen(
     onOpenAllSessions: () -> Unit = {},
     /** issue #567 — share this month's (and last month's) reading; null hides the button. */
     onShareMonth: (() -> Unit)? = null,
+    /** issue #568 — READING GOALS from Hardcover, at the top of Me. */
+    goals: @Composable () -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= TWO_COLUMN_BREAKPOINT
@@ -130,7 +132,10 @@ fun StatsScreen(
                 ) {
                     when {
                         !state.anyWithStats -> NoStatsYet()
-                        state.tab == StatsTab.ME -> MeTab(state, wide, onOpenBook, onOpenAllSessions, onShareMonth)
+                        state.tab == StatsTab.ME -> {
+                            goals()
+                            MeTab(state, wide, onOpenBook, onOpenAllSessions, onShareMonth)
+                        }
                         else -> ServerTab(state, wide)
                     }
                 }
