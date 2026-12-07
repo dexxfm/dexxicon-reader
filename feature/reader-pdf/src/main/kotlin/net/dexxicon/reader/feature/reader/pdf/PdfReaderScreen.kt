@@ -61,6 +61,8 @@ private typealias PdfNavigator = PdfNavigatorFragment<PdfiumSettings, PdfiumPref
 @Composable
 fun PdfReaderScreen(
     onBack: () -> Unit,
+    /** issue #583 — on from the last page: the reader closes and the end of the book shows. */
+    onFinished: (() -> Unit)? = null,
     viewModel: PdfReaderViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -83,6 +85,7 @@ fun PdfReaderScreen(
             onUpdatePreferences = viewModel.updatePreferences,
             onAddBookmark = viewModel::addBookmark,
             onDeleteBookmark = viewModel::deleteBookmark,
+            onFinished = onFinished,
         )
     }
 }
@@ -98,6 +101,7 @@ private fun ReaderContent(
     onUpdatePreferences: suspend ((net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> Unit,
     onAddBookmark: (Locator) -> Unit,
     onDeleteBookmark: (String) -> Unit,
+    onFinished: (() -> Unit)?,
 ) {
     val activity = LocalActivity.current as? FragmentActivity
     if (activity == null) {
@@ -231,6 +235,7 @@ private fun ReaderContent(
         onGoToToc = { entry -> flatToc.getOrNull(entry.ref.toIntOrNull() ?: -1)?.let { (_, link) -> navigator?.go(link, false) } },
         onGoToPage = ::goToPage,
         onUpdatePreferences = onUpdatePreferences,
+        onEndOfBook = onFinished,
         readerContent = {
             val pageTurn = rememberPageTurnState()
             Box(

@@ -13,6 +13,7 @@ import net.dexxicon.reader.core.datastore.AppPreferencesStore
 import net.dexxicon.reader.core.datastore.PlatformStorageContext
 import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.SiteStore
+import net.dexxicon.reader.core.datastore.EndOfBookStore
 import net.dexxicon.reader.core.datastore.SocialStore
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
@@ -104,6 +105,7 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
         hardcoverStore = HardcoverStore(PlatformStorageContext()),
         socialStore = SocialStore(PlatformStorageContext()),
         siteStore = { SiteStore(PlatformStorageContext(), it) },
+        endOfBookStore = EndOfBookStore(PlatformStorageContext()),
         fontDirectory = requireNotNull(
             (NSFileManager.defaultManager.URLsForDirectory(
                 NSApplicationSupportDirectory,

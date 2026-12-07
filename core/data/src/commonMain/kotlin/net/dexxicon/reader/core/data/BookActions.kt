@@ -123,6 +123,21 @@ class BookActions(
     fun markFinished(copies: List<Pair<String, String>>, finished: Boolean) =
         setReadingStatus(copies, if (finished) ReadingStatus.READ else ReadingStatus.UNREAD)
 
+    /**
+     * issue #583 — Undo for "Marked as Read" at the end of a book: puts back the [status] the
+     * book had (Reading when the server had none) and the [percent] it was at.
+     */
+    fun undoFinished(serverId: String, bookId: String, status: ReadingStatus?, percent: Double?) {
+        val before = status ?: ReadingStatus.READING
+        hardcover?.onStatus(listOf(serverId to bookId), before)
+        scope.launch {
+            val server = serverRepository.get(serverId) ?: return@launch
+            runCatching { nativeProgressSync.pushStatus(server, bookId, before) }
+                .onFailure { Logger.w("BookActions", "undo finished failed: ${it.message}") }
+            if (percent != null) pushProgress(serverId, bookId, percent)
+        }
+    }
+
     /** Queue an offline copy, or remove one — [currentStatus] `null` means not downloaded. */
     fun downloadOrRemove(serverId: String, bookId: String, currentStatus: DownloadStatus?) {
         scope.launch {

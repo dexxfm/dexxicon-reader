@@ -318,6 +318,16 @@ final class EpubReaderViewController: UIViewController {
         loadingIndicator.removeFromSuperview()
 
         pushState()
+        defer {
+            // issue #583 — the chrome needs the position count to know the last page.
+            if let publication {
+                Task {
+                    if case let .success(positions) = await publication.positions() {
+                        MainViewControllerKt.epubReaderSetPositionCount(count: Int32(positions.count))
+                    }
+                }
+            }
+        }
         MainViewControllerKt.setEpubReaderActions(
             goToBookmark: { [weak self] bookmark in self?.goToBookmark(bookmark) },
             goToHighlight: { [weak self] highlight in self?.goToHighlight(highlight) },
@@ -853,7 +863,9 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
         let readingForward = physicallyForward != isManga
         Task {
             if readingForward {
-                _ = await navigator.goForward(options: .animated)
+                // issue #583 — the shared chrome decides whether this turn went past the end.
+                let turned = await navigator.goForward(options: .animated)
+                MainViewControllerKt.epubReaderForwardTurn(turned: turned)
             } else {
                 _ = await navigator.goBackward(options: .animated)
             }

@@ -19,6 +19,8 @@ import net.dexxicon.reader.shared.reader.comic.ComicReaderUiState
 @Composable
 fun ComicReaderScreen(
     onBack: () -> Unit,
+    /** issue #583 — on past the last page: the reader closes and the end of the book shows. */
+    onFinished: (() -> Unit)? = null,
     viewModel: ComicReaderViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -42,6 +44,7 @@ fun ComicReaderScreen(
                 onBack = onBack,
                 fullscreen = fullscreen.value,
                 onToggleFullscreen = { fullscreen.value = !fullscreen.value },
+                onFinished = onFinished,
             )
         }
     }

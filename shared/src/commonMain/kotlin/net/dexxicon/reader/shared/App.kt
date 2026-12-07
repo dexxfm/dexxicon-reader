@@ -170,6 +170,8 @@ import net.dexxicon.reader.shared.servers.rememberLocalNetworkGate
 import net.dexxicon.reader.shared.servers.serverEditLabel
 import net.dexxicon.reader.shared.settings.AudiobookDefaultsScreen
 import net.dexxicon.reader.shared.settings.BookDefaultsScreen
+import net.dexxicon.reader.shared.settings.WhatsNextSetupScreen
+import net.dexxicon.reader.shared.endofbook.EndOfBookScreen
 import net.dexxicon.reader.shared.settings.FontsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
 import net.dexxicon.reader.shared.hardcover.BookOrbitQuestion
@@ -256,6 +258,10 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private data class SiteListRoute(val kind: String, val name: String, val id: Int = 0, val sub: String? = null)
 @Serializable private data class BooksRoute(val serverId: String)
 @Serializable private data class BookDetailRoute(val serverId: String, val bookId: String)
+/** issue #583 — the end of a book (review page, then What's next); [token] tells one finish from the next. */
+@Serializable private data class EndOfBookRoute(val serverId: String, val bookId: String, val token: Long)
+/** issue #583 — Customize What's next. */
+@Serializable private object WhatsNextSetupRoute
 
 /** issue #266 — one EPUB's highlights. */
 @Serializable private data class HighlightsRoute(val serverId: String, val bookId: String, val title: String)
@@ -359,6 +365,7 @@ fun App(
     // Batch B — one LibraryState for both the Library tab and the two-pane layout's Library
     // pane (see LibraryScreen's doc comment). Lazy so nothing loads until Library is opened.
     val appScope = rememberCoroutineScope()
+    val endOfBook = container.endOfBookSessions
     val libraryState = remember { lazy { LibraryState(container, appScope) } }
     val homeState = remember { lazy { HomeState(container, appScope) } }
     // issue #455 — kept for the session, like Library's, so switching tabs doesn't reload it.
@@ -437,6 +444,17 @@ fun App(
                     nav.navigate(BookDetailRoute(book.serverId, book.bookId))
                 }
                 container.requestBookDetail(null)
+            }
+        }
+
+        // issue #583 — a reader went past the last page, or an audiobook played to its end.
+        LaunchedEffect(nav) {
+            container.endOfBookRequest.filterNotNull().collect { book ->
+                // Replaces an older book's end still underneath (one reached from its What's next).
+                nav.navigate(EndOfBookRoute(book.serverId, book.bookId, currentTimeMillis())) {
+                    popUpTo<EndOfBookRoute> { inclusive = true }
+                }
+                container.requestEndOfBook(null)
             }
         }
 
@@ -711,10 +729,50 @@ fun App(
                             )
                         }
                         composable<AudiobookDefaultsRoute> {
-                            AudiobookDefaultsScreen(container = container, onBack = { nav.popBackStack() })
+                            AudiobookDefaultsScreen(
+                                container = container,
+                                onBack = { nav.popBackStack() },
+                                onCustomizeWhatsNext = { nav.navigate(WhatsNextSetupRoute) },
+                            )
                         }
                         composable<BookDefaultsRoute> {
-                            BookDefaultsScreen(container = container, onBack = { nav.popBackStack() })
+                            BookDefaultsScreen(
+                                container = container,
+                                onBack = { nav.popBackStack() },
+                                onCustomizeWhatsNext = { nav.navigate(WhatsNextSetupRoute) },
+                            )
+                        }
+                        composable<WhatsNextSetupRoute> {
+                            WhatsNextSetupScreen(container = container, onBack = { nav.popBackStack() })
+                        }
+                        composable<EndOfBookRoute> { entry ->
+                            val route = entry.toRoute<EndOfBookRoute>()
+                            val state = remember(route.token) { endOfBook.get(route.token, route.serverId, route.bookId) }
+                            EndOfBookScreen(
+                                state = state,
+                                onClose = {
+                                    endOfBook.close(route.token)
+                                    nav.popBackStack()
+                                },
+                                onShowDetails = {
+                                    endOfBook.close(route.token)
+                                    nav.popBackStack()
+                                    nav.navigate(BookDetailRoute(route.serverId, route.bookId))
+                                },
+                                onConnectHardcover = { nav.navigate(HardcoverRoute) },
+                                onCustomize = { nav.navigate(WhatsNextSetupRoute) },
+                                onOpenBook = { link -> link.bookId?.let { nav.navigate(BookDetailRoute(link.serverId, it)) } },
+                                onOpenHardcoverBook = { nav.navigate(TrendingBookRoute(it)) },
+                                onRead = { link ->
+                                    val id = link.bookId
+                                    if (id != null) {
+                                        appScope.launch {
+                                            val detail = container.detailForOpening(link.serverId, id).detail ?: return@launch
+                                            container.openReader(detail, link.serverId, id, onOpenReader)
+                                        }
+                                    }
+                                },
+                            )
                         }
                         composable<FontsRoute> {
                             FontsScreen(container = container, onBack = { nav.popBackStack() })

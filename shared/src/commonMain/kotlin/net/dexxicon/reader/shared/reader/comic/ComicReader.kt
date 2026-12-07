@@ -46,6 +46,8 @@ fun ComicReader(
     fullscreen: Boolean = false,
     onToggleFullscreen: (() -> Unit)? = null,
     pageBackground: Color? = null,
+    /** issue #583 — set when the end of the book is offered: a page after the last goes on to it. */
+    onFinished: (() -> Unit)? = null,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val widthDp = maxWidth.value
     val scope = rememberCoroutineScope()
@@ -89,6 +91,7 @@ fun ComicReader(
                     onPageChanged(spread.first)
                 },
                 onToggleChrome = { chromeVisible = !chromeVisible },
+                onEnd = onFinished,
             )
         },
     )

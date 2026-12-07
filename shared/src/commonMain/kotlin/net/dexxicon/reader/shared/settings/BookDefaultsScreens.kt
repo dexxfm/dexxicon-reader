@@ -55,7 +55,7 @@ import net.dexxicon.reader.shared.reader.epub.EpubMarginSettings
  * ever one [AppContainer].
  */
 @Composable
-fun AudiobookDefaultsScreen(container: AppContainer, onBack: () -> Unit) {
+fun AudiobookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeWhatsNext: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val state = remember { SettingsState(container, scope) }
     val prefs by state.playerPreferences.collectAsState()
@@ -109,11 +109,14 @@ fun AudiobookDefaultsScreen(container: AppContainer, onBack: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
         )
+        // issue #583
+        WhenYouFinishSection(container, audiobooks = true, onCustomize = onCustomizeWhatsNext)
+        LayoutSpacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit) {
+fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeWhatsNext: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val state = remember { SettingsState(container, scope) }
     val prefs by state.readerPreferences.collectAsState()
@@ -168,6 +171,8 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit) {
             )
         }
 
+        // issue #583
+        WhenYouFinishSection(container, audiobooks = false, onCustomize = onCustomizeWhatsNext)
         HorizontalDivider(Modifier.padding(vertical = 20.dp))
         SettingsSubsectionTitle("EPUB")
         // issue #261 — hierarchical: the page first, then the text on it.

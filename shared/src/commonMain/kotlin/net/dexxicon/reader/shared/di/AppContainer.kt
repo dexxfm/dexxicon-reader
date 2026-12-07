@@ -124,6 +124,12 @@ import net.dexxicon.reader.core.serverapi.mal.MalApi
 import net.dexxicon.reader.core.serverapi.mal.MalAuthApi
 import net.dexxicon.reader.core.serverapi.metron.MetronApi
 import net.dexxicon.reader.core.datastore.HardcoverStore
+import net.dexxicon.reader.core.datastore.EndOfBookSettings
+import net.dexxicon.reader.core.datastore.EndOfBookStore
+import net.dexxicon.reader.core.data.whatsnext.WhatsNextRepository
+import net.dexxicon.reader.core.data.EndOfBookRules
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import net.dexxicon.reader.core.datastore.SocialStore
 import net.dexxicon.reader.core.data.social.SocialRepository
 import net.dexxicon.reader.core.data.social.TrendingRepository
@@ -147,6 +153,7 @@ import net.dexxicon.reader.core.serverapi.oidc.OidcClient
 import net.dexxicon.reader.core.serverapi.progress.NativeProgressApi
 import net.dexxicon.reader.core.serverapi.user.NativeUserApi
 import net.dexxicon.reader.shared.servers.ServerCheck
+import net.dexxicon.reader.shared.endofbook.EndOfBookSessions
 import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
 import net.dexxicon.reader.shared.player.NowPlaying
 import net.dexxicon.reader.shared.player.AudiobookRef
@@ -260,6 +267,8 @@ class AppContainer(
     socialStore: SocialStore,
     /** issues #585, #586, #587 — each reading site's store, by [ReadingSite.id]. */
     siteStore: (String) -> SiteStore,
+    /** issue #583 — what happens when you finish a book, and What's next's setup. */
+    val endOfBookStore: EndOfBookStore,
     fontDirectory: String,
     /** Phase 4 Stage E1 (issue #136) — Settings' About row. Resolved once per platform, same
      * "plain value, no expect/actual needed" shape as [koSyncRawDeviceId]/[koSyncDeviceModel]:
@@ -628,6 +637,26 @@ class AppContainer(
         store = socialStore,
         now = { currentTimeMillis() },
     )
+    /** issue #583 — What's next, after the end of a book. */
+    val whatsNext = WhatsNextRepository(
+        api = hardcoverApi,
+        account = hardcoverAccount,
+        matcher = hardcoverMatcher,
+        catalog = catalogRepository,
+        serverRepository = serverRepository,
+        progress = progressRepository,
+    )
+
+    /**
+     * issue #583 — the open end-of-book flow, held here rather than in the UI so a recreated
+     * activity picks it up where it was (a fresh one would mark the book Read again after Undo).
+     */
+    val endOfBookSessions: EndOfBookSessions by lazy { EndOfBookSessions(this) }
+
+    /** issue #583 — the end-of-book switches, held so a reader knows at once whether to offer the end. */
+    val endOfBookSettings: StateFlow<EndOfBookSettings> =
+        endOfBookStore.settings.stateIn(scope, SharingStarted.Eagerly, EndOfBookSettings())
+
     val hardcoverInfo = HardcoverInfo(
         api = hardcoverApi,
         account = hardcoverAccount,
@@ -789,6 +818,28 @@ class AppContainer(
 
     fun requestBookDetail(book: AudiobookRef?) {
         _bookDetailRequest.value = book
+    }
+
+    /**
+     * issue #583 — a book whose end-of-book screens (review, What's next) the app should show,
+     * until it has. Held like [bookDetailRequest], so it survives the reader closing over it.
+     */
+    private val _endOfBookRequest = MutableStateFlow<AudiobookRef?>(null)
+    val endOfBookRequest: StateFlow<AudiobookRef?> = _endOfBookRequest.asStateFlow()
+
+    fun requestEndOfBook(book: AudiobookRef?) {
+        _endOfBookRequest.value = book
+    }
+
+    /** issue #583 — whether a reader should offer the end of a book (comic) or an audiobook at all. */
+    fun offersEndOfBook(audiobook: Boolean): Boolean = EndOfBookRules.offered(endOfBookSettings.value, audiobook)
+
+    /**
+     * issue #583 — a reader went past the last page: the app shows the end-of-book screens once
+     * the reader has closed. Readers call this, then close.
+     */
+    fun bookFinished(serverId: String, bookId: String) {
+        requestEndOfBook(AudiobookRef(serverId, bookId))
     }
 
     /** Phase 2 of the shared-reader-chrome redesign (issue #183) — the iOS EPUB reader's own

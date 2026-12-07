@@ -543,12 +543,12 @@ private fun SettingsSection(title: String, first: Boolean, content: @Composable 
 }
 
 @Composable
-private fun SettingTitle(text: String) {
+internal fun SettingTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable
-private fun SettingDescription(text: String, modifier: Modifier = Modifier) {
+internal fun SettingDescription(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
