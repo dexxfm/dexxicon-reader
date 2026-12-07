@@ -34,9 +34,14 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.readAvailable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.model.BookDetail
+import net.dexxicon.reader.core.model.BookSummary
+import net.dexxicon.reader.core.model.BookSort
+import net.dexxicon.reader.core.model.BookGroupKind
+import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.bookFileName
 import net.dexxicon.reader.core.model.bookMimeType
@@ -101,6 +106,23 @@ import net.dexxicon.reader.core.data.sync.sessions.ServerSessionPoster
 import net.dexxicon.reader.core.serverapi.sessions.ReadingSessionReportApi
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
+import net.dexxicon.reader.core.data.sites.ComicVineInfo
+import net.dexxicon.reader.core.data.sites.KeyAccount
+import net.dexxicon.reader.core.data.sites.MalAccount
+import net.dexxicon.reader.core.data.sites.MalInfo
+import net.dexxicon.reader.core.data.sites.MalSync
+import net.dexxicon.reader.core.data.sites.MetronSync
+import net.dexxicon.reader.core.data.sites.ReadingSite
+import net.dexxicon.reader.core.data.sites.SiteCaller
+import net.dexxicon.reader.core.data.sites.SiteMatches
+import net.dexxicon.reader.core.data.sites.SiteSwitch
+import net.dexxicon.reader.core.data.sites.summaryOn
+import net.dexxicon.reader.core.datastore.SiteStore
+import net.dexxicon.reader.core.serverapi.comicvine.ComicVineApi
+import net.dexxicon.reader.core.serverapi.mal.JikanApi
+import net.dexxicon.reader.core.serverapi.mal.MalApi
+import net.dexxicon.reader.core.serverapi.mal.MalAuthApi
+import net.dexxicon.reader.core.serverapi.metron.MetronApi
 import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.SocialStore
 import net.dexxicon.reader.core.data.social.SocialRepository
@@ -236,6 +258,8 @@ class AppContainer(
     hardcoverStore: HardcoverStore,
     /** issue #569 — the Kavita readers you follow, and those seen in reviews. */
     socialStore: SocialStore,
+    /** issues #585, #586, #587 — each reading site's store, by [ReadingSite.id]. */
+    siteStore: (String) -> SiteStore,
     fontDirectory: String,
     /** Phase 4 Stage E1 (issue #136) — Settings' About row. Resolved once per platform, same
      * "plain value, no expect/actual needed" shape as [koSyncRawDeviceId]/[koSyncDeviceModel]:
@@ -461,6 +485,98 @@ class AppContainer(
             sessions = sessionHistory,
         )
     }
+    /** issue #585 — MyAnimeList (manga): sign-in, sync, lists, Top manga; reviews and friends via Jikan. */
+    val malStore: SiteStore = siteStore(ReadingSite.MYANIMELIST.id)
+    private val malApi = MalApi(httpClient)
+    val malAccount = MalAccount(
+        api = malApi,
+        authApi = MalAuthApi(httpClient),
+        credentials = credentialStore,
+        store = malStore,
+        // MAL doesn't publish its limit; a request a second keeps well clear of it.
+        caller = SiteCaller(ReadingSite.MYANIMELIST.label, { currentTimeMillis() }, perMinute = 60),
+        scope = scope,
+        now = { currentTimeMillis() },
+    )
+    private val malMatches = SiteMatches(malStore, { currentTimeMillis() })
+    val malSync = MalSync(
+        api = malApi,
+        account = malAccount,
+        matches = malMatches,
+        serverRepository = serverRepository,
+        catalogRepository = catalogRepository,
+        progressRepository = progressRepository,
+        scope = scope,
+        now = { currentTimeMillis() },
+    )
+    val malInfo = MalInfo(
+        api = malApi,
+        jikan = JikanApi(httpClient),
+        // Jikan's limits: 3 a second, 60 a minute.
+        jikanCaller = SiteCaller("Jikan", { currentTimeMillis() }, perMinute = 55, perSecond = 3),
+        account = malAccount,
+        sync = malSync,
+        matches = malMatches,
+        serverRepository = serverRepository,
+        now = { currentTimeMillis() },
+    )
+    val malNotFound = malMatches.unmatched
+
+    /** MyAnimeList's Sync now: reading progress, then collections copied with Keep it in step. */
+    suspend fun malSyncNow() {
+        malSync.syncNow()
+        malInfo.keepCopiesInStep { copy ->
+            val group = BookGroup(copy.serverId, BookGroupKind.valueOf(copy.groupKind), copy.groupId, copy.groupName)
+            val books = mutableListOf<BookSummary>()
+            for (page in 0 until MAL_COPY_PAGES) {
+                val result = catalogRepository.groupBooks(listOf(group), null, BookSort.TITLE, page, pageSize = 100)
+                val value = (result as? Outcome.Success)?.value ?: return@keepCopiesInStep null
+                books += value.books.mapNotNull { it.summaryOn(copy.serverId) }
+                if (!value.hasMore) break
+            }
+            books
+        }
+    }
+
+    /** issue #586 — Comic Vine (comics): issue details and story arcs, with the reader's own key. */
+    val comicVineStore: SiteStore = siteStore(ReadingSite.COMIC_VINE.id)
+    val comicVineApi = ComicVineApi(httpClient)
+    val comicVineAccount = KeyAccount(
+        site = ReadingSite.COMIC_VINE,
+        credentials = credentialStore,
+        store = comicVineStore,
+        // 200 an hour per resource, and it blocks keys that ask too fast.
+        caller = SiteCaller(ReadingSite.COMIC_VINE.label, { currentTimeMillis() }, perMinute = 30, perSecond = 1),
+        scope = scope,
+    )
+    private val comicVineMatches = SiteMatches(comicVineStore, { currentTimeMillis() })
+    val comicVine = ComicVineInfo(comicVineApi, comicVineAccount, comicVineMatches, serverRepository, { currentTimeMillis() })
+    val comicVineNotFound = comicVineMatches.unmatched
+
+    /** issue #587 — Metron (comics): read issues and stars, pull list, wish list, reading lists. */
+    val metronStore: SiteStore = siteStore(ReadingSite.METRON.id)
+    val metronApi = MetronApi(httpClient)
+    val metronAccount = KeyAccount(
+        site = ReadingSite.METRON,
+        credentials = credentialStore,
+        store = metronStore,
+        // Metron allows 20 a minute in bursts and 5,000 a day.
+        caller = SiteCaller(ReadingSite.METRON.label, { currentTimeMillis() }, perMinute = 18),
+        scope = scope,
+    )
+    private val metronMatches = SiteMatches(metronStore, { currentTimeMillis() })
+    val metronSync = MetronSync(
+        api = metronApi,
+        account = metronAccount,
+        matches = metronMatches,
+        comicVineMatch = { serverId, bookId -> comicVineMatches.cached(SiteMatches.key(serverId, bookId))?.id },
+        serverRepository = serverRepository,
+        catalogRepository = catalogRepository,
+        scope = scope,
+        now = { currentTimeMillis() },
+    )
+    val metronNotFound = metronMatches.unmatched
+
     /** issue #568 — Hardcover: sign-in, one-way sync from the servers, and what's shown from it. */
     val hardcoverStore: HardcoverStore = hardcoverStore
     private val hardcoverApi = HardcoverApi(httpClient)
@@ -496,6 +612,8 @@ class AppContainer(
         store = socialStore,
         serverRepository = serverRepository,
         now = { currentTimeMillis() },
+        malOn = combine(malAccount.profile, malAccount.expired, malStore.switch(SiteSwitch.REVIEWS_AND_FRIENDS)) { p, x, on -> p != null && !x && on },
+        malFeed = { malInfo.friendsFeed() },
     )
 
     /** issue #576 — Trending on Hardcover, in Social. */
@@ -528,6 +646,7 @@ class AppContainer(
         nativeProgressSync = nativeProgressSync,
         scope = scope,
         hardcover = hardcoverSync,
+        sites = listOf(malSync, metronSync),
     )
 
     /** issue #553 — your review of a series, on Kavita. */
@@ -833,6 +952,7 @@ class AppContainer(
         // issue #542 — pre-1.8.0 per-catalog KOReader accounts become sync servers, once.
         scope.launch { runCatching { syncServerRepository.adoptLegacyAccounts() } }
         hardcoverSync.start()
+        malSync.start()
     }
 }
 
@@ -861,3 +981,6 @@ private object AcceptImages : CoilInterceptor {
     private const val ACCEPT = "Accept"
     private const val IMAGE_ACCEPT = "image/*,*/*;q=0.8"
 }
+
+/** issue #585 — Keep it in step reads at most this many pages of 100 books per copied collection. */
+private const val MAL_COPY_PAGES = 10

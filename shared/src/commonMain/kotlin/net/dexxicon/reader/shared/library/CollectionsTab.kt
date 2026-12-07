@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.library
 
+import net.dexxicon.reader.shared.sites.siteSections
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
@@ -88,6 +90,8 @@ class CollectionsState(
     private val _uiState = MutableStateFlow(CollectionsUiState())
     val uiState: StateFlow<CollectionsUiState> = _uiState.asStateFlow()
     val pins = HomePins(container, scope)
+    /** issues #585–#587 — the reading sites' lists, after the servers' own. */
+    val sites = net.dexxicon.reader.shared.sites.SiteCollectionsState(container, scope)
 
     init {
         load()
@@ -98,6 +102,7 @@ class CollectionsState(
         if (_uiState.value.refreshing) return
         _uiState.update { it.copy(refreshing = true) }
         load()
+        sites.load()
     }
 
     /** issue #341 — after a failure, load again from scratch. */
@@ -136,8 +141,12 @@ internal fun CollectionsPane(
     onOpenGroup: (BookGroup) -> Unit,
     /** The controls row at the top (issue #405); there is nothing to search here. */
     lead: @Composable () -> Unit = {},
+    /** issues #585–#587 — a reading site's list. */
+    onOpenSiteList: (net.dexxicon.reader.shared.sites.SiteListRef) -> Unit = {},
 ) {
     val uiState by state.uiState.collectAsState()
+    val siteSections by state.sites.sections.collectAsState()
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val layout by state.pins.layout.collectAsState()
     val multiServer = (uiState.collections + uiState.smart).map { it.serverId }.distinct().size > 1
 
@@ -153,7 +162,7 @@ internal fun CollectionsPane(
                 uiState.error != null -> PaneMessage {
                     LoadFailed(uiState.error ?: "", onRetry = state::retry)
                 }
-                uiState.collections.isEmpty() && uiState.smart.isEmpty() -> PaneMessage {
+                uiState.collections.isEmpty() && uiState.smart.isEmpty() && siteSections.isEmpty() -> PaneMessage {
                     Text(
                         "No collections or smart shelves on your servers yet. Create them in your " +
                             "server's web app and they'll show up here.",
@@ -167,6 +176,7 @@ internal fun CollectionsPane(
                 ) {
                     groupSection("Collections", uiState.collections, multiServer, layout, state.pins, onOpenGroup)
                     groupSection("Smart shelves", uiState.smart, multiServer, layout, state.pins, onOpenGroup)
+                    siteSections(siteSections, onOpenSiteList) { url -> runCatching { uriHandler.openUri(url) } }
                 }
             }
         }

@@ -81,6 +81,8 @@ fun SocialScreen(
     trending: TrendingState,
     onOpenTrending: (TrendingBook) -> Unit,
     modifier: Modifier = Modifier,
+    /** issue #585 — MyAnimeList's Top manga, above the feed while MyAnimeList is shown. */
+    malTop: (@Composable () -> Unit)? = null,
 ) {
     LaunchedEffect(Unit) { state.opened() }
     Column(modifier.fillMaxSize()) {
@@ -128,6 +130,7 @@ fun SocialScreen(
                         else -> Unit
                     }
                 }
+                if (malTop != null && shown.any { it.kind == SocialKind.MYANIMELIST }) item(key = "mal-top") { malTop() }
                 val settled = shown.isNotEmpty() && shown.none { state.loads[it.id] == null || state.loads[it.id] == SocialLoad.Loading }
                 when {
                     state.sources?.isEmpty() == true -> item(key = "none") { NoSources() }
@@ -187,6 +190,7 @@ private fun sourceLine(state: SocialFeedState, source: SocialSource): String {
     val people = (state.loads[source.id] as? SocialLoad.Ready)?.value?.map { it.person.id }?.distinct()?.size
     return when (source.kind) {
         SocialKind.HARDCOVER -> "People you follow on Hardcover"
+        SocialKind.MYANIMELIST -> "Top manga and your MyAnimeList friends"
         SocialKind.KAVITA -> when (people) {
             null -> "Readers on this server"
             1 -> "1 reader on this server"
@@ -246,6 +250,7 @@ internal fun FeedCard(entry: SocialEntry, onClick: () -> Unit) {
                     entry.author?.let { Muted(it) }
                     entry.rating?.let { Stars(it) }
                     entry.progress?.let { Muted("$it% through") }
+                    entry.detail?.let { Muted(it) }
                     if (entry.library != null) InLibraryMark()
                 }
             }

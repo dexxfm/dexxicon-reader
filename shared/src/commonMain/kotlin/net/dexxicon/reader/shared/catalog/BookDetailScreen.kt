@@ -37,6 +37,8 @@ fun BookDetailScreen(
     /** issue #551 — your review of this book, and the editor for a first one. */
     onOpenReview: () -> Unit = {},
     onWriteReview: () -> Unit = {},
+    /** issue #586 — a Comic Vine story arc, from the issue's Comic Vine part. */
+    onOpenArc: (id: Int, name: String) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     val state = remember(serverId, bookId) {
@@ -54,6 +56,9 @@ fun BookDetailScreen(
         onOpenReview = onOpenReview,
         onWriteReview = onWriteReview,
         onShare = { sharing = true },
+        siteArea = { detail ->
+            net.dexxicon.reader.shared.sites.ReadingSitesBookArea(container, serverId, detail, onOpenArc)
+        },
     )
     // issue #567 — what's shared is read when the sheet opens, so it's the page as it is now.
     if (sharing) {

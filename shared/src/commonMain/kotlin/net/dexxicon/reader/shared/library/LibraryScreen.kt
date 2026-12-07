@@ -21,6 +21,7 @@ fun LibraryScreen(
     onOpenReader: OnOpenReader,
     onOpenSeries: (SeriesEntry) -> Unit,
     onOpenGroup: (BookGroup) -> Unit,
+    onOpenSiteList: (net.dexxicon.reader.shared.sites.SiteListRef) -> Unit = {},
 ) {
     LibraryContent(
         state = state,
@@ -28,5 +29,6 @@ fun LibraryScreen(
         onOpenReader = onOpenReader,
         onOpenSeries = onOpenSeries,
         onOpenGroup = onOpenGroup,
+        onOpenSiteList = onOpenSiteList,
     )
 }

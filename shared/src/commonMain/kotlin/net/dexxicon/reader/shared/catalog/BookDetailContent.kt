@@ -166,6 +166,8 @@ fun BookDetailContent(
     onWriteReview: () -> Unit = {},
     /** issue #567 — the share button beside Back; null hides it. */
     onShare: (() -> Unit)? = null,
+    /** issues #585–#587 — MyAnimeList, Comic Vine and Metron, after Hardcover. */
+    siteArea: (@Composable (BookDetail) -> Unit)? = null,
 ) {
     val download by state.download.collectAsState()
     val progress by state.progress.collectAsState()
@@ -261,6 +263,7 @@ fun BookDetailContent(
                             saveCopy = saveCopy,
                             hardcover = state.hardcover,
                             onRetryHardcover = state::retryHardcover,
+                            siteArea = siteArea?.let { area -> { area(detail) } },
                             onCoverClick = { if (detail.summary.coverUrl != null) showCover = true },
                             onShare = onShare,
                             modifier = Modifier.padding(padding),
@@ -358,6 +361,7 @@ private fun DetailContent(
     saveCopy: SaveCopyAction?,
     hardcover: HardcoverLoad<HardcoverBookPanel?>,
     onRetryHardcover: () -> Unit,
+    siteArea: (@Composable () -> Unit)?,
     onCoverClick: () -> Unit,
     onShare: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -380,6 +384,10 @@ private fun DetailContent(
         if (hardcover !is HardcoverLoad.Ready || hardcover.value != null) {
             Spacer(Modifier.height(20.dp))
             HardcoverBookArea(hardcover, onRetry = onRetryHardcover)
+        }
+        siteArea?.let {
+            Spacer(Modifier.height(20.dp))
+            it()
         }
     }
     // issue #535 — placed after the actions and before About, as in the mockup.

@@ -176,6 +176,17 @@ import net.dexxicon.reader.shared.hardcover.BookOrbitQuestion
 import net.dexxicon.reader.shared.hardcover.HardcoverGoals
 import net.dexxicon.reader.shared.hardcover.HardcoverNotFoundScreen
 import net.dexxicon.reader.shared.hardcover.HardcoverSettingsScreen
+import net.dexxicon.reader.core.data.sites.ReadingSite
+import net.dexxicon.reader.shared.sites.ComicVineSettingsScreen
+import net.dexxicon.reader.shared.sites.MalSettingsScreen
+import net.dexxicon.reader.shared.sites.MalTopManga
+import net.dexxicon.reader.shared.sites.MetronNewThisWeek
+import net.dexxicon.reader.shared.sites.MetronSettingsScreen
+import net.dexxicon.reader.shared.sites.ReadingSitesScreen
+import net.dexxicon.reader.shared.sites.SiteListRef
+import net.dexxicon.reader.shared.sites.SiteListScreen
+import net.dexxicon.reader.shared.sites.SiteNotFoundScreen
+import net.dexxicon.reader.shared.sites.SiteScreen
 import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.settings.SharingSettingsScreen
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
@@ -238,6 +249,11 @@ import net.dexxicon.reader.shared.tour.tipDue
 /** issue #568 — Settings › Hardcover, and its Not found list. */
 @Serializable private object HardcoverRoute
 @Serializable private object HardcoverNotFoundRoute
+/** issues #585–#587 — Settings › Reading sites, each site's screen, its Not found list, and a site list. */
+@Serializable private object ReadingSitesRoute
+@Serializable private data class SiteSettingsRoute(val site: String)
+@Serializable private data class SiteNotFoundRoute(val site: String)
+@Serializable private data class SiteListRoute(val kind: String, val name: String, val id: Int = 0, val sub: String? = null)
 @Serializable private data class BooksRoute(val serverId: String)
 @Serializable private data class BookDetailRoute(val serverId: String, val bookId: String)
 
@@ -391,6 +407,7 @@ fun App(
             nav.navigate(GroupRoute(group.serverId, group.kind.name, group.id, group.name, group.serverName, group.coverUrl))
         }
         val openBookDetail: (String, String) -> Unit = { serverId, bookId -> nav.navigate(BookDetailRoute(serverId, bookId)) }
+        val openSiteList: (SiteListRef) -> Unit = { ref -> nav.navigate(SiteListRoute(ref.kind, ref.name, ref.id, ref.sub)) }
         // issue #328 — a Library card can stand for a whole series (Kavita): it opens the list.
         val openLibraryBook: (AggregatedBook) -> Unit = { book ->
             val group = book.opensGroup
@@ -490,6 +507,7 @@ fun App(
                                     onOpenReader = onOpenReader,
                                     onOpenSeries = openSeries,
                                     onOpenGroup = openGroup,
+                                    onOpenSiteList = openSiteList,
                                 )
                             }
                             Spacer(Modifier.width(16.dp))
@@ -506,6 +524,11 @@ fun App(
                                 onOpenReader = onOpenReader,
                                 onOpenSection = { nav.navigate(HomeSectionRoute(it.name)) },
                                 onOpenGroup = openGroup,
+                                siteShelf = {
+                                    MetronNewThisWeek(container, openBookDetail) {
+                                        nav.navigate(SiteListRoute(SiteListRef.MT_PULL, "Pull list"))
+                                    }
+                                },
                             )
                         }
                         composable<HomeSectionRoute> { entry ->
@@ -530,6 +553,7 @@ fun App(
                                     onOpenReader = onOpenReader,
                                     onOpenSeries = openSeries,
                                     onOpenGroup = openGroup,
+                                    onOpenSiteList = openSiteList,
                                 )
                             }
                         }
@@ -590,6 +614,7 @@ fun App(
                                 state = socialState.value,
                                 onOpenEntry = openSocialEntry,
                                 onOpenFriends = { nav.navigate(FriendsRoute) },
+                                malTop = { MalTopManga(container, openBookDetail) },
                                 trending = trendingState.value,
                                 onOpenTrending = { book ->
                                     val link = book.library
@@ -678,7 +703,7 @@ fun App(
                                 onOpenFonts = { nav.navigate(FontsRoute) },
                                 onOpenHomeLayout = { nav.navigate(HomeLayoutRoute) },
                                 onOpenSharing = { nav.navigate(SharingRoute) },
-                                onOpenHardcover = { nav.navigate(HardcoverRoute) },
+                                onOpenHardcover = { nav.navigate(ReadingSitesRoute) },
                                 onShowWelcome = { welcomeAgain = true },
                                 onReportProblem = onReportProblem,
                                 onRateApp = onRateApp,
@@ -709,6 +734,38 @@ fun App(
                         }
                         composable<HardcoverNotFoundRoute> {
                             HardcoverNotFoundScreen(container = container, onBack = { nav.popBackStack() })
+                        }
+                        composable<ReadingSitesRoute> {
+                            ReadingSitesScreen(container = container, onBack = { nav.popBackStack() }) { screen ->
+                                when (screen) {
+                                    SiteScreen.HARDCOVER -> nav.navigate(HardcoverRoute)
+                                    SiteScreen.MYANIMELIST -> nav.navigate(SiteSettingsRoute(ReadingSite.MYANIMELIST.name))
+                                    SiteScreen.COMIC_VINE -> nav.navigate(SiteSettingsRoute(ReadingSite.COMIC_VINE.name))
+                                    SiteScreen.METRON -> nav.navigate(SiteSettingsRoute(ReadingSite.METRON.name))
+                                }
+                            }
+                        }
+                        composable<SiteSettingsRoute> { entry ->
+                            val site = ReadingSite.valueOf(entry.toRoute<SiteSettingsRoute>().site)
+                            val back = { nav.popBackStack(); Unit }
+                            val notFound = { nav.navigate(SiteNotFoundRoute(site.name)) }
+                            when (site) {
+                                ReadingSite.MYANIMELIST -> MalSettingsScreen(container, back, notFound)
+                                ReadingSite.COMIC_VINE -> ComicVineSettingsScreen(container, back, notFound)
+                                ReadingSite.METRON -> MetronSettingsScreen(container, back, notFound)
+                            }
+                        }
+                        composable<SiteNotFoundRoute> { entry ->
+                            SiteNotFoundScreen(container, ReadingSite.valueOf(entry.toRoute<SiteNotFoundRoute>().site)) { nav.popBackStack() }
+                        }
+                        composable<SiteListRoute> { entry ->
+                            val route = entry.toRoute<SiteListRoute>()
+                            SiteListScreen(
+                                container = container,
+                                ref = SiteListRef(route.kind, route.name, route.id, route.sub),
+                                onBack = { nav.popBackStack() },
+                                onOpenBook = { serverId, bookId -> nav.navigate(BookDetailRoute(serverId, bookId)) },
+                            )
                         }
                         composable<AddServerRoute> {
                             AddServerScreen(
@@ -760,6 +817,7 @@ fun App(
                                 onOpenSessions = { title -> nav.navigate(BookSessionsRoute(route.serverId, route.bookId, title)) },
                                 onOpenReview = { nav.navigate(ReviewRoute(route.serverId, route.bookId)) },
                                 onWriteReview = { nav.navigate(ReviewEditRoute(route.serverId, route.bookId)) },
+                                onOpenArc = { id, name -> nav.navigate(SiteListRoute(SiteListRef.CV_ARC, name, id)) },
                             )
                         }
                         composable<ReviewRoute> { entry ->
