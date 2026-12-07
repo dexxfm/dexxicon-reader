@@ -118,7 +118,7 @@ class HardcoverApi(
             query(${'$'}b: Int!) {
               me {
                 user_books(where: {book_id: {_eq: ${'$'}b}}, limit: 1) {
-                  id book_id edition_id status_id rating review_raw has_review
+                  id book_id edition_id status_id rating review_raw has_review review_has_spoilers
                   user_book_reads(order_by: {id: desc}, limit: 1) {
                     id started_at finished_at progress progress_pages progress_seconds edition_id
                   }
@@ -227,6 +227,126 @@ class HardcoverApi(
         )
         val books = json.decodeFromJsonElement<List<HardcoverBook>>(data.getValue("books")).associateBy { it.id }
         return ids.mapNotNull { books[it] }
+    }
+
+    /**
+     * issue #583 — what What's next needs to know about [bookId]: its genres (from
+     * `cached_tags`), the series it's in, and the books on the lists it's on (the twelve most
+     * followed, leaving out lists of 120 books or more, which say little about it).
+     */
+    suspend fun nextAbout(token: String, bookId: Int): HardcoverNextAbout? {
+        val data = query(
+            token,
+            """
+            query(${'$'}id: Int!) {
+              books(where: {id: {_eq: ${'$'}id}}, limit: 1) {
+                id cached_tags
+                book_series(limit: 3) { position series_id }
+                list_books(limit: 12, order_by: {list: {followers_count: desc}}, where: {list: {books_count: {_lt: 120}}}) {
+                  list { list_books(limit: 80) { book_id } }
+                }
+              }
+            }
+            """.trimIndent(),
+            buildJsonObject { put("id", bookId) },
+        )
+        val book = data.getValue("books").jsonArray.firstOrNull() as? JsonObject ?: return null
+        val genres = ((book["cached_tags"] as? JsonObject)?.get("Genre") as? JsonArray).orEmpty().mapNotNull { tag ->
+            val o = tag as? JsonObject ?: return@mapNotNull null
+            val name = o.string("tag") ?: return@mapNotNull null
+            HardcoverGenre(name, (o["count"] as? JsonPrimitive)?.intOrNull ?: 0)
+        }
+        val series = (book["book_series"] as? JsonArray).orEmpty().mapNotNull { s ->
+            val o = s as? JsonObject ?: return@mapNotNull null
+            val id = (o["series_id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            HardcoverSeriesPlace(id, (o["position"] as? JsonPrimitive)?.asDouble())
+        }
+        val lists = (book["list_books"] as? JsonArray).orEmpty().map { entry ->
+            val list = (entry as? JsonObject)?.get("list") as? JsonObject
+            (list?.get("list_books") as? JsonArray).orEmpty().mapNotNull {
+                ((it as? JsonObject)?.get("book_id") as? JsonPrimitive)?.intOrNull
+            }
+        }
+        return HardcoverNextAbout(genres, series, lists)
+    }
+
+    /**
+     * issue #583 — the numbered books of series [seriesId]. Hardcover lists translations, box
+     * sets and editions at the same positions, so [HardcoverSeriesEntry.usersCount] is there to
+     * pick the most-read at each.
+     */
+    suspend fun seriesEntries(token: String, seriesId: Int, limit: Int = 300): List<HardcoverSeriesEntry> {
+        val data = query(
+            token,
+            """
+            query(${'$'}s: Int!, ${'$'}n: Int!) {
+              book_series(where: {series_id: {_eq: ${'$'}s}, position: {_is_null: false}}, order_by: {position: asc}, limit: ${'$'}n) {
+                position book_id book { users_count }
+              }
+            }
+            """.trimIndent(),
+            buildJsonObject { put("s", seriesId); put("n", limit) },
+        )
+        return data.getValue("book_series").jsonArray.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val id = (o["book_id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            val position = (o["position"] as? JsonPrimitive)?.asDouble() ?: return@mapNotNull null
+            val users = ((o["book"] as? JsonObject)?.get("users_count") as? JsonPrimitive)?.intOrNull ?: 0
+            HardcoverSeriesEntry(position, id, users)
+        }
+    }
+
+    /** issue #583 — which of [ids] are tagged with any of [genres]. */
+    suspend fun inGenres(token: String, ids: List<Int>, genres: List<String>): Set<Int> {
+        if (ids.isEmpty() || genres.isEmpty()) return emptySet()
+        val data = query(
+            token,
+            """
+            query(${'$'}ids: [Int!]!, ${'$'}g: [String!]!) {
+              books(where: {id: {_in: ${'$'}ids}, taggings: {tag: {tag: {_in: ${'$'}g}}}}) { id }
+            }
+            """.trimIndent(),
+            buildJsonObject {
+                put("ids", JsonArray(ids.map { JsonPrimitive(it) }))
+                put("g", JsonArray(genres.map { JsonPrimitive(it) }))
+            },
+        )
+        return data.getValue("books").jsonArray.mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.intOrNull }.toSet()
+    }
+
+    /** issue #583 — the most-read books tagged [genre], most-read first. */
+    suspend fun genreBooks(token: String, genre: String, limit: Int): List<Int> {
+        val data = query(
+            token,
+            """
+            query(${'$'}g: String!, ${'$'}n: Int!) {
+              books(where: {taggings: {tag: {tag: {_eq: ${'$'}g}}}}, order_by: {users_count: desc}, limit: ${'$'}n) { id }
+            }
+            """.trimIndent(),
+            buildJsonObject { put("g", genre); put("n", limit) },
+        )
+        return data.getValue("books").jsonArray.mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.intOrNull }
+    }
+
+    /** issue #583 — your Hardcover status id for each of [ids] that's on your shelves. */
+    suspend fun myStatuses(token: String, ids: List<Int>): Map<Int, Int> {
+        if (ids.isEmpty()) return emptyMap()
+        val data = query(
+            token,
+            """
+            query(${'$'}ids: [Int!]!) {
+              me { user_books(where: {book_id: {_in: ${'$'}ids}}) { book_id status_id } }
+            }
+            """.trimIndent(),
+            buildJsonObject { put("ids", JsonArray(ids.map { JsonPrimitive(it) })) },
+        )
+        val me = data.getValue("me").jsonArray.firstOrNull() as? JsonObject ?: return emptyMap()
+        return (me["user_books"] as? JsonArray).orEmpty().mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val id = (o["book_id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            val status = (o["status_id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            id to status
+        }.toMap()
     }
 
     /** The [limit] most-liked reviews of [bookId], by anyone. */
@@ -478,6 +598,7 @@ data class HardcoverUserBook(
     val rating: Double? = null,
     @SerialName("review_raw") val reviewRaw: String? = null,
     @SerialName("has_review") val hasReview: Boolean? = null,
+    @SerialName("review_has_spoilers") val reviewHasSpoilers: Boolean? = null,
     @SerialName("user_book_reads") val reads: List<HardcoverRead> = emptyList(),
 )
 
@@ -501,6 +622,23 @@ data class HardcoverReview(
 
 /** issue #569 — who you follow: [count] in all, [users] the first of them. */
 data class HardcoverFollowing(val count: Int, val users: List<HardcoverUser>)
+
+/** issue #583 — one of a book's genres on Hardcover, with how many readers tagged it so. */
+data class HardcoverGenre(val name: String, val count: Int)
+
+/** issue #583 — a series a book is in, and its number there. */
+data class HardcoverSeriesPlace(val seriesId: Int, val position: Double?)
+
+/** issue #583 — see [HardcoverApi.nextAbout]. */
+data class HardcoverNextAbout(
+    val genres: List<HardcoverGenre>,
+    val series: List<HardcoverSeriesPlace>,
+    /** The book ids on each of its lists. */
+    val lists: List<List<Int>>,
+)
+
+/** issue #583 — one numbered book of a series. */
+data class HardcoverSeriesEntry(val position: Double, val bookId: Int, val usersCount: Int)
 
 @Serializable
 data class HardcoverAuthor(val name: String? = null)

@@ -45,6 +45,13 @@ data class HardcoverDesired(
     val review: String?,
     /** 0–1. */
     val percent: Double?,
+    /** issue #583 — whether [rating] speaks for the book. False for a server that keeps no stars,
+     *  whose null rating says nothing, so stars given on Hardcover itself are left alone. */
+    val ownsRating: Boolean = true,
+    /** The same for [review]: false for a server that keeps no reviews. */
+    val ownsReview: Boolean = true,
+    /** issue #583 — the review's spoiler flag; null leaves Hardcover's as it is. */
+    val spoilers: Boolean? = null,
 )
 
 /** What was last sent for a book, so an unchanged book costs no request. */
@@ -55,10 +62,23 @@ data class HardcoverPushed(
     val review: String? = null,
     /** Pages or seconds last sent, whichever the book uses. */
     val progress: Int? = null,
+    /** issue #583 — false when the server keeps no stars, so [rating] wasn't sent. */
+    val ratingSent: Boolean = true,
+    /** False when the server keeps no reviews, so [review] wasn't sent. */
+    val reviewSent: Boolean = true,
+    val spoilers: Boolean? = null,
 )
 
 /** Which switches are on. */
 data class HardcoverSwitches(val status: Boolean = true, val progress: Boolean = true, val ratings: Boolean = true)
+
+/** issue #583 — what posting one review to Hardcover came to. */
+sealed interface HardcoverPost {
+    data object Posted : HardcoverPost
+    /** Hardcover has no book that matches this one. */
+    data object NotFound : HardcoverPost
+    data class Failed(val message: String) : HardcoverPost
+}
 
 /** "Sync now" as Settings shows it. */
 sealed interface HardcoverSyncRun {
@@ -155,6 +175,54 @@ class HardcoverSync(
         scope.launch(HardcoverBackground) { push(serverId, bookId) { it.copy(review = text, rating = rating ?: it.rating) } }
     }
 
+    /**
+     * issue #583 — the end-of-book page's "Also post to Hardcover": sends [review] (with its
+     * [spoilers] flag), [rating] and Read for this one book, whatever the sync switches say and
+     * whether or not this server is synced. A server that keeps no reviews (Grimmory) never
+     * sends one again, so what's posted here stays.
+     */
+    suspend fun postReview(
+        serverId: String,
+        bookId: String,
+        review: String?,
+        rating: Int?,
+        spoilers: Boolean,
+    ): HardcoverPost = withContext(HardcoverBackground) {
+        var error: Throwable? = null
+        val text = review?.takeIf { it.isNotBlank() }
+        if (text != null) store.setReviewKeptOff(HardcoverMatcher.key(serverId, bookId), false)
+        val result = push(serverId, bookId, onError = { error = it }, forced = true) {
+            it.copy(
+                status = ReadingStatus.READ,
+                percent = 1.0,
+                review = text ?: it.review,
+                ownsReview = it.ownsReview || text != null,
+                rating = rating ?: it.rating,
+                ownsRating = it.ownsRating || rating != null,
+                spoilers = spoilers,
+            )
+        }
+        when (result) {
+            PushResult.SENT, PushResult.SKIPPED -> HardcoverPost.Posted
+            PushResult.NOT_FOUND -> HardcoverPost.NotFound
+            PushResult.SIGNED_OUT -> HardcoverPost.Failed(HardcoverErrors.describe(HardcoverAuthException("signed out")))
+            PushResult.FAILED -> HardcoverPost.Failed(error?.let(HardcoverErrors::describe) ?: "Couldn't post to Hardcover")
+        }
+    }
+
+    /** issue #583 — "Also post to Hardcover" switched off for a book whose server's reviews sync:
+     *  its Hardcover review is left as it is from now on. Posting it later undoes this. */
+    suspend fun keepReviewOff(serverId: String, bookId: String, off: Boolean) =
+        store.setReviewKeptOff(HardcoverMatcher.key(serverId, bookId), off)
+
+    /** issue #583 — whether Hardcover sync already sends this server's reviews, so saving one
+     *  on the server posts it there too. */
+    suspend fun sendsReviewsFor(serverId: String): Boolean {
+        if (!account.isConnected()) return false
+        val server = serverRepository.get(serverId)?.takeIf { it.enabled } ?: return false
+        return server.type.hasReviews && syncsServer(server) && switches().ratings
+    }
+
     /** Book details opened: send whatever changed on the server since last time. True when
      *  something was sent (what Hardcover says about the book changed). */
     suspend fun onDetails(serverId: String, detail: BookDetail): Boolean =
@@ -214,10 +282,11 @@ class HardcoverSync(
         bookId: String,
         known: BookDetail? = null,
         onError: (Throwable) -> Unit = {},
+        forced: Boolean = false,
         change: (HardcoverDesired) -> HardcoverDesired,
     ): PushResult = lockFor(serverId, bookId).withLock {
         try {
-            pushLocked(serverId, bookId, known, change)
+            pushLocked(serverId, bookId, known, forced, change)
         } catch (e: HardcoverAuthException) {
             PushResult.SIGNED_OUT
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -233,20 +302,34 @@ class HardcoverSync(
         serverId: String,
         bookId: String,
         known: BookDetail?,
+        forced: Boolean,
         change: (HardcoverDesired) -> HardcoverDesired,
     ): PushResult {
-        if (!account.isConnected() || account.expired.value) return PushResult.SKIPPED
+        if (!account.isConnected() || account.expired.value) return if (forced) PushResult.SIGNED_OUT else PushResult.SKIPPED
         val server = serverRepository.get(serverId)?.takeIf { it.enabled } ?: return PushResult.SKIPPED
-        if (!syncsServer(server)) return PushResult.SKIPPED
-        val switches = switches()
+        if (!forced && !syncsServer(server)) return PushResult.SKIPPED
+        // A forced post (issue #583) sends its status, stars and review; progress follows the switch.
+        val switches = switches().let { if (forced) it.copy(status = true, ratings = true) else it }
         if (!switches.status && !switches.progress && !switches.ratings) return PushResult.SKIPPED
         val detail = known ?: when (val outcome = catalogRepository.detail(serverId, bookId)) {
             is Outcome.Success -> outcome.value
             is Outcome.Failure -> return PushResult.FAILED
         }
         val percent = progressRepository.get(serverId, bookId)?.percent
-        val desired = change(HardcoverDesired(detail.readingStatus, detail.rating, detail.review?.text, percent))
-        if (HardcoverRules.statusId(desired.status) == null && desired.rating == null && desired.review.isNullOrBlank()) {
+        val desired = change(
+            HardcoverDesired(
+                status = detail.readingStatus,
+                rating = detail.rating,
+                review = detail.review?.text,
+                percent = percent,
+                ownsRating = server.type.hasRatings,
+                ownsReview = server.type.hasReviews && !store.reviewKeptOff(HardcoverMatcher.key(serverId, bookId)),
+            ),
+        )
+        if (HardcoverRules.statusId(desired.status) == null &&
+            (desired.rating == null || !desired.ownsRating) &&
+            (desired.review.isNullOrBlank() || !desired.ownsReview)
+        ) {
             return PushResult.SKIPPED
         }
         var match = matcher.matchFor(serverId, server.displayName, detail)
@@ -255,7 +338,7 @@ class HardcoverSync(
         val key = HardcoverMatcher.key(serverId, bookId)
         val pushed = store.pushed(key)?.let { runCatching { json.decodeFromString<HardcoverPushed>(it) }.getOrNull() }
         val target = HardcoverPlan.target(desired, match, switches)
-        if (pushed != null && HardcoverPlan.sameAs(target, pushed, switches)) return PushResult.SKIPPED
+        if (!forced && pushed != null && HardcoverPlan.sameAs(target, pushed, switches)) return PushResult.SKIPPED
 
         val current = account.call { api.myUserBook(it, hardcoverBookId) }
         val today = today()
@@ -319,7 +402,7 @@ internal object HardcoverPlan {
 
     /** [desired] as the values Hardcover keeps; switched-off parts are left null. */
     fun target(desired: HardcoverDesired, match: HardcoverMatch, switches: HardcoverSwitches): HardcoverPushed {
-        val rating = desired.rating?.takeIf { switches.ratings && it > 0 }
+        val rating = desired.rating?.takeIf { switches.ratings && desired.ownsRating && it > 0 }
         var statusId = HardcoverRules.statusId(desired.status)?.takeIf { switches.status }
         // Stars alone still need a shelf: a rated book you haven't marked counts as read.
         if (statusId == null && switches.status && rating != null && desired.status != ReadingStatus.UNREAD) {
@@ -330,15 +413,25 @@ internal object HardcoverPlan {
         return HardcoverPushed(
             statusId = statusId,
             rating = if (switches.ratings) rating else null,
-            review = if (switches.ratings) desired.review?.takeIf { it.isNotBlank() } else null,
+            review = if (switches.ratings && desired.ownsReview) desired.review?.takeIf { it.isNotBlank() } else null,
             progress = progress,
+            ratingSent = desired.ownsRating,
+            reviewSent = desired.ownsReview,
+            spoilers = desired.spoilers.takeIf { desired.ownsReview },
         )
     }
 
     fun sameAs(target: HardcoverPushed, pushed: HardcoverPushed, switches: HardcoverSwitches): Boolean =
         (!switches.status || target.statusId == pushed.statusId) &&
-            (!switches.ratings || (target.rating == pushed.rating && target.review == pushed.review)) &&
+            (!switches.ratings || (sameRating(target, pushed) && sameReview(target, pushed))) &&
             (!switches.progress || target.progress == pushed.progress)
+
+    private fun sameRating(target: HardcoverPushed, pushed: HardcoverPushed) =
+        !target.ratingSent || (pushed.ratingSent && target.rating == pushed.rating)
+
+    private fun sameReview(target: HardcoverPushed, pushed: HardcoverPushed) =
+        !target.reviewSent || (pushed.reviewSent && target.review == pushed.review &&
+            (target.spoilers == null || target.spoilers == pushed.spoilers))
 
     fun plan(
         target: HardcoverPushed,
@@ -351,20 +444,23 @@ internal object HardcoverPlan {
         if (switches.status && target.statusId != null && target.statusId != current?.statusId) {
             fields["status_id"] = JsonPrimitive(target.statusId)
         }
-        if (switches.ratings) {
-            if (!HardcoverRules.ratingAgrees(target.rating, current?.rating)) {
-                fields["rating"] = target.rating?.let { JsonPrimitive(it) } ?: JsonNull
-            }
+        // issue #583 — a server that keeps no stars or no reviews leaves Hardcover's as they are.
+        if (switches.ratings && target.ratingSent && !HardcoverRules.ratingAgrees(target.rating, current?.rating)) {
+            fields["rating"] = target.rating?.let { JsonPrimitive(it) } ?: JsonNull
+        }
+        if (switches.ratings && target.reviewSent) {
             val currentReview = current?.reviewRaw?.takeIf { it.isNotBlank() }
             if (target.review?.trim() != currentReview?.trim()) {
                 if (target.review != null) {
                     fields["review_markdown"] = JsonPrimitive(target.review)
-                    fields["review_has_spoilers"] = JsonPrimitive(false)
+                    fields["review_has_spoilers"] = JsonPrimitive(target.spoilers ?: current?.reviewHasSpoilers ?: false)
                     fields["reviewed_at"] = JsonPrimitive(today.toString())
                 } else if (current != null) {
                     fields["review_markdown"] = JsonNull
                     fields["review_slate"] = JsonNull
                 }
+            } else if (target.review != null && target.spoilers != null && target.spoilers != (current?.reviewHasSpoilers ?: false)) {
+                fields["review_has_spoilers"] = JsonPrimitive(target.spoilers)
             }
         }
         // Hardcover marks a book Read when it gets a rating alone; saying the status in the same

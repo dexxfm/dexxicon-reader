@@ -10,7 +10,10 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -18,6 +21,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +49,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -93,8 +98,12 @@ fun ComicSpreadPager(
     onSpreadChanged: (ComicSpread) -> Unit,
     onToggleChrome: () -> Unit,
     modifier: Modifier = Modifier,
+    /** issue #583 — set when the end of the book is offered: a page after the last one goes on to it. */
+    onEnd: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val hasEnd by rememberUpdatedState(onEnd != null)
+    val end by rememberUpdatedState(onEnd)
     val rightToLeft = preferences.comicRightToLeft
     val fitWidth = !twoPage && preferences.comicFitMode == ReaderFitMode.PAGE_WIDTH
     val smartZoom = preferences.comicSmartZoom
@@ -107,7 +116,7 @@ fun ComicSpreadPager(
     // showing, since spread indexes shift under it.
     var anchorPage by remember { mutableIntStateOf(initialPage.coerceIn(1, maxOf(pageCount, 1))) }
     var reportedSpread by remember { mutableStateOf<ComicSpread?>(null) }
-    val pagerState = rememberPagerState(initialPage = spreads.indexOfPage(anchorPage)) { currentSpreads.size }
+    val pagerState = rememberPagerState(initialPage = spreads.indexOfPage(anchorPage)) { currentSpreads.size + if (hasEnd) 1 else 0 }
     var viewport by remember { mutableStateOf(Size.Zero) }
     val zoom = remember { SpreadZoom(scope) }
     var arrivedForward by remember { mutableStateOf(true) }
@@ -128,6 +137,10 @@ fun ComicSpreadPager(
     LaunchedEffect(pagerState) {
         var previous = pagerState.settledPage
         snapshotFlow { pagerState.settledPage }.collect { index ->
+            if (hasEnd && index == currentSpreads.size) {
+                end?.invoke()
+                return@collect
+            }
             val spread = currentSpreads.getOrNull(index) ?: return@collect
             arrivedForward = index >= previous
             previous = index
@@ -192,7 +205,8 @@ fun ComicSpreadPager(
 
     fun turn(forward: Boolean) {
         val target = pagerState.settledPage + if (forward) 1 else -1
-        if (target in spreads.indices) scope.launch { pagerState.animateScrollToPage(target) }
+        val last = spreads.lastIndex + if (hasEnd) 1 else 0
+        if (target in 0..last) scope.launch { pagerState.animateScrollToPage(target) }
     }
 
     HorizontalPager(
@@ -207,7 +221,11 @@ fun ComicSpreadPager(
         ),
         key = { index -> currentSpreads.getOrNull(index)?.first ?: -index },
     ) { index ->
-        val spread = currentSpreads.getOrNull(index) ?: return@HorizontalPager
+        val spread = currentSpreads.getOrNull(index)
+        if (spread == null) {
+            if (index == currentSpreads.size) EndOfComicPage()
+            return@HorizontalPager
+        }
         val visual = visualPages(spread)
         val aspects = visual.map(cache::aspect)
         val base = spreadBaseRect(viewport, aspects, fitWidth)
@@ -275,6 +293,24 @@ fun ComicSpreadPager(
                     }
                 },
             ),
+        )
+    }
+}
+
+/** issue #583 — the page after the last one, shown for the moment before the end of the book opens. */
+@Composable
+private fun EndOfComicPage() {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("The end", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            "Review & what's next",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
         )
     }
 }

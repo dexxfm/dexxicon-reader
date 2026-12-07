@@ -20,8 +20,8 @@ fun NavController.navigateToComicReader(serverId: String, bookId: String) =
  * (Android's own dispatcher falls through to finishing the Activity when the NavHost has
  * nothing to pop), but the in-screen back arrow did nothing at all.
  */
-fun NavGraphBuilder.comicReaderSection(navController: NavController, onExit: () -> Unit) {
+fun NavGraphBuilder.comicReaderSection(navController: NavController, onExit: () -> Unit, onFinished: (() -> Unit)? = null) {
     composable<ComicReaderRoute> {
-        ComicReaderScreen(onBack = { if (!navController.popBackStack()) onExit() })
+        ComicReaderScreen(onBack = { if (!navController.popBackStack()) onExit() }, onFinished = onFinished)
     }
 }

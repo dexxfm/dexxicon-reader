@@ -63,6 +63,14 @@ class HardcoverStore(context: PlatformStorageContext) {
 
     suspend fun setPushed(key: String, value: String?) = put(PUSHED + key, value)
 
+    /** issue #583 — "serverId::bookId" of books whose review you chose not to post to Hardcover:
+     *  sync leaves their Hardcover review as it is. */
+    suspend fun reviewKeptOff(key: String): Boolean = dataStore.data.first()[booleanPreferencesKey(REVIEW_OFF + key)] == true
+
+    suspend fun setReviewKeptOff(key: String, off: Boolean) {
+        dataStore.edit { if (off) it[booleanPreferencesKey(REVIEW_OFF + key)] = true else it.remove(booleanPreferencesKey(REVIEW_OFF + key)) }
+    }
+
     val lastSyncAt: Flow<Long?> = dataStore.data.map { it[LAST_SYNC] }.distinctUntilChanged()
 
     suspend fun setLastSyncAt(millis: Long) {
@@ -90,6 +98,7 @@ class HardcoverStore(context: PlatformStorageContext) {
         const val BOOKORBIT = "bookorbit_app_syncs:"
         const val MATCH = "match:"
         const val PUSHED = "pushed:"
+        const val REVIEW_OFF = "review_off:"
 
         /** One DataStore per file per process — see [SyncStateStore]'s doc comment. */
         private val dataStores = mutableMapOf<String, DataStore<Preferences>>()

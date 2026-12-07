@@ -1,0 +1,131 @@
+package net.dexxicon.reader.core.datastore
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import okio.Path.Companion.toPath
+
+/** issue #583 — the shelves What's next can show, in their default order. */
+enum class WhatsNextShelf(val key: String) {
+    SERIES("series"),
+    SIMILAR("similar"),
+    GENRE("genre"),
+    AUTHOR("author"),
+    ;
+
+    companion object {
+        fun fromKey(key: String): WhatsNextShelf? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/**
+ * issue #583 — how What's next is set up: one setup for books and audiobooks (owner,
+ * 2026-12-07). [shelves] is every shelf in the order shown; [shown] the ones switched on.
+ */
+data class WhatsNextSetup(
+    val shelves: List<WhatsNextShelf> = WhatsNextShelf.entries,
+    val shown: Set<WhatsNextShelf> = setOf(WhatsNextShelf.SERIES, WhatsNextShelf.SIMILAR, WhatsNextShelf.GENRE),
+    /** Leave out books read on your servers or on Hardcover. */
+    val hideRead: Boolean = true,
+    /** Only books on your servers. */
+    val onlyMine: Boolean = false,
+    /** After an audiobook, audiobooks first in every shelf. */
+    val audiobooksFirst: Boolean = true,
+    val perShelf: Int = DEFAULT_PER_SHELF,
+) {
+    /** The shelves to show, in order. */
+    val visible: List<WhatsNextShelf> get() = shelves.filter { it in shown }
+
+    companion object {
+        const val DEFAULT_PER_SHELF = 10
+        val PER_SHELF_CHOICES = listOf(5, 10, 20)
+    }
+}
+
+/** issue #583 — what happens when you finish a book or an audiobook. */
+data class EndOfBookSettings(
+    val reviewBooks: Boolean = true,
+    val reviewAudiobooks: Boolean = true,
+    val whatsNextBooks: Boolean = true,
+    val whatsNextAudiobooks: Boolean = true,
+    val whatsNext: WhatsNextSetup = WhatsNextSetup(),
+)
+
+/**
+ * issue #583 — the end-of-book switches (Settings › Books and Settings › Audiobooks, kept
+ * apart) and the What's next setup, in a file of their own.
+ */
+class EndOfBookStore(context: PlatformStorageContext) {
+    private val dataStore: DataStore<Preferences> = dataStoreFor(endOfBookFilePath(context))
+
+    val settings: Flow<EndOfBookSettings> = dataStore.data.map { p ->
+        val order = p[ORDER]?.split(',')?.mapNotNull(WhatsNextShelf::fromKey).orEmpty()
+        val shelves = (order + WhatsNextShelf.entries).distinct()
+        val shown = p[SHOWN]?.split(',')?.mapNotNull(WhatsNextShelf::fromKey)?.toSet()
+        EndOfBookSettings(
+            reviewBooks = p[REVIEW_BOOKS] ?: true,
+            reviewAudiobooks = p[REVIEW_AUDIOBOOKS] ?: true,
+            whatsNextBooks = p[NEXT_BOOKS] ?: true,
+            whatsNextAudiobooks = p[NEXT_AUDIOBOOKS] ?: true,
+            whatsNext = WhatsNextSetup(
+                shelves = shelves,
+                shown = shown ?: WhatsNextSetup().shown,
+                hideRead = p[HIDE_READ] ?: true,
+                onlyMine = p[ONLY_MINE] ?: false,
+                audiobooksFirst = p[AUDIOBOOKS_FIRST] ?: true,
+                perShelf = p[PER_SHELF]?.takeIf { it > 0 } ?: WhatsNextSetup.DEFAULT_PER_SHELF,
+            ),
+        )
+    }.distinctUntilChanged()
+
+    suspend fun setReview(audiobooks: Boolean, on: Boolean) {
+        dataStore.edit { it[if (audiobooks) REVIEW_AUDIOBOOKS else REVIEW_BOOKS] = on }
+    }
+
+    suspend fun setWhatsNext(audiobooks: Boolean, on: Boolean) {
+        dataStore.edit { it[if (audiobooks) NEXT_AUDIOBOOKS else NEXT_BOOKS] = on }
+    }
+
+    suspend fun setWhatsNextSetup(setup: WhatsNextSetup) {
+        dataStore.edit {
+            it[ORDER] = setup.shelves.joinToString(",") { s -> s.key }
+            it[SHOWN] = setup.shown.joinToString(",") { s -> s.key }
+            it[HIDE_READ] = setup.hideRead
+            it[ONLY_MINE] = setup.onlyMine
+            it[AUDIOBOOKS_FIRST] = setup.audiobooksFirst
+            it[PER_SHELF] = setup.perShelf
+        }
+    }
+
+    private companion object {
+        val REVIEW_BOOKS = booleanPreferencesKey("review_books")
+        val REVIEW_AUDIOBOOKS = booleanPreferencesKey("review_audiobooks")
+        val NEXT_BOOKS = booleanPreferencesKey("whats_next_books")
+        val NEXT_AUDIOBOOKS = booleanPreferencesKey("whats_next_audiobooks")
+        val ORDER = stringPreferencesKey("whats_next_order")
+        val SHOWN = stringPreferencesKey("whats_next_shown")
+        val HIDE_READ = booleanPreferencesKey("whats_next_hide_read")
+        val ONLY_MINE = booleanPreferencesKey("whats_next_only_mine")
+        val AUDIOBOOKS_FIRST = booleanPreferencesKey("whats_next_audiobooks_first")
+        val PER_SHELF = intPreferencesKey("whats_next_per_shelf")
+
+        /** One DataStore per file per process — see [SyncStateStore]'s doc comment. */
+        private val dataStores = mutableMapOf<String, DataStore<Preferences>>()
+
+        private fun dataStoreFor(path: String): DataStore<Preferences> =
+            dataStores.getOrPut(path) {
+                PreferenceDataStoreFactory.createWithPath(produceFile = { path.toPath() })
+            }
+    }
+}
+
+/** Beside Hardcover's file, in the same folder on each platform. */
+internal fun endOfBookFilePath(context: PlatformStorageContext): String =
+    hardcoverFilePath(context).replace("hardcover.preferences_pb", "end_of_book.preferences_pb")

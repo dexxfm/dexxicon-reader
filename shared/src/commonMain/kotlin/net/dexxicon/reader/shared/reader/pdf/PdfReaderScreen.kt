@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.pdf
 
+import net.dexxicon.reader.shared.reader.EndOfBookPill
+
 import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import net.dexxicon.reader.shared.reader.TocList
@@ -108,6 +110,8 @@ fun PdfReaderScreen(
     onGoToToc: (TocEntry) -> Unit = {},
     onGoToPage: (Int) -> Unit = {},
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit = {},
+    /** issue #583 — the way on to the end of the book, shown on the last page; null when it isn't offered. */
+    onEndOfBook: (() -> Unit)? = null,
     readerContent: @Composable () -> Unit = {},
 ) {
     when (state) {
@@ -136,6 +140,7 @@ fun PdfReaderScreen(
             onGoToToc = onGoToToc,
             onGoToPage = onGoToPage,
             onUpdatePreferences = onUpdatePreferences,
+            onEndOfBook = onEndOfBook?.takeIf { state.pageCount > 0 && currentPage >= state.pageCount },
             readerContent = readerContent,
         )
     }
@@ -159,6 +164,7 @@ private fun ReaderContent(
     onGoToToc: (TocEntry) -> Unit,
     onGoToPage: (Int) -> Unit,
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
+    onEndOfBook: (() -> Unit)?,
     readerContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -247,6 +253,7 @@ private fun ReaderContent(
                 .windowInsetsPadding(WindowInsets.displayCutout),
         ) {
             readerContent()
+            EndOfBookPill(onEndOfBook, Modifier.align(Alignment.BottomCenter))
         }
     }
     if (chromeVisible && sideControls != null) {

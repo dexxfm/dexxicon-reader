@@ -13,8 +13,8 @@ fun NavController.navigateToEpubReader(serverId: String, bookId: String) =
     navigate(EpubReaderRoute(serverId, bookId))
 
 /** See `comicReaderSection`'s doc comment (issue #155) for why [onExit] exists. */
-fun NavGraphBuilder.epubReaderSection(navController: NavController, onExit: () -> Unit) {
+fun NavGraphBuilder.epubReaderSection(navController: NavController, onExit: () -> Unit, onFinished: (() -> Unit)? = null) {
     composable<EpubReaderRoute> {
-        EpubReaderScreen(onBack = { if (!navController.popBackStack()) onExit() })
+        EpubReaderScreen(onBack = { if (!navController.popBackStack()) onExit() }, onFinished = onFinished)
     }
 }
