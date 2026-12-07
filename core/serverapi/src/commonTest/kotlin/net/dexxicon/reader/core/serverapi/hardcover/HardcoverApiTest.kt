@@ -212,4 +212,51 @@ class HardcoverApiTest {
         assertTrue(api.booksByIds("tok", emptyList()).isEmpty())
         assertEquals(1, requests.size)
     }
+
+    /** issue #583 — shapes as Hardcover sent them on 7 Dec 2026 (read-only probes). */
+    @Test
+    fun nextAboutReadsGenresSeriesAndLists() = runTest {
+        val api = HardcoverApi(
+            client(
+                body = """{"data":{"books":[{"id":427578,
+                    "cached_tags":{"Tag":[{"tag":"Plot driven","count":134}],
+                      "Genre":[{"tag":"Science Fiction","count":69,"tagSlug":"science-fiction"},{"tag":"Space","count":15}]},
+                    "book_series":[{"position":1.0,"series_id":1026},{"position":null,"series_id":7}],
+                    "list_books":[{"list":{"list_books":[{"book_id":1},{"book_id":2}]}},{"list":{"list_books":[]}}]}]}}""",
+            ),
+        )
+        val about = api.nextAbout("tok", 427578)!!
+        assertEquals(listOf(HardcoverGenre("Science Fiction", 69), HardcoverGenre("Space", 15)), about.genres)
+        assertEquals(listOf(HardcoverSeriesPlace(1026, 1.0), HardcoverSeriesPlace(7, null)), about.series)
+        assertEquals(listOf(listOf(1, 2), emptyList()), about.lists)
+        assertNull(HardcoverApi(client(body = """{"data":{"books":[]}}""")).nextAbout("tok", 1))
+    }
+
+    @Test
+    fun seriesEntriesKeepPositionAndReaders() = runTest {
+        val api = HardcoverApi(
+            client(
+                body = """{"data":{"book_series":[
+                    {"position":1,"book_id":10,"book":{"users_count":7899}},
+                    {"position":1.5,"book_id":15,"book":{"users_count":1420}},
+                    {"position":2,"book_id":20,"book":null}
+                ]}}""",
+            ),
+        )
+        assertEquals(
+            listOf(HardcoverSeriesEntry(1.0, 10, 7899), HardcoverSeriesEntry(1.5, 15, 1420), HardcoverSeriesEntry(2.0, 20, 0)),
+            api.seriesEntries("tok", 1026),
+        )
+    }
+
+    @Test
+    fun genreFilterGenreBooksAndMyStatuses() = runTest {
+        val filter = HardcoverApi(client(body = """{"data":{"books":[{"id":377938},{"id":427578}]}}"""))
+        assertEquals(setOf(377938, 427578), filter.inGenres("tok", listOf(1, 377938, 427578), listOf("Science Fiction")))
+        assertTrue(filter.inGenres("tok", emptyList(), listOf("x")).isEmpty())
+        val genre = HardcoverApi(client(body = """{"data":{"books":[{"id":5},{"id":6}]}}"""))
+        assertEquals(listOf(5, 6), genre.genreBooks("tok", "Science Fiction", 10))
+        val mine = HardcoverApi(client(body = """{"data":{"me":[{"user_books":[{"book_id":427578,"status_id":3}]}]}}"""))
+        assertEquals(mapOf(427578 to 3), mine.myStatuses("tok", listOf(427578, 377938)))
+    }
 }

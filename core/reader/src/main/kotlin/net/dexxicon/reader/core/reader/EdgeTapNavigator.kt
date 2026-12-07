@@ -28,7 +28,17 @@ class EdgeTapNavigator(
     private val onCenterTap: () -> Unit,
     private val enabled: () -> Boolean,
     private val rightToLeft: () -> Boolean = { false },
+    /**
+     * issue #583 — after each forward turn, with what [OverflowableNavigator.goForward] said.
+     * Reflowable EPUBs say true even on the last page, so the caller checks the page moved.
+     */
+    private val onForward: (turned: Boolean) -> Unit = {},
 ) : InputListener {
+
+    private fun turnForward(): Boolean {
+        onForward(navigator.goForward(true))
+        return true
+    }
 
     override fun onTap(event: TapEvent): Boolean {
         val width = viewWidth().takeIf { it > 0 }
@@ -39,8 +49,8 @@ class EdgeTapNavigator(
         val x = event.point.x
         val rtl = rightToLeft()
         return when {
-            x < width * EDGE_FRACTION -> if (rtl) navigator.goForward(true) else navigator.goBackward(true)
-            x > width * (1f - EDGE_FRACTION) -> if (rtl) navigator.goBackward(true) else navigator.goForward(true)
+            x < width * EDGE_FRACTION -> if (rtl) turnForward() else navigator.goBackward(true)
+            x > width * (1f - EDGE_FRACTION) -> if (rtl) navigator.goBackward(true) else turnForward()
             else -> {
                 onCenterTap()
                 true
@@ -59,7 +69,7 @@ class EdgeTapNavigator(
         if (abs(dx) < width * SWIPE_FRACTION || abs(dx) < abs(dy) * 1.5f) return false
         val forward = dx < 0
         val rtl = rightToLeft()
-        return if (forward != rtl) navigator.goForward(true) else navigator.goBackward(true)
+        return if (forward != rtl) turnForward() else navigator.goBackward(true)
     }
 
     private companion object {

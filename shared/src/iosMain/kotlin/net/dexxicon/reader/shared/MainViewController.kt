@@ -29,6 +29,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import androidx.compose.runtime.rememberUpdatedState
+import net.dexxicon.reader.core.data.EndOfBookRules
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.model.Bookmark
@@ -360,6 +369,7 @@ fun setEpubReaderActions(
     onMarginTap: (String) -> Unit,
     applyHighlights: (List<Highlight>) -> Unit,
 ) {
+    epubPositionCount.value = 0
     appContainer.epubReaderActions = EpubReaderActions(
         goToBookmark = goToBookmark,
         goToHighlight = goToHighlight,
@@ -369,6 +379,53 @@ fun setEpubReaderActions(
         onMarginTap = onMarginTap,
         applyHighlights = applyHighlights,
     )
+}
+
+/**
+ * issue #583 — how many Readium positions the open EPUB has, from Swift once it has counted
+ * them, so the chrome knows the last page. 0 until then (and for each new book).
+ */
+private val epubPositionCount = MutableStateFlow(0)
+private val epubForwardTurns = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+
+fun epubReaderSetPositionCount(count: Int) {
+    epubPositionCount.value = count
+}
+
+/** issue #583 — Swift made a forward turn; [turned] is what Readium's goForward said. */
+fun epubReaderForwardTurn(turned: Boolean) {
+    epubForwardTurns.tryEmit(turned)
+}
+
+/** issue #583 — whether an EPUB locator is on the book's last page. */
+internal fun epubLocatorAtEnd(locatorJson: String?, positionCount: Int, reflowable: Boolean): Boolean {
+    val json = locatorJson ?: return false
+    val locations = runCatching { Json.parseToJsonElement(json).jsonObject["locations"]?.jsonObject }.getOrNull() ?: return false
+    val position = locations["position"]?.jsonPrimitive?.intOrNull
+    return if (position != null && positionCount > 0) {
+        position >= positionCount - if (reflowable) 1 else 0
+    } else {
+        (locations["totalProgression"]?.jsonPrimitive?.doubleOrNull ?: 0.0) >= 0.995
+    }
+}
+
+/**
+ * issue #583 — a reader's way on to the end of the book: closes the reader and asks the app for
+ * the end-of-book screens. Null when they're switched off for books.
+ */
+@Composable
+private fun rememberEndOfBook(serverId: String, bookId: String, onBack: () -> Unit, beforeClose: () -> Unit = {}): (() -> Unit)? {
+    val settings by appContainer.endOfBookSettings.collectAsState()
+    val back by rememberUpdatedState(onBack)
+    val before by rememberUpdatedState(beforeClose)
+    val finish = remember(serverId, bookId) {
+        {
+            before()
+            appContainer.bookFinished(serverId, bookId)
+            back()
+        }
+    }
+    return finish.takeIf { EndOfBookRules.offered(settings, audiobook = false) }
 }
 
 /** A native edge-tap-navigator centre tap toggles the shared chrome's visibility — called by
@@ -463,6 +520,8 @@ fun EpubReaderViewController(
     val actions = appContainer.epubReaderActions
     val scope = rememberCoroutineScope()
     val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
+    val positionCount by epubPositionCount.collectAsState()
+    val endOfBook = rememberEndOfBook(serverId, bookId, onBack)
 
     // issue #183: pulls server-side bookmarks/highlights into the local DB (and pushes any
     // locally-pending ones) on open — the same two calls Android's EpubReaderViewModel.init{}
@@ -491,6 +550,22 @@ fun EpubReaderViewController(
 
     LaunchedEffect(highlights) {
         actions?.applyHighlights?.invoke(highlights)
+    }
+
+    // issue #583 — on the last page, a forward turn goes on to the end of the book.
+    val reflowable = (screenState as? EpubReaderUiState.Ready)?.isReflowable ?: true
+    val atEnd = epubLocatorAtEnd(currentLocatorJson, positionCount, reflowable)
+    val atEndNow by rememberUpdatedState(atEnd)
+    val endNow by rememberUpdatedState(endOfBook)
+    val locatorNow by rememberUpdatedState(currentLocatorJson)
+    // A turn on the last page that leaves the page where it was, as on Android.
+    LaunchedEffect(Unit) {
+        epubForwardTurns.collect { turned ->
+            if (!atEndNow) return@collect
+            val before = locatorNow
+            if (turned) delay(600)
+            if (atEndNow && locatorNow == before) endNow?.invoke()
+        }
     }
 
     // issue #460 — the toolbars in the app's theme, as on Android.
@@ -549,6 +624,8 @@ fun EpubReaderViewController(
                 readAlong = readAlong?.controller,
                 coverUrl = readAlong?.coverUrl,
                 bookTitle = readAlong?.title.orEmpty(),
+                onEndOfBook = endOfBook,
+                atEnd = atEnd,
                 readerContent = { geometry ->
                     LaunchedEffect(actions, preferences, geometry) {
                         actions.submitPreferences(preferences, geometry)
@@ -618,6 +695,7 @@ fun PdfReaderViewController(
     val actions = appContainer.pdfReaderActions
     val scope = rememberCoroutineScope()
     val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
+    val endOfBook = rememberEndOfBook(serverId, bookId, onBack)
 
     // issue #183: same reasoning as EpubReaderViewController's own sync call — pulls
     // server-side bookmarks into the local DB (and pushes any locally-pending ones) on open.
@@ -672,6 +750,7 @@ fun PdfReaderViewController(
                 onGoToToc = actions.goToToc,
                 onGoToPage = actions.goToPage,
                 onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
+                onEndOfBook = endOfBook,
                 readerContent = {
                     UIKitViewController(
                         factory = { navigatorViewController },
@@ -727,6 +806,11 @@ fun ComicReaderViewController(
     val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
     val scope = rememberCoroutineScope()
     var saveJob by remember { mutableStateOf<Job?>(null) }
+    // issue #583 — the last page is saved at once: the reader closes before the usual second's wait.
+    val endOfBook = rememberEndOfBook(serverId, bookId, onBack) {
+        saveJob?.cancel()
+        appContainer.comicProgressBridge.save(serverId = serverId, bookId = bookId, page = pageCount, percent = 1.0)
+    }
 
     // issue #460 — the toolbar in the app's theme, as on Android.
     AppThemed {
@@ -757,6 +841,7 @@ fun ComicReaderViewController(
             fullscreen = fullscreen,
             onToggleFullscreen = toggleFullscreen,
             pageBackground = if (fullscreen) Color.Black else null,
+            onFinished = endOfBook,
         )
     }
 }

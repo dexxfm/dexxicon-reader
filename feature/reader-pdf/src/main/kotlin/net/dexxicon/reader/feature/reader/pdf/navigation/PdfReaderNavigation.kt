@@ -13,8 +13,8 @@ fun NavController.navigateToPdfReader(serverId: String, bookId: String) =
     navigate(PdfReaderRoute(serverId, bookId))
 
 /** See `comicReaderSection`'s doc comment (issue #155) for why [onExit] exists. */
-fun NavGraphBuilder.pdfReaderSection(navController: NavController, onExit: () -> Unit) {
+fun NavGraphBuilder.pdfReaderSection(navController: NavController, onExit: () -> Unit, onFinished: (() -> Unit)? = null) {
     composable<PdfReaderRoute> {
-        PdfReaderScreen(onBack = { if (!navController.popBackStack()) onExit() })
+        PdfReaderScreen(onBack = { if (!navController.popBackStack()) onExit() }, onFinished = onFinished)
     }
 }

@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.epub
 
+import net.dexxicon.reader.shared.reader.EndOfBookPill
+
 import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
@@ -204,6 +206,10 @@ fun EpubReaderScreen(
     /** issue #495 — the narration bar takes its colour from the cover, like the mini player. */
     coverUrl: String? = null,
     bookTitle: String = "",
+    /** issue #583 — on the last page, the way on to the end of the book; null when it isn't offered. */
+    onEndOfBook: (() -> Unit)? = null,
+    /** issue #583 — the reader is on the book's last page. */
+    atEnd: Boolean = false,
     readerContent: @Composable (EpubMarginGeometry) -> Unit = {},
 ) {
     when (state) {
@@ -249,6 +255,7 @@ fun EpubReaderScreen(
             readAlong = readAlong,
             coverUrl = coverUrl,
             bookTitle = bookTitle.ifBlank { state.title },
+            onEndOfBook = onEndOfBook?.takeIf { atEnd },
             readerContent = readerContent,
         )
     }
@@ -337,6 +344,7 @@ private fun ReaderContent(
     readAlong: ReadAlongController?,
     coverUrl: String?,
     bookTitle: String,
+    onEndOfBook: (() -> Unit)?,
     readerContent: @Composable (EpubMarginGeometry) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -460,6 +468,8 @@ private fun ReaderContent(
             }
 
             SyncNotice(state.syncNotice, Modifier.align(Alignment.BottomCenter))
+            // issue #583 — not over the narration bar, which has its own place at the bottom.
+            EndOfBookPill(onEndOfBook?.takeIf { readAlong == null }, Modifier.align(Alignment.BottomCenter))
         }
     }
     // Issue #343 — the toolbar as round buttons in the side column: Back, then the actions.

@@ -204,4 +204,57 @@ class HardcoverRulesTest {
         val writes = HardcoverPlan.plan(target, null, audio, all, today)
         assertThat(writes.insertRead!!["progress_seconds"]).isEqualTo(JsonPrimitive(3600))
     }
+
+    // ---- issue #583: servers that keep no stars or reviews, and spoilers -----------------------
+
+    @Test
+    fun `a server without stars or reviews leaves Hardcover's alone`() {
+        val desired = HardcoverDesired(ReadingStatus.READ, null, null, 1.0, ownsRating = false, ownsReview = false)
+        val target = HardcoverPlan.target(desired, match, all)
+        val current = HardcoverUserBook(id = 9, bookId = 188628, statusId = 3, rating = 4.0, reviewRaw = "Posted from the end page",
+            reads = listOf(HardcoverRead(id = 77, finishedAt = "2026-12-01")))
+        assertThat(HardcoverPlan.plan(target, current, match, all, today).isEmpty).isTrue()
+    }
+
+    @Test
+    fun `stars kept by the server still win when the server keeps no reviews`() {
+        val desired = HardcoverDesired(ReadingStatus.READ, 2, null, 1.0, ownsRating = true, ownsReview = false)
+        val target = HardcoverPlan.target(desired, match, all)
+        val current = HardcoverUserBook(id = 9, bookId = 188628, statusId = 3, rating = 5.0, reviewRaw = "Loved it")
+        val writes = HardcoverPlan.plan(target, current, match, all, today)
+        assertThat(writes.userBook["rating"]).isEqualTo(JsonPrimitive(2))
+        assertThat(writes.userBook.keys).doesNotContain("review_markdown")
+    }
+
+    @Test
+    fun `a posted review sends its spoiler flag`() {
+        val desired = HardcoverDesired(ReadingStatus.READ, 4, "The twist!", 1.0, ownsReview = true, spoilers = true)
+        val writes = HardcoverPlan.plan(HardcoverPlan.target(desired, match, all), null, match, all, today)
+        assertThat(writes.userBook["review_markdown"]).isEqualTo(JsonPrimitive("The twist!"))
+        assertThat(writes.userBook["review_has_spoilers"]).isEqualTo(JsonPrimitive(true))
+    }
+
+    @Test
+    fun `ticking spoilers on an unchanged review sends only the flag`() {
+        val desired = HardcoverDesired(ReadingStatus.READ, null, "Same words", 1.0, ownsRating = false, spoilers = true)
+        val current = HardcoverUserBook(id = 9, bookId = 188628, statusId = 3, reviewRaw = "Same words", reviewHasSpoilers = false)
+        val writes = HardcoverPlan.plan(HardcoverPlan.target(desired, match, all), current, match, all, today)
+        assertThat(writes.userBook.keys).containsExactly("review_has_spoilers")
+    }
+
+    @Test
+    fun `an edited review keeps Hardcover's spoiler flag when none is given`() {
+        val desired = HardcoverDesired(ReadingStatus.READ, null, "New words", 1.0, ownsRating = false)
+        val current = HardcoverUserBook(id = 9, bookId = 188628, statusId = 3, reviewRaw = "Old words", reviewHasSpoilers = true)
+        val writes = HardcoverPlan.plan(HardcoverPlan.target(desired, match, all), current, match, all, today)
+        assertThat(writes.userBook["review_has_spoilers"]).isEqualTo(JsonPrimitive(true))
+    }
+
+    @Test
+    fun `parts a server doesn't keep don't count as changed`() {
+        val sent = HardcoverPushed(statusId = 3, rating = 4, review = "Posted", ratingSent = true, reviewSent = true)
+        val now = HardcoverPushed(statusId = 3, ratingSent = false, reviewSent = false)
+        assertThat(HardcoverPlan.sameAs(now, sent, all)).isTrue()
+        assertThat(HardcoverPlan.sameAs(sent, now, all)).isFalse()
+    }
 }

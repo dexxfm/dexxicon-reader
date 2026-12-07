@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongPage
@@ -38,6 +39,7 @@ import net.dexxicon.reader.core.designsystem.theme.rememberReaderFullscreen
 import net.dexxicon.reader.shared.reader.epub.EpubReaderScreen as SharedEpubReaderScreen
 import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
 import net.dexxicon.reader.shared.reader.epub.TocEntry
+import org.readium.r2.shared.publication.services.positions
 import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.DecorableNavigator
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
@@ -49,6 +51,9 @@ import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 
 private const val NAV_FRAGMENT_TAG = "dexxicon.epub.navigator"
+
+/** issue #583 — how long a forward turn gets to move the page before the reader counts it as past the end. */
+private const val PAST_END_SETTLE_MS = 600L
 
 /**
  * The EPUB reader's native embed point (Phase 2 of #183) — everything genuinely tied to
@@ -62,6 +67,8 @@ private const val NAV_FRAGMENT_TAG = "dexxicon.epub.navigator"
 @Composable
 fun EpubReaderScreen(
     onBack: () -> Unit,
+    /** issue #583 — going on past the last page: the reader closes and the end of the book shows. */
+    onFinished: (() -> Unit)? = null,
     viewModel: EpubReaderViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -98,6 +105,7 @@ fun EpubReaderScreen(
             readAlong = readAlong,
             onAttachReadAlongPage = viewModel::attachReadAlongPage,
             takeReadAlongStart = viewModel::takeReadAlongStart,
+            onFinished = onFinished,
         )
     }
 }
@@ -124,6 +132,7 @@ private fun ReaderContent(
     readAlong: ReadAlongController?,
     onAttachReadAlongPage: (ReadAlongPage?) -> Unit,
     takeReadAlongStart: () -> Boolean,
+    onFinished: (() -> Unit)?,
 ) {
     val activity = LocalActivity.current as? FragmentActivity
     val darkTheme = (LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -247,6 +256,36 @@ private fun ReaderContent(
         }
     }
 
+    // issue #583 — on the last page: the end-of-book pill shows, and a forward turn goes on to it.
+    var lastPosition by remember { mutableStateOf(0) }
+    LaunchedEffect(state.publication) {
+        lastPosition = runCatching { state.publication.positions().size }.getOrDefault(0)
+    }
+    val atEnd = remember(currentLocator, lastPosition) {
+        val locations = currentLocator?.locations ?: return@remember false
+        val position = locations.position
+        if (position != null && lastPosition > 0) {
+            // A reflowed page can hold the last two positions.
+            position >= lastPosition - if (fixedLayout) 0 else 1
+        } else {
+            (locations.totalProgression ?: 0.0) >= 0.995
+        }
+    }
+    val finished by rememberUpdatedState(onFinished)
+    val atEndNow by rememberUpdatedState(atEnd)
+    // A forward turn on the last page that leaves the page where it was. Readium's reflowable
+    // goForward says true even with nowhere to go, so the page is checked once the turn settles;
+    // a turn refused mid-book (one already under way) isn't the end either.
+    val forwardTurn: (Boolean) -> Unit = { turned ->
+        if (atEndNow) {
+            val before = currentLocator
+            scope.launch {
+                if (turned) delay(PAST_END_SETTLE_MS)
+                if (atEndNow && currentLocator == before) finished?.invoke()
+            }
+        }
+    }
+
     // Whether the current reading position is already bookmarked (our own bookmarks only —
     // foreign ones from a web reader don't carry a precise enough position to toggle).
     val currentBookmark = remember(bookmarks, currentLocator) {
@@ -333,6 +372,7 @@ private fun ReaderContent(
                 viewWidth = { it.publicationView.width },
                 onCenterTap = { chromeVisible = !chromeVisible },
                 enabled = { tapNavEnabled },
+                onForward = forwardTurn,
             ).also { l -> it.addInputListener(l) }
         }
         onDispose { if (nav != null && listener != null) nav.removeInputListener(listener) }
@@ -379,16 +419,22 @@ private fun ReaderContent(
             when {
                 !tapNavEnabled -> chromeVisible = !chromeVisible
                 position < 0.28f -> nav?.goBackward(true)
-                position > 0.72f -> nav?.goForward(true)
+                position > 0.72f -> nav?.goForward(true)?.let(forwardTurn)
                 else -> chromeVisible = !chromeVisible
             }
         },
         onMarginSwipe = { forward ->
-            if (forward) navigator?.goForward(true) else navigator?.goBackward(true)
+            if (forward) {
+                navigator?.goForward(true)?.let(forwardTurn)
+            } else {
+                navigator?.goBackward(true)
+            }
         },
         readAlong = readAlong,
         coverUrl = state.coverUrl,
         bookTitle = state.title,
+        onEndOfBook = onFinished,
+        atEnd = atEnd,
         readerContent = { geometry ->
             var nudge by remember { mutableStateOf(false) }
             LaunchedEffect(preferences, darkTheme, geometry, navigator) {

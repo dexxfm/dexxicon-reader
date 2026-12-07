@@ -38,6 +38,7 @@ import net.dexxicon.reader.feature.reader.pdf.navigation.PdfReaderRoute
 import net.dexxicon.reader.feature.reader.pdf.navigation.pdfReaderSection
 import net.dexxicon.reader.shared.di.AndroidAppContainer
 import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
+import net.dexxicon.reader.core.data.EndOfBookRules
 import net.dexxicon.reader.shared.player.PlayerScreen
 import okhttp3.OkHttpClient
 
@@ -109,6 +110,17 @@ class ReaderActivity : FragmentActivity() {
             }
             DexxiconTheme(darkTheme = darkTheme) {
                 val navController = rememberNavController()
+                // issue #583 — past the last page: close, and the app shows the end of the book.
+                val app = remember { AndroidAppContainer.get(applicationContext, database, okHttpClient) }
+                val endSettings by app.endOfBookSettings.collectAsState()
+                val onFinished: (() -> Unit)? = if (EndOfBookRules.offered(endSettings, audiobook = false)) {
+                    {
+                        app.bookFinished(serverId, bookId)
+                        finish()
+                    }
+                } else {
+                    null
+                }
                 NavHost(
                     navController = navController,
                     startDestination = format.startRoute(serverId, bookId),
@@ -116,9 +128,9 @@ class ReaderActivity : FragmentActivity() {
                     // issue #155: this NavHost's sole destination is whichever reader/player
                     // route `format` picked above — there's nothing else to pop back to, so
                     // each section's own onBack falls through to finishing this Activity.
-                    epubReaderSection(navController, onExit = ::finish)
-                    comicReaderSection(navController, onExit = ::finish)
-                    pdfReaderSection(navController, onExit = ::finish)
+                    epubReaderSection(navController, onExit = ::finish, onFinished = onFinished)
+                    comicReaderSection(navController, onExit = ::finish, onFinished = onFinished)
+                    pdfReaderSection(navController, onExit = ::finish, onFinished = onFinished)
                     // issue #183: renders the shared PlayerScreen instead of feature/player's
                     // own (now superseded) Compose UI. PlayerViewModel is still injected purely
                     // for its side effect — its init{} block resolves the book and starts
