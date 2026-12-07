@@ -1,31 +1,44 @@
 package net.dexxicon.reader.shared.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.WhatsNextSetup
 import net.dexxicon.reader.core.datastore.WhatsNextShelf
@@ -108,6 +121,93 @@ internal fun WhenYouFinishSection(container: AppContainer, audiobooks: Boolean, 
     }
 }
 
+/**
+ * issue #583 — What's next's shelves, dragged into order by a long-press handle like Arrange
+ * Home and the Servers list, with "Move up"/"Move down" accessibility actions for screen readers.
+ */
+@Composable
+private fun ReorderableShelves(setup: WhatsNextSetup, save: (WhatsNextSetup) -> Unit) {
+    // A local copy so the drag reflows at once; re-synced from the store when not dragging.
+    var order by remember(setup) { mutableStateOf(setup.shelves) }
+    var dragIndex by remember { mutableStateOf<Int?>(null) }
+    var dragDelta by remember { mutableStateOf(0f) }
+    val rowHeights = remember { mutableStateMapOf<WhatsNextShelf, Int>() }
+
+    Column(Modifier.fillMaxWidth()) {
+        order.forEachIndexed { index, shelf ->
+            val dragging = dragIndex == index
+            val name = whatsNextShelfTitle(shelf)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { rowHeights[shelf] = it.height }
+                    .zIndex(if (dragging) 1f else 0f)
+                    .offset { IntOffset(0, if (dragging) dragDelta.roundToInt() else 0) }
+                    .then(if (dragging) Modifier.shadow(6.dp) else Modifier)
+                    .background(
+                        if (dragging) MaterialTheme.colorScheme.surfaceContainerHighest
+                        else MaterialTheme.colorScheme.surface,
+                    )
+                    .padding(vertical = 8.dp)
+                    .semantics {
+                        customActions = buildList {
+                            if (index > 0) add(CustomAccessibilityAction("Move $name up") { save(setup.moved(shelf, up = true)); true })
+                            if (index < order.lastIndex) {
+                                add(CustomAccessibilityAction("Move $name down") { save(setup.moved(shelf, up = false)); true })
+                            }
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.DragHandle,
+                    contentDescription = "Drag to reorder",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // Keyed on [setup], so a drag always writes back onto the latest setup.
+                    modifier = Modifier.padding(end = 16.dp).pointerInput(setup) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { dragIndex = index; dragDelta = 0f },
+                            onDragEnd = {
+                                if (dragIndex != null) save(setup.copy(shelves = order))
+                                dragIndex = null
+                                dragDelta = 0f
+                            },
+                            onDragCancel = {
+                                order = setup.shelves
+                                dragIndex = null
+                                dragDelta = 0f
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                val cur = dragIndex ?: return@detectDragGesturesAfterLongPress
+                                dragDelta += amount.y
+                                val h = rowHeights[order[cur]] ?: return@detectDragGesturesAfterLongPress
+                                if (dragDelta > h / 2 && cur < order.lastIndex) {
+                                    order = order.toMutableList().apply { add(cur + 1, removeAt(cur)) }
+                                    dragIndex = cur + 1
+                                    dragDelta -= h
+                                } else if (dragDelta < -h / 2 && cur > 0) {
+                                    order = order.toMutableList().apply { add(cur - 1, removeAt(cur)) }
+                                    dragIndex = cur - 1
+                                    dragDelta += h
+                                }
+                            },
+                        )
+                    },
+                )
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    SettingTitle(name)
+                    SettingDescription(whatsNextShelfSubtitle(shelf))
+                }
+                Switch(
+                    checked = shelf in setup.shown,
+                    onCheckedChange = { on -> save(setup.copy(shown = if (on) setup.shown + shelf else setup.shown - shelf)) },
+                )
+            }
+        }
+    }
+}
+
 /** issue #583 — Customize What's next: which shelves, in what order, and which books. */
 @Composable
 fun WhatsNextSetupScreen(container: AppContainer, onBack: () -> Unit) {
@@ -118,39 +218,13 @@ fun WhatsNextSetupScreen(container: AppContainer, onBack: () -> Unit) {
     DefaultsScaffold("What's next", onBack) {
         Text(
             "One setup for books and audiobooks. Shown after the review page, or straight after the last page on " +
-                "servers without reviews. Use the arrows to change the order.",
+                "servers without reviews. Press and hold a handle to drag a shelf.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 16.dp),
         )
         SettingsSubsectionTitle("Shelves")
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            setup.shelves.forEachIndexed { index, shelf ->
-                val name = whatsNextShelfTitle(shelf)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        IconButton(onClick = { save(setup.moved(shelf, up = true)) }, enabled = index > 0, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move $name up")
-                        }
-                        IconButton(
-                            onClick = { save(setup.moved(shelf, up = false)) },
-                            enabled = index < setup.shelves.lastIndex,
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move $name down")
-                        }
-                    }
-                    Column(Modifier.weight(1f).padding(start = 8.dp, end = 12.dp)) {
-                        SettingTitle(name)
-                        SettingDescription(whatsNextShelfSubtitle(shelf))
-                    }
-                    Switch(
-                        checked = shelf in setup.shown,
-                        onCheckedChange = { on -> save(setup.copy(shown = if (on) setup.shown + shelf else setup.shown - shelf)) },
-                    )
-                }
-            }
-        }
+        ReorderableShelves(setup, save)
         HorizontalDivider(Modifier.padding(vertical = 20.dp))
         SettingsSubsectionTitle("Which books")
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
