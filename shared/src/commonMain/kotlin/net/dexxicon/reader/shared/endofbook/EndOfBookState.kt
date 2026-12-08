@@ -2,6 +2,7 @@ package net.dexxicon.reader.shared.endofbook
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -21,6 +22,8 @@ import net.dexxicon.reader.core.data.EndStart
 import net.dexxicon.reader.core.data.SeriesReview
 import net.dexxicon.reader.core.data.hardcover.HardcoverPost
 import net.dexxicon.reader.core.data.reviewToSave
+import net.dexxicon.reader.core.data.sites.SiteEndPreview
+import net.dexxicon.reader.core.data.sites.SiteListener
 import net.dexxicon.reader.core.data.whatsnext.WhatsNextPage
 import net.dexxicon.reader.core.datastore.EndOfBookSettings
 import net.dexxicon.reader.core.model.BookDetail
@@ -46,6 +49,11 @@ enum class HardcoverReach {
     NOT_FOUND,
     /** Hardcover didn't answer. */
     UNAVAILABLE,
+}
+
+/** issues #585, #587 (boards 5 and 15) — a reading site's Update card, switched on to start. */
+class SiteEndCard(val listener: SiteListener, val preview: SiteEndPreview) {
+    var on by mutableStateOf(true)
 }
 
 /**
@@ -87,6 +95,15 @@ class EndOfBookState(
     var postToHardcover by mutableStateOf(true)
     var hardcover by mutableStateOf(HardcoverReach.LOOKING)
         private set
+
+    /** MyAnimeList and Metron, where they take this book. */
+    val siteCards = mutableStateListOf<SiteEndCard>()
+
+    /**
+     * Read and the stars wait for the review page to be left (Save, Not now or closing), then go
+     * to the sites still switched on; Undo before then sends nothing.
+     */
+    private var sitesPending = false
 
     var saving by mutableStateOf(false)
         private set
@@ -131,11 +148,10 @@ class EndOfBookState(
         settings = container.endOfBookStore.settings.first()
 
         // Reaching the end marks it Read, where the server keeps a status; Undo puts it back.
-        if (loaded.readingStatus != ReadingStatus.READ && ReadingStatus.READ in server.type.readingStatuses) {
+        val markRead = loaded.readingStatus != ReadingStatus.READ && ReadingStatus.READ in server.type.readingStatuses
+        if (markRead) {
             statusBefore = loaded.readingStatus
             percentBefore = container.progressRepository.get(serverId, bookId)?.percent
-            container.bookActions.markFinished(serverId, bookId, true)
-            markedRead = true
         }
 
         var effective = kind
@@ -153,10 +169,18 @@ class EndOfBookState(
             text = loaded.review?.text.orEmpty()
         }
         kind = effective
-        when (EndOfBookRules.start(effective, loaded, settings)) {
+        val start = EndOfBookRules.start(effective, loaded, settings)
+        if (markRead) {
+            // With the review page coming, the reading sites hear once it's left (its switches decide).
+            container.bookActions.markFinished(serverId, bookId, true, toSites = start != EndStart.REVIEW)
+            markedRead = true
+        }
+        when (start) {
             EndStart.REVIEW -> {
+                sitesPending = true
                 stage = EndStage.REVIEW
                 watchHardcover()
+                watchSites(loaded)
             }
             EndStart.WHATS_NEXT -> showNext()
             EndStart.NOTHING -> stage = EndStage.DONE
@@ -182,6 +206,33 @@ class EndOfBookState(
         }
     }
 
+    /** Asks each reading site what finishing [book] would send it. */
+    private fun watchSites(book: BookDetail) {
+        container.bookActions.readingSites.forEach { listener ->
+            scope.launch {
+                val preview = runCatching { listener.endPreview(serverId, book) }.getOrNull() ?: return@launch
+                siteCards += SiteEndCard(listener, preview)
+                siteCards.sortBy { it.preview.site.ordinal }
+            }
+        }
+    }
+
+    /** The stars as they'd be sent now; null keeps the server's. */
+    val starsToSend: Int? get() = stars.takeIf { it in 1..5 }
+
+    /** Sends Read (and [rating]) to the sites still switched on, once. */
+    private fun sendSites(rating: Int?) {
+        if (!sitesPending) return
+        sitesPending = false
+        val d = detail ?: return
+        if (undone) return
+        val off = siteCards.filterNot { it.on }.map { it.listener }.toSet()
+        container.bookActions.readingSites.filterNot { it in off }.forEach { it.onEnd(serverId, d, rating) }
+    }
+
+    /** The page is going away without Save or Not now (closed, or replaced by another book's end). */
+    fun leave() = sendSites(null)
+
     /** Whether Save has something to save. */
     val canSave: Boolean
         get() {
@@ -202,7 +253,10 @@ class EndOfBookState(
     }
 
     /** Not now: on to What's next (or out) without saving. */
-    fun skip() = afterReview(banner = null)
+    fun skip() {
+        sendSites(null)
+        afterReview(banner = null)
+    }
 
     fun save() {
         val d = detail ?: return
@@ -220,14 +274,14 @@ class EndOfBookState(
                         container.hardcoverSync.keepReviewOff(serverId, bookId, true)
                     }
                     if (review == null) {
-                        if (rating != null && rating != d.rating) container.bookActions.setRating(listOf(serverId to bookId), rating)
+                        if (rating != null && rating != d.rating) container.bookActions.setRating(listOf(serverId to bookId), rating, toSites = false)
                         Result.success(Unit)
                     } else {
                         container.bookActions.saveReview(serverId, bookId, review, rating?.takeIf { it != d.rating })
                     }
                 }
                 EndReviewKind.STARS -> {
-                    if (rating != null && rating != d.rating) container.bookActions.setRating(listOf(serverId to bookId), rating)
+                    if (rating != null && rating != d.rating) container.bookActions.setRating(listOf(serverId to bookId), rating, toSites = false)
                     Result.success(Unit)
                 }
                 EndReviewKind.SERIES -> {
@@ -252,6 +306,7 @@ class EndOfBookState(
                 saveError = "Couldn't save to $serverName. Check the connection and try again."
                 return@launch
             }
+            sendSites(rating)
             val what = if (kind == EndReviewKind.STARS) "Rating" else "Review"
             val posted = if (toHardcover && (review != null || rating != null)) {
                 container.hardcoverSync.postReview(serverId, bookId, review, rating, spoilers)
@@ -316,13 +371,19 @@ class EndOfBookSessions(private val container: AppContainer) {
 
     fun get(token: Long, serverId: String, bookId: String): EndOfBookState =
         open.getOrPut(token) {
-            open.values.forEach { it.second.cancel() }
+            open.values.forEach { (state, job) ->
+                state.leave()
+                job.cancel()
+            }
             open.clear()
             val job = SupervisorJob()
             EndOfBookState(container, serverId, bookId, CoroutineScope(Dispatchers.Main + job)) to job
         }.first
 
     fun close(token: Long) {
-        open.remove(token)?.second?.cancel()
+        open.remove(token)?.let { (state, job) ->
+            state.leave()
+            job.cancel()
+        }
     }
 }

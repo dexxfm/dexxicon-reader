@@ -13,10 +13,31 @@ enum class ReadingSite(val id: String, val label: String) {
 /** A Find result on a Not found screen. [volumes] is MyAnimeList's volume count. */
 data class SiteCandidate(val id: Int, val title: String, val subtitle: String, val coverUrl: String?, val volumes: Int? = null)
 
+/**
+ * issues #585, #587 (boards 5 and 15) — what finishing a book would send to a site, for the
+ * end-of-book page's Update card. [found] false: the site is on but hasn't got this book.
+ */
+class SiteEndPreview(
+    val site: ReadingSite,
+    val found: Boolean,
+    /** The update as one line for these stars: "Reading · 6 of 12 volumes · score 8". */
+    val line: (stars: Int?) -> String = { "" },
+    /** MyAnimeList's score for these stars, to show beside the rating; null for other sites. */
+    val score: (stars: Int?) -> Int? = { null },
+    /** The book's page on the site. */
+    val webUrl: String? = null,
+)
+
 /** A site that hears about status and star changes made in the app (BookActions). */
 interface SiteListener {
     fun onStatus(copies: List<Pair<String, String>>, status: net.dexxicon.reader.core.model.ReadingStatus)
     fun onRating(copies: List<Pair<String, String>>, rating: Int)
+
+    /** The end-of-book card for [detail]; null when this site doesn't take it (or isn't on). */
+    suspend fun endPreview(serverId: String, detail: net.dexxicon.reader.core.model.BookDetail): SiteEndPreview? = null
+
+    /** Leaving the end-of-book page with this site switched on: [detail] is Read, with [rating] (null keeps the server's). */
+    fun onEnd(serverId: String, detail: net.dexxicon.reader.core.model.BookDetail, rating: Int?) {}
 }
 
 /** The switches on each site's Settings screen; every one starts on. */

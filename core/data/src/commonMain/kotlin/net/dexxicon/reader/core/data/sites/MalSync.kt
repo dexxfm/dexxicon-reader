@@ -27,6 +27,7 @@ import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.core.serverapi.mal.MalApi
 import net.dexxicon.reader.core.serverapi.mal.MalListStatus
 import net.dexxicon.reader.core.serverapi.mal.MalManga
+import net.dexxicon.reader.core.serverapi.mal.MalOAuth
 import net.dexxicon.reader.core.serverapi.mal.MalStatus
 import net.dexxicon.reader.core.serverapi.mal.MalStatusUpdate
 
@@ -74,6 +75,17 @@ internal object MalPlan {
             chapters = if (switches.progress) upTo(chapter) else null,
         )
     }
+
+    /** The end-of-book card's line: "Reading · 6 of 12 volumes · 48 chapters · score 8". */
+    fun endLine(target: MalPushed, totalVolumes: Int?): String = listOfNotNull(
+        SiteRules.malStatusLabel(target.status),
+        target.volumes?.let { v ->
+            val of = totalVolumes?.takeIf { it > 0 }?.let { " of $it" }.orEmpty()
+            if (v == 1 && of.isEmpty()) "1 volume" else "$v$of volumes"
+        },
+        target.chapters?.let { if (it == 1) "1 chapter" else "$it chapters" },
+        target.score?.let { "score $it" },
+    ).joinToString(" · ").ifEmpty { "Nothing new to send" }
 
     /** The fields to send so MAL says at least [target]; null when it already does. */
     fun update(target: MalPushed, current: MalListStatus?): MalStatusUpdate? {
@@ -149,6 +161,40 @@ class MalSync(
 
     override fun onRating(copies: List<Pair<String, String>>, rating: Int) = copies.distinct().forEach { (s, b) ->
         scope.launch(SiteBackground) { push(s, b) { it.copy(stars = rating.toDouble()) } }
+    }
+
+    override suspend fun endPreview(serverId: String, detail: BookDetail): SiteEndPreview? {
+        if (!account.isConnected() || account.expired.value) return null
+        val switches = switches()
+        if (!switches.status && !switches.progress && !switches.ratings) return null
+        val server = serverRepository.get(serverId)?.takeIf { it.enabled } ?: return null
+        if (!SiteRules.isMangaCandidate(server.type, detail.summary)) return null
+        val series = SiteRules.seriesName(detail.summary)
+        val match = try {
+            matchFor(seriesKey(serverId, series), series, server.displayName, serverId, detail)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        val malId = match.id ?: return SiteEndPreview(ReadingSite.MYANIMELIST, found = false)
+        val title = detail.summary.title
+        val volume = SiteRules.volumeOf(title, detail.summary.seriesIndex)
+        val chapter = SiteRules.chapterOf(title)
+        fun target(stars: Int?) = MalPlan.target(ReadingStatus.READ, (stars ?: detail.rating)?.toDouble(), volume, chapter, match.volumes, switches)
+        return SiteEndPreview(
+            site = ReadingSite.MYANIMELIST,
+            found = true,
+            line = { stars -> MalPlan.endLine(target(stars), match.volumes) },
+            score = { stars -> target(stars).score },
+            webUrl = MalOAuth.mangaUrl(malId),
+        )
+    }
+
+    override fun onEnd(serverId: String, detail: BookDetail, rating: Int?) {
+        scope.launch(SiteBackground) {
+            push(serverId, detail.summary.id, known = detail) { Desired(ReadingStatus.READ, rating?.toDouble() ?: it.stars) }
+        }
     }
 
     suspend fun onDetails(serverId: String, detail: BookDetail): Boolean =

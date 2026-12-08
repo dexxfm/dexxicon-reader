@@ -81,9 +81,9 @@ class BookActions(
      * same title lives on more than one server, so the servers don't disagree.
      * [copies] is `(serverId, bookId)` pairs.
      */
-    fun setReadingStatus(copies: List<Pair<String, String>>, status: ReadingStatus) {
+    fun setReadingStatus(copies: List<Pair<String, String>>, status: ReadingStatus, toSites: Boolean = true) {
         hardcover?.onStatus(copies, status)
-        sites.forEach { it.onStatus(copies, status) }
+        if (toSites) sites.forEach { it.onStatus(copies, status) }
         scope.launch {
             copies.distinct().forEach { (serverId, bookId) ->
                 val server = serverRepository.get(serverId) ?: return@forEach
@@ -104,9 +104,9 @@ class BookActions(
 
     /** Set the rating on **every** copy of a book — same reasoning as [setReadingStatus]'s
      *  multi-copy overload: a merged Browse entry shouldn't have servers disagree. */
-    fun setRating(copies: List<Pair<String, String>>, rating: Int) {
+    fun setRating(copies: List<Pair<String, String>>, rating: Int, toSites: Boolean = true) {
         hardcover?.onRating(copies, rating)
-        sites.forEach { it.onRating(copies, rating) }
+        if (toSites) sites.forEach { it.onRating(copies, rating) }
         scope.launch {
             copies.distinct().forEach { (serverId, bookId) ->
                 val server = serverRepository.get(serverId) ?: return@forEach
@@ -117,8 +117,14 @@ class BookActions(
     }
 
     /** "Mark as read" / "Mark as unread" — the quick toggle; also sets the status. */
-    fun markFinished(serverId: String, bookId: String, finished: Boolean) =
-        markFinished(listOf(serverId to bookId), finished)
+    fun markFinished(serverId: String, bookId: String, finished: Boolean, toSites: Boolean = true) =
+        setReadingStatus(listOf(serverId to bookId), if (finished) ReadingStatus.READ else ReadingStatus.UNREAD, toSites)
+
+    /**
+     * issues #585, #587 — the reading sites (MyAnimeList, Metron) that hear about changes here;
+     * the end-of-book page holds its own changes back and tells the ones left switched on.
+     */
+    val readingSites: List<SiteListener> get() = sites
 
     fun markFinished(copies: List<Pair<String, String>>, finished: Boolean) =
         setReadingStatus(copies, if (finished) ReadingStatus.READ else ReadingStatus.UNREAD)
