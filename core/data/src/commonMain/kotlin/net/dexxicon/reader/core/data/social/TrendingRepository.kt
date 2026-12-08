@@ -61,6 +61,11 @@ class TrendingRepository(
 
     suspend fun setPeriod(period: HardcoverTrendingPeriod) = store.setTrendingPeriod(period.name)
 
+    /** issue #595 — the service last picked on Trending, by name; null before any was. */
+    val savedService: Flow<String?> = store.trendingService
+
+    suspend fun setService(name: String) = store.setTrendingService(name)
+
     /** [size] books from [offset] for [period], with In your library marked. */
     suspend fun page(period: HardcoverTrendingPeriod, offset: Int, size: Int = PAGE_SIZE): SocialLoad<TrendingPage> = attempt {
         val key = period to offset

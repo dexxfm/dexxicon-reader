@@ -15,6 +15,10 @@ import net.dexxicon.reader.core.serverapi.review.KavitaSeriesReview
 /** issue #569 — how Social turns what Hardcover and Kavita send into the feed. No I/O here. */
 object SocialRules {
 
+    /** issue #596 — the Hardcover book id in an entry's [SocialEntry.bookKey] ("hc:123"); null for other sources. */
+    fun hardcoverBookId(bookKey: String?): Int? =
+        bookKey?.takeIf { it.startsWith("hc:") }?.removePrefix("hc:")?.toIntOrNull()
+
     private const val WANT_TO_READ = 1
     private const val READING = 2
     private const val READ = 3

@@ -110,6 +110,7 @@ import net.dexxicon.reader.core.data.sites.KeyAccount
 import net.dexxicon.reader.core.data.sites.MalAccount
 import net.dexxicon.reader.core.data.sites.MalInfo
 import net.dexxicon.reader.core.data.sites.MalSync
+import net.dexxicon.reader.core.data.sites.MalTrendingRepository
 import net.dexxicon.reader.core.data.sites.MetronSync
 import net.dexxicon.reader.core.data.sites.ReadingSite
 import net.dexxicon.reader.core.data.sites.SiteCaller
@@ -516,11 +517,14 @@ class AppContainer(
         scope = scope,
         now = { currentTimeMillis() },
     )
+    private val aniListApi = AniListApi(httpClient)
+
+    // AniList allows 90 a minute, and has been running at 30 for a while.
+    private val aniListCaller = SiteCaller("AniList", { currentTimeMillis() }, perMinute = 25)
     val malInfo = MalInfo(
         api = malApi,
-        aniList = AniListApi(httpClient),
-        // AniList allows 90 a minute, and has been running at 30 for a while.
-        aniListCaller = SiteCaller("AniList", { currentTimeMillis() }, perMinute = 25),
+        aniList = aniListApi,
+        aniListCaller = aniListCaller,
         account = malAccount,
         sync = malSync,
         matches = malMatches,
@@ -633,6 +637,20 @@ class AppContainer(
         store = socialStore,
         now = { currentTimeMillis() },
     )
+
+    /** issues #595, #596 — MyAnimeList's rankings on Trending, and its manga's own screen. */
+    val malTrending = MalTrendingRepository(
+        api = malApi,
+        account = malAccount,
+        aniList = aniListApi,
+        aniListCaller = aniListCaller,
+        matches = malMatches,
+        catalog = catalogRepository,
+        serverRepository = serverRepository,
+        store = socialStore,
+        now = { currentTimeMillis() },
+    )
+
     /** issue #583 — What's next, after the end of a book. */
     val whatsNext = WhatsNextRepository(
         api = hardcoverApi,

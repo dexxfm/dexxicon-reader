@@ -299,4 +299,5 @@ private fun brandName(brand: SiteBrand) = when (brand) {
     SiteBrand.MYANIMELIST -> "MyAnimeList"
     SiteBrand.COMIC_VINE -> "Comic Vine"
     SiteBrand.METRON -> "Metron"
+    SiteBrand.KAVITA -> "Kavita"
 }
