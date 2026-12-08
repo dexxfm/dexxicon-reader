@@ -46,7 +46,8 @@ object SiteSwitch {
     const val PROGRESS = "sync_progress"
     const val RATINGS = "sync_ratings"
     const val IN_COLLECTIONS = "in_collections"
-    const val REVIEWS_AND_FRIENDS = "reviews_and_friends"
+    /** issue #602 — reviews only now (friends went with Jikan); the stored name stays. */
+    const val REVIEWS = "reviews_and_friends"
     const val ISSUE_DETAILS = "issue_details"
     const val NEW_THIS_WEEK = "new_this_week"
 }

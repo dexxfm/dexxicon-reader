@@ -1,6 +1,5 @@
 package net.dexxicon.reader.shared.sites
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,11 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -45,10 +42,8 @@ import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
 import net.dexxicon.reader.core.data.sites.MalCopyPreview
 import net.dexxicon.reader.core.data.sites.SiteItem
 import net.dexxicon.reader.core.model.BookSummary
-import net.dexxicon.reader.core.serverapi.mal.MalRankingType
 import net.dexxicon.reader.core.serverapi.metron.Metron
 import net.dexxicon.reader.shared.di.AppContainer
-import net.dexxicon.reader.shared.hardcover.HardcoverLoadingLine
 import net.dexxicon.reader.shared.hardcover.HardcoverProblem
 import net.dexxicon.reader.shared.hardcover.Muted
 
@@ -73,36 +68,6 @@ private fun ShelfTitle(text: String, brand: SiteBrand) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SiteBadge(brand, 22)
         Text(text, style = MaterialTheme.typography.labelLarge, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** issue #585, board 6 — Social › MyAnimeList: MAL's rankings, like Hardcover's Trending. */
-@Composable
-fun MalTopManga(container: AppContainer, onOpenBook: (String, String) -> Unit) {
-    var type by remember { mutableStateOf(MalRankingType.ALL) }
-    var load by remember { mutableStateOf<HardcoverLoad<List<SiteItem>>>(HardcoverLoad.Loading) }
-    var attempt by remember { mutableStateOf(0) }
-    LaunchedEffect(type, attempt) {
-        load = HardcoverLoad.Loading
-        load = container.malInfo.ranking(type)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 6.dp)) {
-        ShelfTitle("TOP MANGA ON MYANIMELIST", SiteBrand.MYANIMELIST)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MalRankingType.entries.forEach { t ->
-                FilterChip(selected = t == type, onClick = { type = t }, label = { Text(t.label) })
-            }
-        }
-        when (val l = load) {
-            HardcoverLoad.Loading -> HardcoverLoadingLine("Loading ${type.label.lowercase()}…")
-            is HardcoverLoad.Failed -> HardcoverProblem("Couldn't load MyAnimeList's rankings", l.message) {
-                container.malInfo.retryNow()
-                attempt++
-            }
-            is HardcoverLoad.Ready -> CoverRow(l.value, SiteBrand.MYANIMELIST, onOpenBook)
-        }
-        Spacer(Modifier.height(4.dp))
-        ShelfTitle("YOUR MYANIMELIST FRIENDS", SiteBrand.MYANIMELIST)
     }
 }
 

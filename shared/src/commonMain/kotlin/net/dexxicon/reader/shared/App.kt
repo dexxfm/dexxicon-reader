@@ -181,7 +181,6 @@ import net.dexxicon.reader.shared.hardcover.HardcoverSettingsScreen
 import net.dexxicon.reader.core.data.sites.ReadingSite
 import net.dexxicon.reader.shared.sites.ComicVineSettingsScreen
 import net.dexxicon.reader.shared.sites.MalSettingsScreen
-import net.dexxicon.reader.shared.sites.MalTopManga
 import net.dexxicon.reader.shared.sites.MetronNewThisWeek
 import net.dexxicon.reader.shared.sites.MetronSettingsScreen
 import net.dexxicon.reader.shared.sites.ReadingSitesScreen
@@ -632,7 +631,6 @@ fun App(
                                 state = socialState.value,
                                 onOpenEntry = openSocialEntry,
                                 onOpenFriends = { nav.navigate(FriendsRoute) },
-                                malTop = { MalTopManga(container, openBookDetail) },
                                 trending = trendingState.value,
                                 onOpenTrending = { book ->
                                     val link = book.library
@@ -654,7 +652,7 @@ fun App(
                             )
                         }
                         composable<FriendsRoute> {
-                            FriendsScreen(repository = container.social, onBack = { nav.popBackStack() })
+                            FriendsScreen(repository = container.social, malAccount = container.malAccount, onBack = { nav.popBackStack() })
                         }
                         composable<FriendEntryRoute> { entry ->
                             val key = entry.toRoute<FriendEntryRoute>().key

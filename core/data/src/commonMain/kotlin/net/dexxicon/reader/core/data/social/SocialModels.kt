@@ -12,8 +12,6 @@ sealed interface SocialLoad<out T> {
 enum class SocialKind(val label: String) {
     HARDCOVER("Hardcover"),
     KAVITA("Kavita"),
-    /** issue #585 — friends' manga updates, read through Jikan. */
-    MYANIMELIST("MyAnimeList"),
 }
 
 /** One place the feed reads from: Hardcover, or one Kavita server. */
@@ -29,9 +27,7 @@ data class SocialSource(
 
     companion object {
         const val HARDCOVER_ID = "hardcover"
-        const val MYANIMELIST_ID = "myanimelist"
         val Hardcover = SocialSource(HARDCOVER_ID, SocialKind.HARDCOVER)
-        val MyAnimeList = SocialSource(MYANIMELIST_ID, SocialKind.MYANIMELIST)
     }
 }
 
