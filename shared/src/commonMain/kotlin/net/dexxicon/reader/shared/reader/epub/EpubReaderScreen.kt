@@ -89,6 +89,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
@@ -210,6 +211,12 @@ fun EpubReaderScreen(
     onEndOfBook: (() -> Unit)? = null,
     /** issue #583 — the reader is on the book's last page. */
     atEnd: Boolean = false,
+    /** issue #615 — the reader's Readium position (1-based) and how many the book has, for the scrub bar. */
+    position: Int? = null,
+    positionCount: Int = 0,
+    /** issue #615 — where each contents entry starts, for the scrub bar's label and marks. */
+    chapters: List<EpubChapterMark> = emptyList(),
+    onGoToPosition: (Int) -> Unit = {},
     readerContent: @Composable (EpubMarginGeometry) -> Unit = {},
 ) {
     when (state) {
@@ -256,6 +263,10 @@ fun EpubReaderScreen(
             coverUrl = coverUrl,
             bookTitle = bookTitle.ifBlank { state.title },
             onEndOfBook = onEndOfBook?.takeIf { atEnd },
+            position = position,
+            positionCount = positionCount,
+            chapters = chapters,
+            onGoToPosition = onGoToPosition,
             readerContent = readerContent,
         )
     }
@@ -345,9 +356,15 @@ private fun ReaderContent(
     coverUrl: String?,
     bookTitle: String,
     onEndOfBook: (() -> Unit)?,
+    position: Int?,
+    positionCount: Int,
+    chapters: List<EpubChapterMark>,
+    onGoToPosition: (Int) -> Unit,
     readerContent: @Composable (EpubMarginGeometry) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    // issue #615 — the narration bar has the bottom while it plays, with its own progress.
+    val narrating = readAlong?.let { it.state.collectAsState().value.active } == true
     var showToc by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showHighlights by remember { mutableStateOf(false) }
@@ -410,6 +427,12 @@ private fun ReaderContent(
                         },
                     )
                 }
+            }
+        },
+        bottomBar = {
+            // issue #615 — as at the bottom of the PDF and comic readers.
+            if (chromeVisible && !narrating && position != null && EpubScrub.shown(position, positionCount)) {
+                EpubScrubBar(position, positionCount, chapters, pageBackground, onGoToPosition)
             }
         },
     ) { padding ->

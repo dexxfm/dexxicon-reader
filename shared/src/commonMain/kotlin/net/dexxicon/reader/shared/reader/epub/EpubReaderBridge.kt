@@ -71,6 +71,8 @@ data class EpubReaderActions(
      * [net.dexxicon.reader.shared.reader.AudiobookProgressSync]'s doc comment for the same
      * caution applied to `suspend` functions). */
     val applyHighlights: (List<Highlight>) -> Unit,
+    /** issue #615 — the scrub bar: go to Readium position N (1-based). */
+    val goToPosition: (Int) -> Unit = {},
 )
 
 /**

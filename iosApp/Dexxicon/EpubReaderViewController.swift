@@ -324,6 +324,11 @@ final class EpubReaderViewController: UIViewController {
                 Task {
                     if case let .success(positions) = await publication.positions() {
                         MainViewControllerKt.epubReaderSetPositionCount(count: Int32(positions.count))
+                        // issue #615 — the scrub bar's chapter names and marks.
+                        MainViewControllerKt.epubReaderSetChapterHrefs(
+                            tocHrefs: self.flatToc.map { $0.link.href },
+                            positionHrefs: positions.map { $0.href.string }
+                        )
                     }
                 }
             }
@@ -338,7 +343,8 @@ final class EpubReaderViewController: UIViewController {
             },
             submitPreferences: { [weak self] prefs, geometry in self?.submitPreferences(prefs, geometry: geometry) },
             onMarginTap: { [weak self] direction in self?.handleMarginTap(direction) },
-            applyHighlights: { [weak self] highlights in self?.applyDecorations(for: highlights) }
+            applyHighlights: { [weak self] highlights in self?.applyDecorations(for: highlights) },
+            goToPosition: { [weak self] position in self?.goToPosition(Int(position.int32Value)) }
         )
         // issue #183: registered once here (not inside applyDecorations, which can run many
         // times) — the tap listener itself doesn't depend on the current highlights list.
@@ -406,6 +412,16 @@ final class EpubReaderViewController: UIViewController {
             }
         } else {
             goToLocatorJson(bookmark.locatorJson)
+        }
+    }
+
+    /// issue #615 — the scrub bar's jump: Readium position N (1-based).
+    private func goToPosition(_ position: Int) {
+        guard let publication else { return }
+        Task {
+            guard case let .success(positions) = await publication.positions(),
+                  positions.indices.contains(position - 1) else { return }
+            _ = await navigator?.go(to: positions[position - 1], options: .init())
         }
     }
 
