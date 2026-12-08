@@ -1,6 +1,7 @@
 package net.dexxicon.reader.shared.endofbook
 
 import net.dexxicon.reader.core.data.EndReviewKind
+import net.dexxicon.reader.core.data.sites.ReadingSite
 import net.dexxicon.reader.core.data.whatsnext.NextBook
 import kotlin.math.floor
 
@@ -16,6 +17,21 @@ fun endKicker(audiobook: Boolean, kind: EndReviewKind, seriesIndex: Double?): St
 /** "Marked as Read on BookOrbit" or, after Undo, what it went back to. */
 fun readLine(serverName: String, undone: Boolean): String =
     if (undone) "Put back as it was on $serverName" else "Marked as Read on $serverName"
+
+/**
+ * issues #585, #587 — where the stars go: "on Kavita", "on Kavita and Metron",
+ * "on Kavita · 8/10 on MyAnimeList".
+ */
+fun ratingWhere(serverName: String, malScore: Int?, toMetron: Boolean): String {
+    val here = if (toMetron) "on $serverName and Metron" else "on $serverName"
+    return if (malScore != null) "$here · $malScore/10 on MyAnimeList" else here
+}
+
+/** Under a site's Update card when you wrote a review: the site can't take it. */
+fun siteReviewNote(site: ReadingSite, serverName: String): String = when (site) {
+    ReadingSite.MYANIMELIST -> "Apps can't post MyAnimeList reviews. Your text stays on $serverName."
+    else -> "${site.label} has no reviews. Your text stays on $serverName."
+}
 
 /** The rating's heading and where it's kept. */
 fun ratingLabel(kind: EndReviewKind): String = if (kind == EndReviewKind.SERIES) "RATE THE SERIES" else "YOUR RATING"

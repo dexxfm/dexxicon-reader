@@ -1,6 +1,7 @@
 package net.dexxicon.reader.shared.endofbook
 
 import net.dexxicon.reader.core.data.EndReviewKind
+import net.dexxicon.reader.core.data.sites.ReadingSite
 import net.dexxicon.reader.core.data.social.SocialLibraryLink
 import net.dexxicon.reader.core.data.whatsnext.NextBook
 import net.dexxicon.reader.core.datastore.WhatsNextSetup
@@ -13,6 +14,22 @@ import kotlin.test.assertNull
 
 /** issue #583 — the words of the end-of-book screens, and Customize's order. */
 class EndOfBookTextsTest {
+
+    @Test
+    fun ratingSaysWhichSitesGetIt() {
+        assertEquals("on Kavita", ratingWhere("Kavita", malScore = null, toMetron = false))
+        assertEquals("on Kavita and Metron", ratingWhere("Kavita", malScore = null, toMetron = true))
+        assertEquals("on Kavita · 8/10 on MyAnimeList", ratingWhere("Kavita", malScore = 8, toMetron = false))
+    }
+
+    @Test
+    fun sitesSayWhereTheReviewStays() {
+        assertEquals(
+            "Apps can't post MyAnimeList reviews. Your text stays on Kavita.",
+            siteReviewNote(ReadingSite.MYANIMELIST, "Kavita"),
+        )
+        assertEquals("Metron has no reviews. Your text stays on Komga.", siteReviewNote(ReadingSite.METRON, "Komga"))
+    }
 
     @Test
     fun kickerSaysWhatYouFinished() {

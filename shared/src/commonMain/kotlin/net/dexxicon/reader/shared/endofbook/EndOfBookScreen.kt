@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -54,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.core.data.EndReviewKind
+import net.dexxicon.reader.core.data.sites.ReadingSite
+import net.dexxicon.reader.shared.sites.SiteBadge
+import net.dexxicon.reader.shared.sites.brand
 import net.dexxicon.reader.core.data.REVIEW_MAX_CHARS
 import net.dexxicon.reader.core.data.social.SocialLibraryLink
 import net.dexxicon.reader.core.data.whatsnext.NextBook
@@ -123,7 +127,9 @@ private fun ReviewPage(state: EndOfBookState, onConnectHardcover: () -> Unit) {
             if (state.markedRead) ReadLine(state)
         }
 
-        Section(ratingLabel(kind), "on ${state.serverName}") {
+        val malOn = state.siteCards.firstOrNull { it.preview.site == ReadingSite.MYANIMELIST && it.preview.found && it.on }
+        val metronOn = state.siteCards.any { it.preview.site == ReadingSite.METRON && it.preview.found && it.on }
+        Section(ratingLabel(kind), ratingWhere(state.serverName, malOn?.preview?.score?.invoke(state.starsToSend), metronOn)) {
             StarPicker(state.stars) { state.stars = it }
         }
 
@@ -146,6 +152,7 @@ private fun ReviewPage(state: EndOfBookState, onConnectHardcover: () -> Unit) {
         }
 
         HardcoverCard(state, detail.summary.format, onConnectHardcover)
+        state.siteCards.forEach { SiteCard(state, it, wroteReview = showsReview && state.text.isNotBlank()) }
 
         state.saveError?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodyMedium) }
         Button(
@@ -234,6 +241,57 @@ private fun HardcoverCard(state: EndOfBookState, format: ContentFormat, onConnec
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
+                }
+            }
+        }
+    }
+}
+
+/** issues #585, #587 (boards 5 and 15) — Update MyAnimeList / Update Metron, or Not found there. */
+@Composable
+private fun SiteCard(state: EndOfBookState, card: SiteEndCard, wroteReview: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val site = card.preview.site
+    val uri = LocalUriHandler.current
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SiteBadge(site.brand(), 34)
+            Column(Modifier.weight(1f)) {
+                if (card.preview.found) {
+                    Text("Update ${site.label}", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (card.on) card.preview.line(state.starsToSend) else "Left as it is on ${site.label}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                } else {
+                    Text("Not found on ${site.label}", fontWeight = FontWeight.Bold)
+                    Text(
+                        "Match it by hand under Settings › Reading sites › ${site.label}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            if (card.preview.found) {
+                Switch(
+                    checked = card.on,
+                    onCheckedChange = { card.on = it },
+                    modifier = Modifier.semantics { contentDescription = "Update ${site.label}" },
+                )
+            }
+        }
+        if (card.preview.found && card.on && wroteReview) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    siteReviewNote(site, state.serverName),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                val url = card.preview.webUrl
+                if (site == ReadingSite.MYANIMELIST && url != null) {
+                    TextButton(onClick = { runCatching { uri.openUri(url) } }) { Text("Write there ↗", fontWeight = FontWeight.Bold) }
                 }
             }
         }
