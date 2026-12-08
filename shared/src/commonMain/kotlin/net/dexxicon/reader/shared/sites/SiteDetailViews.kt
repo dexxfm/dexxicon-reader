@@ -59,8 +59,7 @@ import net.dexxicon.reader.core.data.sites.ReadingSite
 import net.dexxicon.reader.core.data.sites.SiteCandidate
 import net.dexxicon.reader.core.data.sites.SiteUnmatched
 import net.dexxicon.reader.core.model.BookDetail
-import net.dexxicon.reader.core.serverapi.mal.JikanReview
-import net.dexxicon.reader.core.serverapi.mal.MalOAuth
+import net.dexxicon.reader.core.serverapi.anilist.AniListReview
 import net.dexxicon.reader.core.serverapi.metron.Metron
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.hardcover.Avatar
@@ -179,7 +178,10 @@ private fun LinkButton(text: String, url: String) {
     TextButton(onClick = { runCatching { uri.openUri(url) } }) { Text(text) }
 }
 
-/** Board 4 — your MyAnimeList entry for the series, then the most helpful reviews. */
+/**
+ * Board 4 — your MyAnimeList entry for the series, then the most helpful reviews. MyAnimeList's
+ * API has no reviews, so they come from AniList (issue #602), with a link to MyAnimeList's own.
+ */
 @Composable
 private fun MalSeriesSection(panel: MalSeriesPanel) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -192,38 +194,34 @@ private fun MalSeriesSection(panel: MalSeriesPanel) {
             },
         )
         if (panel.reviews.isNotEmpty()) {
-            SectionHead("MOST HELPFUL ON MYANIMELIST", panel.stats)
+            SectionHead("MOST HELPFUL ON ANILIST", panel.stats)
             val shown = remember(panel) { mutableStateMapOf<Int, Boolean>() }
-            panel.reviews.forEach { r -> MalReviewCard(r, shown[r.id] == true) { shown[r.id] = true } }
-            LinkButton("More reviews on MyAnimeList", panel.reviewsUrl)
-            Muted("Reviews via Jikan, a community service for MyAnimeList")
+            panel.reviews.forEach { r -> AniListReviewCard(r, shown[r.id] == true) { shown[r.id] = true } }
+            panel.aniListUrl?.let { LinkButton("More reviews on AniList", it) }
+            LinkButton("Reviews on MyAnimeList", panel.reviewsUrl)
         } else {
             panel.stats?.let { Muted(it) }
             panel.reviewsProblem?.let { Muted(it) }
+            LinkButton("Reviews on MyAnimeList", panel.reviewsUrl)
             LinkButton("Open on MyAnimeList", panel.url)
         }
     }
 }
 
+/** issue #602 — a review from AniList: who, their score, its headline and words, how helpful. */
 @Composable
-private fun MalReviewCard(review: JikanReview, spoilerShown: Boolean, onShowSpoiler: () -> Unit) {
+private fun AniListReviewCard(review: AniListReview, spoilerShown: Boolean, onShowSpoiler: () -> Unit) {
     var expanded by remember(review.id) { mutableStateOf(false) }
     val uri = LocalUriHandler.current
-    val tag = review.tags.firstOrNull()
     val colors = MaterialTheme.colorScheme
-    val (tagBg, tagFg) = when {
-        tag == null -> colors.surfaceContainerHighest to colors.onSurface
-        tag.startsWith("Recommended", ignoreCase = true) -> colors.secondaryContainer to colors.onSecondaryContainer
-        tag.startsWith("Mixed", ignoreCase = true) -> colors.tertiaryContainer to colors.onTertiaryContainer
-        else -> colors.errorContainer to colors.onErrorContainer
-    }
     Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val profile = review.profileUrl
                 Row(
                     Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                        .clickable(role = Role.Button, onClickLabel = "Open ${review.username}’s profile on MyAnimeList") {
-                            runCatching { uri.openUri(MalOAuth.profileUrl(review.username)) }
+                        .clickable(enabled = profile != null, role = Role.Button, onClickLabel = "Open ${review.username}’s profile on AniList") {
+                            profile?.let { runCatching { uri.openUri(it) } }
                         },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -235,19 +233,11 @@ private fun MalReviewCard(review: JikanReview, spoilerShown: Boolean, onShowSpoi
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false),
                     )
-                    tag?.let {
-                        Text(
-                            it.replace("Mixed Feelings", "Mixed feelings"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tagFg,
-                            modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(8.dp)).background(tagBg)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
                 }
-                review.score?.let { Text("$it/10", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp)) }
+                review.scoreLabel?.let { Text(it, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp)) }
             }
-            val text = review.text.trim()
+            review.summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold) }
+            val text = review.text
             if (review.spoiler && !spoilerShown) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -267,6 +257,7 @@ private fun MalReviewCard(review: JikanReview, spoilerShown: Boolean, onShowSpoi
                     modifier = Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Show less" else "Show all") { expanded = !expanded },
                 )
             }
+            if (review.votes > 0) Muted("${review.helpful} of ${review.votes} found it helpful")
         }
     }
 }

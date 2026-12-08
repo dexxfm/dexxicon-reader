@@ -10,16 +10,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
-import net.dexxicon.reader.core.data.social.SocialEntry
-import net.dexxicon.reader.core.data.social.SocialKind
 import net.dexxicon.reader.core.data.social.SocialLibraryLink
-import net.dexxicon.reader.core.data.social.SocialPerson
-import net.dexxicon.reader.core.data.social.SocialSource
-import net.dexxicon.reader.core.data.social.SocialVerb
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.BookSummary
-import net.dexxicon.reader.core.serverapi.mal.JikanApi
-import net.dexxicon.reader.core.serverapi.mal.JikanReview
+import net.dexxicon.reader.core.serverapi.anilist.AniListApi
+import net.dexxicon.reader.core.serverapi.anilist.AniListReview
 import net.dexxicon.reader.core.serverapi.mal.MalApi
 import net.dexxicon.reader.core.serverapi.mal.MalListEntry
 import net.dexxicon.reader.core.serverapi.mal.MalOAuth
@@ -35,11 +30,14 @@ data class MalSeriesPanel(
     val yourScore: Int?,
     /** "8.71 mean · #142 · 312k readers". */
     val stats: String?,
-    /** The most helpful reviews, or empty when Reviews and friends is off. */
-    val reviews: List<JikanReview>,
+    /** issue #602 — the most helpful reviews from AniList, or empty when Reviews is off. */
+    val reviews: List<AniListReview>,
     val url: String,
+    /** The series' reviews on MyAnimeList itself, which its API doesn't give out. */
     val reviewsUrl: String,
-    /** issue #597 — why the reviews couldn't be read (Jikan down); the rest still shows. */
+    /** The series on AniList, where [reviews] came from; null when AniList doesn't have it. */
+    val aniListUrl: String? = null,
+    /** issue #597 — why the reviews couldn't be read (AniList down); the rest still shows. */
     val reviewsProblem: String? = null,
 )
 
@@ -78,14 +76,14 @@ data class MalCopyPreview(val tag: String, val found: List<Pair<String, Int>>, v
 
 /**
  * issue #585 — what the app shows from MyAnimeList: a manga's panel on its details, your five
- * status lists for Collections, Top manga and friends' updates for Social, and copying a
- * collection to MAL as a tag. Reviews and friends come from Jikan, a community service that
- * reads MAL's public pages, since MAL's own API has neither.
+ * status lists for Collections, Top manga, and copying a collection to MAL as a tag. MAL's own
+ * API has no reviews or friends: reviews come from AniList, found by MAL id (issue #602), and
+ * friends are only a link to MAL.
  */
 class MalInfo(
     private val api: MalApi,
-    private val jikan: JikanApi,
-    private val jikanCaller: SiteCaller,
+    private val aniList: AniListApi,
+    private val aniListCaller: SiteCaller,
     private val account: MalAccount,
     private val sync: MalSync,
     private val matches: SiteMatches,
@@ -111,13 +109,13 @@ class MalInfo(
             val malId = sync.matchFor(key, series, server.displayName, serverId, detail).id
             val panel = if (malId == null) null else coroutineScope {
                 val manga = async { account.call { api.manga(it, malId) } }
-                val showReviews = account.store.switch(SiteSwitch.REVIEWS_AND_FRIENDS).first()
-                // issue #597 — Jikan is a separate community service: when it's down, only the
+                val showReviews = account.store.switch(SiteSwitch.REVIEWS).first()
+                // issues #597, #602 — reviews come from AniList: when it's down, only the
                 // reviews go missing, not your MyAnimeList entry.
                 val reviews = async {
-                    if (!showReviews) Result.success(emptyList())
+                    if (!showReviews) Result.success(null)
                     else try {
-                        Result.success(jikanCaller.call { jikan.reviews(malId) })
+                        Result.success(aniListCaller.call { aniList.reviewsByMalId(malId, REVIEWS_SHOWN) })
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -141,13 +139,14 @@ class MalInfo(
                         m.rank?.let { "#$it" },
                         m.members?.let { "${compact(it)} readers" },
                     ).joinToString(" · ").ifBlank { null },
-                    reviews = read.getOrDefault(emptyList()).sortedByDescending { it.reactions }.take(3),
+                    reviews = read.getOrNull()?.reviews.orEmpty().take(REVIEWS_SHOWN),
                     url = MalOAuth.mangaUrl(malId),
                     reviewsUrl = MalOAuth.reviewsUrl(malId),
-                    reviewsProblem = read.exceptionOrNull()?.let { JIKAN_DOWN },
+                    aniListUrl = read.getOrNull()?.mediaUrl,
+                    reviewsProblem = read.exceptionOrNull()?.let { ANILIST_DOWN },
                 )
             }
-            // A panel missing its reviews isn't kept, so the next visit asks Jikan again.
+            // A panel missing its reviews isn't kept, so the next visit asks AniList again.
             if (panel?.reviewsProblem == null) lock.withLock { panels[key] = now() to panel }
             panel
         }
@@ -186,68 +185,12 @@ class MalInfo(
         }
     }
 
-    /** Social › MyAnimeList: MAL's rankings, like Hardcover's Trending. */
+    /** MAL's rankings, like Hardcover's Trending (Social › Trending from #595). */
     suspend fun ranking(type: MalRankingType): HardcoverLoad<List<SiteItem>> = attempt {
         val links = links()
         account.call { api.ranking(it, type, limit = 30) }.map { r ->
             SiteItem(r.manga.id, r.manga.title, r.manga.coverUrl, "#${r.rank}", links[r.manga.id], MalOAuth.mangaUrl(r.manga.id))
         }
-    }
-
-    /**
-     * issue #585 — friends' latest manga, for Social. MAL's API has no friends, so they're read
-     * from your public profile through Jikan, a few friends at a time to keep to its limits.
-     */
-    suspend fun friendsFeed(): List<SocialEntry> {
-        if (!connected() || !account.store.switch(SiteSwitch.REVIEWS_AND_FRIENDS).first()) return emptyList()
-        val me = account.profile.value?.name ?: return emptyList()
-        val links = links()
-        val source = SocialSource.MyAnimeList
-        val friends = jikanCaller.call { jikan.friends(me) }.take(MAX_FRIENDS)
-        return friends.flatMap { friend ->
-            val updates = runCatching { jikanCaller.call { jikan.mangaUpdates(friend.username) } }.getOrDefault(emptyList())
-            val person = SocialPerson(SocialKind.MYANIMELIST, friend.username, friend.username, handle = friend.username, avatarUrl = friend.avatarUrl)
-            updates.take(3).mapNotNull { u ->
-                val verb = when (MalStatus.fromApi(u.status?.lowercase()?.replace(' ', '_')) ?: statusFromLabel(u.status)) {
-                    MalStatus.READING -> SocialVerb.READING
-                    MalStatus.COMPLETED -> SocialVerb.FINISHED
-                    MalStatus.PLAN_TO_READ -> SocialVerb.WANTS
-                    MalStatus.ON_HOLD -> SocialVerb.ON_HOLD
-                    MalStatus.DROPPED -> SocialVerb.DROPPED
-                    null -> return@mapNotNull null
-                }
-                SocialEntry(
-                    key = "mal:${friend.username}:${u.mangaId}",
-                    person = person,
-                    verb = verb,
-                    title = u.title,
-                    author = null,
-                    coverUrl = u.coverUrl,
-                    rating = u.score?.takeIf { it > 0 }?.let { it / 2.0 },
-                    text = null,
-                    spoilers = false,
-                    at = u.date,
-                    progress = null,
-                    bookKey = "mal:${u.mangaId}",
-                    webUrl = MalOAuth.mangaUrl(u.mangaId),
-                    library = links[u.mangaId],
-                    source = source,
-                    detail = listOfNotNull(
-                        u.chaptersRead?.takeIf { it > 0 }?.let { "Chapter $it" },
-                        u.score?.takeIf { it > 0 }?.let { "Scored $it" },
-                    ).firstOrNull(),
-                )
-            }
-        }.sortedByDescending { it.sortKey }
-    }
-
-    private fun statusFromLabel(label: String?): MalStatus? = when (label?.lowercase()?.trim()) {
-        "reading" -> MalStatus.READING
-        "completed" -> MalStatus.COMPLETED
-        "on-hold", "on hold" -> MalStatus.ON_HOLD
-        "dropped" -> MalStatus.DROPPED
-        "plan to read" -> MalStatus.PLAN_TO_READ
-        else -> null
     }
 
     /** Find on Not found on MyAnimeList. */
@@ -388,14 +331,14 @@ class MalInfo(
 
     fun retryNow() {
         account.caller.retryNow()
-        jikanCaller.retryNow()
+        aniListCaller.retryNow()
     }
 
     companion object {
-        /** issue #597 — the reviews line when Jikan doesn't answer. */
-        const val JIKAN_DOWN = "Reviews come through Jikan, a community service for MyAnimeList, and it isn't answering right now."
+        /** issues #597, #602 — the reviews line when AniList doesn't answer. */
+        const val ANILIST_DOWN = "Reviews come from AniList, and it isn't answering right now."
         const val COPY = "copy"
-        private const val MAX_FRIENDS = 8
+        private const val REVIEWS_SHOWN = 3
 
         /** A collection's name as a MAL tag: lower case, words joined by hyphens ("sunday-manga"). */
         fun tagFor(name: String): String =

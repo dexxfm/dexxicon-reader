@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,8 +18,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import net.dexxicon.reader.core.data.ServerRepository
-import net.dexxicon.reader.core.data.sites.SiteErrors
-import net.dexxicon.reader.core.data.sites.SiteTimeoutException
 import net.dexxicon.reader.core.data.hardcover.HardcoverAccount
 import net.dexxicon.reader.core.data.hardcover.HardcoverErrors
 import net.dexxicon.reader.core.data.hardcover.HardcoverMatcher
@@ -56,10 +53,6 @@ class SocialRepository(
     private val serverRepository: ServerRepository,
     private val now: () -> Long,
     private val timeoutMillis: Long = 15_000,
-    /** issue #585 — whether MyAnimeList is connected with Reviews and friends on. */
-    private val malOn: Flow<Boolean> = flowOf(false),
-    /** issue #585 — friends' manga updates from MyAnimeList (through Jikan). */
-    private val malFeed: suspend () -> List<SocialEntry> = { emptyList() },
 ) {
     private val lock = Mutex()
     private val kavitaMe = mutableMapOf<String, Pair<Long, KavitaMe>>()
@@ -74,11 +67,9 @@ class SocialRepository(
         account.profile,
         account.expired,
         hardcoverStore.switch(HardcoverSwitch.FRIENDS_IN_SOCIAL),
-        malOn,
-    ) { servers, profile, expired, friendsOn, mal ->
+    ) { servers, profile, expired, friendsOn ->
         buildList {
             if (profile != null && !expired && friendsOn) add(SocialSource.Hardcover)
-            if (mal) add(SocialSource.MyAnimeList)
             servers.filter { it.type == ServerType.KAVITA }.forEach { add(SocialSource(it.id, SocialKind.KAVITA, it.displayName)) }
         }
     }
@@ -91,7 +82,6 @@ class SocialRepository(
         val entries = when (source.kind) {
             SocialKind.HARDCOVER -> hardcoverFeed()
             SocialKind.KAVITA -> kavitaFeed(source)
-            SocialKind.MYANIMELIST -> malFeed()
         }
         loaded.update { all -> all + entries.associateBy { it.key } }
         entries
@@ -318,8 +308,6 @@ class SocialRepository(
     private fun describe(source: SocialSource, e: Throwable): String = when (source.kind) {
         SocialKind.HARDCOVER ->
             HardcoverErrors.describe(if (e is SocialTimeoutException) HardcoverTimeoutException((timeoutMillis / 1000).toInt()) else e)
-        SocialKind.MYANIMELIST ->
-            SiteErrors.describe(if (e is SocialTimeoutException) SiteTimeoutException("MyAnimeList", (timeoutMillis / 1000).toInt()) else e)
         SocialKind.KAVITA -> SocialErrors.kavita(source.serverName ?: "The server", e)
     }
 

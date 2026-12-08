@@ -43,7 +43,9 @@ import net.dexxicon.reader.core.data.social.SocialLoad
 import net.dexxicon.reader.core.data.social.SocialReader
 import net.dexxicon.reader.core.data.social.SocialRepository
 import net.dexxicon.reader.core.data.social.SocialSource
+import net.dexxicon.reader.core.data.sites.MalAccount
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverOAuth
+import net.dexxicon.reader.core.serverapi.mal.MalOAuth
 import net.dexxicon.reader.shared.hardcover.Avatar
 import net.dexxicon.reader.shared.hardcover.HardcoverLoadingLine
 import net.dexxicon.reader.shared.hardcover.HardcoverProblem
@@ -59,7 +61,8 @@ private val CARD = RoundedCornerShape(16.dp)
  * Hardcover privacy default. Every part loads on its own.
  */
 @Composable
-fun FriendsScreen(repository: SocialRepository, onBack: () -> Unit) {
+fun FriendsScreen(repository: SocialRepository, malAccount: MalAccount, onBack: () -> Unit) {
+    val mal by malAccount.profile.collectAsState()
     val sources by repository.sources.collectAsState(initial = null)
     val hardcover = remember { mutableStateOf<SocialLoad<HardcoverFriends?>>(SocialLoad.Loading) }
     val kavita = remember { mutableStateMapOf<String, SocialLoad<KavitaFriends>>() }
@@ -90,6 +93,8 @@ fun FriendsScreen(repository: SocialRepository, onBack: () -> Unit) {
                 is SocialLoad.Failed -> HardcoverProblem("Couldn't load your Hardcover follows", load.message) { retry() }
                 is SocialLoad.Ready -> load.value?.let { HardcoverPart(it) }
             }
+
+            mal?.name?.let { MalPart(it) }
 
             kavitaSources.forEach { source ->
                 when (val load = kavita[source.id]) {
@@ -135,6 +140,34 @@ private fun SectionTitle(title: String, line: String? = null) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         line?.let { Muted(it) }
+    }
+}
+
+/**
+ * issue #602 — MyAnimeList doesn't give apps your friends (Jikan, which read them from your
+ * profile, is gone), so this only opens them on myanimelist.net.
+ */
+@Composable
+private fun MalPart(username: String) {
+    val uriHandler = LocalUriHandler.current
+    SectionTitle("MyAnimeList · $username", "MyAnimeList doesn’t share friends with apps")
+    Surface(shape = CARD, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(role = Role.Button, onClickLabel = "Open on myanimelist.net") {
+                    runCatching { uriHandler.openUri(MalOAuth.friendsUrl(username)) }
+                }
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Your friends on MyAnimeList", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Icon(
+                Icons.AutoMirrored.Filled.OpenInNew,
+                contentDescription = null,
+                modifier = Modifier.padding(start = 8.dp).size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

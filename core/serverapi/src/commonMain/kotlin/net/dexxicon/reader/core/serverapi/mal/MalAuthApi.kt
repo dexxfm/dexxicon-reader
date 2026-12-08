@@ -81,6 +81,9 @@ object MalOAuth {
      * the middle but ignores what it is, so `_` stands in (checked 7 Dec 2026).
      */
     fun reviewsUrl(id: Int): String = "$WEB_URL/manga/$id/_/reviews"
+
+    /** issue #602 — your friends on myanimelist.net; MAL's API doesn't give them to apps. */
+    fun friendsUrl(username: String): String = profileUrl(username) + "/friends"
 }
 
 sealed interface MalRedirect {

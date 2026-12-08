@@ -372,8 +372,8 @@ fun MalSettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenNotFoun
                 TextButton(onClick = { scope.launch { container.malInfo.stopCopy(copy.serverId, copy.groupId) } }) { Text("Stop") }
             }
         }
-        GroupTitle("Reviews and friends")
-        SiteSwitchRow(store, SiteSwitch.REVIEWS_AND_FRIENDS, "Reviews and friends", "Read through Jikan, a community service. Public profiles only")
+        GroupTitle("Reviews")
+        SiteSwitchRow(store, SiteSwitch.REVIEWS, "Reviews on manga details", "The most helpful reviews, from AniList")
         GroupTitle("Matching")
         NavRow("Not found on MyAnimeList", "Series that don't sync yet", unmatched.size.toString(), onOpenNotFound)
         Disconnect(

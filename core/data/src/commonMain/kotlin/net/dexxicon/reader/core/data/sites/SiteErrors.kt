@@ -3,9 +3,9 @@ package net.dexxicon.reader.core.data.sites
 import kotlinx.io.IOException
 import net.dexxicon.reader.core.data.hardcover.HardcoverErrors
 import net.dexxicon.reader.core.network.ServerUnreachableException
+import net.dexxicon.reader.core.serverapi.anilist.AniListApiException
 import net.dexxicon.reader.core.serverapi.comicvine.ComicVineApiException
 import net.dexxicon.reader.core.serverapi.comicvine.ComicVineKeyException
-import net.dexxicon.reader.core.serverapi.mal.JikanApiException
 import net.dexxicon.reader.core.serverapi.mal.MalApiException
 import net.dexxicon.reader.core.serverapi.mal.MalAuthException
 import net.dexxicon.reader.core.serverapi.metron.MetronApiException
@@ -26,9 +26,9 @@ object SiteErrors {
         is ComicVineKeyException -> "Comic Vine turned your key down. Check it in Settings › Reading sites › Comic Vine."
         is MetronAuthException -> "Metron turned your token down. Check it in Settings › Reading sites › Metron."
         is MalApiException -> http("MyAnimeList", e.status, e.message, "MyAnimeList's request limit was reached. Try again in a few minutes.")
-        is JikanApiException -> http(
-            "Jikan", e.status, e.message,
-            "Jikan, which reads MyAnimeList reviews and friends, is busy. Try again in a minute.",
+        is AniListApiException -> http(
+            "AniList", e.status, e.message,
+            "AniList, where manga reviews come from, is busy. Try again in a minute.",
         )
         is ComicVineApiException -> http("Comic Vine", e.status, e.message, "Comic Vine's limit of 200 requests an hour was reached. Try again later.")
         is MetronApiException -> http(
@@ -50,7 +50,7 @@ object SiteErrors {
     fun isUnreachable(e: Throwable): Boolean = when (e) {
         is SiteTimeoutException, is SiteDownException, is ServerUnreachableException -> true
         is MalApiException -> busy(e.status)
-        is JikanApiException -> busy(e.status)
+        is AniListApiException -> busy(e.status)
         is ComicVineApiException -> busy(e.status)
         is MetronApiException -> busy(e.status)
         is MalAuthException, is ComicVineKeyException, is MetronAuthException, is SiteSignedOutException -> false

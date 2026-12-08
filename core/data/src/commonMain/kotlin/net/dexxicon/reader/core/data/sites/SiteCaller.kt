@@ -13,8 +13,8 @@ import kotlinx.coroutines.withTimeout
 /**
  * issues #585, #586, #587 — every request to a reading site goes through [call], the way
  * Hardcover's do through HardcoverAccount.call:
- *  - keeps under the site's request limit over any rolling minute (and second, for Jikan's
- *    3 a second), so a screen's few calls go at once but a long sync never trips the limit;
+ *  - keeps under the site's request limit over any rolling minute (and second, where a
+ *    site has one), so a screen's few calls go at once but a long sync never trips the limit;
  *    background work ([SiteBackground]) keeps to a smaller share so screens never wait;
  *  - gives each request [callTimeoutMillis];
  *  - after the site fails to answer, fails the next [downMillis] of calls at once instead of

@@ -34,7 +34,6 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.readAvailable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.combine
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.model.BookDetail
@@ -115,12 +114,11 @@ import net.dexxicon.reader.core.data.sites.MetronSync
 import net.dexxicon.reader.core.data.sites.ReadingSite
 import net.dexxicon.reader.core.data.sites.SiteCaller
 import net.dexxicon.reader.core.data.sites.SiteMatches
-import net.dexxicon.reader.core.data.sites.SiteSwitch
 import net.dexxicon.reader.core.data.sites.summaryOn
 import net.dexxicon.reader.core.datastore.SiteStore
 import net.dexxicon.reader.core.serverapi.comicvine.ComicVineApi
-import net.dexxicon.reader.core.serverapi.mal.JikanApi
 import net.dexxicon.reader.core.serverapi.mal.MalApi
+import net.dexxicon.reader.core.serverapi.anilist.AniListApi
 import net.dexxicon.reader.core.serverapi.mal.MalAuthApi
 import net.dexxicon.reader.core.serverapi.metron.MetronApi
 import net.dexxicon.reader.core.datastore.HardcoverStore
@@ -494,7 +492,7 @@ class AppContainer(
             sessions = sessionHistory,
         )
     }
-    /** issue #585 — MyAnimeList (manga): sign-in, sync, lists, Top manga; reviews and friends via Jikan. */
+    /** issue #585 — MyAnimeList (manga): sign-in, sync, lists, Top manga; reviews from AniList (#602). */
     val malStore: SiteStore = siteStore(ReadingSite.MYANIMELIST.id)
     private val malApi = MalApi(httpClient)
     val malAccount = MalAccount(
@@ -520,9 +518,9 @@ class AppContainer(
     )
     val malInfo = MalInfo(
         api = malApi,
-        jikan = JikanApi(httpClient),
-        // Jikan's limits: 3 a second, 60 a minute.
-        jikanCaller = SiteCaller("Jikan", { currentTimeMillis() }, perMinute = 55, perSecond = 3),
+        aniList = AniListApi(httpClient),
+        // AniList allows 90 a minute, and has been running at 30 for a while.
+        aniListCaller = SiteCaller("AniList", { currentTimeMillis() }, perMinute = 25),
         account = malAccount,
         sync = malSync,
         matches = malMatches,
@@ -621,8 +619,6 @@ class AppContainer(
         store = socialStore,
         serverRepository = serverRepository,
         now = { currentTimeMillis() },
-        malOn = combine(malAccount.profile, malAccount.expired, malStore.switch(SiteSwitch.REVIEWS_AND_FRIENDS)) { p, x, on -> p != null && !x && on },
-        malFeed = { malInfo.friendsFeed() },
     )
 
     /** issue #576 — Trending on Hardcover, in Social. */
