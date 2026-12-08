@@ -486,6 +486,83 @@ class HardcoverApi(
         return json.decodeFromJsonElement(me.getValue("goals"))
     }
 
+    /**
+     * issue #573 — your lists, newest first, with their books in order (ranked lists by place,
+     * the rest by when they were added). Hardcover's own Owned list is left out.
+     */
+    suspend fun myLists(token: String, booksPerList: Int = 200): List<HardcoverList> {
+        val data = query(
+            token,
+            """
+            query(${'$'}n: Int!) {
+              me {
+                lists(order_by: {updated_at: desc}, limit: 100) {
+                  id name slug description privacy_setting_id ranked books_count updated_at
+                  list_books(order_by: [{position: asc_nulls_last}, {date_added: desc}], limit: ${'$'}n) {
+                    id position book_id
+                    book { id slug title image { url } contributions(limit: 4) { contribution author { name } } }
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+            buildJsonObject { put("n", booksPerList) },
+        )
+        val me = data.getValue("me").jsonArray.firstOrNull()?.jsonObject ?: return emptyList()
+        return json.decodeFromJsonElement<List<HardcoverList>>(me.getValue("lists")).filterNot { it.isOwned }
+    }
+
+    /** issue #573 — makes a list on your profile; returns its id and slug (for its web address). */
+    suspend fun insertList(token: String, name: String, description: String?, privacy: Int, ranked: Boolean): Pair<Int, String?> {
+        val data = query(
+            token,
+            """
+            mutation(${'$'}o: ListInput!) { insert_list(object: ${'$'}o) { id errors list { slug } } }
+            """.trimIndent(),
+            buildJsonObject {
+                put("o", buildJsonObject {
+                    put("name", name)
+                    description?.let { put("description", it) }
+                    put("privacy_setting_id", privacy)
+                    put("ranked", ranked)
+                })
+            },
+        )
+        val result = data["insert_list"] as? JsonObject ?: throw HardcoverApiException("insert_list returned nothing")
+        result.string("errors")?.takeIf { it.isNotBlank() && it != "[]" }?.let { throw HardcoverApiException(it) }
+        val id = (result["id"] as? JsonPrimitive)?.intOrNull ?: throw HardcoverApiException("insert_list returned no id")
+        return id to (result["list"] as? JsonObject)?.string("slug")
+    }
+
+    /** issue #573 — puts [bookId] on list [listId] (at [position] on a ranked list); returns the list book's id. */
+    suspend fun insertListBook(token: String, listId: Int, bookId: Int, position: Int?): Int {
+        val data = query(
+            token,
+            """
+            mutation(${'$'}o: ListBookInput!) { insert_list_book(object: ${'$'}o) { id } }
+            """.trimIndent(),
+            buildJsonObject {
+                put("o", buildJsonObject {
+                    put("list_id", listId)
+                    put("book_id", bookId)
+                    position?.let { put("position", it) }
+                })
+            },
+        )
+        return idOf(data, "insert_list_book")
+    }
+
+    /** issue #573 — takes a book off a list, by its list book id. */
+    suspend fun deleteListBook(token: String, listBookId: Int) {
+        query(
+            token,
+            """
+            mutation(${'$'}id: Int!) { delete_list_book(id: ${'$'}id) { id } }
+            """.trimIndent(),
+            buildJsonObject { put("id", listBookId) },
+        )
+    }
+
     private fun idOf(data: JsonObject, field: String): Int {
         val result = data[field] as? JsonObject ?: throw HardcoverApiException("$field returned nothing")
         result.string("error")?.let { throw HardcoverApiException(it) }
@@ -588,6 +665,32 @@ data class HardcoverBook(
     /** The first author (not a cover artist or narrator). */
     val author: String? get() = contributions.firstOrNull { it.isAuthor }?.author?.name
 }
+
+/** issue #573 — one of your Hardcover lists. [privacy] is Hardcover's privacy setting: 1 public, 2 followers, 3 private. */
+@Serializable
+data class HardcoverList(
+    val id: Int,
+    val name: String,
+    val slug: String? = null,
+    val description: String? = null,
+    @SerialName("privacy_setting_id") val privacy: Int? = null,
+    val ranked: Boolean = false,
+    @SerialName("books_count") val booksCount: Int = 0,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("list_books") val books: List<HardcoverListBook> = emptyList(),
+) {
+    /** Hardcover's own list of books you own, which it keeps itself. */
+    val isOwned: Boolean get() = slug == "owned"
+}
+
+/** issue #573 — a book on a list; [id] is the list book's own id, to take it off again. */
+@Serializable
+data class HardcoverListBook(
+    val id: Int,
+    val position: Int? = null,
+    @SerialName("book_id") val bookId: Int,
+    val book: HardcoverBook? = null,
+)
 
 /** issue #576 — Hardcover's TrendingDuration. */
 enum class HardcoverTrendingPeriod(val value: String) {

@@ -259,6 +259,8 @@ import net.dexxicon.reader.shared.tour.tipDue
 /** issue #568 — Settings › Hardcover, and its Not found list. */
 @Serializable private object HardcoverRoute
 @Serializable private object HardcoverNotFoundRoute
+/** issue #573 — Settings › Hardcover opened straight to Hardcover's page, to allow lists. */
+@Serializable private object HardcoverAllowListsRoute
 /** issues #585–#587 — Settings › Reading sites, each site's screen, its Not found list, and a site list. */
 @Serializable private object ReadingSitesRoute
 @Serializable private data class SiteSettingsRoute(val site: String)
@@ -423,7 +425,10 @@ fun App(
             nav.navigate(GroupRoute(group.serverId, group.kind.name, group.id, group.name, group.serverName, group.coverUrl))
         }
         val openBookDetail: (String, String) -> Unit = { serverId, bookId -> nav.navigate(BookDetailRoute(serverId, bookId)) }
-        val openSiteList: (SiteListRef) -> Unit = { ref -> nav.navigate(SiteListRoute(ref.kind, ref.name, ref.id, ref.sub)) }
+        val openSiteList: (SiteListRef) -> Unit = { ref ->
+            if (ref.kind == SiteListRef.HC_ALLOW) nav.navigate(HardcoverAllowListsRoute)
+            else nav.navigate(SiteListRoute(ref.kind, ref.name, ref.id, ref.sub))
+        }
         // issue #328 — a Library card can stand for a whole series (Kavita): it opens the list.
         val openLibraryBook: (AggregatedBook) -> Unit = { book ->
             val group = book.opensGroup
@@ -590,6 +595,9 @@ fun App(
                             val group = BookGroup(route.serverId, kind, route.id, route.name, serverName = route.serverName, coverUrl = route.coverUrl)
                             BookGroupScreen(
                                 container = container,
+                                onAllowHardcoverLists = { nav.navigate(HardcoverAllowListsRoute) },
+                                onOpenHardcoverSettings = { nav.navigate(HardcoverRoute) },
+                                onOpenHardcoverNotFound = { nav.navigate(HardcoverNotFoundRoute) },
                                 scope = LibraryScope.Groups(route.name, listOf(group)),
                                 title = route.name,
                                 subtitle = listOfNotNull(kind.label(), route.serverName).joinToString(" · "),
@@ -836,6 +844,14 @@ fun App(
                                 onOpenNotFound = { nav.navigate(HardcoverNotFoundRoute) },
                             )
                         }
+                        composable<HardcoverAllowListsRoute> {
+                            HardcoverSettingsScreen(
+                                container = container,
+                                onBack = { nav.popBackStack() },
+                                onOpenNotFound = { nav.navigate(HardcoverNotFoundRoute) },
+                                signInAtOnce = true,
+                            )
+                        }
                         composable<HardcoverNotFoundRoute> {
                             HardcoverNotFoundScreen(container = container, onBack = { nav.popBackStack() })
                         }
@@ -871,6 +887,7 @@ fun App(
                                 ref = SiteListRef(route.kind, route.name, route.id, route.sub),
                                 onBack = { nav.popBackStack() },
                                 onOpenBook = { serverId, bookId -> nav.navigate(BookDetailRoute(serverId, bookId)) },
+                                onOpenHardcoverBook = { id -> nav.navigate(TrendingBookRoute(id)) },
                             )
                         }
                         composable<AddServerRoute> {

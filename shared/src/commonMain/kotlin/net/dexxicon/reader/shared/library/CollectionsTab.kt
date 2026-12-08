@@ -147,10 +147,16 @@ internal fun CollectionsPane(
     lead: @Composable () -> Unit = {},
     /** issues #585–#587 — a reading site's list. */
     onOpenSiteList: (net.dexxicon.reader.shared.sites.SiteListRef) -> Unit = {},
+    /** issue #573 — "Allow lists": Hardcover's page, then back here. */
+    onAllowHardcoverLists: () -> Unit = {
+        onOpenSiteList(net.dexxicon.reader.shared.sites.SiteListRef(net.dexxicon.reader.shared.sites.SiteListRef.HC_ALLOW, "Allow lists"))
+    },
 ) {
     val uiState by state.uiState.collectAsState()
     val siteSections by state.sites.sections.collectAsState()
     val copied by state.sites.copiedToAniList.collectAsState()
+    val onHardcover by state.sites.copiedToHardcover.collectAsState()
+    val askHardcover by state.sites.askToAllowHardcoverLists.collectAsState()
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val layout by state.pins.layout.collectAsState()
     val multiServer = (uiState.collections + uiState.smart).map { it.serverId }.distinct().size > 1
@@ -179,8 +185,13 @@ internal fun CollectionsPane(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 4.dp, bottom = FloatingNavClearance),
                 ) {
-                    groupSection("Collections", uiState.collections, multiServer, layout, state.pins, copied, onOpenGroup)
-                    groupSection("Smart shelves", uiState.smart, multiServer, layout, state.pins, copied, onOpenGroup)
+                    groupSection("Collections", uiState.collections, multiServer, layout, state.pins, copied, onHardcover, onOpenGroup)
+                    groupSection("Smart shelves", uiState.smart, multiServer, layout, state.pins, copied, onHardcover, onOpenGroup)
+                    if (askHardcover) {
+                        item(key = "hardcover-allow") {
+                            AllowHardcoverListsCard(onAllow = onAllowHardcoverLists, onNotNow = state.sites::hardcoverNotNow)
+                        }
+                    }
                     siteSections(siteSections, onOpenSiteList) { url -> runCatching { uriHandler.openUri(url) } }
                 }
             }
@@ -195,6 +206,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.groupSection(
     layout: HomeLayout,
     pins: HomePins,
     copied: Set<String>,
+    onHardcover: Set<String>,
     onOpenGroup: (BookGroup) -> Unit,
 ) {
     if (groups.isEmpty()) return
@@ -211,7 +223,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.groupSection(
             group = group,
             showServer = multiServer,
             pinned = layout.isPinned(group),
-            onAniList = "${group.serverId}::${group.id}" in copied,
+            tags = listOfNotNull(
+                // issue #573 — copied to Hardcover as one of your lists.
+                "On Hardcover".takeIf { "${group.serverId}::${group.id}" in onHardcover },
+                // issue #603 — copied to AniList as one of your own lists.
+                "AniList list".takeIf { "${group.serverId}::${group.id}" in copied },
+            ),
             onClick = { onOpenGroup(group) },
             onTogglePin = { pins.toggle(group) },
         )
@@ -224,7 +241,7 @@ private fun GroupRow(
     group: BookGroup,
     showServer: Boolean,
     pinned: Boolean,
-    onAniList: Boolean,
+    tags: List<String>,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
 ) {
@@ -234,19 +251,18 @@ private fun GroupRow(
     ).joinToString(" · ")
     ListItem(
         headlineContent = { Text(group.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = if (subtitle.isEmpty() && !onAniList) null else {
+        supportingContent = if (subtitle.isEmpty() && tags.isEmpty()) null else {
             {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (subtitle.isNotEmpty()) Text(subtitle)
-                    // issue #603 — copied to AniList as one of your own lists.
-                    if (onAniList) {
+                    tags.forEachIndexed { i, tag ->
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.padding(start = if (subtitle.isEmpty()) 0.dp else 8.dp),
+                            modifier = Modifier.padding(start = if (subtitle.isEmpty() && i == 0) 0.dp else 8.dp),
                         ) {
                             Text(
-                                "AniList list",
+                                tag,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -266,6 +282,41 @@ private fun GroupRow(
         trailingContent = { PinButton(pinned, onTogglePin) },
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
     )
+}
+
+/**
+ * issue #573, board "allow" — Hardcover sign-ins from 2.0.0 didn't ask for lists, so the
+ * section asks once. Not now hides it; Settings › Hardcover › Lists still offers it.
+ */
+@Composable
+private fun AllowHardcoverListsCard(onAllow: () -> Unit, onNotNow: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                net.dexxicon.reader.shared.sites.SiteBadge(net.dexxicon.reader.shared.sites.SiteBrand.HARDCOVER, 26)
+                Text(
+                    "Show your Hardcover lists here",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = 10.dp),
+                )
+            }
+            Text(
+                "Hardcover asks once before an app can read or make lists. Its page opens, you tap Allow, " +
+                    "and you come back here. Nothing else changes.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+                androidx.compose.material3.TextButton(onClick = onNotNow) { Text("Not now") }
+                androidx.compose.material3.Button(onClick = onAllow, modifier = Modifier.padding(start = 8.dp)) { Text("Allow lists") }
+            }
+        }
+    }
 }
 
 /** Pin/unpin a group as a Home shelf (issue #254). */

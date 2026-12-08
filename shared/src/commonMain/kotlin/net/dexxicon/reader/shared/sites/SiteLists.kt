@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import net.dexxicon.reader.core.data.hardcover.HardcoverListRules
 import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
 import net.dexxicon.reader.core.data.sites.SiteItem
 import net.dexxicon.reader.core.serverapi.anilist.AniListStatus
@@ -64,6 +65,12 @@ import net.dexxicon.reader.core.designsystem.component.BackPill
 data class SiteListRef(val kind: String, val name: String, val id: Int = 0, val sub: String? = null) {
     companion object {
         const val MAL = "mal"
+
+        /** issue #573 — one of your Hardcover lists ([id]; [sub] its line). */
+        const val HC_LIST = "hc-list"
+
+        /** issue #573 — not a list: Collections' "Allow lists", which opens Hardcover's sign-in. */
+        const val HC_ALLOW = "hc-allow"
 
         /** issue #603 — an AniList status list ([sub] the status), or one of your own ([name]; [sub] its line). */
         const val AL = "al"
@@ -94,18 +101,49 @@ class SiteCollectionsState(private val container: AppContainer, private val scop
     private val _copied = MutableStateFlow<Set<String>>(emptySet())
     val copiedToAniList: StateFlow<Set<String>> = _copied.asStateFlow()
 
+    /** issue #573 — the server groups copied to Hardcover ("serverId::groupId"), for their "On Hardcover" mark. */
+    private val _onHardcover = MutableStateFlow<Set<String>>(emptySet())
+    val copiedToHardcover: StateFlow<Set<String>> = _onHardcover.asStateFlow()
+
+    /** issue #573, board "allow" — the sign-in is from before lists were asked for. */
+    private val _askHardcover = MutableStateFlow(false)
+    val askToAllowHardcoverLists: StateFlow<Boolean> = _askHardcover.asStateFlow()
+
     init {
         load()
     }
 
+    fun hardcoverNotNow() {
+        _askHardcover.value = false
+        scope.launch { container.hardcoverLists.notNow() }
+    }
+
     fun load() {
         scope.launch {
+            val hardcover = async { hardcoverSection() }
             val mal = async { malSection() }
             val aniList = async { aniListSections() }
             val metron = async { metronSections() }
             val cv = async { arcsSection() }
-            _sections.value = listOfNotNull(mal.await()) + aniList.await() + metron.await() + listOfNotNull(cv.await())
+            _sections.value = listOfNotNull(hardcover.await(), mal.await()) + aniList.await() + metron.await() + listOfNotNull(cv.await())
         }
+    }
+
+    /** issue #573, board "collections" — your Hardcover lists, newest first, Owned left out. */
+    private suspend fun hardcoverSection(): SiteSection? {
+        _onHardcover.value = runCatching { container.hardcoverLists.copies.first().keys }.getOrDefault(emptySet())
+        _askHardcover.value = runCatching { container.hardcoverLists.askToAllow() }.getOrDefault(false)
+        val lists = (container.hardcoverLists.summaries() as? HardcoverLoad.Ready)?.value ?: return null
+        if (lists.isEmpty()) return null
+        return SiteSection(
+            "Hardcover lists",
+            lists.map { l ->
+                SiteRowData(
+                    SiteListRef(SiteListRef.HC_LIST, l.name, l.id, HardcoverListRules.listLine(l.privacy)), l.name,
+                    HardcoverListRules.rowLine(l), SiteBrand.HARDCOVER,
+                )
+            },
+        )
     }
 
     private suspend fun malSection(): SiteSection? {
@@ -220,13 +258,21 @@ internal fun LazyListScope.siteSections(sections: List<SiteSection>, onOpen: (Si
  * issue comes out.
  */
 @Composable
-fun SiteListScreen(container: AppContainer, ref: SiteListRef, onBack: () -> Unit, onOpenBook: (String, String) -> Unit) {
+fun SiteListScreen(
+    container: AppContainer,
+    ref: SiteListRef,
+    onBack: () -> Unit,
+    onOpenBook: (String, String) -> Unit,
+    /** issue #573 — a Hardcover book not on your servers opens Hardcover's book screen, as in Trending. */
+    onOpenHardcoverBook: (Int) -> Unit = {},
+) {
     val uri = LocalUriHandler.current
     var load by remember(ref) { mutableStateOf<HardcoverLoad<Pair<String?, List<SiteItem>>>>(HardcoverLoad.Loading) }
     var attempt by remember { mutableStateOf(0) }
     LaunchedEffect(ref, attempt) {
         load = HardcoverLoad.Loading
         load = when (ref.kind) {
+            SiteListRef.HC_LIST -> container.hardcoverLists.items(ref.id)
             SiteListRef.MAL -> container.malInfo.listItems(MalStatus.valueOf(ref.sub ?: MalStatus.READING.name)).map { null to it }
             SiteListRef.AL -> container.aniListInfo.listItems(AniListStatus.fromApi(ref.sub) ?: AniListStatus.CURRENT, null).map { null to it }
             SiteListRef.AL_LIST -> container.aniListInfo.listItems(null, ref.name).map { null to it }
@@ -237,6 +283,7 @@ fun SiteListScreen(container: AppContainer, ref: SiteListRef, onBack: () -> Unit
         }
     }
     val (brand, sub, credit, countWord) = when (ref.kind) {
+        SiteListRef.HC_LIST -> Quad(SiteBrand.HARDCOVER, ref.sub ?: "Hardcover list · yours", null, "BOOKS")
         SiteListRef.MAL -> Quad(SiteBrand.MYANIMELIST, "MyAnimeList · yours", null, "SERIES")
         SiteListRef.AL -> Quad(SiteBrand.ANILIST, "AniList · yours", null, "SERIES")
         SiteListRef.AL_LIST -> Quad(SiteBrand.ANILIST, ref.sub ?: "AniList list", null, "SERIES")
@@ -292,7 +339,11 @@ fun SiteListScreen(container: AppContainer, ref: SiteListRef, onBack: () -> Unit
                     items(l.value.second, key = { it.id }) { item ->
                         SiteCover(item, brand) {
                             val lib = item.library
-                            if (lib?.bookId != null) onOpenBook(lib.serverId, lib.bookId!!) else runCatching { uri.openUri(item.webUrl) }
+                            when {
+                                lib?.bookId != null -> onOpenBook(lib.serverId, lib.bookId!!)
+                                ref.kind == SiteListRef.HC_LIST -> onOpenHardcoverBook(item.id)
+                                else -> runCatching { uri.openUri(item.webUrl) }
+                            }
                         }
                     }
                     credit?.let { c -> item(span = { GridItemSpan(maxLineSpan) }) { Muted(c, Modifier.padding(top = 8.dp)) } }

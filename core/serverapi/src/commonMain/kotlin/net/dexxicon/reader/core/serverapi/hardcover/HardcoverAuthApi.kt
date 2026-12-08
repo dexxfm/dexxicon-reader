@@ -39,7 +39,7 @@ object HardcoverOAuth {
 
     val SCOPES: String = listOf(
         "read:me", "read:catalog", "read:library", "write:library", "write:reviews",
-        "read:social", "read:users", "read:goals", "offline_access",
+        "read:social", "read:users", "read:goals", "read:lists", "write:lists", "offline_access",
     ).joinToString(" ")
 
     fun authorizeUrl(state: String, codeChallenge: String): String =

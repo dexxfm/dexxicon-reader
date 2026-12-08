@@ -673,6 +673,23 @@ class AppContainer(
         now = { currentTimeMillis() },
     )
 
+    /** issue #573 — your Hardcover lists in Collections, and collections copied to Hardcover. */
+    val hardcoverLists = net.dexxicon.reader.core.data.hardcover.HardcoverLists(
+        api = hardcoverApi,
+        account = hardcoverAccount,
+        matcher = hardcoverMatcher,
+        store = hardcoverStore,
+        serverRepository = serverRepository,
+        catalogRepository = catalogRepository,
+        now = { currentTimeMillis() },
+    )
+
+    /** Hardcover's Sync now: books from every server, then collections copied with Keep it in step. */
+    suspend fun hardcoverSyncNow() {
+        hardcoverSync.syncNow()
+        hardcoverLists.keepCopiesInStep { serverId, groupId, name, kind -> copiedGroupBooks(serverId, kind, groupId, name) }
+    }
+
     /** issue #569 — Social: friends' reading and reviews from Hardcover and Kavita. */
     val social = SocialRepository(
         hardcoverApi = hardcoverApi,
