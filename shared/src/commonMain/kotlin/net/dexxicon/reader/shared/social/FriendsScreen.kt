@@ -40,6 +40,8 @@ import net.dexxicon.reader.core.data.social.HardcoverFriends
 import net.dexxicon.reader.core.data.social.KavitaFriends
 import net.dexxicon.reader.core.data.social.SocialKind
 import net.dexxicon.reader.core.data.social.SocialLoad
+import net.dexxicon.reader.core.data.sites.AniListFriends
+import net.dexxicon.reader.core.serverapi.anilist.AniListOAuth
 import net.dexxicon.reader.core.data.social.SocialReader
 import net.dexxicon.reader.core.data.social.SocialRepository
 import net.dexxicon.reader.core.data.social.SocialSource
@@ -65,6 +67,7 @@ fun FriendsScreen(repository: SocialRepository, malAccount: MalAccount, onBack: 
     val mal by malAccount.profile.collectAsState()
     val sources by repository.sources.collectAsState(initial = null)
     val hardcover = remember { mutableStateOf<SocialLoad<HardcoverFriends?>>(SocialLoad.Loading) }
+    val aniList = remember { mutableStateOf<SocialLoad<AniListFriends?>>(SocialLoad.Ready(null)) }
     val kavita = remember { mutableStateMapOf<String, SocialLoad<KavitaFriends>>() }
     var attempt by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -72,6 +75,8 @@ fun FriendsScreen(repository: SocialRepository, malAccount: MalAccount, onBack: 
 
     LaunchedEffect(attempt) {
         launch { hardcover.value = repository.hardcoverFriends() }
+        // Shows once loaded: most people won't have AniList, so no loading line for it.
+        launch { aniList.value = repository.aniListFriends() }
     }
     LaunchedEffect(kavitaSources, attempt) {
         kavitaSources.forEach { source ->
@@ -92,6 +97,12 @@ fun FriendsScreen(repository: SocialRepository, malAccount: MalAccount, onBack: 
                 SocialLoad.Loading -> HardcoverLoadingLine("Loading who you follow on Hardcover…")
                 is SocialLoad.Failed -> HardcoverProblem("Couldn't load your Hardcover follows", load.message) { retry() }
                 is SocialLoad.Ready -> load.value?.let { HardcoverPart(it) }
+            }
+
+            when (val load = aniList.value) {
+                SocialLoad.Loading -> HardcoverLoadingLine("Loading who you follow on AniList…")
+                is SocialLoad.Failed -> HardcoverProblem("Couldn't load your AniList follows", load.message) { retry() }
+                is SocialLoad.Ready -> load.value?.let { AniListPart(it) }
             }
 
             mal?.name?.let { MalPart(it) }
@@ -167,6 +178,59 @@ private fun MalPart(username: String) {
                 modifier = Modifier.padding(start = 8.dp).size(18.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/** issue #603 — the people you follow on AniList; following and unfollowing happen on anilist.co. */
+@Composable
+private fun AniListPart(friends: AniListFriends) {
+    val uriHandler = LocalUriHandler.current
+    SectionTitle("AniList · ${friends.username}", "Follow and unfollow on anilist.co")
+    Surface(shape = CARD, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button, onClickLabel = "Open on anilist.co") {
+                        runCatching { uriHandler.openUri(AniListOAuth.followingUrl(friends.username)) }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("People you follow", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(if (friends.more) "${friends.people.size}+" else friends.people.size.toString(), style = MaterialTheme.typography.titleSmall)
+                Icon(
+                    Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.padding(start = 8.dp).size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            friends.people.take(MAX_LISTED).forEach { person ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable(role = Role.Button, onClickLabel = "Open ${person.name}’s profile on AniList") {
+                            runCatching { uriHandler.openUri(AniListOAuth.profileUrl(person.name)) }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(person.avatarUrl, person.name, 32)
+                    Text(
+                        person.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 10.dp).weight(1f),
+                    )
+                }
+            }
+            if (friends.people.size > MAX_LISTED) {
+                Muted("and ${friends.people.size - MAX_LISTED}${if (friends.more) "+" else ""} more", Modifier.padding(start = 14.dp, bottom = 12.dp))
+            }
+            if (friends.people.isEmpty()) {
+                Muted("You don’t follow anyone on AniList yet.", Modifier.padding(start = 14.dp, bottom = 12.dp))
+            }
         }
     }
 }

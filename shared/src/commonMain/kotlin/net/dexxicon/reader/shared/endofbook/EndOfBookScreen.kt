@@ -290,7 +290,7 @@ private fun SiteCard(state: EndOfBookState, card: SiteEndCard, wroteReview: Bool
                     modifier = Modifier.weight(1f),
                 )
                 val url = card.preview.webUrl
-                if (site == ReadingSite.MYANIMELIST && url != null) {
+                if ((site == ReadingSite.MYANIMELIST || site == ReadingSite.ANILIST) && url != null) {
                     TextButton(onClick = { runCatching { uri.openUri(url) } }) { Text("Write there ↗", fontWeight = FontWeight.Bold) }
                 }
             }

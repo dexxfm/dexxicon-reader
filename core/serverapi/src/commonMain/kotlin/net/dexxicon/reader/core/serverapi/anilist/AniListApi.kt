@@ -48,12 +48,16 @@ class AniListApi(
         return AniListReviews(dto.siteUrl, dto.reviews?.nodes.orEmpty().map { it.toModel() })
     }
 
-    /** One GraphQL query's `data`; null when AniList says the thing asked for doesn't exist. */
-    private suspend fun query(query: String, variables: JsonObject): JsonObject? {
+    /**
+     * One GraphQL query's `data`; null when AniList says the thing asked for doesn't exist.
+     * With [token] (issue #603) it's asked as the signed-in reader.
+     */
+    internal suspend fun query(query: String, variables: JsonObject, token: String? = null): JsonObject? {
         val response = client.apiResponse<JsonObject>(url) {
             method = HttpMethod.Post
             headers.append("User-Agent", MalApi.USER_AGENT_VALUE)
             headers.append("Accept", "application/json")
+            if (token != null) headers.append("Authorization", "Bearer $token")
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject {
                 put("query", query)
@@ -63,15 +67,25 @@ class AniListApi(
         val code = response.code()
         // A manga AniList doesn't have comes back as a 404 with "Not Found." in errors.
         if (code == 404) return null
+        // issue #603 — a token that was revoked or ran out (they last a year) comes back as 400
+        // "Invalid token", or 401.
+        if (token != null && (code == 401 || (code == 400 && response.errorBody().orEmpty().contains("token", ignoreCase = true)))) {
+            throw AniListAuthException()
+        }
         if (code == 429) throw AniListApiException(429, "AniList is busy — try again in a minute")
         if (code >= 500) throw AniListApiException(code, "Couldn't reach AniList (HTTP $code)")
         if (!response.isSuccessful) throw AniListApiException(code, "AniList error (HTTP $code)")
         val body = response.body() ?: throw AniListApiException(code, "AniList sent nothing readable")
-        (body["errors"] as? JsonArray)?.takeIf { it.isNotEmpty() }?.let { errors ->
-            val message = ((errors.first() as? JsonObject)?.get("message") as? JsonPrimitive)?.content
-            throw AniListApiException(null, message ?: "AniList error")
+        errorMessage(body)?.let { message ->
+            if (token != null && message.contains("Unauthorized", ignoreCase = true)) throw AniListAuthException()
+            throw AniListApiException(null, message)
         }
         return body["data"] as? JsonObject
+    }
+
+    private fun errorMessage(body: JsonObject?): String? {
+        val errors = (body?.get("errors") as? JsonArray)?.takeIf { it.isNotEmpty() } ?: return null
+        return ((errors.first() as? JsonObject)?.get("message") as? JsonPrimitive)?.content ?: "AniList error"
     }
 
     private companion object {
@@ -88,6 +102,9 @@ class AniListApi(
 
 /** AniList answered but didn't do it: [status] is the HTTP status (429 for its request limit). */
 class AniListApiException(val status: Int?, message: String) : Exception(message)
+
+/** issue #603 — AniList turned the saved sign-in down: sign in again. */
+class AniListAuthException : Exception("AniList turned the sign-in down")
 
 /** A manga's AniList page ([mediaUrl]; null when AniList doesn't have it) and its reviews. */
 data class AniListReviews(val mediaUrl: String?, val reviews: List<AniListReview>)

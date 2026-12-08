@@ -86,6 +86,9 @@ enum class SiteBrand(val mark: String, val dark: Color, val light: Color, val on
 
     /** issue #595 — a Kavita server, on Social feed cards. */
     KAVITA("K", Color(0xFF4AC694), Color(0xFF1E7A52), Color(0xFF00281A), Color.White),
+
+    /** issue #603. */
+    ANILIST("A", Color(0xFF3DB4F2), Color(0xFF0A5A8C), Color(0xFF0B1622), Color.White),
 }
 
 /** A site's mark in its colour, for rows and covers. */
@@ -109,16 +112,18 @@ fun ReadingSite.brand(): SiteBrand = when (this) {
     ReadingSite.MYANIMELIST -> SiteBrand.MYANIMELIST
     ReadingSite.COMIC_VINE -> SiteBrand.COMIC_VINE
     ReadingSite.METRON -> SiteBrand.METRON
+    ReadingSite.ANILIST -> SiteBrand.ANILIST
 }
 
 /** Where Settings › Reading sites goes. */
-enum class SiteScreen { HARDCOVER, MYANIMELIST, COMIC_VINE, METRON }
+enum class SiteScreen { HARDCOVER, MYANIMELIST, ANILIST, COMIC_VINE, METRON }
 
 /** issues #585–#587, board 1 — Settings › Reading sites: Hardcover, MyAnimeList, Metron and Comic Vine. */
 @Composable
 fun ReadingSitesScreen(container: AppContainer, onBack: () -> Unit, onOpen: (SiteScreen) -> Unit) {
     val hc by container.hardcoverAccount.profile.collectAsState()
     val mal by container.malAccount.profile.collectAsState()
+    val al by container.aniListAccount.profile.collectAsState()
     val mt by container.metronAccount.profile.collectAsState()
     val cv by container.comicVineAccount.profile.collectAsState()
     DefaultsScaffold("Reading sites", onBack) {
@@ -131,9 +136,14 @@ fun ReadingSitesScreen(container: AppContainer, onBack: () -> Unit, onOpen: (Sit
         GroupTitle("Manga")
         SiteRow(
             SiteBrand.MYANIMELIST, "MyAnimeList",
-            mal?.let { "@${it.name} · manga list, scores, reviews, top manga" } ?: "Manga list, scores, reviews, top manga",
+            mal?.let { "@${it.name} · manga list, scores, rankings" } ?: "Manga list, scores, rankings",
             if (mal != null) null else "Connect",
         ) { onOpen(SiteScreen.MYANIMELIST) }
+        SiteRow(
+            SiteBrand.ANILIST, "AniList",
+            al?.let { "${it.name} · manga list, scores, your lists, people you follow" } ?: "Manga list, scores, your lists, people you follow",
+            if (al != null) null else "Connect",
+        ) { onOpen(SiteScreen.ANILIST) }
         GroupTitle("Comics")
         SiteRow(
             SiteBrand.METRON, "Metron", "Read issues, ratings, reading lists, pull list, wish list",
@@ -145,8 +155,8 @@ fun ReadingSitesScreen(container: AppContainer, onBack: () -> Unit, onOpen: (Sit
         ) { onOpen(SiteScreen.COMIC_VINE) }
         Spacer(Modifier.height(18.dp))
         Muted(
-            "A book can sync to more than one site: a manga volume on Kavita can go to both MyAnimeList and " +
-                "Hardcover. Each site's screen says what it keeps in step.",
+            "A book can sync to more than one site: a manga volume can sync to both MyAnimeList and AniList, and " +
+                "to Hardcover too. Manga reviews on book details already come from AniList without signing in.",
         )
         Spacer(Modifier.height(24.dp))
     }
@@ -188,7 +198,7 @@ internal fun SiteSwitchRow(store: SiteStore, key: String, title: String, subtitl
 }
 
 @Composable
-private fun SyncLine(run: HardcoverSyncRun, noun: String) {
+internal fun SyncLine(run: HardcoverSyncRun, noun: String) {
     when (run) {
         is HardcoverSyncRun.Running -> {
             Spacer(Modifier.height(10.dp))
@@ -208,7 +218,7 @@ private fun SyncLine(run: HardcoverSyncRun, noun: String) {
 }
 
 @Composable
-private fun Disconnect(label: String, confirm: String, question: String, explain: String, onConfirm: () -> Unit) {
+internal fun Disconnect(label: String, confirm: String, question: String, explain: String, onConfirm: () -> Unit) {
     var asking by remember { mutableStateOf(false) }
     Spacer(Modifier.height(24.dp))
     TextButton(onClick = { asking = true }) { Text(label, color = MaterialTheme.colorScheme.error) }
@@ -225,7 +235,7 @@ private fun Disconnect(label: String, confirm: String, question: String, explain
 }
 
 @Composable
-private fun Points(points: List<Pair<String, String>>) {
+internal fun Points(points: List<Pair<String, String>>) {
     points.forEach { (title, text) ->
         Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
@@ -598,6 +608,7 @@ fun SiteNotFoundScreen(container: AppContainer, site: ReadingSite, onBack: () ->
         ReadingSite.MYANIMELIST -> container.malNotFound
         ReadingSite.COMIC_VINE -> container.comicVineNotFound
         ReadingSite.METRON -> container.metronNotFound
+        ReadingSite.ANILIST -> container.aniListNotFound
     }
     val unmatched by rows.collectAsState(initial = emptyList())
     var finding by remember { mutableStateOf<SiteUnmatched?>(null) }
@@ -610,6 +621,8 @@ fun SiteNotFoundScreen(container: AppContainer, site: ReadingSite, onBack: () ->
                     "These issues didn't match by series, year and number, so they have no Comic Vine details. Find each one, or leave it out."
                 ReadingSite.METRON ->
                     "These issues didn't match by Comic Vine ID or by series and number, so they don't sync. Find each one on Metron, or leave it out."
+                ReadingSite.ANILIST ->
+                    "These series weren't found from their MyAnimeList match or by title, so they don't sync. Find each one on AniList, or leave it out."
             },
         )
         Spacer(Modifier.height(12.dp))

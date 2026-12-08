@@ -4,6 +4,7 @@ import kotlinx.io.IOException
 import net.dexxicon.reader.core.data.hardcover.HardcoverErrors
 import net.dexxicon.reader.core.network.ServerUnreachableException
 import net.dexxicon.reader.core.serverapi.anilist.AniListApiException
+import net.dexxicon.reader.core.serverapi.anilist.AniListAuthException
 import net.dexxicon.reader.core.serverapi.comicvine.ComicVineApiException
 import net.dexxicon.reader.core.serverapi.comicvine.ComicVineKeyException
 import net.dexxicon.reader.core.serverapi.mal.MalApiException
@@ -23,12 +24,13 @@ object SiteErrors {
         is SiteTimeoutException -> timeout(e.site)
         is SiteSignedOutException -> "You're not connected to ${e.site}. Connect in Settings › Reading sites."
         is MalAuthException -> "Your MyAnimeList sign-in has run out. Sign in again in Settings › Reading sites › MyAnimeList."
+        is AniListAuthException -> "Your AniList sign-in has run out. Sign in again in Settings › Reading sites › AniList."
         is ComicVineKeyException -> "Comic Vine turned your key down. Check it in Settings › Reading sites › Comic Vine."
         is MetronAuthException -> "Metron turned your token down. Check it in Settings › Reading sites › Metron."
         is MalApiException -> http("MyAnimeList", e.status, e.message, "MyAnimeList's request limit was reached. Try again in a few minutes.")
         is AniListApiException -> http(
             "AniList", e.status, e.message,
-            "AniList, where manga reviews come from, is busy. Try again in a minute.",
+            "AniList is busy. Try again in a minute.",
         )
         is ComicVineApiException -> http("Comic Vine", e.status, e.message, "Comic Vine's limit of 200 requests an hour was reached. Try again later.")
         is MetronApiException -> http(
@@ -53,14 +55,14 @@ object SiteErrors {
         is AniListApiException -> busy(e.status)
         is ComicVineApiException -> busy(e.status)
         is MetronApiException -> busy(e.status)
-        is MalAuthException, is ComicVineKeyException, is MetronAuthException, is SiteSignedOutException -> false
+        is MalAuthException, is AniListAuthException, is ComicVineKeyException, is MetronAuthException, is SiteSignedOutException -> false
         is IOException -> true
         else -> HardcoverErrors.looksLikeTimeout(e)
     }
 
     /** Whether [e] means the saved sign-in, key or token no longer works. */
     fun isSignedOut(e: Throwable): Boolean =
-        e is MalAuthException || e is ComicVineKeyException || e is MetronAuthException || e is SiteSignedOutException
+        e is MalAuthException || e is AniListAuthException || e is ComicVineKeyException || e is MetronAuthException || e is SiteSignedOutException
 
     private fun busy(status: Int?) = status == 429 || (status ?: 0) >= 500
 

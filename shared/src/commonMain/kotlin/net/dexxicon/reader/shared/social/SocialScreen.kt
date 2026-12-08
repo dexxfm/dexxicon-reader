@@ -193,6 +193,7 @@ private fun sourceLine(state: SocialFeedState, source: SocialSource): String {
     val people = (state.loads[source.id] as? SocialLoad.Ready)?.value?.map { it.person.id }?.distinct()?.size
     return when (source.kind) {
         SocialKind.HARDCOVER -> "People you follow on Hardcover"
+        SocialKind.ANILIST -> "People you follow on AniList"
         SocialKind.KAVITA -> when (people) {
             null -> "Readers on this server"
             1 -> "1 reader on this server"
@@ -232,7 +233,7 @@ internal fun FeedCard(entry: SocialEntry, onClick: () -> Unit) {
                         buildAnnotatedString {
                             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(entry.person.name) }
                             append(" ")
-                            append(entry.verb.phrase)
+                            append(entry.verbText ?: entry.verb.phrase)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2,
@@ -297,7 +298,7 @@ internal fun InLibraryMark() {
 private fun NoSources() {
     Message(
         "Nothing to show yet",
-        "Social shows what people you follow read and review. Sign in to Hardcover in Settings, " +
+        "Social shows what people you follow read and review. Sign in to Hardcover or AniList in Settings, " +
             "or add a Kavita server, to start.",
     )
 }
@@ -306,7 +307,7 @@ private fun NoSources() {
 private fun NothingYet(onOpenFriends: () -> Unit) {
     Message(
         "No one to show yet",
-        "Follow readers on Hardcover, or readers on your Kavita server in Friends, and what they read and review shows here.",
+        "Follow readers on Hardcover or AniList, or readers on your Kavita server in Friends, and what they read and review shows here.",
         action = "Open Friends" to onOpenFriends,
     )
 }
@@ -328,4 +329,5 @@ internal fun whenLabel(at: String?): String? = SocialRules.whenLabel(at, Clock.S
 internal fun SocialKind.brand(): SiteBrand = when (this) {
     SocialKind.HARDCOVER -> SiteBrand.HARDCOVER
     SocialKind.KAVITA -> SiteBrand.KAVITA
+    SocialKind.ANILIST -> SiteBrand.ANILIST
 }

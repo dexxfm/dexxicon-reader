@@ -32,6 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
+import net.dexxicon.reader.core.data.sites.AniListMangaFriends
 import net.dexxicon.reader.core.data.sites.MalBookDetails
 import net.dexxicon.reader.core.data.sites.MalTrendingBook
 import net.dexxicon.reader.core.data.sites.MalTrendingRepository
@@ -45,6 +47,7 @@ import net.dexxicon.reader.shared.hardcover.HardcoverLoadingLine
 import net.dexxicon.reader.shared.hardcover.HardcoverProblem
 import net.dexxicon.reader.shared.hardcover.Muted
 import net.dexxicon.reader.shared.settings.DefaultsScaffold
+import net.dexxicon.reader.shared.sites.AniListFriendsPanel
 import net.dexxicon.reader.shared.sites.AniListReviewCard
 
 private val PANEL = RoundedCornerShape(16.dp)
@@ -53,11 +56,13 @@ private val PANEL = RoundedCornerShape(16.dp)
  * issue #596 — a MyAnimeList manga you don't have open in your library, like Hardcover's
  * Trending book page: MyAnimeList's details, whether a server has it (searched by title),
  * Plan to read and Open on MyAnimeList, the synopsis, then the most helpful reviews from
- * AniList (#602). Friends come with AniList following (#603).
+ * AniList (#602), and the people you follow on AniList who have it (#603).
  */
 @Composable
 fun MalBookScreen(
     repository: MalTrendingRepository,
+    /** issue #603 — the people you follow on AniList with this manga; null inside when off. */
+    friends: suspend (malId: Int) -> HardcoverLoad<AniListMangaFriends?>,
     mangaId: Int,
     ranking: MalRankingType?,
     onBack: () -> Unit,
@@ -72,7 +77,9 @@ fun MalBookScreen(
     var status by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var addProblem by remember { mutableStateOf<String?>(null) }
+    var friendsHere by remember { mutableStateOf<AniListMangaFriends?>(null) }
     LaunchedEffect(mangaId) { shown = repository.shown(mangaId) }
+    LaunchedEffect(mangaId, attempt) { friendsHere = (friends(mangaId) as? HardcoverLoad.Ready)?.value }
     LaunchedEffect(mangaId, attempt) {
         details = SocialLoad.Loading
         val loaded = repository.details(mangaId)
@@ -166,6 +173,7 @@ fun MalBookScreen(
                     }
                 }
             }
+            friendsHere?.let { AniListFriendsPanel(it) }
             book.synopsis?.takeIf { it.isNotBlank() }?.let { Description(it.trim()) }
             when (val load = details) {
                 SocialLoad.Loading -> HardcoverLoadingLine("Loading reviews…")

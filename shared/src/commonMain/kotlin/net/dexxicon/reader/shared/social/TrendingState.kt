@@ -29,6 +29,8 @@ class TrendingState(
     private val repository: TrendingRepository,
     private val mal: MalTrendingRepository,
     private val scope: CoroutineScope,
+    /** issue #603 — MyAnimeList id → "Kenji and Mira are reading it", from AniList follows. */
+    private val aniListLines: suspend (List<Int>) -> Map<Int, String> = { emptyMap() },
 ) {
     /** The sites you're signed in to that have a trending list; null until known. */
     var services by mutableStateOf<List<TrendingService>?>(null)
@@ -51,6 +53,9 @@ class TrendingState(
 
     /** MyAnimeList's manga, while it's the service shown. */
     val manga = mutableStateListOf<MalTrendingBook>()
+
+    /** issue #603 — AniList friends' line by MyAnimeList id, once asked. */
+    val aniListFriends = mutableStateMapOf<Int, String>()
 
     /** "41 volumes", by "serverId::series", once counted. */
     val volumes = mutableStateMapOf<String, Int?>()
@@ -158,6 +163,7 @@ class TrendingState(
             if (service == TrendingService.MYANIMELIST) {
                 mal.forget()
                 volumes.clear()
+                aniListFriends.clear()
             } else {
                 repository.forget()
             }
@@ -245,8 +251,10 @@ class TrendingState(
             when (val result = mal.page(ranking, offset)) {
                 is SocialLoad.Ready -> {
                     val known = manga.map { it.id }.toSet()
-                    manga.addAll(result.value.books.filter { it.id !in known })
+                    val added = result.value.books.filter { it.id !in known }
+                    manga.addAll(added)
                     hasMore = result.value.hasMore && result.value.books.isNotEmpty()
+                    if (added.isNotEmpty()) scope.launch { aniListFriends.putAll(aniListLines(added.map { it.id })) }
                 }
                 is SocialLoad.Failed -> problem = result.message
                 SocialLoad.Loading -> Unit
