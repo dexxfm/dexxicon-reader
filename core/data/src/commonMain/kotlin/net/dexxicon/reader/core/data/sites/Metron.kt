@@ -62,6 +62,13 @@ internal object MetronPlan {
         else -> MetronWrite.None
     }
 
+    /** The end-of-book card's line: "Read on 7 Dec · 4 stars · added to your collection". */
+    fun endLine(target: MetronPushed, today: LocalDate): String = listOfNotNull(
+        if (target.read) "Read on ${today.day} ${MONTHS[today.month.ordinal]}" else null,
+        target.rating?.let { if (it == 1) "1 star" else "$it stars" },
+        if (target.read) "added to your collection" else null,
+    ).joinToString(" · ").ifEmpty { "Nothing new to send" }
+
     /** Monday of [today]'s week, and the Sunday [weeks] weeks on. */
     fun weekSpan(today: LocalDate, weeks: Int): Pair<LocalDate, LocalDate> {
         val monday = today.minus(today.dayOfWeek.ordinal - DayOfWeek.MONDAY.ordinal, DateTimeUnit.DAY)
@@ -133,6 +140,38 @@ class MetronSync(
 
     override fun onRating(copies: List<Pair<String, String>>, rating: Int) = copies.distinct().forEach { (s, b) ->
         scope.launch(SiteBackground) { push(s, b) { st, _ -> st to rating.toDouble() } }
+    }
+
+    override suspend fun endPreview(serverId: String, detail: BookDetail): SiteEndPreview? {
+        if (!connected()) return null
+        val readOn = account.store.switch(SiteSwitch.STATUS).first()
+        val ratingsOn = account.store.switch(SiteSwitch.RATINGS).first()
+        if (!readOn && !ratingsOn) return null
+        serverRepository.get(serverId)?.takeIf { it.enabled } ?: return null
+        if (!SiteRules.isComicCandidate(detail.summary)) return null
+        val match = try {
+            matchFor(serverId, detail)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        val issueId = match.id ?: return SiteEndPreview(ReadingSite.METRON, found = false)
+        val today = today()
+        return SiteEndPreview(
+            site = ReadingSite.METRON,
+            found = true,
+            line = { stars ->
+                MetronPlan.endLine(MetronPlan.target(ReadingStatus.READ, (stars ?: detail.rating)?.toDouble(), readOn, ratingsOn), today)
+            },
+            webUrl = Metron.issueUrl(issueId),
+        )
+    }
+
+    override fun onEnd(serverId: String, detail: BookDetail, rating: Int?) {
+        scope.launch(SiteBackground) {
+            push(serverId, detail.summary.id, detail) { _, stars -> ReadingStatus.READ to (rating?.toDouble() ?: stars) }
+        }
     }
 
     suspend fun onDetails(serverId: String, detail: BookDetail) {

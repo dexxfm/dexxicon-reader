@@ -200,4 +200,22 @@ class SiteRulesTest {
         val text = SiteErrors.describe(kotlinx.io.IOException("Failed to connect to api.jikan.moe/[2a01:4f9:c010:b863::1]:443"))
         assertThat(text).isEqualTo("Couldn't reach the site. Check your connection, or try again in a minute.")
     }
+
+    @Test
+    fun theEndPagesSayWhatEachSiteGets() {
+        val vol6 = MalPlan.target(ReadingStatus.READ, 4.0, 6, 48, 12, MalSwitches())
+        assertThat(MalPlan.endLine(vol6, 12)).isEqualTo("Reading · 6 of 12 volumes · 48 chapters · score 8")
+        val last = MalPlan.target(ReadingStatus.READ, null, 12, null, 12, MalSwitches())
+        assertThat(MalPlan.endLine(last, 12)).isEqualTo("Completed · 12 of 12 volumes")
+        val unknown = MalPlan.target(ReadingStatus.READ, null, 1, null, null, MalSwitches())
+        assertThat(MalPlan.endLine(unknown, null)).isEqualTo("Reading · 1 volume")
+        val off = MalPlan.target(ReadingStatus.READ, null, 3, null, 12, MalSwitches(status = false, progress = false))
+        assertThat(MalPlan.endLine(off, 12)).isEqualTo("Nothing new to send")
+
+        val today = LocalDate(2026, 12, 7)
+        assertThat(MetronPlan.endLine(MetronPlan.target(ReadingStatus.READ, 3.5, readOn = true, ratingsOn = true), today))
+            .isEqualTo("Read on 7 Dec · 4 stars · added to your collection")
+        assertThat(MetronPlan.endLine(MetronPlan.target(ReadingStatus.READ, 1.0, readOn = false, ratingsOn = true), today))
+            .isEqualTo("1 star")
+    }
 }
