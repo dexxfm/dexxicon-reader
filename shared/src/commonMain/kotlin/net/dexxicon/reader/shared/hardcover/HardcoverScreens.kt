@@ -63,6 +63,7 @@ import net.dexxicon.reader.core.datastore.HardcoverSwitch
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverOAuth
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverSearchHit
 import net.dexxicon.reader.core.data.hardcover.HardcoverSyncRun
+import net.dexxicon.reader.core.data.hardcover.SyncRunText
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.relativeTime
 import net.dexxicon.reader.shared.settings.DefaultsScaffold
@@ -171,15 +172,8 @@ private fun ColumnScope.Connected(state: HardcoverSettingsState, onOpenNotFound:
         }
         is HardcoverSyncRun.Finished -> {
             Spacer(Modifier.height(8.dp))
-            Muted(
-                buildString {
-                    append(if (r.sent == 1) "1 book sent" else "${r.sent} books sent")
-                    if (r.notFound > 0) append(", ${r.notFound} not found")
-                    if (r.failed > 0) append(", ${r.failed} couldn't be sent")
-                    append(".")
-                    if (r.stopped) append(" Sync stopped early.")
-                },
-            )
+            Muted(SyncRunText.summary(r, books = true))
+            SyncRunText.serverLines(r).forEach { Muted(it, Modifier.padding(top = 4.dp)) }
             r.problem?.let {
                 Text(
                     it,
