@@ -70,6 +70,7 @@ import net.dexxicon.reader.shared.reader.epub.EpubReaderActions
 import net.dexxicon.reader.shared.reader.epub.EpubReaderNativeState
 import net.dexxicon.reader.shared.reader.epub.EpubReaderScreen
 import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
+import net.dexxicon.reader.shared.reader.epub.EpubScrub
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.epub.progressionFromLocatorJson
 import net.dexxicon.reader.shared.reader.epub.titleFromLocatorJson
@@ -368,8 +369,10 @@ fun setEpubReaderActions(
     submitPreferences: (ReaderDisplayPreferences, EpubMarginGeometry) -> Unit,
     onMarginTap: (String) -> Unit,
     applyHighlights: (List<Highlight>) -> Unit,
+    goToPosition: (Int) -> Unit,
 ) {
     epubPositionCount.value = 0
+    epubChapterHrefs.value = null
     appContainer.epubReaderActions = EpubReaderActions(
         goToBookmark = goToBookmark,
         goToHighlight = goToHighlight,
@@ -378,6 +381,7 @@ fun setEpubReaderActions(
         submitPreferences = submitPreferences,
         onMarginTap = onMarginTap,
         applyHighlights = applyHighlights,
+        goToPosition = goToPosition,
     )
 }
 
@@ -390,6 +394,16 @@ private val epubForwardTurns = MutableSharedFlow<Boolean>(extraBufferCapacity = 
 
 fun epubReaderSetPositionCount(count: Int) {
     epubPositionCount.value = count
+}
+
+/**
+ * issue #615 — the files behind the contents entries (in [EpubReaderUiState.Ready.toc] order) and
+ * behind each Readium position, from Swift once it has counted them, for the scrub bar's chapters.
+ */
+private val epubChapterHrefs = MutableStateFlow<Pair<List<String>, List<String>>?>(null)
+
+fun epubReaderSetChapterHrefs(tocHrefs: List<String>, positionHrefs: List<String>) {
+    epubChapterHrefs.value = tocHrefs to positionHrefs
 }
 
 /** issue #583 — Swift made a forward turn; [turned] is what Readium's goForward said. */
@@ -536,6 +550,11 @@ fun EpubReaderViewController(
     val screenState = native?.screenState ?: EpubReaderUiState.Loading
     val currentLocatorJson = native?.currentLocatorJson
     val currentProgression = currentLocatorJson?.let(::progressionFromLocatorJson)
+    val chapterHrefs by epubChapterHrefs.collectAsState()
+    val toc = (screenState as? EpubReaderUiState.Ready)?.toc.orEmpty()
+    val chapterMarks = remember(toc, chapterHrefs) {
+        chapterHrefs?.let { (tocHrefs, positionHrefs) -> EpubScrub.chapterMarks(toc, tocHrefs, positionHrefs) }.orEmpty()
+    }
 
     val currentBookmark = remember(bookmarks, currentProgression) {
         val here = currentProgression
@@ -626,6 +645,10 @@ fun EpubReaderViewController(
                 bookTitle = readAlong?.title.orEmpty(),
                 onEndOfBook = endOfBook,
                 atEnd = atEnd,
+                position = EpubScrub.positionOf(currentLocatorJson),
+                positionCount = positionCount,
+                chapters = chapterMarks,
+                onGoToPosition = actions.goToPosition,
                 readerContent = { geometry ->
                     LaunchedEffect(actions, preferences, geometry) {
                         actions.submitPreferences(preferences, geometry)

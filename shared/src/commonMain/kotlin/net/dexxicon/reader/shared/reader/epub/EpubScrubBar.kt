@@ -1,0 +1,180 @@
+package net.dexxicon.reader.shared.reader.epub
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/** issue #615 — where a contents entry starts, as a Readium position (1-based). */
+data class EpubChapterMark(val title: String, val position: Int, val depth: Int = 0)
+
+/**
+ * issue #615 — the EPUB reader's scrub bar: "Page X of Y" over a slider, as at the bottom of the
+ * PDF and comic readers, with the chapter you're in (or dragging to) and a mark where each
+ * top-level chapter starts. Pages are Readium positions, the same "Page" the bookmarks list shows.
+ */
+object EpubScrub {
+    /** Whether there is anything to scrub through. */
+    fun shown(position: Int?, count: Int): Boolean = position != null && count > 1
+
+    fun label(position: Int, count: Int): String = "Page ${position.coerceIn(1, count)} of $count"
+
+    /** The page a slider value lands on. */
+    fun positionAt(value: Float, count: Int): Int = value.roundToInt().coerceIn(1, maxOf(count, 1))
+
+    /** Where [position] sits along the track, 0 at the first page and 1 at the last. */
+    fun fraction(position: Int, count: Int): Float =
+        if (count <= 1) 0f else ((position.coerceIn(1, count) - 1).toFloat() / (count - 1))
+
+    /**
+     * Each contents entry's start: the first position in its file (an anchor inside a file can't
+     * be placed more finely without laying the file out). [tocHrefs] runs alongside [toc];
+     * [positionHrefs] is each position's file, in reading order. When entries share a start, the
+     * first one (the parent, in contents order) names it.
+     */
+    fun chapterMarks(toc: List<TocEntry>, tocHrefs: List<String>, positionHrefs: List<String>): List<EpubChapterMark> {
+        val firstPosition = HashMap<String, Int>()
+        positionHrefs.forEachIndexed { i, href -> firstPosition.getOrPut(href.substringBefore('#')) { i + 1 } }
+        return toc.zip(tocHrefs)
+            .mapNotNull { (entry, href) ->
+                firstPosition[href.substringBefore('#')]?.let { EpubChapterMark(entry.title, it, entry.depth) }
+            }
+            .distinctBy { it.position }
+            .sortedBy { it.position }
+    }
+
+    /** The chapter [position] is in: the last one starting at or before it. */
+    fun chapterAt(marks: List<EpubChapterMark>, position: Int): EpubChapterMark? = marks.lastOrNull { it.position <= position }
+
+    /** Where the track's chapter marks go: top-level chapters, not the very start of the book. */
+    fun tickFractions(marks: List<EpubChapterMark>, count: Int): List<Float> =
+        marks.filter { it.depth == 0 && it.position > 1 }.map { fraction(it.position, count) }
+
+    /** Text that reads on the page colour the bar sits on (the reader's theme, not the app's). */
+    fun textOn(page: Color): Color = if (page.luminance() < 0.5f) Color(0xE6FFFFFF) else Color(0xDE000000)
+
+    /** Readium's 1-based `locations.position` from a serialised locator, if it has one. */
+    fun positionOf(locatorJson: String?): Int? = locatorJson?.let { json ->
+        runCatching {
+            Json.parseToJsonElement(json).jsonObject["locations"]?.jsonObject?.get("position")?.jsonPrimitive?.intOrNull
+        }.getOrNull()
+    }
+}
+
+/**
+ * Dragging only moves the label; the book jumps when the thumb is let go, since every jump can
+ * load another chapter. The thumb stays where it was dropped until the reader reports the new page.
+ */
+@Composable
+internal fun EpubScrubBar(
+    position: Int,
+    count: Int,
+    chapters: List<EpubChapterMark>,
+    pageBackground: Color,
+    onGoToPosition: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragged by remember { mutableStateOf<Int?>(null) }
+    var sent by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(position) { sent = null }
+    val shownPosition = dragged ?: sent ?: position
+    val pageLabel = EpubScrub.label(shownPosition, count)
+    val chapter = EpubScrub.chapterAt(chapters, shownPosition)?.title?.takeIf { it.isNotBlank() }
+    val ticks = remember(chapters, count) { EpubScrub.tickFractions(chapters, count) }
+    val textColor = EpubScrub.textOn(pageBackground)
+    val activeDot = MaterialTheme.colorScheme.onPrimary
+    val inactiveDot = MaterialTheme.colorScheme.onSurfaceVariant
+    // issue #306 — clear of the navigation bar and, in landscape, the camera cutout.
+    Column(
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row {
+            Text(pageLabel, style = MaterialTheme.typography.labelMedium, color = textColor)
+            if (chapter != null) {
+                Text(
+                    " · $chapter",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        // The plain Slider, as the PDF and comic readers use: shared compiles against Compose
+        // Multiplatform's Material3, Android runs the BOM's newer one, and the custom-track overload
+        // isn't the same method in both (NoSuchMethodError). The marks are drawn over it instead.
+        Box {
+            Slider(
+                value = shownPosition.coerceIn(1, count).toFloat(),
+                onValueChange = { v -> dragged = EpubScrub.positionAt(v, count) },
+                onValueChangeFinished = {
+                    dragged?.let { target ->
+                        if (target != position) {
+                            sent = target
+                            onGoToPosition(target)
+                        }
+                    }
+                    dragged = null
+                },
+                valueRange = 1f..count.toFloat(),
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = "Page slider"
+                    stateDescription = if (chapter != null) "$pageLabel, $chapter" else pageLabel
+                },
+            )
+            if (ticks.isNotEmpty()) {
+                val reached = EpubScrub.fraction(shownPosition, count)
+                Canvas(Modifier.matchParentSize()) {
+                    // The thumb travels between half its width (4dp) in from each end.
+                    val inset = TRACK_INSET.toPx()
+                    val travel = size.width - 2 * inset
+                    val thumbX = inset + reached * travel
+                    val r = 2.dp.toPx()
+                    ticks.forEach { f ->
+                        val x = inset + f * travel
+                        if (kotlin.math.abs(x - thumbX) > THUMB_CLEAR.toPx()) {
+                            drawCircle(if (f <= reached) activeDot else inactiveDot, r, Offset(x, size.height / 2))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val TRACK_INSET = 2.dp
+private val THUMB_CLEAR = 8.dp

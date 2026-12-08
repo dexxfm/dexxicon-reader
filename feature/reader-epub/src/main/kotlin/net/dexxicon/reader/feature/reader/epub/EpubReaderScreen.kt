@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.dexxicon.reader.core.reader.EdgeTapNavigator
 import net.dexxicon.reader.core.designsystem.theme.rememberReaderFullscreen
 import net.dexxicon.reader.shared.reader.epub.EpubReaderScreen as SharedEpubReaderScreen
+import net.dexxicon.reader.shared.reader.epub.EpubScrub
 import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import org.readium.r2.shared.publication.services.positions
@@ -257,9 +258,14 @@ private fun ReaderContent(
     }
 
     // issue #583 — on the last page: the end-of-book pill shows, and a forward turn goes on to it.
-    var lastPosition by remember { mutableStateOf(0) }
+    // issue #615 — the positions also back the scrub bar's jumps.
+    var positions by remember { mutableStateOf<List<Locator>>(emptyList()) }
+    val lastPosition = positions.size
     LaunchedEffect(state.publication) {
-        lastPosition = runCatching { state.publication.positions().size }.getOrDefault(0)
+        positions = runCatching { state.publication.positions() }.getOrDefault(emptyList())
+    }
+    val chapterMarks = remember(tocEntries, positions) {
+        EpubScrub.chapterMarks(tocEntries, flatToc.map { it.second.href.toString() }, positions.map { it.href.toString() })
     }
     val atEnd = remember(currentLocator, lastPosition) {
         val locations = currentLocator?.locations ?: return@remember false
@@ -435,6 +441,10 @@ private fun ReaderContent(
         bookTitle = state.title,
         onEndOfBook = onFinished,
         atEnd = atEnd,
+        position = currentLocator?.locations?.position,
+        positionCount = lastPosition,
+        chapters = chapterMarks,
+        onGoToPosition = { p -> positions.getOrNull(p - 1)?.let { navigator?.go(it, false) } },
         readerContent = { geometry ->
             var nudge by remember { mutableStateOf(false) }
             LaunchedEffect(preferences, darkTheme, geometry, navigator) {
