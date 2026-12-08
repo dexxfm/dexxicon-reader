@@ -179,6 +179,26 @@ class MetronApiTest {
     }
 
     @Test
+    fun havingAListAsksTheListRoutesThatOnlyRead() = runTest {
+        // issue #594 — pull_list/series/ and wish_list/items/ make the list; these routes don't.
+        val none = api(Reply("""{"count":0,"next":null,"previous":null,"results":[]}"""))
+        assertEquals(false, none.hasPullList("tok"))
+        assertEquals(false, none.hasWishList("tok"))
+        assertEquals(listOf("/api/pull_list/", "/api/wish_list/"), requests.map { it.url.encodedPath })
+        requests.clear()
+        val one = api(Reply("""{"count":1,"next":null,"previous":null,"results":[{"id":4,"series_count":2,"modified":"x"}]}"""))
+        assertTrue(one.hasPullList("tok"))
+        assertEquals(HttpMethod.Get, requests.single().method)
+    }
+
+    @Test
+    fun aSeriesYouCollectNoneOfHasNoItems() = runTest {
+        val api = api(Reply("""{"count":0,"next":null,"previous":null,"results":[]}"""))
+        assertTrue(api.collectionForSeries("tok", 3).isEmpty())
+        assertEquals("3", requests.single().url.parameters["issue__series"])
+    }
+
+    @Test
     fun readingListItemsFollowNextInOrder() = runTest {
         val api = api(
             Reply(

@@ -223,11 +223,17 @@ class MetronSync(
             val issueId = match.id
             val panel = if (issueId == null) null else coroutineScope {
                 val seriesId = match.runId
-                val item = async { account.call { api.collectionItemFor(it, issueId, seriesId) } }
+                // issue #593 — your issues of this series: Metron calls every issue "missing" from
+                // a series you collect none of, so missing ones show only once you collect some.
+                val owned = async {
+                    if (seriesId == null) listOfNotNull(account.call { api.collectionItemFor(it, issueId) })
+                    else account.call { api.collectionForSeries(it, seriesId) }
+                }
                 val pullSeries = async { pullSeries() }
                 val upcoming = async { upcoming(weeks = 2) }
-                val missing = async { if (seriesId == null) emptyList() else account.call { api.missingIssues(it, seriesId) } }
-                val mine = item.await()
+                val collected = owned.await()
+                val missing = if (seriesId == null || collected.isEmpty()) emptyList() else account.call { api.missingIssues(it, seriesId) }
+                val mine = collected.firstOrNull { it.issueId == issueId }
                 val onPull = seriesId != null && pullSeries.await().any { it.id == seriesId }
                 val today = today()
                 MetronIssuePanel(
@@ -244,7 +250,7 @@ class MetronSync(
                     nextOut = upcoming.await().firstOrNull { it.series?.id == seriesId }?.let { i ->
                         listOfNotNull(i.number?.let { "#$it" }, MetronPlan.outLine(i.storeDate, today)?.replaceFirstChar { it.lowercase() }).joinToString(" ")
                     },
-                    missing = missing.await().take(6).mapNotNull { it.number?.let { n -> "#$n" } },
+                    missing = missing.take(6).mapNotNull { it.number?.let { n -> "#$n" } },
                     url = Metron.issueUrl(issueId),
                 )
             }
@@ -279,7 +285,7 @@ class MetronSync(
             coroutineScope {
                 val series = async { pullSeries() }
                 val thisWeek = async { upcoming(weeks = 1) }
-                val wish = async { account.call { api.wishList(it) } }
+                val wish = async { wishList() }
                 val stats = async { runCatching { account.call { api.collectionStats(it) } }.getOrNull() }
                 val owner = account.profile.value?.name
                 val lists = async { if (owner.isNullOrBlank()) emptyList() else account.call { api.readingLists(it, owner = owner) } }
@@ -305,7 +311,7 @@ class MetronSync(
         return attempt { items(upcoming(weeks = 1)) }
     }
 
-    suspend fun wishItems(): HardcoverLoad<List<SiteItem>> = attempt { items(account.call { api.wishList(it) }.map { it.issue }) }
+    suspend fun wishItems(): HardcoverLoad<List<SiteItem>> = attempt { items(wishList().map { it.issue }) }
 
     suspend fun readingListItems(listId: Int): HardcoverLoad<List<SiteItem>> =
         attempt { items(account.call { api.readingListItems(it, listId) }.sortedBy { it.order }.map { it.issue }) }
@@ -315,7 +321,10 @@ class MetronSync(
         lock.withLock { keep.clear() }
     }
 
-    suspend fun addToWishList(issueId: Int): Result<Unit> = runCatching { account.call { api.addToWishList(it, issueId) } }
+    suspend fun addToWishList(issueId: Int): Result<Unit> = runCatching {
+        account.call { api.addToWishList(it, issueId) }
+        lock.withLock { keep.clear() }
+    }
 
     private suspend fun items(issues: List<MtIssueSummary>): List<SiteItem> {
         val links = links()
@@ -326,13 +335,34 @@ class MetronSync(
         }
     }
 
-    private suspend fun pullSeries() = cachedOf<List<net.dexxicon.reader.core.serverapi.metron.MtSeriesRef>>("pull")?.value
-        ?: account.call { api.pullListSeries(it) }.also { remember("pull", it) }
+    /**
+     * issue #594 — Metron makes your pull list or wish list the first time its contents are
+     * asked for, so the app asks whether you have one first and treats none as empty. Adding a
+     * series or an issue yourself is what makes one.
+     */
+    private suspend fun hasPullList(): Boolean = cachedOf<Boolean>("has:pull")?.value
+        ?: account.call { api.hasPullList(it) }.also { remember("has:pull", it) }
+
+    private suspend fun hasWishList(): Boolean = cachedOf<Boolean>("has:wish")?.value
+        ?: account.call { api.hasWishList(it) }.also { remember("has:wish", it) }
+
+    private suspend fun pullSeries(): List<net.dexxicon.reader.core.serverapi.metron.MtSeriesRef> {
+        cachedOf<List<net.dexxicon.reader.core.serverapi.metron.MtSeriesRef>>("pull")?.let { return it.value }
+        if (!hasPullList()) return emptyList()
+        return account.call { api.pullListSeries(it) }.also { remember("pull", it) }
+    }
+
+    private suspend fun wishList(): List<net.dexxicon.reader.core.serverapi.metron.MtWishItem> {
+        cachedOf<List<net.dexxicon.reader.core.serverapi.metron.MtWishItem>>("wish")?.let { return it.value }
+        if (!hasWishList()) return emptyList()
+        return account.call { api.wishList(it) }.also { remember("wish", it) }
+    }
 
     private suspend fun upcoming(weeks: Int): List<MtIssueSummary> {
         val (from, to) = MetronPlan.weekSpan(today(), weeks)
         val k = "upcoming:$weeks"
         cachedOf<List<MtIssueSummary>>(k)?.let { return it.value }
+        if (!hasPullList()) return emptyList()
         return account.call { api.pullListIssues(it, from.toString(), to.toString()) }.also { remember(k, it) }
     }
 

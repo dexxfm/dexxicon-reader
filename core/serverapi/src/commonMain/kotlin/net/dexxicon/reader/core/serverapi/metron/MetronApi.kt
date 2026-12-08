@@ -102,10 +102,28 @@ class MetronApi(
      */
     suspend fun collectionItemFor(token: String, issueId: Int, seriesId: Int? = null): MtCollectionItem? {
         val series = seriesId ?: issue(token, issueId).summary.series?.id ?: return null
-        return pages(token, "collection/", mapOf("issue__series" to series.toString()))
+        return collectionForSeries(token, series).firstOrNull { it.issueId == issueId }
+    }
+
+    /** Every issue of series [seriesId] in your collection (empty when you collect none of it). */
+    suspend fun collectionForSeries(token: String, seriesId: Int): List<MtCollectionItem> =
+        pages(token, "collection/", mapOf("issue__series" to seriesId.toString()))
             .decodeEach<MtCollectionItemDto>()
-            .firstOrNull { it.issue?.id == issueId }
-            ?.toItem()
+            .filter { it.issue != null }.map { it.toItem() }
+
+    /**
+     * Whether you have a pull list at all. issue #594 — Metron makes one the first time
+     * `pull_list/series/` or `pull_list/issues/` is asked for; this list route only reads.
+     */
+    suspend fun hasPullList(token: String): Boolean = hasList(token, "pull_list/")
+
+    /** Whether you have a wish list. issue #594 — `wish_list/items/` makes one; this only reads. */
+    suspend fun hasWishList(token: String): Boolean = hasList(token, "wish_list/")
+
+    private suspend fun hasList(token: String, path: String): Boolean {
+        val page = send(token, url(path)) ?: return false
+        val count = (page["count"] as? JsonPrimitive)?.intOrNull
+        return (count ?: (page["results"] as? JsonArray)?.size ?: 0) > 0
     }
 
     /** How many issues you have, read and unread. */
