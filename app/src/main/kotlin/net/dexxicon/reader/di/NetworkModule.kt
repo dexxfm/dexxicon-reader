@@ -47,6 +47,8 @@ object NetworkModule {
             } else {
                 HttpLoggingInterceptor.Level.NONE
             }
+            // issue #598 — Comic Vine's key rides in the URL; keep it out of the debug log.
+            redactQueryParams("api_key")
         }
 
     @Provides
