@@ -56,6 +56,12 @@ class MalApiTest {
     }
 
     @Test
+    fun theRegisteredAppIsUsedByDefault() {
+        assertTrue(MalOAuth.isConfigured)
+        assertEquals(MalOAuth.CLIENT_ID, Url(MalOAuth.authorizeUrl("s1", verifier)).parameters["client_id"])
+    }
+
+    @Test
     fun authorizeUrlRefusesAShortVerifierOrNoClientId() {
         assertFailsWith<IllegalArgumentException> { MalOAuth.authorizeUrl("s1", "short", clientId = "cid") }
         assertFailsWith<IllegalArgumentException> { MalOAuth.authorizeUrl("s1", verifier, clientId = "") }
