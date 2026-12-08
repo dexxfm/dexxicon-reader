@@ -40,7 +40,8 @@ object SiteErrors {
         is IOException -> when {
             HardcoverErrors.looksLikeTimeout(e) -> "The site took too long to answer. Check your connection, or try again in a moment."
             HardcoverErrors.looksOffline(e) -> "You're offline. Connect to the internet and try again."
-            else -> "Couldn't reach the site: ${HardcoverErrors.firstLine(e)}."
+            // issue #597 — the raw cause names hosts and IP addresses; keep it plain.
+            else -> "Couldn't reach the site. Check your connection, or try again in a minute."
         }
         else -> "Something went wrong: ${HardcoverErrors.firstLine(e)}."
     }

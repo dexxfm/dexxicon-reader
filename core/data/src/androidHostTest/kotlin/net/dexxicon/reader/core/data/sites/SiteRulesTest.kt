@@ -193,4 +193,11 @@ class SiteRulesTest {
         val group = card.copy(opensGroup = BookGroup("one", BookGroupKind.SERIES, "g", "Harbor Knights"))
         assertThat(group.summaryOn("one")).isNull()
     }
+
+    @Test
+    fun aSiteThatCantBeReachedIsSaidPlainly() {
+        // issue #597 — no hosts or IP addresses in what the reader sees.
+        val text = SiteErrors.describe(kotlinx.io.IOException("Failed to connect to api.jikan.moe/[2a01:4f9:c010:b863::1]:443"))
+        assertThat(text).isEqualTo("Couldn't reach the site. Check your connection, or try again in a minute.")
+    }
 }

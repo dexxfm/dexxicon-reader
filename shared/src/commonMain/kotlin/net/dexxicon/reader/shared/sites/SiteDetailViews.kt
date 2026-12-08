@@ -199,6 +199,7 @@ private fun MalSeriesSection(panel: MalSeriesPanel) {
             Muted("Reviews via Jikan, a community service for MyAnimeList")
         } else {
             panel.stats?.let { Muted(it) }
+            panel.reviewsProblem?.let { Muted(it) }
             LinkButton("Open on MyAnimeList", panel.url)
         }
     }
