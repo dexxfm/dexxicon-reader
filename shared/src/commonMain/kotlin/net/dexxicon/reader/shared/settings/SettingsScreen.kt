@@ -333,13 +333,14 @@ fun SettingsScreen(
                 }
             }
         }
-        // issue #568 — the Hardcover integration has its own screen.
+        // issue #568 — the Hardcover integration has its own screen; issues #585–#587 put it
+        // under Reading sites with MyAnimeList, Metron and Comic Vine.
         val hardcover: @Composable (Boolean) -> Unit = { first ->
-            SettingsSection("Hardcover", first) {
+            SettingsSection("Reading sites", first) {
                 NavRow(
-                    title = "Hardcover",
-                    subtitle = hardcoverProfile?.let { "Connected as @${it.username}" }
-                        ?: "Keep your Hardcover shelves up to date from every server, and see its reviews.",
+                    title = "Reading sites",
+                    subtitle = hardcoverProfile?.let { "Hardcover as @${it.username} · MyAnimeList, Metron, Comic Vine" }
+                        ?: "Hardcover for books, MyAnimeList for manga, Metron and Comic Vine for comics.",
                     onClick = onOpenHardcover,
                 )
             }

@@ -122,5 +122,7 @@ internal fun activityText(entry: SocialEntry): String = when (entry.verb) {
     SocialVerb.READING -> "is reading it" + (entry.progress?.let { " · $it%" } ?: "")
     SocialVerb.FINISHED -> "finished it" + (entry.finishedYear?.let { " in $it" } ?: "")
     SocialVerb.WANTS -> "wants to read it"
+    SocialVerb.ON_HOLD -> "put it on hold"
+    SocialVerb.DROPPED -> "dropped it"
     SocialVerb.REVIEWED, SocialVerb.REVIEWED_SERIES -> "reviewed it"
 }

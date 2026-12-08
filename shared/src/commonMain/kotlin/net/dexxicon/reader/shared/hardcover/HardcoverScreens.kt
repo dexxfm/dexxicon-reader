@@ -256,7 +256,7 @@ private fun SwitchRow(state: HardcoverSettingsState, which: HardcoverSwitch, tit
 }
 
 @Composable
-private fun NavRow(title: String, subtitle: String, trailing: String?, onClick: () -> Unit) {
+internal fun NavRow(title: String, subtitle: String, trailing: String?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -273,7 +273,7 @@ private fun NavRow(title: String, subtitle: String, trailing: String?, onClick: 
 }
 
 @Composable
-private fun GroupTitle(text: String) {
+internal fun GroupTitle(text: String) {
     Spacer(Modifier.height(22.dp))
     Text(
         text.uppercase(),

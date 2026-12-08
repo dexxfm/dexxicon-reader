@@ -154,6 +154,8 @@ object TrendingRules {
         SocialVerb.FINISHED -> "read it"
         SocialVerb.READING -> "is reading it"
         SocialVerb.WANTS -> "wants to read it"
+        SocialVerb.ON_HOLD -> "put it on hold"
+        SocialVerb.DROPPED -> "dropped it"
     }
 
     /** 4.27 → "4.3". */

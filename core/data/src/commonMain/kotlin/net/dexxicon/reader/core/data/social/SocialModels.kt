@@ -12,6 +12,8 @@ sealed interface SocialLoad<out T> {
 enum class SocialKind(val label: String) {
     HARDCOVER("Hardcover"),
     KAVITA("Kavita"),
+    /** issue #585 — friends' manga updates, read through Jikan. */
+    MYANIMELIST("MyAnimeList"),
 }
 
 /** One place the feed reads from: Hardcover, or one Kavita server. */
@@ -27,7 +29,9 @@ data class SocialSource(
 
     companion object {
         const val HARDCOVER_ID = "hardcover"
+        const val MYANIMELIST_ID = "myanimelist"
         val Hardcover = SocialSource(HARDCOVER_ID, SocialKind.HARDCOVER)
+        val MyAnimeList = SocialSource(MYANIMELIST_ID, SocialKind.MYANIMELIST)
     }
 }
 
@@ -50,6 +54,8 @@ enum class SocialVerb(val phrase: String) {
     FINISHED("finished"),
     READING("is reading"),
     WANTS("wants to read"),
+    ON_HOLD("put on hold"),
+    DROPPED("dropped"),
 }
 
 /** Where a book in a friend's entry is in your own library. */
@@ -89,6 +95,8 @@ data class SocialEntry(
     val source: SocialSource,
     /** The year of their last finished read, for "Read in 2025". */
     val finishedYear: Int? = null,
+    /** issue #585 — a line of its own under the title ("Chapter 52"), where the source has one. */
+    val detail: String? = null,
 ) {
     val hasReview: Boolean get() = !text.isNullOrBlank()
 

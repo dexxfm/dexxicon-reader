@@ -116,6 +116,7 @@ fun LibraryContent(
     onOpenSeries: (SeriesEntry) -> Unit,
     onOpenGroup: (BookGroup) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSiteList: (net.dexxicon.reader.shared.sites.SiteListRef) -> Unit = {},
 ) {
     // issue #405 — the choice of view opens the controls row of whichever view is showing, under
     // its search field. issue #450 — without a "Library" title; the menu pill names the screen.
@@ -136,7 +137,7 @@ fun LibraryContent(
                 trailing = { LibraryPicker(state) },
             )
             LibraryTab.SERIES -> SeriesPane(state.series, onOpenSeries, lead)
-            LibraryTab.COLLECTIONS -> CollectionsPane(state.collections, onOpenGroup, lead)
+            LibraryTab.COLLECTIONS -> CollectionsPane(state.collections, onOpenGroup, lead, onOpenSiteList)
         }
     }
 }

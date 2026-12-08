@@ -167,6 +167,8 @@ object SocialRules {
         SocialVerb.READING -> entry.progress?.let { "Reading, $it%" } ?: "Reading"
         SocialVerb.FINISHED -> entry.finishedYear?.let { "Read in $it" } ?: "Read"
         SocialVerb.WANTS -> "Wants to read"
+        SocialVerb.ON_HOLD -> "On hold"
+        SocialVerb.DROPPED -> "Dropped"
         SocialVerb.REVIEWED, SocialVerb.REVIEWED_SERIES -> "Reviewed"
     }
 

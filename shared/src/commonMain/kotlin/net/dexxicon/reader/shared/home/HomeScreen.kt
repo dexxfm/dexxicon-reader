@@ -19,7 +19,9 @@ fun HomeScreen(
     onOpenReader: OnOpenReader,
     onOpenSection: (HomeSection) -> Unit,
     onOpenGroup: (BookGroup) -> Unit,
+    /** issue #587 — Metron's New this week, under the other shelves when Metron is connected. */
+    siteShelf: (@Composable () -> Unit)? = null,
 ) {
     HomeContent(state = state, onOpenBook = onOpenBook, onOpenReader = onOpenReader,
-        onOpenSection = onOpenSection, onOpenGroup = onOpenGroup)
+        onOpenSection = onOpenSection, onOpenGroup = onOpenGroup, siteShelf = siteShelf)
 }

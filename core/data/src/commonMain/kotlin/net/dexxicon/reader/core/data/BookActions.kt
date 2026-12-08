@@ -12,6 +12,7 @@ import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.data.hardcover.HardcoverSync
+import net.dexxicon.reader.core.data.sites.SiteListener
 import net.dexxicon.reader.core.data.sync.NativeProgressSync
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.BookReview
@@ -40,6 +41,8 @@ class BookActions(
     private val now: () -> Long = ::nowMillis,
     /** issue #568 — sends the same changes on to Hardcover, when connected. */
     private val hardcover: HardcoverSync? = null,
+    /** issues #585, #587 — MyAnimeList and Metron hear the same changes. */
+    private val sites: List<SiteListener> = emptyList(),
 ) {
     /** issue #551 — see [ReviewEdit]; keyed by "serverId::bookId". */
     private val reviewEdits = MutableStateFlow<Map<String, ReviewEdit>>(emptyMap())
@@ -80,6 +83,7 @@ class BookActions(
      */
     fun setReadingStatus(copies: List<Pair<String, String>>, status: ReadingStatus) {
         hardcover?.onStatus(copies, status)
+        sites.forEach { it.onStatus(copies, status) }
         scope.launch {
             copies.distinct().forEach { (serverId, bookId) ->
                 val server = serverRepository.get(serverId) ?: return@forEach
@@ -102,6 +106,7 @@ class BookActions(
      *  multi-copy overload: a merged Browse entry shouldn't have servers disagree. */
     fun setRating(copies: List<Pair<String, String>>, rating: Int) {
         hardcover?.onRating(copies, rating)
+        sites.forEach { it.onRating(copies, rating) }
         scope.launch {
             copies.distinct().forEach { (serverId, bookId) ->
                 val server = serverRepository.get(serverId) ?: return@forEach

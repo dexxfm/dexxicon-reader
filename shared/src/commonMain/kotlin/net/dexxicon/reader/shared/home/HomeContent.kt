@@ -98,6 +98,7 @@ fun HomeContent(
     onOpenSection: (HomeSection) -> Unit,
     onOpenGroup: (BookGroup) -> Unit,
     modifier: Modifier = Modifier,
+    siteShelf: (@Composable () -> Unit)? = null,
 ) {
     val uiState by state.uiState.collectAsState()
     val layout by state.layout.collectAsState()
@@ -306,6 +307,8 @@ fun HomeContent(
                                 }
                             }
                         }
+                        // issue #587 — shows nothing until Metron has this week's issues.
+                        siteShelf?.let { shelf -> fullWidthItem { shelf() } }
                     }
                 }
             }

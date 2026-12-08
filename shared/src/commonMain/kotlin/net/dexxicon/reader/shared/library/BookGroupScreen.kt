@@ -32,6 +32,9 @@ import net.dexxicon.reader.shared.catalog.ReviewTarget
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.HomeState
 import net.dexxicon.reader.shared.share.ShareButton
+import net.dexxicon.reader.shared.sites.MalCopyButton
+import net.dexxicon.reader.shared.sites.MalCopySheet
+import net.dexxicon.reader.core.data.sites.summaryOn
 import net.dexxicon.reader.shared.share.ShareSheet
 import net.dexxicon.reader.shared.share.collectionShareSubject
 import net.dexxicon.reader.shared.share.seriesShareSubject
@@ -70,6 +73,21 @@ fun BookGroupScreen(
         scope.groups.all { it.kind == BookGroupKind.COLLECTION || it.kind == BookGroupKind.SMART }
     val shareable = scope.isSeries || collection
     var sharing by remember { mutableStateOf(false) }
+    // issue #585, board 9 — a collection or smart shelf can be copied to MyAnimeList as a tag.
+    val malProfile by container.malAccount.profile.collectAsState()
+    val copyGroup = (scope as? LibraryScope.Groups)?.groups?.singleOrNull()?.takeIf { collection && malProfile != null }
+    var copying by remember { mutableStateOf(false) }
+    if (copying && copyGroup != null) {
+        MalCopySheet(
+            container = container,
+            serverId = copyGroup.serverId,
+            groupId = copyGroup.id,
+            groupName = title,
+            groupKind = copyGroup.kind.name,
+            books = state.uiState.value.books.mapNotNull { it.summaryOn(copyGroup.serverId) },
+            onClose = { copying = false },
+        )
+    }
     if (sharing) {
         ShareSheet(
             container = container,
@@ -100,6 +118,7 @@ fun BookGroupScreen(
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (copyGroup != null) MalCopyButton(onClick = { copying = true }, modifier = Modifier.padding(end = 4.dp))
                 if (shareable) ShareButton(onClick = { sharing = true }, modifier = Modifier.padding(end = 4.dp))
                 pinnable?.let { group -> PinButton(layout.isPinned(group)) { pins.toggle(group) } }
             }
