@@ -61,6 +61,7 @@ import net.dexxicon.reader.shared.sites.brand
 import net.dexxicon.reader.core.data.REVIEW_MAX_CHARS
 import net.dexxicon.reader.core.data.social.SocialLibraryLink
 import net.dexxicon.reader.core.data.whatsnext.NextBook
+import net.dexxicon.reader.core.data.whatsnext.NextKind
 import net.dexxicon.reader.core.data.whatsnext.NextShelf
 import net.dexxicon.reader.core.datastore.WhatsNextShelf
 import net.dexxicon.reader.core.designsystem.component.CoverImage
@@ -82,6 +83,8 @@ fun EndOfBookScreen(
     onCustomize: () -> Unit,
     onOpenBook: (SocialLibraryLink) -> Unit,
     onOpenHardcoverBook: (Int) -> Unit,
+    /** issue #608 — a manga you don't have: its MyAnimeList id, and the page to open on the web otherwise. */
+    onOpenMalBook: (malId: Int, webUrl: String?) -> Unit,
     onRead: (SocialLibraryLink) -> Unit,
 ) {
     LaunchedEffect(state.stage) {
@@ -90,7 +93,7 @@ fun EndOfBookScreen(
     when (state.stage) {
         EndStage.LOADING, EndStage.DONE -> Frame { Box(Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
         EndStage.REVIEW -> ReviewPage(state, onConnectHardcover)
-        EndStage.WHATS_NEXT -> WhatsNext(state, onClose, onConnectHardcover, onCustomize, onOpenBook, onOpenHardcoverBook, onRead)
+        EndStage.WHATS_NEXT -> WhatsNext(state, onClose, onConnectHardcover, onCustomize, onOpenBook, onOpenHardcoverBook, onOpenMalBook, onRead)
     }
 }
 
@@ -306,14 +309,23 @@ private fun WhatsNext(
     onCustomize: () -> Unit,
     onOpenBook: (SocialLibraryLink) -> Unit,
     onOpenHardcoverBook: (Int) -> Unit,
+    onOpenMalBook: (malId: Int, webUrl: String?) -> Unit,
     onRead: (SocialLibraryLink) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val detail = state.detail ?: return
+    val uri = LocalUriHandler.current
     val open: (NextBook) -> Unit = { book ->
         val link = book.library
         val hc = book.hardcoverId
-        if (link?.bookId != null) onOpenBook(link) else if (hc != null) onOpenHardcoverBook(hc)
+        val mal = book.malId
+        val web = book.webUrl
+        when {
+            link?.bookId != null -> onOpenBook(link)
+            hc != null -> onOpenHardcoverBook(hc)
+            mal != null -> onOpenMalBook(mal, web)
+            web != null -> runCatching { uri.openUri(web) }
+        }
     }
     Frame {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -351,7 +363,8 @@ private fun WhatsNext(
                         color = colors.onSurfaceVariant,
                     )
                 }
-                if (!page.hardcoverConnected) {
+                // issue #608 — after a manga, the suggestions come from MyAnimeList and AniList.
+                if (!page.hardcoverConnected && page.kind != NextKind.MANGA) {
                     Card {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             HardcoverBadge()
@@ -368,6 +381,9 @@ private fun WhatsNext(
                 }
                 page.hardcoverError?.let {
                     Text("Hardcover: $it", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                page.siteError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
                 state.shelveError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error) }
                 if (state.nextLoading) {
@@ -437,6 +453,11 @@ private fun CoverShelf(shelf: NextShelf, open: (NextBook) -> Unit) {
                     val mark = book.library?.serverName ?: book.hardcoverShelf
                     if (mark != null) {
                         Text(mark, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    } else {
+                        // issue #608 — where a manga came from ("MAL · AniList"), or the creator's part in it ("Story & Art").
+                        book.note?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
                     }
                 }
             }

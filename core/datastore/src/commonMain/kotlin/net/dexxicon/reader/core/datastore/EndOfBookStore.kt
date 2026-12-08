@@ -18,10 +18,29 @@ enum class WhatsNextShelf(val key: String) {
     SIMILAR("similar"),
     GENRE("genre"),
     AUTHOR("author"),
+
+    /** issue #608 — manga drawn by someone other than the writer, from AniList; off by default. */
+    ARTIST("artist"),
     ;
 
     companion object {
         fun fromKey(key: String): WhatsNextShelf? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/** issue #608 — where manga suggestions come from. */
+enum class MangaSource(val key: String) {
+    /** Both sites in one shelf, each series once; series on both lists first. */
+    COMBINED("combined"),
+
+    /** Only the site with the most votes for this series. */
+    BEST_MATCH("best"),
+    MYANIMELIST("mal"),
+    ANILIST("anilist"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): MangaSource = entries.firstOrNull { it.key == key } ?: COMBINED
     }
 }
 
@@ -39,6 +58,10 @@ data class WhatsNextSetup(
     /** After an audiobook, audiobooks first in every shelf. */
     val audiobooksFirst: Boolean = true,
     val perShelf: Int = DEFAULT_PER_SHELF,
+    /** issue #608 — where Like this, More in the genre and More by come from after a manga. */
+    val mangaSource: MangaSource = MangaSource.COMBINED,
+    /** issue #608 — manga after manga, comics after comics, books after books. */
+    val sameKindOnly: Boolean = true,
 ) {
     /** The shelves to show, in order. */
     val visible: List<WhatsNextShelf> get() = shelves.filter { it in shown }
@@ -81,6 +104,8 @@ class EndOfBookStore(context: PlatformStorageContext) {
                 onlyMine = p[ONLY_MINE] ?: false,
                 audiobooksFirst = p[AUDIOBOOKS_FIRST] ?: true,
                 perShelf = p[PER_SHELF]?.takeIf { it > 0 } ?: WhatsNextSetup.DEFAULT_PER_SHELF,
+                mangaSource = MangaSource.fromKey(p[MANGA_SOURCE]),
+                sameKindOnly = p[SAME_KIND_ONLY] ?: true,
             ),
         )
     }.distinctUntilChanged()
@@ -101,6 +126,8 @@ class EndOfBookStore(context: PlatformStorageContext) {
             it[ONLY_MINE] = setup.onlyMine
             it[AUDIOBOOKS_FIRST] = setup.audiobooksFirst
             it[PER_SHELF] = setup.perShelf
+            it[MANGA_SOURCE] = setup.mangaSource.key
+            it[SAME_KIND_ONLY] = setup.sameKindOnly
         }
     }
 
@@ -115,6 +142,8 @@ class EndOfBookStore(context: PlatformStorageContext) {
         val ONLY_MINE = booleanPreferencesKey("whats_next_only_mine")
         val AUDIOBOOKS_FIRST = booleanPreferencesKey("whats_next_audiobooks_first")
         val PER_SHELF = intPreferencesKey("whats_next_per_shelf")
+        val MANGA_SOURCE = stringPreferencesKey("whats_next_manga_source")
+        val SAME_KIND_ONLY = booleanPreferencesKey("whats_next_same_kind_only")
 
         /** One DataStore per file per process — see [SyncStateStore]'s doc comment. */
         private val dataStores = mutableMapOf<String, DataStore<Preferences>>()

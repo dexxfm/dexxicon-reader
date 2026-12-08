@@ -62,6 +62,8 @@ fun positionLabel(position: Double?): String? = position?.let { "Book ${number(i
 
 /** A series row's second line: "Book 2 · on Stump", "Book 3 · on Hardcover". */
 fun nextBookLine(book: NextBook): String {
+    // issue #608 — a row past your servers says where it is: "Not on your servers · still coming out, says AniList".
+    if (book.library == null && book.hardcoverId == null) book.note?.let { return it }
     val where = book.library?.let { "on ${it.serverName ?: "your server"}" } ?: "on Hardcover"
     return listOfNotNull(positionLabel(book.position), book.hardcoverShelf?.let { "$it on Hardcover" } ?: where).joinToString(" · ")
 }

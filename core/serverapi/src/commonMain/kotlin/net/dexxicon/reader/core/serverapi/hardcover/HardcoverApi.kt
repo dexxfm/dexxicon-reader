@@ -242,6 +242,7 @@ class HardcoverApi(
               books(where: {id: {_eq: ${'$'}id}}, limit: 1) {
                 id cached_tags
                 book_series(limit: 3) { position series_id }
+                contributions(limit: 6) { contribution author { name } }
                 list_books(limit: 12, order_by: {list: {followers_count: desc}}, where: {list: {books_count: {_lt: 120}}}) {
                   list { list_books(limit: 80) { book_id } }
                 }
@@ -267,7 +268,35 @@ class HardcoverApi(
                 ((it as? JsonObject)?.get("book_id") as? JsonPrimitive)?.intOrNull
             }
         }
-        return HardcoverNextAbout(genres, series, lists)
+        val people = (book["contributions"] as? JsonArray).orEmpty().mapNotNull { c ->
+            val o = c as? JsonObject ?: return@mapNotNull null
+            val name = ((o["author"] as? JsonObject)?.string("name"))?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            HardcoverCredit(name, o.string("contribution"))
+        }
+        return HardcoverNextAbout(genres, series, lists, people)
+    }
+
+    /**
+     * issue #608 — the most-read books [name] wrote or drew, most-read first, from Hardcover's
+     * catalogue (no sign-in data). Hardcover keeps each collected volume of a series as its
+     * own book, so callers fold those together.
+     */
+    suspend fun authorBooks(token: String, name: String, limit: Int): List<HardcoverBook> {
+        val data = query(
+            token,
+            """
+            query(${'$'}a: String!, ${'$'}n: Int!) {
+              books(where: {contributions: {author: {name: {_eq: ${'$'}a}}}}, order_by: {users_count: desc}, limit: ${'$'}n) {
+                id title users_count
+                image { url }
+                contributions(limit: 4) { contribution author { name } }
+                book_series(limit: 1) { series_id }
+              }
+            }
+            """.trimIndent(),
+            buildJsonObject { put("a", name); put("n", limit) },
+        )
+        return json.decodeFromJsonElement(data.getValue("books"))
     }
 
     /**
@@ -553,6 +582,8 @@ data class HardcoverBook(
     val description: String? = null,
     val image: HardcoverImage? = null,
     val contributions: List<HardcoverContribution> = emptyList(),
+    /** issue #608 — asked for by [HardcoverApi.authorBooks] only. */
+    @SerialName("book_series") val bookSeries: List<HardcoverSeriesRef> = emptyList(),
 ) {
     /** The first author (not a cover artist or narrator). */
     val author: String? get() = contributions.firstOrNull { it.isAuthor }?.author?.name
@@ -635,7 +666,16 @@ data class HardcoverNextAbout(
     val series: List<HardcoverSeriesPlace>,
     /** The book ids on each of its lists. */
     val lists: List<List<Int>>,
+    /** issue #608 — who wrote and drew it, as Hardcover credits them. */
+    val credits: List<HardcoverCredit> = emptyList(),
 )
+
+/** issue #608 — the series a book is in. */
+@Serializable
+data class HardcoverSeriesRef(@SerialName("series_id") val seriesId: Int? = null)
+
+/** issue #608 — someone credited on a book; [role] null means its author, else "Illustrator" and the like. */
+data class HardcoverCredit(val name: String, val role: String?)
 
 /** issue #583 — one numbered book of a series. */
 data class HardcoverSeriesEntry(val position: Double, val bookId: Int, val usersCount: Int)
