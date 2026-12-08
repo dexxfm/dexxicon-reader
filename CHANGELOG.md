@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.1.0 — 2026-12-08
+
+- **New: the end of a book** (#583): after the last page or the end of an audiobook, a review
+  page marks the book Read (with Undo) and takes stars and a review. What's next follows: next
+  in the series, books like it, more in its genre and more by the author, arranged in
+  Settings › Books and Audiobooks.
+- **New: MyAnimeList for manga** (#585): sign in, and status, volumes, chapters and score stay in
+  step per series. A series panel on book details, the status lists in Collections, and Update
+  MyAnimeList at the end of a volume (#589).
+- **New: Comic Vine and Metron for comics** (#586, #587): an issue panel (arc, creators,
+  characters), story arcs, pull and wish lists and reading lists in Collections, and New this week
+  on Home. Metron gets read issues and ratings.
+- **New: AniList** (#603): sign in, and manga status, chapters, volumes and scores sync. AniList
+  lists in Collections, Copy to AniList, and the people you follow in Social. Manga reviews on
+  book details now come from AniList (#602).
+- **New: Trending by service** (#595, #596): Social › Trending picks Hardcover or MyAnimeList. A
+  manga you don't have opens its own page with your servers searched, Plan to read and reviews.
+- **New: What's next for manga and comics** (#608): manga suggestions from MyAnimeList and
+  AniList, comics from Hardcover, More by the artist, and Same kind only.
+- **New: Hardcover lists** (#573): your lists show in Library › Collections, and a collection or
+  smart shelf can be copied to Hardcover as a list, kept in step on Sync now. Sign-ins from 2.0.0
+  are asked once to allow lists.
+- **Fixed:** Sync now names a server that couldn't be read instead of blaming the site (#600).
+  Metron no longer creates empty pull or wish lists (#593, #594).
+
 ## 2.0.0 — 2026-12-06
 
 - **New: Social** (#569), a fifth tab between Library and Stats: one feed of what the people you
