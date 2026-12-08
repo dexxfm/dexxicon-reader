@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.CatalogRepository
 import net.dexxicon.reader.core.data.ReadingProgressRepository
@@ -92,7 +93,64 @@ sealed interface HardcoverSyncRun {
         val failed: Int,
         val problem: String? = null,
         val stopped: Boolean = false,
+        /** issue #600 — your servers whose books couldn't be read, so weren't checked. */
+        val servers: List<SyncServerTrouble> = emptyList(),
     ) : HardcoverSyncRun
+}
+
+/** issue #600 — why Sync now couldn't read a server's books. */
+enum class SyncServerProblem { NOT_ANSWERING, SIGNED_OUT, UNREADABLE }
+
+/** issue #600 — one of your servers Sync now couldn't read [books] books from. */
+data class SyncServerTrouble(val server: String, val books: Int, val problem: SyncServerProblem)
+
+/**
+ * issue #600 — what Sync now says when it's done, for Hardcover and the reading sites alike.
+ * Books on a server that couldn't be read are "not checked", never "couldn't be sent", and the
+ * server is named, so an offline library isn't taken for the site failing.
+ */
+object SyncRunText {
+
+    /** "4 books sent, 1 not found, 3 not checked." — [books] says "books sent", else just "sent". */
+    fun summary(run: HardcoverSyncRun.Finished, books: Boolean): String = buildString {
+        append(
+            when {
+                !books -> "${run.sent} sent"
+                run.sent == 1 -> "1 book sent"
+                else -> "${run.sent} books sent"
+            },
+        )
+        if (run.notFound > 0) append(", ${run.notFound} not found")
+        val unchecked = run.servers.sumOf { it.books }
+        if (unchecked > 0) append(", $unchecked not checked")
+        if (run.failed > 0) append(", ${run.failed} couldn't be sent")
+        append(".")
+        if (run.stopped) append(" Sync stopped early.")
+    }
+
+    /** One line for each server that couldn't be read: which one, and what to do. */
+    fun serverLines(run: HardcoverSyncRun.Finished): List<String> = run.servers.map { t ->
+        val them = if (t.books == 1) "its 1 book wasn't checked" else "its ${t.books} books weren't checked"
+        when (t.problem) {
+            SyncServerProblem.NOT_ANSWERING -> "${t.server} isn't answering, so $them. Sync again once it's back."
+            SyncServerProblem.SIGNED_OUT -> "${t.server} needs you to sign in again, so $them."
+            SyncServerProblem.UNREADABLE -> "${t.server} couldn't be read, so $them. Sync again later."
+        }
+    }
+
+    /** How a failed read from your server counts; null when the book is simply gone. */
+    fun problemOf(error: DexxiconError): SyncServerProblem? = when (error) {
+        is DexxiconError.Network -> SyncServerProblem.NOT_ANSWERING
+        is DexxiconError.Unauthorized -> SyncServerProblem.SIGNED_OUT
+        is DexxiconError.NotFound -> null
+        else -> SyncServerProblem.UNREADABLE
+    }
+
+    /** Adds one unread book from [server] to [into], keyed by server id. */
+    fun count(into: MutableMap<String, SyncServerTrouble>, serverId: String, server: String, problem: SyncServerProblem) {
+        val was = into[serverId]
+        into[serverId] = SyncServerTrouble(server, (was?.books ?: 0) + 1, was?.problem ?: problem)
+    }
 }
 
 /**
@@ -207,6 +265,7 @@ class HardcoverSync(
             PushResult.NOT_FOUND -> HardcoverPost.NotFound
             PushResult.SIGNED_OUT -> HardcoverPost.Failed(HardcoverErrors.describe(HardcoverAuthException("signed out")))
             PushResult.FAILED -> HardcoverPost.Failed(error?.let(HardcoverErrors::describe) ?: "Couldn't post to Hardcover")
+            PushResult.SERVER -> HardcoverPost.Failed("Couldn't read this book from its server, so nothing went to Hardcover.")
         }
     }
 
@@ -238,10 +297,12 @@ class HardcoverSync(
         var notFound = 0
         var failed = 0
         var problem: String? = null
+        val servers = linkedMapOf<String, SyncServerTrouble>()
         _run.value = HardcoverSyncRun.Running(0, rows.size)
         rows.forEachIndexed { index, row ->
             var error: Throwable? = null
-            when (push(row.serverId, row.bookId, onError = { error = it }) { it }) {
+            var unread: SyncServerProblem? = null
+            when (push(row.serverId, row.bookId, onError = { error = it }, onServer = { unread = it }) { it }) {
                 PushResult.SENT -> sent++
                 PushResult.NOT_FOUND -> notFound++
                 PushResult.FAILED -> {
@@ -250,16 +311,22 @@ class HardcoverSync(
                     if (e != null) {
                         problem = problem ?: HardcoverErrors.describe(e)
                         if (HardcoverErrors.isUnreachable(e)) {
-                            _run.value = HardcoverSyncRun.Finished(sent, notFound, failed + rows.size - index - 1, problem, stopped = true)
+                            _run.value = HardcoverSyncRun.Finished(
+                                sent, notFound, failed + rows.size - index - 1, problem, stopped = true, servers = servers.values.toList(),
+                            )
                             return@withContext
                         }
                     }
+                }
+                // issue #600 — your server, not Hardcover: say which one, and don't count it as a failed send.
+                PushResult.SERVER -> unread?.let { p ->
+                    SyncRunText.count(servers, row.serverId, serverRepository.get(row.serverId)?.displayName ?: "A server", p)
                 }
                 PushResult.SKIPPED -> {}
                 PushResult.SIGNED_OUT -> {
                     _run.value = HardcoverSyncRun.Finished(
                         sent, notFound, failed + rows.size - index,
-                        HardcoverErrors.describe(HardcoverAuthException("signed out")), stopped = true,
+                        HardcoverErrors.describe(HardcoverAuthException("signed out")), stopped = true, servers = servers.values.toList(),
                     )
                     return@withContext
                 }
@@ -267,7 +334,7 @@ class HardcoverSync(
             _run.value = HardcoverSyncRun.Running(index + 1, rows.size)
         }
         store.setLastSyncAt(now())
-        _run.value = HardcoverSyncRun.Finished(sent, notFound, failed, problem)
+        _run.value = HardcoverSyncRun.Finished(sent, notFound, failed, problem, servers = servers.values.toList())
     }
 
     /** Pushes one book after a manual match from Find. */
@@ -275,7 +342,8 @@ class HardcoverSync(
         scope.launch(HardcoverBackground) { push(serverId, bookId) { it } }
     }
 
-    internal enum class PushResult { SENT, SKIPPED, NOT_FOUND, FAILED, SIGNED_OUT }
+    /** [SERVER]: the book couldn't be read from your own server (issue #600). */
+    internal enum class PushResult { SENT, SKIPPED, NOT_FOUND, FAILED, SIGNED_OUT, SERVER }
 
     internal suspend fun push(
         serverId: String,
@@ -283,10 +351,11 @@ class HardcoverSync(
         known: BookDetail? = null,
         onError: (Throwable) -> Unit = {},
         forced: Boolean = false,
+        onServer: (SyncServerProblem) -> Unit = {},
         change: (HardcoverDesired) -> HardcoverDesired,
     ): PushResult = lockFor(serverId, bookId).withLock {
         try {
-            pushLocked(serverId, bookId, known, forced, change)
+            pushLocked(serverId, bookId, known, forced, onServer, change)
         } catch (e: HardcoverAuthException) {
             PushResult.SIGNED_OUT
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -303,6 +372,7 @@ class HardcoverSync(
         bookId: String,
         known: BookDetail?,
         forced: Boolean,
+        onServer: (SyncServerProblem) -> Unit,
         change: (HardcoverDesired) -> HardcoverDesired,
     ): PushResult {
         if (!account.isConnected() || account.expired.value) return if (forced) PushResult.SIGNED_OUT else PushResult.SKIPPED
@@ -313,7 +383,8 @@ class HardcoverSync(
         if (!switches.status && !switches.progress && !switches.ratings) return PushResult.SKIPPED
         val detail = known ?: when (val outcome = catalogRepository.detail(serverId, bookId)) {
             is Outcome.Success -> outcome.value
-            is Outcome.Failure -> return PushResult.FAILED
+            is Outcome.Failure -> return SyncRunText.problemOf(outcome.error)
+                ?.let { onServer(it); PushResult.SERVER } ?: PushResult.SKIPPED
         }
         val percent = progressRepository.get(serverId, bookId)?.percent
         val desired = change(

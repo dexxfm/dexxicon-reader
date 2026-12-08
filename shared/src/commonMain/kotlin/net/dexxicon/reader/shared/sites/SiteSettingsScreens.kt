@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.hardcover.HardcoverSyncRun
+import net.dexxicon.reader.core.data.hardcover.SyncRunText
 import net.dexxicon.reader.core.data.sites.MalInfo
 import net.dexxicon.reader.core.data.sites.MalTagCopy
 import net.dexxicon.reader.core.data.sites.ReadingSite
@@ -193,15 +194,8 @@ private fun SyncLine(run: HardcoverSyncRun, noun: String) {
         }
         is HardcoverSyncRun.Finished -> {
             Spacer(Modifier.height(8.dp))
-            Muted(
-                buildString {
-                    append(if (run.sent == 1) "1 sent" else "${run.sent} sent")
-                    if (run.notFound > 0) append(", ${run.notFound} not found")
-                    if (run.failed > 0) append(", ${run.failed} couldn't be sent")
-                    append(".")
-                    if (run.stopped) append(" Sync stopped early.")
-                },
-            )
+            Muted(SyncRunText.summary(run, books = false))
+            SyncRunText.serverLines(run).forEach { Muted(it, Modifier.padding(top = 4.dp)) }
             run.problem?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
             }

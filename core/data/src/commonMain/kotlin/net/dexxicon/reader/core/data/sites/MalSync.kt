@@ -21,6 +21,9 @@ import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.hardcover.HardcoverRules
 import net.dexxicon.reader.core.data.hardcover.HardcoverSyncRun
+import net.dexxicon.reader.core.data.hardcover.SyncServerTrouble
+import net.dexxicon.reader.core.data.hardcover.SyncServerProblem
+import net.dexxicon.reader.core.data.hardcover.SyncRunText
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ReadingStatus
@@ -214,19 +217,27 @@ class MalSync(
         var notFound = 0
         var failed = 0
         var problem: String? = null
+        val servers = linkedMapOf<String, SyncServerTrouble>()
         _run.value = HardcoverSyncRun.Running(0, rows.size)
         rows.forEachIndexed { index, row ->
             var error: Throwable? = null
-            when (push(row.serverId, row.bookId, seen = seen, onError = { error = it }) { it }) {
+            var unread: SyncServerProblem? = null
+            when (push(row.serverId, row.bookId, seen = seen, onError = { error = it }, onServer = { unread = it }) { it }) {
                 PushResult.SENT -> sent++
                 PushResult.NOT_FOUND -> notFound++
                 PushResult.SKIPPED -> {}
+                // issue #600 — your server, not MyAnimeList: say which one, and don't count it as a failed send.
+                PushResult.SERVER -> unread?.let { p ->
+                    SyncRunText.count(servers, row.serverId, serverRepository.get(row.serverId)?.displayName ?: "A server", p)
+                }
                 PushResult.FAILED -> {
                     failed++
                     error?.let { e ->
                         problem = problem ?: SiteErrors.describe(e)
                         if (SiteErrors.isUnreachable(e) || SiteErrors.isSignedOut(e)) {
-                            _run.value = HardcoverSyncRun.Finished(sent, notFound, failed + rows.size - index - 1, problem, stopped = true)
+                            _run.value = HardcoverSyncRun.Finished(
+                                sent, notFound, failed + rows.size - index - 1, problem, stopped = true, servers = servers.values.toList(),
+                            )
                             return@withContext
                         }
                     }
@@ -235,13 +246,14 @@ class MalSync(
             _run.value = HardcoverSyncRun.Running(index + 1, rows.size)
         }
         account.store.setLastSyncAt(now())
-        _run.value = HardcoverSyncRun.Finished(sent, notFound, failed, problem)
+        _run.value = HardcoverSyncRun.Finished(sent, notFound, failed, problem, servers = servers.values.toList())
     }
 
     /** What the server says about a volume, before [MalPlan] turns it into MAL's terms. */
     data class Desired(val status: ReadingStatus?, val stars: Double?)
 
-    internal enum class PushResult { SENT, SKIPPED, NOT_FOUND, FAILED }
+    /** [SERVER]: the book couldn't be read from your own server (issue #600). */
+    internal enum class PushResult { SENT, SKIPPED, NOT_FOUND, FAILED, SERVER }
 
     internal suspend fun push(
         serverId: String,
@@ -249,9 +261,10 @@ class MalSync(
         known: BookDetail? = null,
         seen: MutableMap<Int, MalListStatus?>? = null,
         onError: (Throwable) -> Unit = {},
+        onServer: (SyncServerProblem) -> Unit = {},
         change: (Desired) -> Desired,
     ): PushResult = try {
-        pushOne(serverId, bookId, known, seen, change)
+        pushOne(serverId, bookId, known, seen, onServer, change)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -265,6 +278,7 @@ class MalSync(
         bookId: String,
         known: BookDetail?,
         seen: MutableMap<Int, MalListStatus?>?,
+        onServer: (SyncServerProblem) -> Unit,
         change: (Desired) -> Desired,
     ): PushResult {
         if (!account.isConnected() || account.expired.value) return PushResult.SKIPPED
@@ -273,7 +287,8 @@ class MalSync(
         val server = serverRepository.get(serverId)?.takeIf { it.enabled } ?: return PushResult.SKIPPED
         val detail = known ?: when (val outcome = catalogRepository.detail(serverId, bookId)) {
             is Outcome.Success -> outcome.value
-            is Outcome.Failure -> return PushResult.FAILED
+            is Outcome.Failure -> return SyncRunText.problemOf(outcome.error)
+                ?.let { onServer(it); PushResult.SERVER } ?: PushResult.SKIPPED
         }
         if (!SiteRules.isMangaCandidate(server.type, detail.summary)) return PushResult.SKIPPED
         val desired = change(Desired(detail.readingStatus, detail.rating?.toDouble()))
