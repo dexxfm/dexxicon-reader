@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.1 — 2026-12-08
+
+- **New: a scrub bar in the EPUB reader** (#615), as in the PDF and comic readers: "Page 157 of 313 · Chapter 12" over a slider, with a mark where each chapter starts. Drag and let go to jump; the label shows the page and chapter you'll land on.
+
 ## 2.1.0 — 2026-12-08
 
 - **New: the end of a book** (#583): after the last page or the end of an audiobook, a review
