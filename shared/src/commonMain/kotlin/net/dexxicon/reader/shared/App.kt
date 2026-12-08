@@ -77,12 +77,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.produceState
 import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.data.social.SocialEntry
+import net.dexxicon.reader.core.data.social.SocialRules
+import net.dexxicon.reader.core.serverapi.mal.MalRankingType
 import net.dexxicon.reader.shared.social.FriendReviewScreen
 import net.dexxicon.reader.shared.social.FriendsScreen
 import net.dexxicon.reader.shared.social.LocalOpenSocialEntry
 import net.dexxicon.reader.shared.social.SocialFeedState
 import net.dexxicon.reader.shared.social.SocialScreen
 import net.dexxicon.reader.shared.social.TrendingBookScreen
+import net.dexxicon.reader.shared.social.MalBookScreen
 import net.dexxicon.reader.shared.social.TrendingState
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -242,6 +245,9 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private data class FriendEntryRoute(val key: String)
 /** issue #576 — a trending book from Social › Trending, by its Hardcover id. */
 @Serializable private data class TrendingBookRoute(val id: Int)
+
+/** issue #596 — a MyAnimeList manga's own page; [ranking] is the ranking it was opened from. */
+@Serializable private data class MalBookRoute(val id: Int, val ranking: String? = null)
 @Serializable private object AudiobookDefaultsRoute
 @Serializable private object BookDefaultsRoute
 @Serializable private object FontsRoute
@@ -372,7 +378,7 @@ fun App(
     // issue #569 — likewise Social's feed: lazy, so nothing is asked until the tab is opened.
     val socialState = remember { lazy { SocialFeedState(container.social, appScope, now = { currentTimeMillis() }) } }
     // issue #576 — Social › Trending; also lazy.
-    val trendingState = remember { lazy { TrendingState(container.trending, appScope) } }
+    val trendingState = remember { lazy { TrendingState(container.trending, container.malTrending, appScope) } }
     // issue #506 — snapshot state, unlike Lazy.isInitialized(), so the Year in Review overlay
     // starts watching the story as soon as Stats is first opened.
     var statsOpened by remember { mutableStateOf(false) }
@@ -641,6 +647,25 @@ fun App(
                                         nav.navigate(TrendingBookRoute(book.id))
                                     }
                                 },
+                                onOpenManga = { book ->
+                                    val link = book.library
+                                    val here = link?.bookId
+                                    if (link != null && here != null) {
+                                        nav.navigate(BookDetailRoute(link.serverId, here))
+                                    } else {
+                                        nav.navigate(MalBookRoute(book.id, trendingState.value.ranking?.name))
+                                    }
+                                },
+                            )
+                        }
+                        composable<MalBookRoute> { entry ->
+                            val route = entry.toRoute<MalBookRoute>()
+                            MalBookScreen(
+                                repository = container.malTrending,
+                                mangaId = route.id,
+                                ranking = route.ranking?.let { name -> MalRankingType.entries.firstOrNull { it.name == name } },
+                                onBack = { nav.popBackStack() },
+                                onOpenBook = { link -> link.bookId?.let { nav.navigate(BookDetailRoute(link.serverId, it)) } },
                             )
                         }
                         composable<TrendingBookRoute> { entry ->
@@ -676,6 +701,9 @@ fun App(
                                             seriesId != null -> nav.navigate(SeriesRoute(link.seriesName ?: friend.title, listOf(link.serverId), listOf(seriesId)))
                                         }
                                     }
+                                } ?: SocialRules.hardcoverBookId(friend?.bookKey)?.let { id ->
+                                    // issue #596 — a Hardcover book you don't have opens its page in the app.
+                                    { nav.navigate(TrendingBookRoute(id)) }
                                 },
                                 onWriteReview = if (!canReview || here == null) null else {
                                     {

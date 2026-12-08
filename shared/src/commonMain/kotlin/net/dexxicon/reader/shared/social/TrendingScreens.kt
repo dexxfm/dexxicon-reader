@@ -60,6 +60,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.data.sites.MalTrendingBook
+import net.dexxicon.reader.core.data.sites.MalTrendingRules
+import net.dexxicon.reader.core.data.sites.TrendingService
 import net.dexxicon.reader.core.data.social.SocialLibraryLink
 import net.dexxicon.reader.core.data.social.SocialLoad
 import net.dexxicon.reader.core.data.social.TrendingBook
@@ -69,12 +72,15 @@ import net.dexxicon.reader.core.data.social.TrendingRules
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverTrendingPeriod
+import net.dexxicon.reader.core.serverapi.mal.MalRankingType
 import net.dexxicon.reader.shared.hardcover.HardcoverLoadingLine
 import net.dexxicon.reader.shared.hardcover.HardcoverProblem
 import net.dexxicon.reader.shared.hardcover.Muted
 import net.dexxicon.reader.shared.hardcover.ReviewCard
 import net.dexxicon.reader.shared.nav.rememberFieldMenuWidth
 import net.dexxicon.reader.shared.settings.DefaultsScaffold
+import net.dexxicon.reader.shared.sites.SiteBadge
+import net.dexxicon.reader.shared.sites.SiteBrand
 
 private val CARD = RoundedCornerShape(16.dp)
 
@@ -114,52 +120,78 @@ internal fun SocialViewSwitch(trending: Boolean, onPick: (Boolean) -> Unit, modi
 }
 
 /**
- * issue #576 — Social › Trending: the period dropdown, then the books Hardcover readers added
- * most in it, in Hardcover's order, loading more as you scroll.
+ * issues #576, #595 — Social › Trending: the service and its option side by side (Hardcover's
+ * period, MyAnimeList's ranking), then that list in the site's order, loading more as you scroll.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TrendingPane(
     state: TrendingState,
     onOpenBook: (TrendingBook) -> Unit,
+    onOpenManga: (MalTrendingBook) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { state.shown() }
     Column(modifier.fillMaxSize()) {
-        if (state.connected == false) {
+        val services = state.services
+        if (services != null && services.isEmpty()) {
             Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Message(
-                    "Trending comes from Hardcover",
-                    "Sign in to Hardcover in Settings › Hardcover to see the books its readers are adding most.",
+                    "Trending comes from Hardcover and MyAnimeList",
+                    "Sign in to either in Settings › Reading sites to see what their readers are reading most.",
                 )
             }
             return@Column
         }
+        val service = state.service ?: return@Column
         val period = state.period ?: TrendingRules.DEFAULT_PERIOD
-        PeriodPicker(period, onPick = state::pick, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 420.dp))
+        val ranking = state.ranking ?: MalTrendingRules.DEFAULT_RANKING
+        val mal = service == TrendingService.MYANIMELIST
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 520.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ServiceField(service, services.orEmpty(), state::pickService, Modifier.weight(1.15f))
+            if (mal) {
+                OptionField("RANKING", ranking, MalRankingType.entries, { it.label }, state::pick, Modifier.weight(1f))
+            } else {
+                OptionField("PERIOD", period, HardcoverTrendingPeriod.entries, TrendingRules::periodLabel, state::pick, Modifier.weight(1f))
+            }
+        }
         PullToRefreshBox(
             isRefreshing = state.refreshing,
             onRefresh = state::refresh,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             val list = rememberLazyListState()
+            val count = if (mal) state.manga.size else state.books.size
             val nearEnd by remember {
                 derivedStateOf {
                     val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                     last >= list.layoutInfo.totalItemsCount - 4
                 }
             }
-            LaunchedEffect(nearEnd, state.books.size) { if (nearEnd) state.loadMore() }
+            LaunchedEffect(nearEnd, count) { if (nearEnd) state.loadMore() }
             LazyColumn(
                 Modifier.fillMaxSize(),
                 state = list,
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = FloatingNavClearance),
             ) {
                 item(key = "line") {
-                    Muted(TrendingRules.periodLine(period), Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp))
+                    Muted(
+                        if (mal) MalTrendingRules.rankingLine(ranking) else TrendingRules.periodLine(period),
+                        Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp),
+                    )
                 }
-                itemsIndexed(state.books, key = { _, book -> book.id }) { _, book ->
-                    TrendingRow(book, state.friendsLine(book), onClick = { onOpenBook(book) })
+                if (mal) {
+                    itemsIndexed(state.manga, key = { _, book -> "mal:${book.id}" }) { _, book ->
+                        LaunchedEffect(book.library) { state.countVolumes(book) }
+                        MalTrendingRow(book, state.volumesOf(book), onClick = { onOpenManga(book) })
+                    }
+                } else {
+                    itemsIndexed(state.books, key = { _, book -> book.id }) { _, book ->
+                        TrendingRow(book, state.friendsLine(book), onClick = { onOpenBook(book) })
+                    }
                 }
                 val problem = state.problem
                 when {
@@ -170,12 +202,16 @@ internal fun TrendingPane(
                     }
                     state.loading -> item(key = "loading") {
                         Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
-                            HardcoverLoadingLine(if (state.books.isEmpty()) "Loading Trending…" else "Loading more…")
+                            HardcoverLoadingLine(if (count == 0) "Loading Trending…" else "Loading more…")
                         }
                     }
-                    state.books.isEmpty() && !state.hasMore -> item(key = "empty") {
+                    count == 0 && !state.hasMore -> item(key = "empty") {
                         Box(Modifier.padding(horizontal = 8.dp)) {
-                            Message("Nothing trending", "Hardcover has no list for ${TrendingRules.periodLabel(period).lowercase()} right now.")
+                            if (mal) {
+                                Message("Nothing ranked", "MyAnimeList has no ${ranking.label.lowercase()} list right now.")
+                            } else {
+                                Message("Nothing trending", "Hardcover has no list for ${TrendingRules.periodLabel(period).lowercase()} right now.")
+                            }
                         }
                     }
                 }
@@ -184,41 +220,166 @@ internal fun TrendingPane(
     }
 }
 
+private fun TrendingService.brand(): SiteBrand = when (this) {
+    TrendingService.HARDCOVER -> SiteBrand.HARDCOVER
+    TrendingService.MYANIMELIST -> SiteBrand.MYANIMELIST
+}
+
+/** A dropdown field: a small heading over the value, the chevron only when it opens a menu. */
 @Composable
-private fun PeriodPicker(period: HardcoverTrendingPeriod, onPick: (HardcoverTrendingPeriod) -> Unit, modifier: Modifier = Modifier) {
+private fun FieldBox(
+    heading: String,
+    value: String,
+    onClickLabel: String?,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    badge: SiteBrand? = null,
+) {
     val colors = MaterialTheme.colorScheme
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-    val menuWidth = rememberFieldMenuWidth()
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .then(menuWidth.field)
-                .heightIn(min = 48.dp)
-                .clip(CARD)
-                .background(colors.surfaceContainer)
-                .border(1.dp, colors.outlineVariant, CARD)
-                .clickable(role = Role.DropdownList, onClickLabel = "Choose a period") { open = true }
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(CARD)
+            .background(colors.surfaceContainer)
+            .border(1.dp, colors.outlineVariant, CARD)
+            .then(if (onClick != null) Modifier.clickable(role = Role.DropdownList, onClickLabel = onClickLabel, onClick = onClick) else Modifier)
+            .padding(start = 14.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        badge?.let { SiteBadge(it, 24) }
+        Column(Modifier.weight(1f)) {
             Text(
-                TrendingRules.periodLabel(period),
+                heading,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
+                color = colors.onSurfaceVariant,
+            )
+            Text(
+                value,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Icon(Icons.Filled.ExpandMore, contentDescription = null)
         }
+        if (onClick != null) Icon(Icons.Filled.ExpandMore, contentDescription = null)
+    }
+}
+
+/** issue #595 — the sites you're signed in to; with only one it's a label, not a menu. */
+@Composable
+private fun ServiceField(
+    service: TrendingService,
+    services: List<TrendingService>,
+    onPick: (TrendingService) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    val menuWidth = rememberFieldMenuWidth()
+    Box(modifier) {
+        val menu = services.size > 1
+        FieldBox(
+            "SERVICE", service.label,
+            onClickLabel = "Choose a site",
+            onClick = if (menu) ({ open = true }) else null,
+            modifier = menuWidth.field,
+            badge = service.brand(),
+        )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = menuWidth.menu) {
-            HardcoverTrendingPeriod.entries.forEach { option ->
+            services.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(TrendingRules.periodLabel(option), fontWeight = FontWeight.SemiBold) },
-                    trailingIcon = { if (option == period) Icon(Icons.Filled.Check, contentDescription = "Selected") },
+                    leadingIcon = { SiteBadge(option.brand(), 26) },
+                    text = {
+                        Column {
+                            Text(option.label, fontWeight = FontWeight.SemiBold)
+                            Muted(option.line)
+                        }
+                    },
+                    trailingIcon = { if (option == service) Icon(Icons.Filled.Check, contentDescription = "Selected") },
                     onClick = {
                         open = false
                         onPick(option)
                     },
+                )
+            }
+            Muted(
+                "Only sites you're signed in to are listed. Comic Vine and Metron have no trending lists.",
+                Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+/** The service's own option: Hardcover's period, MyAnimeList's ranking. */
+@Composable
+private fun <T> OptionField(
+    heading: String,
+    value: T,
+    options: List<T>,
+    label: (T) -> String,
+    onPick: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    val menuWidth = rememberFieldMenuWidth()
+    Box(modifier) {
+        FieldBox(heading, label(value), onClickLabel = "Choose", onClick = { open = true }, modifier = menuWidth.field)
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = menuWidth.menu) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(label(option), fontWeight = if (option == value) FontWeight.ExtraBold else FontWeight.SemiBold) },
+                    trailingIcon = { if (option == value) Icon(Icons.Filled.Check, contentDescription = "Selected") },
+                    onClick = {
+                        open = false
+                        onPick(option)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** issue #595 — one manga: rank, cover, title, authors, score and members, then In your library. */
+@Composable
+private fun MalTrendingRow(book: MalTrendingBook, volumes: Int?, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(CARD)
+            .clickable(role = Role.Button, onClickLabel = "Open", onClick = onClick)
+            .heightIn(min = 84.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            book.rank.toString(),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            // Three digits fit: rankings run into the hundreds (issue #595).
+            modifier = Modifier.width(36.dp),
+        )
+        Box(Modifier.width(46.dp)) {
+            CoverImage(coverUrl = book.coverUrl, contentDescription = null, aspectRatio = 2f / 3f)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(book.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            book.authors.take(2).joinToString(", ").ifEmpty { null }?.let { Muted(it) }
+            MalTrendingRules.rowLine(book)?.let { RatingLine(it, book.mean != null) }
+            book.library?.let { here ->
+                Text(
+                    MalTrendingRules.libraryLine(here, volumes),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.primary,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
@@ -245,7 +406,10 @@ private fun TrendingRow(book: TrendingBook, friends: String?, onClick: () -> Uni
             fontWeight = FontWeight.ExtraBold,
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.width(26.dp),
+            maxLines = 1,
+            softWrap = false,
+            // Three digits fit: rankings run into the hundreds (issue #595).
+            modifier = Modifier.width(36.dp),
         )
         Box(Modifier.width(46.dp)) {
             CoverImage(coverUrl = book.coverUrl, contentDescription = null, aspectRatio = 2f / 3f)
@@ -276,7 +440,7 @@ private fun TrendingRow(book: TrendingBook, friends: String?, onClick: () -> Uni
 
 /** "★ 4.3 · 14,193 readers", the star drawn only when there's a rating. */
 @Composable
-private fun RatingLine(text: String, rated: Boolean) {
+internal fun RatingLine(text: String, rated: Boolean) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.clearAndSetSemantics { contentDescription = if (rated) "Rated $text" else text },
@@ -438,7 +602,7 @@ fun TrendingBookScreen(
 
 /** Hardcover's description, four lines until tapped. */
 @Composable
-private fun Description(text: String) {
+internal fun Description(text: String) {
     var expanded by remember(text) { mutableStateOf(false) }
     Text(
         text,

@@ -40,6 +40,16 @@ class SocialStore(context: PlatformStorageContext) {
 
     suspend fun setTrendingPeriod(value: String) = put(TRENDING_PERIOD, value)
 
+    /** issue #595 — the Trending service last picked ("HARDCOVER", "MYANIMELIST"), or null. */
+    val trendingService: Flow<String?> = dataStore.data.map { it[stringPreferencesKey(TRENDING_SERVICE)] }.distinctUntilChanged()
+
+    suspend fun setTrendingService(value: String) = put(TRENDING_SERVICE, value)
+
+    /** issue #595 — MyAnimeList's ranking last picked on Trending (a ranking type name), or null. */
+    val malRanking: Flow<String?> = dataStore.data.map { it[stringPreferencesKey(MAL_RANKING)] }.distinctUntilChanged()
+
+    suspend fun setMalRanking(value: String) = put(MAL_RANKING, value)
+
     /** A server was removed: forget its readers. */
     suspend fun forgetServer(serverId: String) {
         dataStore.edit { prefs ->
@@ -63,6 +73,8 @@ class SocialStore(context: PlatformStorageContext) {
         const val FOLLOW = "follow:"
         const val SEEN = "seen:"
         const val TRENDING_PERIOD = "trending_period"
+        const val TRENDING_SERVICE = "trending_service"
+        const val MAL_RANKING = "trending_mal_ranking"
 
         /** One DataStore per file per process — see [SyncStateStore]'s doc comment. */
         private val dataStores = mutableMapOf<String, DataStore<Preferences>>()

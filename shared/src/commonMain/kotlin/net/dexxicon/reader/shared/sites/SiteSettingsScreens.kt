@@ -83,6 +83,9 @@ enum class SiteBrand(val mark: String, val dark: Color, val light: Color, val on
     MYANIMELIST("M", Color(0xFF4C6FCB), Color(0xFF2E51A2), Color.White, Color.White),
     COMIC_VINE("CV", Color(0xFFD9363E), Color(0xFFC62828), Color.White, Color.White),
     METRON("Mt", Color(0xFFF0A04B), Color(0xFFA8520C), Color(0xFF2A1600), Color.White),
+
+    /** issue #595 — a Kavita server, on Social feed cards. */
+    KAVITA("K", Color(0xFF4AC694), Color(0xFF1E7A52), Color(0xFF00281A), Color.White),
 }
 
 /** A site's mark in its colour, for rows and covers. */

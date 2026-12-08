@@ -210,7 +210,7 @@ private fun MalSeriesSection(panel: MalSeriesPanel) {
 
 /** issue #602 — a review from AniList: who, their score, its headline and words, how helpful. */
 @Composable
-private fun AniListReviewCard(review: AniListReview, spoilerShown: Boolean, onShowSpoiler: () -> Unit) {
+internal fun AniListReviewCard(review: AniListReview, spoilerShown: Boolean, onShowSpoiler: () -> Unit) {
     var expanded by remember(review.id) { mutableStateOf(false) }
     val uri = LocalUriHandler.current
     val colors = MaterialTheme.colorScheme

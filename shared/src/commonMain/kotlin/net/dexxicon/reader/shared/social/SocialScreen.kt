@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +56,7 @@ import net.dexxicon.reader.core.data.social.SocialKind
 import net.dexxicon.reader.core.data.social.SocialLoad
 import net.dexxicon.reader.core.data.social.SocialRules
 import net.dexxicon.reader.core.data.social.SocialSource
+import net.dexxicon.reader.core.data.sites.MalTrendingBook
 import net.dexxicon.reader.core.data.social.TrendingBook
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
@@ -64,6 +66,8 @@ import net.dexxicon.reader.shared.hardcover.HardcoverProblem
 import net.dexxicon.reader.shared.hardcover.Muted
 import net.dexxicon.reader.shared.hardcover.Stars
 import net.dexxicon.reader.shared.nav.rememberFieldMenuWidth
+import net.dexxicon.reader.shared.sites.SiteBadge
+import net.dexxicon.reader.shared.sites.SiteBrand
 
 private val CARD = RoundedCornerShape(16.dp)
 
@@ -80,6 +84,8 @@ fun SocialScreen(
     /** issue #576 */
     trending: TrendingState,
     onOpenTrending: (TrendingBook) -> Unit,
+    /** issue #595 */
+    onOpenManga: (MalTrendingBook) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { state.opened() }
@@ -90,7 +96,7 @@ fun SocialScreen(
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).widthIn(max = 520.dp),
         )
         if (state.trendingShown) {
-            TrendingPane(trending, onOpenTrending, Modifier.weight(1f))
+            TrendingPane(trending, onOpenTrending, onOpenManga, Modifier.weight(1f))
             return@Column
         }
         Row(
@@ -221,21 +227,23 @@ internal fun FeedCard(entry: SocialEntry, onClick: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(entry.person.avatarUrl, entry.person.name, 32)
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(entry.person.name) }
-                        append(" ")
-                        append(entry.verb.phrase)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 10.dp).weight(1f),
-                )
-                Muted(
-                    listOfNotNull(entry.source.kind.label, whenLabel(entry.at)).joinToString(" · "),
-                    Modifier.padding(start = 8.dp),
-                )
+                Column(Modifier.padding(start = 10.dp).weight(1f)) {
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(entry.person.name) }
+                            append(" ")
+                            append(entry.verb.phrase)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Muted(listOfNotNull(entry.source.kind.label, whenLabel(entry.at)).joinToString(" · "))
+                }
+                // issue #595 — where it came from, at a glance, now that the feed mixes sources.
+                Box(Modifier.padding(start = 8.dp).clearAndSetSemantics { }) {
+                    SiteBadge(entry.source.kind.brand(), 20)
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.width(52.dp)) {
@@ -315,3 +323,9 @@ internal fun Message(title: String, text: String, action: Pair<String, () -> Uni
 }
 
 internal fun whenLabel(at: String?): String? = SocialRules.whenLabel(at, Clock.System.now(), TimeZone.currentSystemDefault())
+
+/** issue #595 — a feed source's badge. */
+internal fun SocialKind.brand(): SiteBrand = when (this) {
+    SocialKind.HARDCOVER -> SiteBrand.HARDCOVER
+    SocialKind.KAVITA -> SiteBrand.KAVITA
+}

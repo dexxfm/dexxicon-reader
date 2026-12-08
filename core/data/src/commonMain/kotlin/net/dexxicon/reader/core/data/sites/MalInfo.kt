@@ -18,7 +18,6 @@ import net.dexxicon.reader.core.serverapi.anilist.AniListReview
 import net.dexxicon.reader.core.serverapi.mal.MalApi
 import net.dexxicon.reader.core.serverapi.mal.MalListEntry
 import net.dexxicon.reader.core.serverapi.mal.MalOAuth
-import net.dexxicon.reader.core.serverapi.mal.MalRankingType
 import net.dexxicon.reader.core.serverapi.mal.MalStatus
 import net.dexxicon.reader.core.serverapi.mal.MalStatusUpdate
 
@@ -76,7 +75,7 @@ data class MalCopyPreview(val tag: String, val found: List<Pair<String, Int>>, v
 
 /**
  * issue #585 — what the app shows from MyAnimeList: a manga's panel on its details, your five
- * status lists for Collections, Top manga, and copying a collection to MAL as a tag. MAL's own
+ * status lists for Collections, and copying a collection to MAL as a tag. MAL's own
  * API has no reviews or friends: reviews come from AniList, found by MAL id (issue #602), and
  * friends are only a link to MAL.
  */
@@ -125,14 +124,7 @@ class MalInfo(
                 val m = manga.await()
                 val read = reviews.await()
                 MalSeriesPanel(
-                    yourStatus = m.myStatus?.let { s ->
-                        val label = SiteRules.malStatusLabel(s.status) ?: return@let null
-                        listOfNotNull(
-                            label,
-                            s.volumesRead.takeIf { it > 0 }?.let { "vol. $it" },
-                            s.chaptersRead.takeIf { it > 0 }?.let { "ch. $it" },
-                        ).joinToString(", ")
-                    },
+                    yourStatus = MalTrendingRules.yourStatus(m.myStatus),
                     yourScore = m.myStatus?.score?.takeIf { it > 0 },
                     stats = listOfNotNull(
                         m.mean?.let { "${(it * 100).toInt() / 100.0} mean" },
@@ -182,14 +174,6 @@ class MalInfo(
                 webUrl = MalOAuth.mangaUrl(entry.manga.id),
                 read = entry.status.status == MalStatus.COMPLETED,
             )
-        }
-    }
-
-    /** MAL's rankings, like Hardcover's Trending (Social › Trending from #595). */
-    suspend fun ranking(type: MalRankingType): HardcoverLoad<List<SiteItem>> = attempt {
-        val links = links()
-        account.call { api.ranking(it, type, limit = 30) }.map { r ->
-            SiteItem(r.manga.id, r.manga.title, r.manga.coverUrl, "#${r.rank}", links[r.manga.id], MalOAuth.mangaUrl(r.manga.id))
         }
     }
 
