@@ -39,6 +39,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.datetime.toLocalDateTime
+import net.dexxicon.reader.core.data.hardcover.HardcoverListRules
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -71,11 +74,27 @@ import net.dexxicon.reader.shared.sso.SsoWebView
 
 /** issue #568 — Settings › Hardcover: connect, the sync switches, and the account. */
 @Composable
-fun HardcoverSettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenNotFound: () -> Unit) {
+fun HardcoverSettingsScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onOpenNotFound: () -> Unit,
+    /** issue #573 — opened from "Allow lists": straight to Hardcover's page, then back. */
+    signInAtOnce: Boolean = false,
+) {
     val scope = rememberCoroutineScope()
     val state = remember { HardcoverSettingsState(container, scope) }
     val profile by state.profile.collectAsState()
     val signIn = state.signIn
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (signInAtOnce) {
+            state.startSignIn()
+            started = true
+        }
+    }
+    LaunchedEffect(signIn, started) {
+        if (started && signIn is HardcoverSignIn.Idle && container.hardcoverAccount.listsAllowed()) onBack()
+    }
 
     if (signIn is HardcoverSignIn.Browsing || signIn is HardcoverSignIn.Finishing) {
         HardcoverSignInScreen(state)
@@ -217,8 +236,10 @@ private fun ColumnScope.Connected(state: HardcoverSettingsState, onOpenNotFound:
     SwitchRow(state, HardcoverSwitch.FRIENDS_IN_SOCIAL, "Friends in Social", "Their reading and reviews")
     SwitchRow(state, HardcoverSwitch.REVIEWS_ON_DETAILS, "Reviews on book details", "Up to 5 per book")
 
+    Lists(state)
+
     GroupTitle("Matching")
-    NavRow("Not found on Hardcover", "Books that don't sync yet", unmatched.size.toString(), onOpenNotFound)
+    NavRow("Not found on Hardcover", "Books that don't sync yet, lists included", unmatched.size.toString(), onOpenNotFound)
 
     Spacer(Modifier.height(24.dp))
     TextButton(onClick = { state.confirmDisconnect = true }) {
@@ -232,6 +253,54 @@ private fun ColumnScope.Connected(state: HardcoverSettingsState, onOpenNotFound:
             onDone = { state.setBookOrbit(it); showBookOrbit = false },
         )
     }
+}
+
+/**
+ * issue #573, board "settings" — Lists: Hardcover's OK when the sign-in is from before lists
+ * were asked for, the Collections switch, and every collection copied to Hardcover with Stop.
+ */
+@Composable
+private fun Lists(state: HardcoverSettingsState) {
+    val copies by state.copies.collectAsState(initial = emptyMap())
+    var needsAllow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { needsAllow = state.needsAllowForLists() }
+    GroupTitle("Lists")
+    if (needsAllow) {
+        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Hardcover asks once before an app can read or make lists.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = state::startSignIn) { Text("Allow lists") }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+    SwitchRow(
+        state, HardcoverSwitch.LISTS_IN_COLLECTIONS, "Hardcover lists in Collections",
+        "Your lists under Library › Collections. Books on your servers open there",
+    )
+    copies.values.sortedBy { it.groupName.lowercase() }.forEach { copy ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(copy.groupName, style = MaterialTheme.typography.bodyLarge)
+                Muted(HardcoverListRules.settingsLine(copy, dayMonth(copy.copiedAt)))
+            }
+            TextButton(onClick = { state.stopCopy(copy) }) { Text("Stop") }
+        }
+    }
+}
+
+/** "6 Dec", for "copied once on 6 Dec". */
+private fun dayMonth(millis: Long): String? {
+    if (millis <= 0) return null
+    val date = kotlin.time.Instant.fromEpochMilliseconds(millis)
+        .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).date
+    val month = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")[date.month.ordinal]
+    return "${date.day} $month"
 }
 
 @Composable

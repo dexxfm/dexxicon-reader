@@ -80,7 +80,16 @@ class HardcoverSettingsState(private val container: AppContainer, private val sc
     }
 
     fun syncNow() {
-        scope.launch { container.hardcoverSync.syncNow() }
+        scope.launch { container.hardcoverSyncNow() }
+    }
+
+    /** issue #573 — collections copied to Hardcover, for Settings › Hardcover › Lists. */
+    val copies = container.hardcoverLists.copies
+
+    suspend fun needsAllowForLists(): Boolean = container.hardcoverLists.needsAllow()
+
+    fun stopCopy(copy: net.dexxicon.reader.core.data.hardcover.HardcoverCopy) {
+        scope.launch { container.hardcoverLists.stopCopy(copy.serverId, copy.groupId) }
     }
 
     var confirmDisconnect by mutableStateOf(false)

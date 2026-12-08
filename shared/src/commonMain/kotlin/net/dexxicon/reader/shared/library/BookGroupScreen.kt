@@ -61,6 +61,10 @@ fun BookGroupScreen(
     /** issue #553 — your review of this series (Kavita), on its own screen or in the editor. */
     onOpenSeriesReview: (ReviewTarget.Series) -> Unit = {},
     onWriteSeriesReview: (ReviewTarget.Series) -> Unit = {},
+    /** issue #573 — Copy to Hardcover's way out: allow lists, Settings › Hardcover, Not found. */
+    onAllowHardcoverLists: () -> Unit = {},
+    onOpenHardcoverSettings: () -> Unit = {},
+    onOpenHardcoverNotFound: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
     val state = remember(scope) { LibraryState(container, coroutineScope, initialScope = scope, homeState = homeState) }
@@ -84,6 +88,30 @@ fun BookGroupScreen(
     val aniListProfile by container.aniListAccount.profile.collectAsState()
     val aniListGroup = (scope as? LibraryScope.Groups)?.groups?.singleOrNull()?.takeIf { aniListProfile != null }
     var copyingToAniList by remember { mutableStateOf(false) }
+    // issue #573 — a collection or smart shelf (not one of series) can be copied to Hardcover as a list.
+    val hardcoverProfile by container.hardcoverAccount.profile.collectAsState()
+    val books = state.uiState.collectAsState().value.books
+    val hardcoverGroup = (scope as? LibraryScope.Groups)?.groups?.singleOrNull()?.takeIf { g ->
+        hardcoverProfile != null && books.isNotEmpty() &&
+            net.dexxicon.reader.core.data.hardcover.HardcoverListRules.canCopy(g.kind, books.mapNotNull { it.summaryOn(g.serverId) })
+    }
+    val hardcoverCopies by container.hardcoverLists.copies.collectAsState(initial = emptyMap())
+    var copyingToHardcover by remember { mutableStateOf(false) }
+    if (copyingToHardcover && hardcoverGroup != null) {
+        net.dexxicon.reader.shared.hardcover.HardcoverCopySheet(
+            container = container,
+            serverId = hardcoverGroup.serverId,
+            groupId = hardcoverGroup.id,
+            groupName = title,
+            groupKind = hardcoverGroup.kind.name,
+            books = books.mapNotNull { it.summaryOn(hardcoverGroup.serverId) },
+            copied = hardcoverCopies[net.dexxicon.reader.core.data.hardcover.HardcoverLists.key(hardcoverGroup.serverId, hardcoverGroup.id)],
+            onAllowLists = onAllowHardcoverLists,
+            onOpenSettings = onOpenHardcoverSettings,
+            onOpenNotFound = onOpenHardcoverNotFound,
+            onClose = { copyingToHardcover = false },
+        )
+    }
     if (copyingToAniList && aniListGroup != null) {
         AniListCopySheet(
             container = container,
@@ -135,6 +163,9 @@ fun BookGroupScreen(
                     subtitle?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+                if (hardcoverGroup != null) {
+                    net.dexxicon.reader.shared.hardcover.HardcoverCopyButton(onClick = { copyingToHardcover = true }, modifier = Modifier.padding(end = 4.dp))
                 }
                 if (copyGroup != null) MalCopyButton(onClick = { copying = true }, modifier = Modifier.padding(end = 4.dp))
                 if (aniListGroup != null) AniListCopyButton(onClick = { copyingToAniList = true }, modifier = Modifier.padding(end = 4.dp))

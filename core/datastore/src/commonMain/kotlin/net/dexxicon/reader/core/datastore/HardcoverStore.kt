@@ -71,6 +71,11 @@ class HardcoverStore(context: PlatformStorageContext) {
         dataStore.edit { if (off) it[booleanPreferencesKey(REVIEW_OFF + key)] = true else it.remove(booleanPreferencesKey(REVIEW_OFF + key)) }
     }
 
+    /** issue #573 — server groups copied to Hardcover as lists, by "serverId::groupId" (JSON each). */
+    val copies: Flow<Map<String, String>> = prefixed(COPY)
+
+    suspend fun setCopy(key: String, value: String?) = put(COPY + key, value)
+
     val lastSyncAt: Flow<Long?> = dataStore.data.map { it[LAST_SYNC] }.distinctUntilChanged()
 
     suspend fun setLastSyncAt(millis: Long) {
@@ -99,6 +104,7 @@ class HardcoverStore(context: PlatformStorageContext) {
         const val MATCH = "match:"
         const val PUSHED = "pushed:"
         const val REVIEW_OFF = "review_off:"
+        const val COPY = "list_copy:"
 
         /** One DataStore per file per process — see [SyncStateStore]'s doc comment. */
         private val dataStores = mutableMapOf<String, DataStore<Preferences>>()
@@ -118,6 +124,12 @@ enum class HardcoverSwitch(val key: String) {
     FRIENDS_IN_SOCIAL("friends_in_social"),
     REVIEWS_ON_DETAILS("reviews_on_details"),
     GOALS_ON_STATS("goals_on_stats"),
+
+    /** issue #573 — your Hardcover lists under Library › Collections. */
+    LISTS_IN_COLLECTIONS("lists_in_collections"),
+
+    /** issue #573 — off once "Not now" is tapped on the card asking to allow lists. */
+    ASK_FOR_LISTS("ask_for_lists"),
 }
 
 expect fun hardcoverFilePath(context: PlatformStorageContext): String

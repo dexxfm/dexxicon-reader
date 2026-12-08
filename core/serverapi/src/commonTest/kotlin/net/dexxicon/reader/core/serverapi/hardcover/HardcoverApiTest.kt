@@ -259,4 +259,42 @@ class HardcoverApiTest {
         val mine = HardcoverApi(client(body = """{"data":{"me":[{"user_books":[{"book_id":427578,"status_id":3}]}]}}"""))
         assertEquals(mapOf(427578 to 3), mine.myStatuses("tok", listOf(427578, 377938)))
     }
+
+    /** issue #573 — your lists, Owned left out; a new list's id and slug; the scopes asked for. */
+    @Test
+    fun myListsLeaveOutOwnedAndKeepTheBooksInOrder() = runTest {
+        val api = HardcoverApi(
+            client(
+                body = """{"data":{"me":[{"lists":[
+                    {"id":1,"name":"Owned","slug":"owned","privacy_setting_id":1,"ranked":false,"books_count":12,"list_books":[]},
+                    {"id":7,"name":"Gothic winter","slug":"gothic-winter","description":"Long nights.","privacy_setting_id":3,
+                     "ranked":true,"books_count":2,"list_books":[
+                       {"id":70,"position":1,"book_id":11,"book":{"id":11,"slug":"uncle-silas","title":"Uncle Silas","image":{"url":"u"},
+                        "contributions":[{"contribution":null,"author":{"name":"J. S. Le Fanu"}}]}},
+                       {"id":71,"position":2,"book_id":12,"book":{"id":12,"title":"Carmilla"}}]}]}]}}""",
+            ),
+        )
+        val lists = api.myLists("tok")
+        assertEquals(listOf(7), lists.map { it.id })
+        val gothic = lists.single()
+        assertEquals(3, gothic.privacy)
+        assertTrue(gothic.ranked)
+        assertEquals(listOf(11, 12), gothic.books.map { it.bookId })
+        assertEquals("J. S. Le Fanu", gothic.books.first().book?.author)
+    }
+
+    @Test
+    fun insertListGivesItsIdAndSlug() = runTest {
+        val api = HardcoverApi(client(body = """{"data":{"insert_list":{"id":42,"errors":null,"list":{"slug":"sea-stories"}}}}"""))
+        assertEquals(42 to "sea-stories", api.insertList("tok", "Sea stories", null, 3, ranked = true))
+        val sent = ((requests.single().body as? TextContent)?.text ?: (requests.single().body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+        assertTrue("\"privacy_setting_id\":3" in sent)
+        assertTrue("\"ranked\":true" in sent)
+    }
+
+    @Test
+    fun signInAsksForLists() {
+        assertTrue("read:lists" in HardcoverOAuth.SCOPES.split(" "))
+        assertTrue("write:lists" in HardcoverOAuth.SCOPES.split(" "))
+    }
 }

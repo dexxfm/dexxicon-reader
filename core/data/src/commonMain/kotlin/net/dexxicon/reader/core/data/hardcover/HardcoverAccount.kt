@@ -40,6 +40,8 @@ internal data class StoredHardcoverTokens(
     val refresh: String? = null,
     /** Epoch millis; 0 when Hardcover didn't say. */
     val expiresAt: Long = 0,
+    /** issue #573 — the sign-in asked for read:lists and write:lists (sign-ins from 2.0.0 didn't). */
+    val lists: Boolean = false,
 )
 
 /**
@@ -84,13 +86,19 @@ class HardcoverAccount(
     /** True after Hardcover turned the saved sign-in away: Settings offers to sign in again. */
     val expired: StateFlow<Boolean> = _expired.asStateFlow()
 
+    /**
+     * issue #573 — whether this sign-in may read and make lists. Sign-ins from before lists were
+     * asked for need Hardcover's OK once more (signing in again).
+     */
+    suspend fun listsAllowed(): Boolean = loadTokens()?.lists == true
+
     /** Whether an account is saved (read straight from storage, for work started early). */
     suspend fun isConnected(): Boolean = credentials.getSession(CREDENTIAL_ID) != null
 
     /** Finishes "Sign in with Hardcover": swaps the code for tokens and loads the profile. */
     suspend fun connect(code: String, codeVerifier: String): Result<HardcoverProfile> = runCatching {
         val tokens = timed { authApi.exchange(code, codeVerifier) }
-        save(tokens, previousRefresh = null)
+        save(tokens, previousRefresh = null, lists = true)
         val user = timed { api.me(tokens.accessToken) }
         val profile = HardcoverProfile(user.id, user.username, user.name, user.image?.url)
         store.setAccount(json.encodeToString(HardcoverProfile.serializer(), profile))
@@ -190,7 +198,7 @@ class HardcoverAccount(
         } catch (e: HardcoverAuthException) {
             return@withLock expire()
         }
-        save(tokens, previousRefresh = refreshToken)
+        save(tokens, previousRefresh = refreshToken, lists = saved.lists)
         tokens.accessToken
     }
 
@@ -199,12 +207,13 @@ class HardcoverAccount(
         return null
     }
 
-    private suspend fun save(tokens: HardcoverTokens, previousRefresh: String?) {
+    private suspend fun save(tokens: HardcoverTokens, previousRefresh: String?, lists: Boolean) {
         val stored = StoredHardcoverTokens(
             access = tokens.accessToken,
             // A refresh that sends no new refresh token leaves the old one in use.
             refresh = tokens.refreshToken ?: previousRefresh,
             expiresAt = tokens.expiresIn?.let { now() + it * 1000 } ?: 0L,
+            lists = lists,
         )
         credentials.putSession(CREDENTIAL_ID, json.encodeToString(StoredHardcoverTokens.serializer(), stored))
     }
