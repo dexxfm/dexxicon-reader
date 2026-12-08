@@ -43,6 +43,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.size
 import net.dexxicon.reader.shared.servers.enabledNote
@@ -173,6 +174,7 @@ import net.dexxicon.reader.shared.servers.rememberLocalNetworkGate
 import net.dexxicon.reader.shared.servers.serverEditLabel
 import net.dexxicon.reader.shared.settings.AudiobookDefaultsScreen
 import net.dexxicon.reader.shared.settings.BookDefaultsScreen
+import net.dexxicon.reader.shared.settings.MangaSourceScreen
 import net.dexxicon.reader.shared.settings.WhatsNextSetupScreen
 import net.dexxicon.reader.shared.endofbook.EndOfBookScreen
 import net.dexxicon.reader.shared.settings.FontsScreen
@@ -268,6 +270,7 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private data class EndOfBookRoute(val serverId: String, val bookId: String, val token: Long)
 /** issue #583 — Customize What's next. */
 @Serializable private object WhatsNextSetupRoute
+@Serializable private object MangaSourceRoute
 
 /** issue #266 — one EPUB's highlights. */
 @Serializable private data class HighlightsRoute(val serverId: String, val bookId: String, val title: String)
@@ -771,11 +774,19 @@ fun App(
                             )
                         }
                         composable<WhatsNextSetupRoute> {
-                            WhatsNextSetupScreen(container = container, onBack = { nav.popBackStack() })
+                            WhatsNextSetupScreen(
+                                container = container,
+                                onBack = { nav.popBackStack() },
+                                onMangaSource = { nav.navigate(MangaSourceRoute) },
+                            )
+                        }
+                        composable<MangaSourceRoute> {
+                            MangaSourceScreen(container = container, onBack = { nav.popBackStack() })
                         }
                         composable<EndOfBookRoute> { entry ->
                             val route = entry.toRoute<EndOfBookRoute>()
                             val state = remember(route.token) { endOfBook.get(route.token, route.serverId, route.bookId) }
+                            val uriHandler = LocalUriHandler.current
                             EndOfBookScreen(
                                 state = state,
                                 onClose = {
@@ -791,6 +802,13 @@ fun App(
                                 onCustomize = { nav.navigate(WhatsNextSetupRoute) },
                                 onOpenBook = { link -> link.bookId?.let { nav.navigate(BookDetailRoute(link.serverId, it)) } },
                                 onOpenHardcoverBook = { nav.navigate(TrendingBookRoute(it)) },
+                                // issue #608 — a manga you don't have: MyAnimeList's page in the app when signed in, else the site.
+                                onOpenMalBook = { malId, webUrl ->
+                                    appScope.launch {
+                                        if (container.malAccount.isConnected()) nav.navigate(MalBookRoute(malId))
+                                        else webUrl?.let { runCatching { uriHandler.openUri(it) } }
+                                    }
+                                },
                                 onRead = { link ->
                                     val id = link.bookId
                                     if (id != null) {

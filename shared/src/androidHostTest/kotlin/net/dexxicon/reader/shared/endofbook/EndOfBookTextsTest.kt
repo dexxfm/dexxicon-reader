@@ -62,6 +62,16 @@ class EndOfBookTextsTest {
     }
 
     @Test
+    fun theRowPastYourServersSaysWhereTheRestAre() {
+        // issue #608 — after a manga's volumes on your servers.
+        val rest = NextBook("series:rest", "Volume 14 and on", null, null, malId = 2, note = "Not on your servers · still coming out, says AniList")
+        assertEquals("Not on your servers · still coming out, says AniList", nextBookLine(rest))
+        // A book on your servers keeps its own line whatever its note.
+        val mine = NextBook("a", "Volume 13", null, null, library = SocialLibraryLink("s", "Komga", bookId = "13"), note = "MAL · AniList")
+        assertEquals("on Komga", nextBookLine(mine))
+    }
+
+    @Test
     fun bannerAfterSkippingTheReviewPage() {
         assertEquals("Ivanhoe is marked as Read on Stump.", finishedBanner("Ivanhoe", "Stump", marked = true, undone = false))
         assertEquals("Ivanhoe is put back as it was on Stump.", finishedBanner("Ivanhoe", "Stump", marked = true, undone = true))
@@ -72,11 +82,12 @@ class EndOfBookTextsTest {
     fun shelvesMoveOnePlaceAndStopAtTheEnds() {
         val setup = WhatsNextSetup()
         assertEquals(
-            listOf(WhatsNextShelf.SIMILAR, WhatsNextShelf.SERIES, WhatsNextShelf.GENRE, WhatsNextShelf.AUTHOR),
+            listOf(WhatsNextShelf.SIMILAR, WhatsNextShelf.SERIES, WhatsNextShelf.GENRE, WhatsNextShelf.AUTHOR, WhatsNextShelf.ARTIST),
             setup.moved(WhatsNextShelf.SIMILAR, up = true).shelves,
         )
         assertEquals(setup, setup.moved(WhatsNextShelf.SERIES, up = true))
-        assertEquals(setup, setup.moved(WhatsNextShelf.AUTHOR, up = false))
+        // issue #608 — More by the artist is last now.
+        assertEquals(setup, setup.moved(WhatsNextShelf.ARTIST, up = false))
         assertEquals("3 shelves", whatsNextShelvesLabel(setup))
         assertEquals("1 shelf", whatsNextShelvesLabel(setup.copy(shown = setOf(WhatsNextShelf.SERIES))))
     }

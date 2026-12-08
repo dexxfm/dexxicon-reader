@@ -131,6 +131,8 @@ import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.EndOfBookSettings
 import net.dexxicon.reader.core.datastore.EndOfBookStore
 import net.dexxicon.reader.core.data.whatsnext.WhatsNextRepository
+import net.dexxicon.reader.core.data.whatsnext.MangaNext
+import net.dexxicon.reader.core.serverapi.anilist.AniListNextApi
 import net.dexxicon.reader.core.data.EndOfBookRules
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -718,6 +720,19 @@ class AppContainer(
         catalog = catalogRepository,
         serverRepository = serverRepository,
         progress = progressRepository,
+        // issue #608 — after a manga, MyAnimeList's and AniList's suggestions.
+        manga = MangaNext(
+            malApi = malApi,
+            malAccount = malAccount,
+            malSync = malSync,
+            malMatches = malMatches,
+            aniList = AniListNextApi(aniListApi),
+            aniListUser = aniListUserApi,
+            aniListAccount = aniListAccount,
+            aniListSync = aniListSync,
+            aniListMatches = aniListMatches,
+            aniListCaller = aniListCaller,
+        ),
     )
 
     /**

@@ -138,15 +138,29 @@ class MalApi(
         }
     }
 
+    /**
+     * issue #608 — manga [id] with the manga its readers recommend after it, most votes first.
+     * Public: with no [token] it's asked with the app's client id, so What's next works
+     * without signing in to MyAnimeList.
+     */
+    suspend fun recommendations(token: String?, id: Int): MalRecommendations {
+        val body = checked(send(token, "/manga/$id", query = listOf("fields" to RECOMMENDATION_FIELDS)))
+        val node = json.decodeFromJsonElement<MalNodeDto>(body)
+        return MalRecommendations(
+            manga = node.toModel(),
+            recommended = node.recommendations.map { MalRecommendation(it.node.toModel(), it.votes) },
+        )
+    }
+
     private suspend fun send(
-        token: String,
+        token: String?,
         path: String,
         verb: HttpMethod = HttpMethod.Get,
         query: List<Pair<String, String>> = emptyList(),
         form: Parameters? = null,
     ): ApiResponse<JsonObject> = client.apiResponse(baseUrl.trimEnd('/') + path) {
         method = verb
-        headers.append("Authorization", "Bearer $token")
+        if (token != null) headers.append("Authorization", "Bearer $token") else headers.append("X-MAL-CLIENT-ID", MalOAuth.CLIENT_ID)
         headers.append("User-Agent", USER_AGENT_VALUE)
         query.forEach { (k, v) -> parameter(k, v) }
         if (form != null) setBody(FormDataContent(form))
@@ -191,6 +205,11 @@ class MalApi(
         internal const val LIST_FIELDS =
             "id,title,main_picture,alternative_titles,mean,rank,popularity,num_list_users," +
                 "media_type,status,num_volumes,num_chapters,authors{first_name,last_name},my_list_status"
+
+        /** issue #608 — a manga's own kind and volume count, and its readers' recommendations. */
+        internal const val RECOMMENDATION_FIELDS =
+            "id,title,main_picture,alternative_titles,media_type,status,num_volumes," +
+                "recommendations{id,title,main_picture,alternative_titles,media_type,status,num_volumes,authors{first_name,last_name}}"
 
         /** List status fields are named in full so the tags come along without losing the rest. */
         internal const val MY_LIST_FIELDS =
@@ -257,6 +276,12 @@ enum class MalStatus(val apiValue: String) {
 data class MalListEntry(val manga: MalManga, val status: MalListStatus)
 
 data class MalRanked(val rank: Int, val manga: MalManga)
+
+/** issue #608 — a manga [votes] readers recommend after another. */
+data class MalRecommendation(val manga: MalManga, val votes: Int)
+
+/** issue #608 — a manga and what its readers recommend after it, most votes first. */
+data class MalRecommendations(val manga: MalManga, val recommended: List<MalRecommendation>)
 
 /** Only non-null fields are sent. tags: the full new tag list (MAL replaces it). */
 data class MalStatusUpdate(
@@ -344,6 +369,8 @@ internal data class MalNodeDto(
     val authors: List<MalAuthorDto> = emptyList(),
     val synopsis: String? = null,
     @SerialName("my_list_status") val myListStatus: MalListStatusDto? = null,
+    /** issue #608 — asked for by [MalApi.recommendations] only. */
+    val recommendations: List<MalRecommendationDto> = emptyList(),
 ) {
     fun toModel() = MalManga(
         id = id,
@@ -371,6 +398,9 @@ internal data class MalNodeDto(
         myStatus = myListStatus?.toModel(),
     )
 }
+
+@Serializable
+internal data class MalRecommendationDto(val node: MalNodeDto, @SerialName("num_recommendations") val votes: Int = 0)
 
 @Serializable
 internal data class MalRankingDto(val rank: Int? = null)
