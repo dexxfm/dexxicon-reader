@@ -195,6 +195,13 @@ class SiteRulesTest {
     }
 
     @Test
+    fun aSiteThatCantBeReachedIsSaidPlainly() {
+        // issue #597 — no hosts or IP addresses in what the reader sees.
+        val text = SiteErrors.describe(kotlinx.io.IOException("Failed to connect to api.jikan.moe/[2a01:4f9:c010:b863::1]:443"))
+        assertThat(text).isEqualTo("Couldn't reach the site. Check your connection, or try again in a minute.")
+    }
+
+    @Test
     fun theEndPagesSayWhatEachSiteGets() {
         val vol6 = MalPlan.target(ReadingStatus.READ, 4.0, 6, 48, 12, MalSwitches())
         assertThat(MalPlan.endLine(vol6, 12)).isEqualTo("Reading · 6 of 12 volumes · 48 chapters · score 8")

@@ -39,6 +39,8 @@ data class MalSeriesPanel(
     val reviews: List<JikanReview>,
     val url: String,
     val reviewsUrl: String,
+    /** issue #597 — why the reviews couldn't be read (Jikan down); the rest still shows. */
+    val reviewsProblem: String? = null,
 )
 
 /** One of your MyAnimeList status lists, as Collections shows it. */
@@ -110,8 +112,20 @@ class MalInfo(
             val panel = if (malId == null) null else coroutineScope {
                 val manga = async { account.call { api.manga(it, malId) } }
                 val showReviews = account.store.switch(SiteSwitch.REVIEWS_AND_FRIENDS).first()
-                val reviews = async { if (showReviews) jikanCaller.call { jikan.reviews(malId) } else emptyList() }
+                // issue #597 — Jikan is a separate community service: when it's down, only the
+                // reviews go missing, not your MyAnimeList entry.
+                val reviews = async {
+                    if (!showReviews) Result.success(emptyList())
+                    else try {
+                        Result.success(jikanCaller.call { jikan.reviews(malId) })
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                }
                 val m = manga.await()
+                val read = reviews.await()
                 MalSeriesPanel(
                     yourStatus = m.myStatus?.let { s ->
                         val label = SiteRules.malStatusLabel(s.status) ?: return@let null
@@ -127,12 +141,14 @@ class MalInfo(
                         m.rank?.let { "#$it" },
                         m.members?.let { "${compact(it)} readers" },
                     ).joinToString(" · ").ifBlank { null },
-                    reviews = reviews.await().sortedByDescending { it.reactions }.take(3),
+                    reviews = read.getOrDefault(emptyList()).sortedByDescending { it.reactions }.take(3),
                     url = MalOAuth.mangaUrl(malId),
                     reviewsUrl = MalOAuth.reviewsUrl(malId),
+                    reviewsProblem = read.exceptionOrNull()?.let { JIKAN_DOWN },
                 )
             }
-            lock.withLock { panels[key] = now() to panel }
+            // A panel missing its reviews isn't kept, so the next visit asks Jikan again.
+            if (panel?.reviewsProblem == null) lock.withLock { panels[key] = now() to panel }
             panel
         }
     }
@@ -376,6 +392,8 @@ class MalInfo(
     }
 
     companion object {
+        /** issue #597 — the reviews line when Jikan doesn't answer. */
+        const val JIKAN_DOWN = "Reviews come through Jikan, a community service for MyAnimeList, and it isn't answering right now."
         const val COPY = "copy"
         private const val MAX_FRIENDS = 8
 
