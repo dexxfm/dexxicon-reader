@@ -21,8 +21,11 @@ import net.dexxicon.reader.core.network.apiResponse
  * ones saved. MAL has no revoke endpoint — signing out just forgets the tokens.
  */
 object MalOAuth {
-    /** Empty until the owner registers the app on myanimelist.net/apiconfig. */
-    const val CLIENT_ID: String = ""
+    /**
+     * The app registered on myanimelist.net/apiconfig (issue #591). Not a secret: it goes out in
+     * the sign-in address, and PKCE needs no client secret.
+     */
+    const val CLIENT_ID: String = "7bf738affe03a43e98e1072728395b43"
 
     /** Caught by the in-app sign-in WebView only; nothing is registered with the OS. */
     const val REDIRECT_URI = "dexxicon://myanimelist"
