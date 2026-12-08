@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
 import net.dexxicon.reader.core.data.sites.SiteItem
+import net.dexxicon.reader.core.serverapi.anilist.AniListStatus
 import net.dexxicon.reader.core.serverapi.mal.MalStatus
 import net.dexxicon.reader.core.serverapi.metron.Metron
 import net.dexxicon.reader.shared.di.AppContainer
@@ -63,6 +64,10 @@ import net.dexxicon.reader.core.designsystem.component.BackPill
 data class SiteListRef(val kind: String, val name: String, val id: Int = 0, val sub: String? = null) {
     companion object {
         const val MAL = "mal"
+
+        /** issue #603 — an AniList status list ([sub] the status), or one of your own ([name]; [sub] its line). */
+        const val AL = "al"
+        const val AL_LIST = "al-list"
         const val CV_ARC = "cv-arc"
         const val MT_PULL = "mt-pull"
         const val MT_WISH = "mt-wish"
@@ -85,6 +90,10 @@ class SiteCollectionsState(private val container: AppContainer, private val scop
     private val _sections = MutableStateFlow<List<SiteSection>>(emptyList())
     val sections: StateFlow<List<SiteSection>> = _sections.asStateFlow()
 
+    /** issue #603 — the server groups copied to AniList ("serverId::groupId"), for their "AniList list" mark. */
+    private val _copied = MutableStateFlow<Set<String>>(emptySet())
+    val copiedToAniList: StateFlow<Set<String>> = _copied.asStateFlow()
+
     init {
         load()
     }
@@ -92,9 +101,10 @@ class SiteCollectionsState(private val container: AppContainer, private val scop
     fun load() {
         scope.launch {
             val mal = async { malSection() }
+            val aniList = async { aniListSections() }
             val metron = async { metronSections() }
             val cv = async { arcsSection() }
-            _sections.value = listOfNotNull(mal.await()) + metron.await() + listOfNotNull(cv.await())
+            _sections.value = listOfNotNull(mal.await()) + aniList.await() + metron.await() + listOfNotNull(cv.await())
         }
     }
 
@@ -119,6 +129,34 @@ class SiteCollectionsState(private val container: AppContainer, private val scop
     }
 
     private fun series(n: Int) = if (n == 1) "1 series" else "$n series"
+
+    /** issue #603, board "collections" — your AniList status lists, then your own lists. */
+    private suspend fun aniListSections(): List<SiteSection> {
+        if (!container.aniListAccount.isConnected()) return emptyList()
+        _copied.value = runCatching { container.aniListInfo.copies().keys }.getOrDefault(emptySet())
+        val lists = (container.aniListInfo.listSummaries() as? HardcoverLoad.Ready)?.value ?: return emptyList()
+        if (lists.isEmpty()) return emptyList()
+        val statusRows = lists.filter { it.status != null }.map { l ->
+            val main = l.status in listOf(AniListStatus.CURRENT, AniListStatus.PLANNING, AniListStatus.COMPLETED)
+            SiteRowData(
+                SiteListRef(SiteListRef.AL, l.name, sub = l.status!!.name), l.name,
+                if (main) "${series(l.count)} · ${l.onServers} on your servers" else series(l.count),
+                SiteBrand.ANILIST,
+            )
+        }
+        val own = lists.filter { it.status == null }.map { l ->
+            val line = l.copy?.let { c -> listOfNotNull("copied from ${c.serverName ?: "your server"}", "kept in step".takeIf { c.keepInStep }).joinToString(", ") }
+                ?: "${l.onServers} on your servers"
+            SiteRowData(
+                SiteListRef(SiteListRef.AL_LIST, l.name, sub = l.copy?.let { copyLine(it) } ?: "AniList list"), l.name,
+                "${series(l.count)} · $line", SiteBrand.ANILIST,
+            )
+        }
+        return listOfNotNull(
+            SiteSection("AniList", statusRows),
+            own.takeIf { it.isNotEmpty() }?.let { SiteSection("Your AniList lists", it) },
+        )
+    }
 
     private suspend fun metronSections(): List<SiteSection> {
         if (!container.metronAccount.isConnected()) return emptyList()
@@ -190,6 +228,8 @@ fun SiteListScreen(container: AppContainer, ref: SiteListRef, onBack: () -> Unit
         load = HardcoverLoad.Loading
         load = when (ref.kind) {
             SiteListRef.MAL -> container.malInfo.listItems(MalStatus.valueOf(ref.sub ?: MalStatus.READING.name)).map { null to it }
+            SiteListRef.AL -> container.aniListInfo.listItems(AniListStatus.fromApi(ref.sub) ?: AniListStatus.CURRENT, null).map { null to it }
+            SiteListRef.AL_LIST -> container.aniListInfo.listItems(null, ref.name).map { null to it }
             SiteListRef.CV_ARC -> container.comicVine.arcItems(ref.id)
             SiteListRef.MT_PULL -> container.metronSync.pullItems().map { null to it }
             SiteListRef.MT_WISH -> container.metronSync.wishItems().map { null to it }
@@ -198,6 +238,8 @@ fun SiteListScreen(container: AppContainer, ref: SiteListRef, onBack: () -> Unit
     }
     val (brand, sub, credit, countWord) = when (ref.kind) {
         SiteListRef.MAL -> Quad(SiteBrand.MYANIMELIST, "MyAnimeList · yours", null, "SERIES")
+        SiteListRef.AL -> Quad(SiteBrand.ANILIST, "AniList · yours", null, "SERIES")
+        SiteListRef.AL_LIST -> Quad(SiteBrand.ANILIST, ref.sub ?: "AniList list", null, "SERIES")
         SiteListRef.CV_ARC -> Quad(SiteBrand.COMIC_VINE, "Comic Vine story arc", "Comic data from Comic Vine", "ISSUES IN READING ORDER")
         SiteListRef.MT_PULL -> Quad(SiteBrand.METRON, "Metron · yours", Metron.CREDIT, "OUT THIS WEEK AND NEXT")
         SiteListRef.MT_WISH -> Quad(SiteBrand.METRON, "Metron · yours", Metron.CREDIT, "ISSUES")
@@ -300,4 +342,5 @@ private fun brandName(brand: SiteBrand) = when (brand) {
     SiteBrand.COMIC_VINE -> "Comic Vine"
     SiteBrand.METRON -> "Metron"
     SiteBrand.KAVITA -> "Kavita"
+    SiteBrand.ANILIST -> "AniList"
 }

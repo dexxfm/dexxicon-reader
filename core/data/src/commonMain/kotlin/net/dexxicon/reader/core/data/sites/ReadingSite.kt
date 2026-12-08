@@ -8,6 +8,9 @@ enum class ReadingSite(val id: String, val label: String) {
     MYANIMELIST("myanimelist", "MyAnimeList"),
     METRON("metron", "Metron"),
     COMIC_VINE("comicvine", "Comic Vine"),
+
+    /** issue #603 — manga, beside MyAnimeList. */
+    ANILIST("anilist", "AniList"),
 }
 
 /** A Find result on a Not found screen. [volumes] is MyAnimeList's volume count. */
@@ -50,4 +53,8 @@ object SiteSwitch {
     const val REVIEWS = "reviews_and_friends"
     const val ISSUE_DETAILS = "issue_details"
     const val NEW_THIS_WEEK = "new_this_week"
+
+    /** issue #603 — AniList: people you follow in My feed, and on a manga's page and Trending. */
+    const val FRIENDS_IN_SOCIAL = "friends_in_social"
+    const val FRIENDS_ON_MANGA = "friends_on_manga"
 }

@@ -33,6 +33,8 @@ import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.HomeState
 import net.dexxicon.reader.shared.share.ShareButton
 import net.dexxicon.reader.shared.sites.MalCopyButton
+import net.dexxicon.reader.shared.sites.AniListCopyButton
+import net.dexxicon.reader.shared.sites.AniListCopySheet
 import net.dexxicon.reader.shared.sites.MalCopySheet
 import net.dexxicon.reader.core.data.sites.summaryOn
 import net.dexxicon.reader.shared.share.ShareSheet
@@ -77,6 +79,22 @@ fun BookGroupScreen(
     val malProfile by container.malAccount.profile.collectAsState()
     val copyGroup = (scope as? LibraryScope.Groups)?.groups?.singleOrNull()?.takeIf { collection && malProfile != null }
     var copying by remember { mutableStateOf(false) }
+    // issue #603 — any one group (collection, smart shelf, library or series) can be copied to
+    // AniList as one of your own lists.
+    val aniListProfile by container.aniListAccount.profile.collectAsState()
+    val aniListGroup = (scope as? LibraryScope.Groups)?.groups?.singleOrNull()?.takeIf { aniListProfile != null }
+    var copyingToAniList by remember { mutableStateOf(false) }
+    if (copyingToAniList && aniListGroup != null) {
+        AniListCopySheet(
+            container = container,
+            serverId = aniListGroup.serverId,
+            groupId = aniListGroup.id,
+            groupName = title,
+            groupKind = aniListGroup.kind.name,
+            books = state.uiState.value.books.mapNotNull { it.summaryOn(aniListGroup.serverId) },
+            onClose = { copyingToAniList = false },
+        )
+    }
     if (copying && copyGroup != null) {
         MalCopySheet(
             container = container,
@@ -119,6 +137,7 @@ fun BookGroupScreen(
                     }
                 }
                 if (copyGroup != null) MalCopyButton(onClick = { copying = true }, modifier = Modifier.padding(end = 4.dp))
+                if (aniListGroup != null) AniListCopyButton(onClick = { copyingToAniList = true }, modifier = Modifier.padding(end = 4.dp))
                 if (shareable) ShareButton(onClick = { sharing = true }, modifier = Modifier.padding(end = 4.dp))
                 pinnable?.let { group -> PinButton(layout.isPinned(group)) { pins.toggle(group) } }
             }

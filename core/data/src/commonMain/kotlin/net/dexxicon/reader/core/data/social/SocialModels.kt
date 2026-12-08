@@ -12,6 +12,9 @@ sealed interface SocialLoad<out T> {
 enum class SocialKind(val label: String) {
     HARDCOVER("Hardcover"),
     KAVITA("Kavita"),
+
+    /** issue #603 — people you follow on AniList (manga list updates). */
+    ANILIST("AniList"),
 }
 
 /** One place the feed reads from: Hardcover, or one Kavita server. */
@@ -28,6 +31,8 @@ data class SocialSource(
     companion object {
         const val HARDCOVER_ID = "hardcover"
         val Hardcover = SocialSource(HARDCOVER_ID, SocialKind.HARDCOVER)
+        const val ANILIST_ID = "anilist"
+        val AniList = SocialSource(ANILIST_ID, SocialKind.ANILIST)
     }
 }
 
@@ -93,6 +98,8 @@ data class SocialEntry(
     val finishedYear: Int? = null,
     /** issue #585 — a line of its own under the title ("Chapter 52"), where the source has one. */
     val detail: String? = null,
+    /** issue #603 — the words after the name when the source has its own ("read chapters 110–112"); else [verb]'s phrase. */
+    val verbText: String? = null,
 ) {
     val hasReview: Boolean get() = !text.isNullOrBlank()
 

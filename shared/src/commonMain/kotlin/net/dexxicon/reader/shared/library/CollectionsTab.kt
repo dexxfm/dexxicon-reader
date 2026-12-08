@@ -1,5 +1,9 @@
 package net.dexxicon.reader.shared.library
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
 import net.dexxicon.reader.shared.sites.siteSections
 
 import androidx.compose.foundation.layout.Column
@@ -146,6 +150,7 @@ internal fun CollectionsPane(
 ) {
     val uiState by state.uiState.collectAsState()
     val siteSections by state.sites.sections.collectAsState()
+    val copied by state.sites.copiedToAniList.collectAsState()
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val layout by state.pins.layout.collectAsState()
     val multiServer = (uiState.collections + uiState.smart).map { it.serverId }.distinct().size > 1
@@ -174,8 +179,8 @@ internal fun CollectionsPane(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 4.dp, bottom = FloatingNavClearance),
                 ) {
-                    groupSection("Collections", uiState.collections, multiServer, layout, state.pins, onOpenGroup)
-                    groupSection("Smart shelves", uiState.smart, multiServer, layout, state.pins, onOpenGroup)
+                    groupSection("Collections", uiState.collections, multiServer, layout, state.pins, copied, onOpenGroup)
+                    groupSection("Smart shelves", uiState.smart, multiServer, layout, state.pins, copied, onOpenGroup)
                     siteSections(siteSections, onOpenSiteList) { url -> runCatching { uriHandler.openUri(url) } }
                 }
             }
@@ -189,6 +194,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.groupSection(
     multiServer: Boolean,
     layout: HomeLayout,
     pins: HomePins,
+    copied: Set<String>,
     onOpenGroup: (BookGroup) -> Unit,
 ) {
     if (groups.isEmpty()) return
@@ -205,6 +211,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.groupSection(
             group = group,
             showServer = multiServer,
             pinned = layout.isPinned(group),
+            onAniList = "${group.serverId}::${group.id}" in copied,
             onClick = { onOpenGroup(group) },
             onTogglePin = { pins.toggle(group) },
         )
@@ -217,6 +224,7 @@ private fun GroupRow(
     group: BookGroup,
     showServer: Boolean,
     pinned: Boolean,
+    onAniList: Boolean,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
 ) {
@@ -226,8 +234,27 @@ private fun GroupRow(
     ).joinToString(" · ")
     ListItem(
         headlineContent = { Text(group.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = if (subtitle.isEmpty()) null else {
-            { Text(subtitle) }
+        supportingContent = if (subtitle.isEmpty() && !onAniList) null else {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (subtitle.isNotEmpty()) Text(subtitle)
+                    // issue #603 — copied to AniList as one of your own lists.
+                    if (onAniList) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.padding(start = if (subtitle.isEmpty()) 0.dp else 8.dp),
+                        ) {
+                            Text(
+                                "AniList list",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
         },
         leadingContent = {
             Icon(

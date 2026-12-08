@@ -107,6 +107,10 @@ import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
 import net.dexxicon.reader.core.data.sites.ComicVineInfo
 import net.dexxicon.reader.core.data.sites.KeyAccount
+import net.dexxicon.reader.core.data.social.SocialLibraryLink
+import net.dexxicon.reader.core.data.sites.AniListAccount
+import net.dexxicon.reader.core.data.sites.AniListInfo
+import net.dexxicon.reader.core.data.sites.AniListSync
 import net.dexxicon.reader.core.data.sites.MalAccount
 import net.dexxicon.reader.core.data.sites.MalInfo
 import net.dexxicon.reader.core.data.sites.MalSync
@@ -120,6 +124,7 @@ import net.dexxicon.reader.core.datastore.SiteStore
 import net.dexxicon.reader.core.serverapi.comicvine.ComicVineApi
 import net.dexxicon.reader.core.serverapi.mal.MalApi
 import net.dexxicon.reader.core.serverapi.anilist.AniListApi
+import net.dexxicon.reader.core.serverapi.anilist.AniListUserApi
 import net.dexxicon.reader.core.serverapi.mal.MalAuthApi
 import net.dexxicon.reader.core.serverapi.metron.MetronApi
 import net.dexxicon.reader.core.datastore.HardcoverStore
@@ -536,17 +541,70 @@ class AppContainer(
     /** MyAnimeList's Sync now: reading progress, then collections copied with Keep it in step. */
     suspend fun malSyncNow() {
         malSync.syncNow()
-        malInfo.keepCopiesInStep { copy ->
-            val group = BookGroup(copy.serverId, BookGroupKind.valueOf(copy.groupKind), copy.groupId, copy.groupName)
-            val books = mutableListOf<BookSummary>()
-            for (page in 0 until MAL_COPY_PAGES) {
-                val result = catalogRepository.groupBooks(listOf(group), null, BookSort.TITLE, page, pageSize = 100)
-                val value = (result as? Outcome.Success)?.value ?: return@keepCopiesInStep null
-                books += value.books.mapNotNull { it.summaryOn(copy.serverId) }
-                if (!value.hasMore) break
-            }
-            books
+        malInfo.keepCopiesInStep { copy -> copiedGroupBooks(copy.serverId, copy.groupKind, copy.groupId, copy.groupName) }
+    }
+
+    /** A copied group's books as they are now (up to 1,000); null when the server can't be read. */
+    suspend fun copiedGroupBooks(serverId: String, kind: String, groupId: String, name: String): List<BookSummary>? {
+        val group = BookGroup(serverId, BookGroupKind.valueOf(kind), groupId, name)
+        val books = mutableListOf<BookSummary>()
+        for (page in 0 until MAL_COPY_PAGES) {
+            val result = catalogRepository.groupBooks(listOf(group), null, BookSort.TITLE, page, pageSize = 100)
+            val value = (result as? Outcome.Success)?.value ?: return null
+            books += value.books.mapNotNull { it.summaryOn(serverId) }
+            if (!value.hasMore) break
         }
+        return books
+    }
+
+    /**
+     * issue #603 — AniList (manga): sign-in, sync beside MyAnimeList's, your lists in Collections,
+     * groups copied as your own lists, and the people you follow. Shares the reviews' caller,
+     * so the app keeps under AniList's one request limit.
+     */
+    val aniListStore: SiteStore = siteStore(ReadingSite.ANILIST.id)
+    private val aniListUserApi = AniListUserApi(aniListApi)
+    val aniListAccount = AniListAccount(
+        api = aniListUserApi,
+        credentials = credentialStore,
+        store = aniListStore,
+        caller = aniListCaller,
+        scope = scope,
+        now = { currentTimeMillis() },
+    )
+    private val aniListMatches = SiteMatches(aniListStore, { currentTimeMillis() })
+    val aniListSync = AniListSync(
+        api = aniListUserApi,
+        account = aniListAccount,
+        matches = aniListMatches,
+        malMatch = { key -> malMatches.cached(key)?.id },
+        serverRepository = serverRepository,
+        catalogRepository = catalogRepository,
+        progressRepository = progressRepository,
+        scope = scope,
+        now = { currentTimeMillis() },
+    )
+    val aniListInfo = AniListInfo(
+        api = aniListUserApi,
+        account = aniListAccount,
+        sync = aniListSync,
+        matches = aniListMatches,
+        malLinks = {
+            val names = serverRepository.servers.first().associate { it.id to it.displayName }
+            malMatches.byId().mapNotNull { (id, m) ->
+                val serverId = m.serverId?.takeIf { it in names } ?: return@mapNotNull null
+                id to SocialLibraryLink(serverId, names[serverId], bookId = m.bookId, seriesName = m.title)
+            }.toMap()
+        },
+        serverRepository = serverRepository,
+        now = { currentTimeMillis() },
+    )
+    val aniListNotFound = aniListMatches.unmatched
+
+    /** AniList's Sync now: reading progress, then groups copied with Keep it in step. */
+    suspend fun aniListSyncNow() {
+        aniListSync.syncNow()
+        aniListInfo.keepCopiesInStep { serverId, groupId, name, kind -> copiedGroupBooks(serverId, kind, groupId, name) }
     }
 
     /** issue #586 — Comic Vine (comics): issue details and story arcs, with the reader's own key. */
@@ -623,6 +681,7 @@ class AppContainer(
         store = socialStore,
         serverRepository = serverRepository,
         now = { currentTimeMillis() },
+        aniList = aniListInfo,
     )
 
     /** issue #576 — Trending on Hardcover, in Social. */
@@ -689,7 +748,7 @@ class AppContainer(
         nativeProgressSync = nativeProgressSync,
         scope = scope,
         hardcover = hardcoverSync,
-        sites = listOf(malSync, metronSync),
+        sites = listOf(malSync, aniListSync, metronSync),
     )
 
     /** issue #553 — your review of a series, on Kavita. */
@@ -1018,6 +1077,7 @@ class AppContainer(
         scope.launch { runCatching { syncServerRepository.adoptLegacyAccounts() } }
         hardcoverSync.start()
         malSync.start()
+        aniListSync.start()
     }
 }
 

@@ -58,6 +58,7 @@ import net.dexxicon.reader.core.data.sites.MetronIssuePanel
 import net.dexxicon.reader.core.data.sites.ReadingSite
 import net.dexxicon.reader.core.data.sites.SiteCandidate
 import net.dexxicon.reader.core.data.sites.SiteUnmatched
+import net.dexxicon.reader.core.data.sites.AniListMangaFriends
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.serverapi.anilist.AniListReview
 import net.dexxicon.reader.core.serverapi.metron.Metron
@@ -72,6 +73,8 @@ private data class SitePanels(
     val mal: HardcoverLoad<MalSeriesPanel?> = HardcoverLoad.Ready(null),
     val comicVine: HardcoverLoad<CvIssuePanel?> = HardcoverLoad.Ready(null),
     val metron: HardcoverLoad<MetronIssuePanel?> = HardcoverLoad.Ready(null),
+    /** issue #603 — people you follow on AniList with this series; quiet while it loads or fails. */
+    val aniListFriends: AniListMangaFriends? = null,
 )
 
 /**
@@ -92,6 +95,14 @@ fun ReadingSitesBookArea(container: AppContainer, serverId: String, detail: Book
                 if (container.malSync.onDetails(serverId, detail)) container.malInfo.forget(serverId, detail)
                 val loaded = container.malInfo.seriesPanel(serverId, detail)
                 panels = panels.copy(mal = loaded)
+            }
+        }
+        // issue #603 — AniList hears about the opened book like MyAnimeList, then who you follow has the series.
+        launch {
+            if (container.aniListAccount.usable()) {
+                container.aniListSync.onDetails(serverId, detail)
+                val friends = (container.aniListInfo.friendsOnSeries(serverId, detail) as? HardcoverLoad.Ready)?.value
+                panels = panels.copy(aniListFriends = friends)
             }
         }
         launch {
@@ -121,6 +132,7 @@ fun ReadingSitesBookArea(container: AppContainer, serverId: String, detail: Book
             is HardcoverLoad.Failed -> HardcoverProblem("Couldn't load this series from MyAnimeList", l.message, retry)
             is HardcoverLoad.Ready -> l.value?.let { MalSeriesSection(it) }
         }
+        panels.aniListFriends?.let { AniListFriendsPanel(it) }
         when (val l = panels.comicVine) {
             HardcoverLoad.Loading -> HardcoverLoadingLine("Checking this issue on Comic Vine…")
             is HardcoverLoad.Failed -> HardcoverProblem("Couldn't load this issue from Comic Vine", l.message, retry)
@@ -336,7 +348,7 @@ private fun MetronSection(panel: MetronIssuePanel, onPullList: (Boolean) -> Unit
 @Composable
 internal fun SiteFindSheet(container: AppContainer, site: ReadingSite, row: SiteUnmatched, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var text by remember(row) { mutableStateOf(row.match.title.let { if (site == ReadingSite.MYANIMELIST) it else it.substringBefore(" #") }) }
+    var text by remember(row) { mutableStateOf(row.match.title.let { if (site == ReadingSite.MYANIMELIST || site == ReadingSite.ANILIST) it else it.substringBefore(" #") }) }
     var results by remember { mutableStateOf<HardcoverLoad<List<SiteCandidate>>?>(null) }
     val search = {
         results = HardcoverLoad.Loading
@@ -345,6 +357,7 @@ internal fun SiteFindSheet(container: AppContainer, site: ReadingSite, row: Site
                 ReadingSite.MYANIMELIST -> container.malInfo.search(text)
                 ReadingSite.COMIC_VINE -> container.comicVine.search(text)
                 ReadingSite.METRON -> container.metronSync.search(row.key, text)
+                ReadingSite.ANILIST -> container.aniListInfo.search(text)
             }
         }
     }
@@ -392,6 +405,7 @@ internal fun SiteFindSheet(container: AppContainer, site: ReadingSite, row: Site
                                         ReadingSite.MYANIMELIST -> container.malInfo.pick(row.key, c)
                                         ReadingSite.COMIC_VINE -> container.comicVine.pick(row.key, c)
                                         ReadingSite.METRON -> container.metronSync.pick(row.key, c)
+                                        ReadingSite.ANILIST -> container.aniListInfo.pick(row.key, c)
                                     }
                                     onClose()
                                 }

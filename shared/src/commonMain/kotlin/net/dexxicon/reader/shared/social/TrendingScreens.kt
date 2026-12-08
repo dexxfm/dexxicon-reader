@@ -186,7 +186,7 @@ internal fun TrendingPane(
                 if (mal) {
                     itemsIndexed(state.manga, key = { _, book -> "mal:${book.id}" }) { _, book ->
                         LaunchedEffect(book.library) { state.countVolumes(book) }
-                        MalTrendingRow(book, state.volumesOf(book), onClick = { onOpenManga(book) })
+                        MalTrendingRow(book, state.volumesOf(book), state.aniListFriends[book.id], onClick = { onOpenManga(book) })
                     }
                 } else {
                     itemsIndexed(state.books, key = { _, book -> book.id }) { _, book ->
@@ -344,7 +344,7 @@ private fun <T> OptionField(
 
 /** issue #595 — one manga: rank, cover, title, authors, score and members, then In your library. */
 @Composable
-private fun MalTrendingRow(book: MalTrendingBook, volumes: Int?, onClick: () -> Unit) {
+private fun MalTrendingRow(book: MalTrendingBook, volumes: Int?, friends: String?, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier
@@ -374,12 +374,21 @@ private fun MalTrendingRow(book: MalTrendingBook, volumes: Int?, onClick: () -> 
             Text(book.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             book.authors.take(2).joinToString(", ").ifEmpty { null }?.let { Muted(it) }
             MalTrendingRules.rowLine(book)?.let { RatingLine(it, book.mean != null) }
-            book.library?.let { here ->
-                Text(
+            val here = book.library
+            when {
+                here != null -> Text(
                     MalTrendingRules.libraryLine(here, volumes),
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.primary,
                     fontWeight = FontWeight.SemiBold,
+                )
+                // issue #603 — people you follow on AniList.
+                friends != null -> Text(
+                    friends,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

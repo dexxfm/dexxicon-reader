@@ -33,6 +33,10 @@ import net.dexxicon.reader.core.serverapi.hardcover.HardcoverApi
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverFriendBook
 import net.dexxicon.reader.core.serverapi.review.KavitaMe
 import net.dexxicon.reader.core.serverapi.review.KavitaSocialApi
+import net.dexxicon.reader.core.data.sites.AniListFriends
+import net.dexxicon.reader.core.data.sites.AniListInfo
+import net.dexxicon.reader.core.data.sites.SiteErrors
+import net.dexxicon.reader.core.data.sites.SiteTimeoutException
 
 /**
  * issue #569 — Social: what the people you follow read and review, from Hardcover (people you
@@ -52,6 +56,8 @@ class SocialRepository(
     private val store: SocialStore,
     private val serverRepository: ServerRepository,
     private val now: () -> Long,
+    /** issue #603 — people you follow on AniList. */
+    private val aniList: AniListInfo,
     private val timeoutMillis: Long = 15_000,
 ) {
     private val lock = Mutex()
@@ -61,15 +67,20 @@ class SocialRepository(
     /** The feed entries loaded so far, by key: a friend's review screen opens from these. */
     private val loaded = MutableStateFlow<Map<String, SocialEntry>>(emptyMap())
 
-    /** Where Social reads from: Hardcover when signed in and its Friends switch is on, then each Kavita server. */
+    /**
+     * Where Social reads from: Hardcover when signed in and its Friends switch is on, AniList the
+     * same (issue #603), then each Kavita server.
+     */
     val sources: Flow<List<SocialSource>> = combine(
         serverRepository.servers,
         account.profile,
         account.expired,
         hardcoverStore.switch(HardcoverSwitch.FRIENDS_IN_SOCIAL),
-    ) { servers, profile, expired, friendsOn ->
+        aniList.inFeed,
+    ) { servers, profile, expired, friendsOn, aniListOn ->
         buildList {
             if (profile != null && !expired && friendsOn) add(SocialSource.Hardcover)
+            if (aniListOn) add(SocialSource.AniList)
             servers.filter { it.type == ServerType.KAVITA }.forEach { add(SocialSource(it.id, SocialKind.KAVITA, it.displayName)) }
         }
     }
@@ -82,6 +93,7 @@ class SocialRepository(
         val entries = when (source.kind) {
             SocialKind.HARDCOVER -> hardcoverFeed()
             SocialKind.KAVITA -> kavitaFeed(source)
+            SocialKind.ANILIST -> aniList.feed()
         }
         loaded.update { all -> all + entries.associateBy { it.key } }
         entries
@@ -171,6 +183,9 @@ class SocialRepository(
             )
         }
     }
+
+    /** issue #603 — Friends › AniList: who you follow there; null inside when not signed in. */
+    suspend fun aniListFriends(): SocialLoad<AniListFriends?> = attempt(SocialSource.AniList) { aniList.friends() }
 
     /**
      * Friends › one Kavita server: its readers you can follow (every reader for an admin, else
@@ -266,7 +281,10 @@ class SocialRepository(
     }
 
     /** A Retry the reader asked for: try Hardcover now even if it failed a moment ago. */
-    fun retryNow() = account.retryNow()
+    fun retryNow() {
+        account.retryNow()
+        aniList.retryNow()
+    }
 
     private suspend fun me(server: Server, source: SocialSource): KavitaMe {
         lock.withLock { kavitaMe[server.id]?.takeIf { now() - it.first < KEEP_MILLIS }?.let { return it.second } }
@@ -309,6 +327,7 @@ class SocialRepository(
         SocialKind.HARDCOVER ->
             HardcoverErrors.describe(if (e is SocialTimeoutException) HardcoverTimeoutException((timeoutMillis / 1000).toInt()) else e)
         SocialKind.KAVITA -> SocialErrors.kavita(source.serverName ?: "The server", e)
+        SocialKind.ANILIST -> SiteErrors.describe(if (e is SocialTimeoutException) SiteTimeoutException("AniList", (timeoutMillis / 1000).toInt()) else e)
     }
 
     private companion object {

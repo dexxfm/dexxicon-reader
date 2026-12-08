@@ -182,6 +182,7 @@ import net.dexxicon.reader.shared.hardcover.HardcoverGoals
 import net.dexxicon.reader.shared.hardcover.HardcoverNotFoundScreen
 import net.dexxicon.reader.shared.hardcover.HardcoverSettingsScreen
 import net.dexxicon.reader.core.data.sites.ReadingSite
+import net.dexxicon.reader.shared.sites.AniListSettingsScreen
 import net.dexxicon.reader.shared.sites.ComicVineSettingsScreen
 import net.dexxicon.reader.shared.sites.MalSettingsScreen
 import net.dexxicon.reader.shared.sites.MetronNewThisWeek
@@ -378,7 +379,7 @@ fun App(
     // issue #569 — likewise Social's feed: lazy, so nothing is asked until the tab is opened.
     val socialState = remember { lazy { SocialFeedState(container.social, appScope, now = { currentTimeMillis() }) } }
     // issue #576 — Social › Trending; also lazy.
-    val trendingState = remember { lazy { TrendingState(container.trending, container.malTrending, appScope) } }
+    val trendingState = remember { lazy { TrendingState(container.trending, container.malTrending, appScope) { ids -> container.aniListInfo.trendingLines(ids) } } }
     // issue #506 — snapshot state, unlike Lazy.isInitialized(), so the Year in Review overlay
     // starts watching the story as soon as Stats is first opened.
     var statsOpened by remember { mutableStateOf(false) }
@@ -662,6 +663,7 @@ fun App(
                             val route = entry.toRoute<MalBookRoute>()
                             MalBookScreen(
                                 repository = container.malTrending,
+                                friends = { id -> container.aniListInfo.friendsOnMal(id) },
                                 mangaId = route.id,
                                 ranking = route.ranking?.let { name -> MalRankingType.entries.firstOrNull { it.name == name } },
                                 onBack = { nav.popBackStack() },
@@ -824,6 +826,7 @@ fun App(
                                 when (screen) {
                                     SiteScreen.HARDCOVER -> nav.navigate(HardcoverRoute)
                                     SiteScreen.MYANIMELIST -> nav.navigate(SiteSettingsRoute(ReadingSite.MYANIMELIST.name))
+                                    SiteScreen.ANILIST -> nav.navigate(SiteSettingsRoute(ReadingSite.ANILIST.name))
                                     SiteScreen.COMIC_VINE -> nav.navigate(SiteSettingsRoute(ReadingSite.COMIC_VINE.name))
                                     SiteScreen.METRON -> nav.navigate(SiteSettingsRoute(ReadingSite.METRON.name))
                                 }
@@ -837,6 +840,7 @@ fun App(
                                 ReadingSite.MYANIMELIST -> MalSettingsScreen(container, back, notFound)
                                 ReadingSite.COMIC_VINE -> ComicVineSettingsScreen(container, back, notFound)
                                 ReadingSite.METRON -> MetronSettingsScreen(container, back, notFound)
+                                ReadingSite.ANILIST -> AniListSettingsScreen(container, back, notFound)
                             }
                         }
                         composable<SiteNotFoundRoute> { entry ->

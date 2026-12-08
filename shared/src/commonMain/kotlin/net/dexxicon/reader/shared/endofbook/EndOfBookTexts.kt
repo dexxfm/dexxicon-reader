@@ -30,6 +30,7 @@ fun ratingWhere(serverName: String, malScore: Int?, toMetron: Boolean): String {
 /** Under a site's Update card when you wrote a review: the site can't take it. */
 fun siteReviewNote(site: ReadingSite, serverName: String): String = when (site) {
     ReadingSite.MYANIMELIST -> "Apps can't post MyAnimeList reviews. Your text stays on $serverName."
+    ReadingSite.ANILIST -> "AniList reviews are written on anilist.co. Your text stays on $serverName."
     else -> "${site.label} has no reviews. Your text stays on $serverName."
 }
 
