@@ -18,8 +18,23 @@ import UIKit
 /// metadata, not a parsed Readium manifest), so this mirrors that architecture with `AVPlayer`
 /// instead, not Readium Swift's `AudioNavigator` (which expects a real multi-resource
 /// Readium/ZAB `Publication` this app's servers don't actually produce).
+/// issue #611 — the phone's voice reading a book aloud, while it has the lock screen's controls.
+protocol ReadAloudRemote: AnyObject {
+    func remotePlay()
+    func remotePause()
+    func remoteTogglePlay()
+    func remoteNext()
+    func remotePrevious()
+    /// An audiobook is starting: reading aloud stops.
+    func yieldToAudiobook()
+}
+
 final class AudiobookPlaybackController: NSObject {
     static let shared = AudiobookPlaybackController()
+
+    /// issue #611 — reading aloud has the lock screen, Control Center, headphones and CarPlay: their
+    /// play/pause go to it, and their track buttons move by a sentence. Nil when the audiobook has them.
+    private weak var readAloud: ReadAloudRemote?
 
     struct Book {
         let serverId: String
@@ -168,6 +183,7 @@ final class AudiobookPlaybackController: NSObject {
     }
 
     func start(book: Book, authHeader: String?) {
+        yieldReadAloud()
         guard let remoteURL = URL(string: book.tracks.first?.url ?? book.digestUrl) else { return }
         self.authHeader = authHeader
         trackIndex = 0
@@ -417,6 +433,7 @@ final class AudiobookPlaybackController: NSObject {
 
     func playPause() {
         guard let player else { return }
+        if !state.isPlaying { yieldReadAloud() }
         if state.isPlaying {
             player.pause()
             state.isPlaying = false
@@ -646,19 +663,64 @@ final class AudiobookPlaybackController: NSObject {
 
     // MARK: Now Playing / remote commands
 
+    /// issue #611 — reading aloud takes the lock screen's controls: a playing audiobook pauses (its
+    /// place kept), and the track buttons become a sentence back and on.
+    func lendRemote(to reader: ReadAloudRemote) {
+        if state.isPlaying { playPause() }
+        readAloud = reader
+        let center = MPRemoteCommandCenter.shared()
+        center.skipForwardCommand.isEnabled = false
+        center.skipBackwardCommand.isEnabled = false
+        center.changePlaybackPositionCommand.isEnabled = false
+        center.nextTrackCommand.isEnabled = true
+        center.previousTrackCommand.isEnabled = true
+    }
+
+    /// Reading aloud stopped: the controls are the audiobook's again, paused where it was.
+    func takeBackRemote(from reader: ReadAloudRemote) {
+        guard readAloud === reader else { return }
+        restoreRemote()
+    }
+
+    private func yieldReadAloud() {
+        guard let reader = readAloud else { return }
+        restoreRemote()
+        reader.yieldToAudiobook()
+    }
+
+    private func restoreRemote() {
+        readAloud = nil
+        let center = MPRemoteCommandCenter.shared()
+        center.skipForwardCommand.isEnabled = true
+        center.skipBackwardCommand.isEnabled = true
+        center.changePlaybackPositionCommand.isEnabled = true
+        center.nextTrackCommand.isEnabled = false
+        center.previousTrackCommand.isEnabled = false
+        if state.book != nil {
+            updateNowPlayingInfo()
+        } else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            MPNowPlayingInfoCenter.default().playbackState = .stopped
+        }
+    }
+
+
     private func configureRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { [weak self] _ in
+            if let readAloud = self?.readAloud { readAloud.remotePlay(); return .success }
             guard let self, !self.state.isPlaying else { return .commandFailed }
             self.playPause()
             return .success
         }
         center.pauseCommand.addTarget { [weak self] _ in
+            if let readAloud = self?.readAloud { readAloud.remotePause(); return .success }
             guard let self, self.state.isPlaying else { return .commandFailed }
             self.playPause()
             return .success
         }
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            if let readAloud = self?.readAloud { readAloud.remoteTogglePlay(); return .success }
             self?.playPause()
             return .success
         }
@@ -683,10 +745,21 @@ final class AudiobookPlaybackController: NSObject {
         }
         center.nextTrackCommand.isEnabled = false
         center.previousTrackCommand.isEnabled = false
+        // issue #611 — only while reading aloud: a sentence on or back.
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            guard let readAloud = self?.readAloud else { return .commandFailed }
+            readAloud.remoteNext()
+            return .success
+        }
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            guard let readAloud = self?.readAloud else { return .commandFailed }
+            readAloud.remotePrevious()
+            return .success
+        }
     }
 
     private func updateNowPlayingInfo() {
-        guard let book = state.book else { return }
+        guard readAloud == nil, let book = state.book else { return }
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: state.currentChapterTitle ?? book.title,
             MPMediaItemPropertyArtist: book.author ?? "",

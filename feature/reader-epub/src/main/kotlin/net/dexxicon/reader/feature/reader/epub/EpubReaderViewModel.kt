@@ -7,6 +7,10 @@ import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import android.app.Application
+import org.readium.r2.shared.publication.Layout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +37,9 @@ import net.dexxicon.reader.core.model.ReadAlongInfo
 import net.dexxicon.reader.core.network.DexxiconHttpClient
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongPage
+import net.dexxicon.reader.shared.reader.readaloud.ReadAloudBook
+import net.dexxicon.reader.shared.reader.readaloud.ReadAloudController
+import net.dexxicon.reader.shared.reader.readaloud.ReadAloudPage
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import okhttp3.OkHttpClient
@@ -107,6 +114,7 @@ class EpubReaderViewModel @Inject constructor(
     private val playerPreferencesStore: PlayerPreferencesStore,
     private val readAlongRepository: ReadAlongRepository,
     private val readingSessions: ReadingSessions,
+    private val readAloudSession: ReadAloudSession,
     @ApplicationContext private val appContext: Context,
     @DexxiconHttpClient private val okHttpClient: OkHttpClient,
     savedStateHandle: SavedStateHandle,
@@ -177,6 +185,51 @@ class EpubReaderViewModel @Inject constructor(
 
     /** Whether narration should start now the page is up; true once, after "Read along". */
     fun takeReadAlongStart(): Boolean = startReadAlongOnOpen.also { startReadAlongOnOpen = false }
+
+    /** issue #611 — the phone's voice reading this book aloud; null for a book it can't read (fixed layout). */
+    private val _readAloud = MutableStateFlow<ReadAloudController?>(null)
+    val readAloud: StateFlow<ReadAloudController?> = _readAloud.asStateFlow()
+    private var readAloudPlayer: ReadAloudPlayer? = null
+
+    /** The screen's navigator, for where "from the page on screen" is. */
+    private var readAloudHere: (suspend () -> Locator?)? = null
+
+    /** issue #611 — the end of the book was read aloud: the reader goes on to the end-of-book page. */
+    private val _readAloudFinished = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val readAloudFinished: SharedFlow<Unit> = _readAloudFinished.asSharedFlow()
+
+    /** The screen's page, and where reading starts on it; both come and go with rotations. */
+    fun attachReadAloudPage(page: ReadAloudPage?, here: (suspend () -> Locator?)?) {
+        readAloudHere = here
+        _readAloud.value?.attachPage(page)
+    }
+
+    private fun prepareReadAloud(book: Publication, chapters: List<Pair<String, String>>) {
+        if (book.metadata.layout == Layout.FIXED) return
+        val player = ReadAloudPlayer(
+            application = appContext.applicationContext as Application,
+            publication = book,
+            session = readAloudSession,
+            scope = viewModelScope,
+            locateHere = { readAloudHere?.invoke() ?: lastLocator ?: (state.value as? EpubReaderState.Ready)?.initialLocator },
+        )
+        val controller = ReadAloudController(
+            book = ReadAloudBook(language = book.metadata.language?.code, chapters = chapters),
+            engine = player.engine,
+            scope = viewModelScope,
+            preferences = playerPreferencesStore.readAloud,
+            updatePreferences = playerPreferencesStore::updateReadAloud,
+            onFinished = { _readAloudFinished.tryEmit(Unit) },
+            now = ::currentTimeMillis,
+        )
+        player.controller = controller
+        readAloudPlayer = player
+        _readAloud.value = controller
+        viewModelScope.launch {
+            val positions = runCatching { book.positions() }.getOrDefault(emptyList())
+            controller.onPositions(positions.map { it.href.toString() })
+        }
+    }
 
     init {
         viewModelScope.launch { load() }
@@ -352,6 +405,8 @@ class EpubReaderViewModel @Inject constructor(
                     ),
                     SessionPoint(initial?.locations?.totalProgression ?: progress?.percent, initial?.href?.toString()),
                 )
+                // issue #611 — reading aloud by the phone's voice.
+                prepareReadAloud(opened.value, flattenToc(opened.value))
                 // issue #495 — narration, when the file open is the one that has it.
                 val readAlongInfo = detail?.readAlong
                 if (readAlongInfo != null && highlightSourceUrl == readAlongInfo.href) {
@@ -507,6 +562,8 @@ class EpubReaderViewModel @Inject constructor(
         readingSessions.bookClosed(route.serverId, route.bookId)
         _readAlong.value?.release()
         readAlongPlayer?.release()
+        _readAloud.value?.release()
+        readAloudPlayer?.release()
         runCatching { publication?.close() }
         publication = null
     }

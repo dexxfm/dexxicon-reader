@@ -38,6 +38,12 @@ interface MediaLibraryContentSource {
      * metadata. Null when it can't be resolved (offline + not downloaded, or no audio).
      */
     suspend fun resolve(mediaId: String): PlayableAudiobook?
+
+    /**
+     * issue #611 — EPUBs the car can have read aloud by the phone's voice: the ones being read,
+     * then the downloaded ones, as `"serverId::bookId"` cards.
+     */
+    suspend fun readAloudBooks(): List<AudiobookCard> = emptyList()
 }
 
 data class AudiobookCard(

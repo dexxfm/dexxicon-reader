@@ -162,6 +162,66 @@ class CarPlayLibraryBridge(
         }
     }
 
+    /**
+     * issue #611 — EPUBs the car can have read aloud by the phone's voice: the ones being read,
+     * then the downloaded ones, as Android Auto's "Read aloud" folder lists them.
+     */
+    fun readAloudBooks(onResult: (List<CarPlayAudiobookCard>) -> Unit) {
+        scope.launch {
+            val reading = progressRepository.observeInProgress().first()
+                .filter { it.format == ContentFormat.EPUB && !it.title.isNullOrBlank() }
+                .map { it.toCard() }
+            val downloaded = downloadRepository.downloads.first()
+                .filter { it.format == ContentFormat.EPUB && it.status == DownloadStatus.DONE }
+                .map { download ->
+                    CarPlayAudiobookCard(
+                        serverId = download.serverId,
+                        bookId = download.bookId,
+                        title = download.title,
+                        author = download.authorLine.takeIf { it.isNotBlank() },
+                        coverUrl = download.coverUrl,
+                        coverAuthHeader = coverAuthHeaderFor(download.coverUrl),
+                        progress = progressRepository.get(download.serverId, download.bookId)?.percent,
+                    )
+                }
+            val cards = (reading + downloaded).distinctBy { "${it.serverId}::${it.bookId}" }.take(MAX_AUDIOBOOKS)
+            withContext(Dispatchers.Main) { onResult(cards) }
+        }
+    }
+
+    /**
+     * issue #611 — an EPUB to read aloud in the car: where to open it (a kept copy's `file://`, else
+     * the server's), and the place it was last read to. Null when it can't be opened.
+     */
+    fun resolveReadAloud(serverId: String, bookId: String, onResolved: (CarPlayReadAloudBook?) -> Unit) {
+        scope.launch {
+            val detail = epubDetail(serverId, bookId)
+            var book: CarPlayReadAloudBook? = null
+            if (detail != null) {
+                appContainer.openReader(detail, serverId, bookId) { _, _, format, url, authHeader, _, title, _ ->
+                    if (format == ContentFormat.EPUB) {
+                        book = CarPlayReadAloudBook(
+                            serverId = serverId,
+                            bookId = bookId,
+                            title = title,
+                            author = detail.summary.authorLine.takeIf { it.isNotBlank() },
+                            coverUrl = detail.summary.coverUrl,
+                            coverAuthHeader = coverAuthHeaderFor(detail.summary.coverUrl),
+                            url = url,
+                            authHeader = authHeader,
+                            locatorJson = null,
+                        )
+                    }
+                }
+            }
+            val located = book?.copy(locatorJson = progressRepository.get(serverId, bookId)?.locator)
+            withContext(Dispatchers.Main) { onResolved(located) }
+        }
+    }
+
+    private suspend fun epubDetail(serverId: String, bookId: String) =
+        (catalogRepository.detail(serverId, bookId) as? Outcome.Success)?.value
+
     private fun ReadingProgress.toCard() = CarPlayAudiobookCard(
         serverId = serverId,
         bookId = bookId,
@@ -214,4 +274,19 @@ data class CarPlayPlayableAudiobook(
     /** Stream URL — see this file's own doc comment on why a downloaded copy still streams. */
     val digestUrl: String,
     val authHeader: String?,
+)
+
+/** issue #611 — an EPUB to read aloud in the car. */
+data class CarPlayReadAloudBook(
+    val serverId: String,
+    val bookId: String,
+    val title: String,
+    val author: String?,
+    val coverUrl: String?,
+    val coverAuthHeader: String?,
+    /** A kept copy's `file://`, else the server's address. */
+    val url: String,
+    val authHeader: String?,
+    /** Where it was last read to (a Readium locator's JSON); null from the start. */
+    val locatorJson: String?,
 )

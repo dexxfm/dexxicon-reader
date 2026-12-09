@@ -75,6 +75,10 @@ class PlaybackService : MediaLibraryService() {
     @Inject
     lateinit var contentSource: MediaLibraryContentSource
 
+    /** issue #611 — a book read aloud by the device's voice takes the session while it reads. */
+    @Inject
+    lateinit var readAloudHost: ReadAloudPlayerHost
+
     private var mediaSession: MediaLibrarySession? = null
     private var exoPlayer: ExoPlayer? = null
     private var castPlayer: CastPlayer? = null
@@ -132,7 +136,7 @@ class PlaybackService : MediaLibraryService() {
 
         // An audiobook is one long track: put rewind-15 / forward-30 in the transport slots
         // where a music app would show skip-to-previous / -next.
-        val seekButtons = listOf(
+        seekButtons = listOf(
             CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15)
                 .setPlayerCommand(Player.COMMAND_SEEK_BACK)
                 .setSlots(CommandButton.SLOT_BACK)
@@ -158,6 +162,9 @@ class PlaybackService : MediaLibraryService() {
                 loadArtwork = ::fetchArtworkBytes,
                 leaveCast = ::leaveCast,
                 relay = ::relayed,
+                readAloud = readAloudHost,
+                stopReadAloud = ::stopReadAloud,
+                lendReadAloud = { swapReadAloud(readAloudHost.player.value) },
             ),
         )
             .setBitmapLoader(bitmapLoader)
@@ -169,6 +176,63 @@ class PlaybackService : MediaLibraryService() {
         chapterUpdater = ChapterMetadataUpdater(player, serviceScope).apply { attach() }
 
         initCast()
+        serviceScope.launch { readAloudHost.player.collect(::swapReadAloud) }
+    }
+
+    /** The player the session had before reading aloud took it, to hand back. */
+    private var beforeReadAloud: Player? = null
+
+    /** The audiobook's transport buttons: rewind 15 / forward 30. */
+    private var seekButtons: List<CommandButton> = emptyList()
+
+    /** The voice as the session has it: its seek back / forward made previous / next sentence. */
+    private var readAloudOnSession: Player? = null
+
+    /** While a book is read aloud: previous and next sentence in those slots. */
+    private val sentenceButtons = listOf(
+        CommandButton.Builder(CommandButton.ICON_PREVIOUS)
+            .setPlayerCommand(Player.COMMAND_SEEK_BACK)
+            .setSlots(CommandButton.SLOT_BACK)
+            .setDisplayName("Previous sentence")
+            .build(),
+        CommandButton.Builder(CommandButton.ICON_NEXT)
+            .setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
+            .setSlots(CommandButton.SLOT_FORWARD)
+            .setDisplayName("Next sentence")
+            .build(),
+    )
+
+    /**
+     * issue #611 — the device's voice takes the session while it reads a book aloud (or is paused
+     * mid-book), so the notification, lock screen and car control it; then the audiobook player
+     * (or the Cast player) has it back.
+     */
+    private fun swapReadAloud(voice: Player?) {
+        val session = mediaSession ?: return
+        if (voice != null) {
+            val wrapped = readAloudOnSession
+            if (wrapped != null && session.player === wrapped && (wrapped as SentenceSkips).voice === voice) return
+            val current = session.player
+            if (beforeReadAloud == null) beforeReadAloud = current
+            current.pause()
+            val onSession = SentenceSkips(voice)
+            readAloudOnSession = onSession
+            session.player = onSession
+            session.setMediaButtonPreferences(sentenceButtons)
+        } else {
+            readAloudOnSession = null
+            val back = beforeReadAloud ?: exoPlayer ?: return
+            beforeReadAloud = null
+            if (session.player !== back) session.player = back
+            session.setMediaButtonPreferences(seekButtons)
+        }
+    }
+
+    /** An audiobook is starting: reading aloud stops, and the audiobook player has the session back. */
+    private fun stopReadAloud() {
+        if (readAloudHost.player.value == null) return
+        readAloudHost.stop()
+        swapReadAloud(null)
     }
 
     /**
@@ -218,6 +282,8 @@ class PlaybackService : MediaLibraryService() {
 
     private fun swapPlayer(toCast: Boolean) {
         castHandover?.cancel()
+        // issue #611 — the device's voice can't be cast; the session stays with it while it reads.
+        if (toCast && readAloudHost.player.value != null) return
         val session = mediaSession ?: return
         val exo = exoPlayer ?: return
         val cast = castPlayer ?: return
@@ -423,6 +489,11 @@ private class AutoLibraryCallback(
     private val leaveCast: (CastBlock) -> Unit,
     /** Serves a book or cover from the phone for the Cast receiver (issue #434). */
     private val relay: (String, String?) -> Relayed,
+    /** issue #611 — books read aloud by the device's voice. */
+    private val readAloud: ReadAloudPlayerHost,
+    private val stopReadAloud: () -> Unit,
+    /** Puts the voice that has just started on the session. */
+    private val lendReadAloud: () -> Unit,
     /**
      * Wraps a remote cover URL as a `content://` URI the car can load without our auth
      * headers — used for browse-grid items (which the car fetches itself) and as the
@@ -586,7 +657,10 @@ private class AutoLibraryCallback(
                 folder(CONTINUE_ID, "Continue listening"),
                 folder(DOWNLOADED_ID, "Downloaded"),
                 folder(LIBRARY_ID, "All audiobooks"),
+                // issue #611 — EPUBs, read aloud by the phone's voice.
+                folder(READ_ALOUD_ID, "Read aloud"),
             )
+            READ_ALOUD_ID -> content.readAloudBooks().map(::readAloudItem)
             CONTINUE_ID -> content.continueListening().map(::bookItem)
             DOWNLOADED_ID -> content.downloaded().map(::bookItem)
             else -> emptyList()
@@ -605,7 +679,12 @@ private class AutoLibraryCallback(
             CONTINUE_ID -> LibraryResult.ofItem(folder(CONTINUE_ID, "Continue listening"), null)
             DOWNLOADED_ID -> LibraryResult.ofItem(folder(DOWNLOADED_ID, "Downloaded"), null)
             LIBRARY_ID -> LibraryResult.ofItem(folder(LIBRARY_ID, "All audiobooks"), null)
-            else -> content.resolve(mediaId)
+            READ_ALOUD_ID -> LibraryResult.ofItem(folder(READ_ALOUD_ID, "Read aloud"), null)
+            else -> if (mediaId.startsWith(READ_ALOUD_MEDIA_PREFIX)) {
+                content.readAloudBooks().firstOrNull { it.mediaId == mediaId.removePrefix(READ_ALOUD_MEDIA_PREFIX) }
+                    ?.let { LibraryResult.ofItem(readAloudItem(it), null) }
+                    ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+            } else content.resolve(mediaId)
                 ?.let { LibraryResult.ofItem(playableItem(it), null) }
                 ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
         }
@@ -663,6 +742,7 @@ private class AutoLibraryCallback(
         controller: MediaSession.ControllerInfo,
         mediaItems: MutableList<MediaItem>,
     ): ListenableFuture<MutableList<MediaItem>> = future {
+        readAloudFirst(mediaItems.firstOrNull())?.let { return@future mediaItems }
         mediaItems.mapNotNull { resolveOrPassThrough(it, mediaSession.isCasting()) }.toMutableList()
     }
 
@@ -673,6 +753,9 @@ private class AutoLibraryCallback(
         startIndex: Int,
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = future {
+        if (readAloudFirst(mediaItems.firstOrNull()) == true) {
+            return@future MediaSession.MediaItemsWithStartPosition(mediaItems, 0, C.TIME_UNSET)
+        }
         val resolved = mediaItems.map { content.resolve(it.mediaId) }
         val items = resolved.mapIndexedNotNull { i, p ->
             p?.let { playableItem(it, mediaSession.isCasting()) }
@@ -690,6 +773,36 @@ private class AutoLibraryCallback(
             start,
         )
     }
+
+    /**
+     * issue #611 — a book picked to be read aloud starts reading (true, or false when it can't);
+     * anything else to play stops a book being read aloud first (null: carry on as normal).
+     */
+    private suspend fun readAloudFirst(item: MediaItem?): Boolean? {
+        val id = item?.mediaId ?: return null
+        if (!id.startsWith(READ_ALOUD_MEDIA_PREFIX)) {
+            stopReadAloud()
+            return null
+        }
+        val started = readAloud.startFromLibrary(id.removePrefix(READ_ALOUD_MEDIA_PREFIX))
+        if (started) lendReadAloud()
+        return started
+    }
+
+    private fun readAloudItem(card: AudiobookCard): MediaItem = MediaItem.Builder()
+        .setMediaId(READ_ALOUD_MEDIA_PREFIX + card.mediaId)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
+                .setTitle(card.title)
+                .setArtist(card.author)
+                .setSubtitle(card.progress?.takeIf { it > 0.0 }?.let { "${(it.coerceIn(0.0, 1.0) * 100).toInt()}% read" })
+                .setArtworkUri(card.artworkUri?.let(browseArtworkUri))
+                .build(),
+        )
+        .build()
 
     private suspend fun resolveOrPassThrough(item: MediaItem, casting: Boolean): MediaItem? =
         content.resolve(item.mediaId)?.let { playableItem(it, casting) }
@@ -849,7 +962,24 @@ private class AutoLibraryCallback(
         const val CONTINUE_ID = "continue"
         const val DOWNLOADED_ID = "downloaded"
         const val LIBRARY_ID = "library"
+        const val READ_ALOUD_ID = "readaloud"
         const val LIB_PREFIX = "lib:"
         val WEB_SCHEMES = setOf("http", "https")
     }
+}
+
+/**
+ * issue #611 — the device's voice on the media session. Readium's player skips a sentence on
+ * seek back / forward but doesn't offer those commands; offered here, the notification's, the
+ * lock screen's and the car's previous / next buttons go a sentence back or on.
+ */
+private class SentenceSkips(val voice: Player) : androidx.media3.common.ForwardingPlayer(voice) {
+    override fun getAvailableCommands(): Player.Commands =
+        super.getAvailableCommands().buildUpon()
+            .add(Player.COMMAND_SEEK_BACK)
+            .add(Player.COMMAND_SEEK_FORWARD)
+            .build()
+
+    override fun isCommandAvailable(command: Int): Boolean =
+        command == Player.COMMAND_SEEK_BACK || command == Player.COMMAND_SEEK_FORWARD || super.isCommandAvailable(command)
 }

@@ -46,6 +46,33 @@ data class ReadAlongPreferences(
 )
 
 /**
+ * issue #611 — read aloud's choices: the same options as read-along's sheet (kept apart from
+ * them, since a device voice and a recorded narrator often want different speeds), and the voice
+ * picked for each language, by its base code ("en") to the voice's id.
+ */
+data class ReadAloudPreferences(
+    val options: ReadAlongPreferences = ReadAlongPreferences(),
+    val voices: Map<String, String> = emptyMap(),
+)
+
+/** issue #611 — the voices map as one stored string: a line per language, "en<tab>voice id". */
+fun encodeReadAloudVoices(voices: Map<String, String>): String =
+    voices.entries
+        .filter { (language, id) ->
+            language.isNotBlank() && id.isNotBlank() && '\t' !in language && '\n' !in language && '\n' !in id
+        }
+        .sortedBy { it.key }
+        .joinToString("\n") { (language, id) -> "$language\t$id" }
+
+fun decodeReadAloudVoices(stored: String?): Map<String, String> =
+    stored.orEmpty().lineSequence()
+        .mapNotNull { line ->
+            val tab = line.indexOf('\t')
+            if (tab <= 0 || tab == line.lastIndex) null else line.substring(0, tab) to line.substring(tab + 1)
+        }
+        .toMap()
+
+/**
  * Phase 4 Stage H (issue #145) — moved to commonMain following [AppPreferencesStore]'s
  * precedent: `@Inject`/`@Singleton` dropped (an explicit `@Provides` in `:app`'s `DataModule`
  * now supplies it to Hilt), the old Android-only `Context.preferencesDataStore` delegate
@@ -69,6 +96,11 @@ class PlayerPreferencesStore(
         val READ_ALONG_SENTENCE = stringPreferencesKey("read_along_sentence")
         val READ_ALONG_FOLLOW = booleanPreferencesKey("read_along_follow")
         val READ_ALONG_SCREEN_ON = booleanPreferencesKey("read_along_screen_on")
+        val READ_ALOUD_SPEED = floatPreferencesKey("read_aloud_speed")
+        val READ_ALOUD_SENTENCE = stringPreferencesKey("read_aloud_sentence")
+        val READ_ALOUD_FOLLOW = booleanPreferencesKey("read_aloud_follow")
+        val READ_ALOUD_SCREEN_ON = booleanPreferencesKey("read_aloud_screen_on")
+        val READ_ALOUD_VOICES = stringPreferencesKey("read_aloud_voices")
     }
 
     val preferences: Flow<PlayerPreferences> = dataStore.data.map { p ->
@@ -110,6 +142,32 @@ class PlayerPreferencesStore(
             p[Keys.READ_ALONG_SCREEN_ON] = next.keepScreenOn
         }
     }
+
+    /** issue #611 */
+    val readAloud: Flow<ReadAloudPreferences> = dataStore.data.map { p -> readAloudOf(p) }
+
+    suspend fun updateReadAloud(transform: (ReadAloudPreferences) -> ReadAloudPreferences) {
+        dataStore.edit { p ->
+            val next = transform(readAloudOf(p))
+            p[Keys.READ_ALOUD_SPEED] = next.options.speed
+            p[Keys.READ_ALOUD_SENTENCE] = next.options.sentence.name
+            p[Keys.READ_ALOUD_FOLLOW] = next.options.followVoice
+            p[Keys.READ_ALOUD_SCREEN_ON] = next.options.keepScreenOn
+            p[Keys.READ_ALOUD_VOICES] = encodeReadAloudVoices(next.voices)
+        }
+    }
+
+    private fun readAloudOf(p: Preferences) = ReadAloudPreferences(
+        options = ReadAlongPreferences(
+            speed = p[Keys.READ_ALOUD_SPEED]?.takeIf { it in READ_ALONG_SPEEDS } ?: 1f,
+            sentence = p[Keys.READ_ALOUD_SENTENCE]
+                ?.let { name -> ReadAlongSentence.entries.firstOrNull { it.name == name } }
+                ?: ReadAlongSentence.SHADED,
+            followVoice = p[Keys.READ_ALOUD_FOLLOW] ?: true,
+            keepScreenOn = p[Keys.READ_ALOUD_SCREEN_ON] ?: true,
+        ),
+        voices = decodeReadAloudVoices(p[Keys.READ_ALOUD_VOICES]),
+    )
 
     suspend fun setSkipSilence(enabled: Boolean) {
         dataStore.edit { it[Keys.SKIP_SILENCE] = enabled }

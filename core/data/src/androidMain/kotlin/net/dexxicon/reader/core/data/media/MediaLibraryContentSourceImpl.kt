@@ -39,6 +39,7 @@ class MediaLibraryContentSourceImpl @Inject constructor(
         const val SOURCE_PAGE_SIZE = 60
         const val MAX_SOURCE_PAGES = 10
         const val MAX_AUDIOBOOKS = 200
+        const val MAX_READ_ALOUD = 100
     }
 
     override suspend fun continueListening(): List<AudiobookCard> =
@@ -154,6 +155,24 @@ class MediaLibraryContentSourceImpl @Inject constructor(
                 artworkUri = book.coverUrl,
             )
         }
+    }
+
+    override suspend fun readAloudBooks(): List<AudiobookCard> {
+        val reading = progressRepository.observeInProgress().first()
+            .filter { it.format == ContentFormat.EPUB && !it.title.isNullOrBlank() }
+            .map { it.toCard() }
+        val downloaded = downloadRepository.downloads.first()
+            .filter { it.format == ContentFormat.EPUB && it.status == DownloadStatus.DONE }
+            .map {
+                AudiobookCard(
+                    mediaId = it.key,
+                    title = it.title,
+                    author = it.authorLine.takeIf { line -> line.isNotBlank() },
+                    artworkUri = it.coverUrl,
+                    progress = progressRepository.get(it.serverId, it.bookId)?.percent,
+                )
+            }
+        return (reading + downloaded).distinctBy { it.mediaId }.take(MAX_READ_ALOUD)
     }
 
     override suspend fun lastPlayed(): AudiobookCard? =

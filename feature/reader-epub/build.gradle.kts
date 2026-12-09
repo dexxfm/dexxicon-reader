@@ -53,6 +53,10 @@ dependencies {
     // issue #495 — read-along narration.
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.datasource.okhttp)
+    // issue #611 — read aloud: Readium's text to speech, on the playback service's media session.
+    implementation(libs.readium.navigator.media.tts)
+    implementation(libs.media3.session)
+    implementation(project(":core:media"))
 
     testImplementation(libs.junit)
     testImplementation(libs.truth)

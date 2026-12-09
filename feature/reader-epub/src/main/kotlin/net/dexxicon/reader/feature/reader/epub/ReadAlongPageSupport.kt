@@ -7,6 +7,7 @@ import net.dexxicon.reader.core.model.NarrationPlaylist
 import net.dexxicon.reader.core.serverapi.epub.MediaOverlays
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongScripts
+import net.dexxicon.reader.shared.reader.readaloud.ReadAloudScripts
 import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.shared.ExperimentalReadiumApi
@@ -112,4 +113,54 @@ internal suspend fun Publication.mediaOverlayPlaylist(): NarrationPlaylist? {
         },
         labels = labels,
     )
+}
+
+/** issue #611 — the decoration group the sentence read aloud is drawn in. */
+internal const val READ_ALOUD_GROUP = "readaloud"
+
+/** A sentence read aloud, as Readium's text to speech gave it (a locator's JSON). */
+internal fun readAloudLocator(json: String?): Locator? =
+    json?.let { runCatching { Locator.fromJSON(org.json.JSONObject(it)) }.getOrNull() }
+
+/** issue #611 — the sentence read aloud, marked as read-along marks its sentence. */
+internal fun readAloudDecorations(locatorJson: String?, style: ReadAlongSentence, darkPage: Boolean): List<Decoration> {
+    if (style == ReadAlongSentence.HIDDEN) return emptyList()
+    val locator = readAloudLocator(locatorJson) ?: return emptyList()
+    val decorationStyle = when (style) {
+        ReadAlongSentence.UNDERLINED ->
+            highlightStyle(if (darkPage) LINE_ON_DARK else LINE_ON_LIGHT, darkPage, HighlightStyle.UNDERLINE)
+        else -> highlightStyle(if (darkPage) SHADE_ON_DARK else SHADE_ON_LIGHT, darkPage, HighlightStyle.HIGHLIGHT)
+    }
+    return listOf(Decoration(id = "readaloud", locator = locator, style = decorationStyle))
+}
+
+/** issue #611 — where reading aloud starts from the page on screen: the first thing showing on it. */
+@OptIn(ExperimentalReadiumApi::class)
+internal suspend fun EpubNavigatorFragment.readAloudStart(): Locator =
+    runCatching { firstVisibleElementLocator() }.getOrNull() ?: currentLocator.value
+
+/**
+ * issue #611 — "Read from here": the selection, which reading aloud starts at. Readium's text to
+ * speech starts from an element (a CSS selector), which a selection's locator doesn't carry, so the
+ * paragraph the selection starts in is found on the page and added.
+ */
+internal suspend fun EpubNavigatorFragment.readAloudAtSelection(): Locator? {
+    val selected = runCatching { currentSelection()?.locator }.getOrNull() ?: return null
+    val selector = ReadAlongScripts.result(runCatching { evaluateJavascript(ReadAloudScripts.SELECTION_BLOCK) }.getOrNull())
+        ?: return selected
+    return selected.copy(
+        locations = selected.locations.copy(
+            otherLocations = selected.locations.otherLocations + ("cssSelector" to selector),
+        ),
+    )
+}
+
+/** "Read from here" for read-along: the narrated sentence the selection is in (its file and id). */
+@OptIn(ExperimentalReadiumApi::class)
+internal suspend fun EpubNavigatorFragment.narrationAtSelection(controller: ReadAlongController): Pair<String, String>? {
+    val href = currentLocator.value.href.toString()
+    val ids = controller.playlist.fragmentsIn(href)
+    if (ids.isEmpty()) return null
+    val id = ReadAlongScripts.result(evaluateJavascript(ReadAlongScripts.atSelection(ids))) ?: return null
+    return href to id
 }

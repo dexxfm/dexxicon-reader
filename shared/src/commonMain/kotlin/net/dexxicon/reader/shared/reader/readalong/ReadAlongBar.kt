@@ -5,6 +5,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +85,68 @@ fun ReadAlongOverlay(
     bookTitle: String,
     modifier: Modifier = Modifier,
 ) {
+    NarrationOverlay(
+        controller = controller,
+        labels = readAlongLabels(controller, bookTitle),
+        chromeVisible = chromeVisible,
+        coverUrl = coverUrl,
+        modifier = modifier,
+    )
+}
+
+/** The words that differ between read-along's bar and read aloud's (issue #611). */
+class NarrationLabels(
+    /** "Read-along", "Read aloud" — the bar's title, before the chapter. */
+    val title: String,
+    /** The bar's second line. */
+    val detail: (ReadAlongUiState) -> String,
+    /** The pill's words, when the controls are hidden. */
+    val pill: (ReadAlongUiState) -> String,
+    /** What a screen reader says the pill does. */
+    val pillDescription: (ReadAlongUiState) -> String,
+    /** The options button's label. */
+    val optionsButton: String,
+    /** The options sheet's heading and the line under it. */
+    val optionsTitle: String,
+    val optionsSubtitle: String,
+    /** "Keep the screen on" — what it's on for. */
+    val keepScreenOnDetail: String,
+)
+
+private fun readAlongLabels(controller: ReadAlongController, bookTitle: String) = NarrationLabels(
+    title = "Read-along",
+    detail = { state ->
+        state.error ?: ("${readAlongDuration(state.chapterLeftSeconds)} left in this chapter · " +
+            "${readAlongDuration(state.bookLeftSeconds)} in the book")
+    },
+    pill = { state -> "${readAlongDuration(state.chapterLeftSeconds)} left" },
+    pillDescription = { state ->
+        (if (state.playing) "Pause narration, " else "Play narration, ") +
+            "${readAlongDuration(state.chapterLeftSeconds)} left in this chapter"
+    },
+    optionsButton = "Narration options",
+    optionsTitle = "Narration",
+    optionsSubtitle = listOf(
+        bookTitle.takeIf { it.isNotBlank() },
+        "narrated, ${readAlongDuration(controller.playlist.durationSeconds)}",
+    ).filterNotNull().joinToString(" · "),
+    keepScreenOnDetail = "While narration plays in the book",
+)
+
+/**
+ * The narration bar, its pill and its options sheet, for whatever is reading: read-along's
+ * recorded narration or read aloud's device voice (issue #611). [extraOptions] adds rows at the
+ * top of the options sheet (read aloud's Voice).
+ */
+@Composable
+fun NarrationOverlay(
+    controller: NarrationControls,
+    labels: NarrationLabels,
+    chromeVisible: Boolean,
+    coverUrl: String?,
+    modifier: Modifier = Modifier,
+    extraOptions: (@Composable () -> Unit)? = null,
+) {
     val state by controller.state.collectAsState()
     val prefs by controller.preferences.collectAsState()
     var showOptions by remember { mutableStateOf(false) }
@@ -96,7 +160,7 @@ fun ReadAlongOverlay(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            NarrationBar(controller, state, field, onOptions = { showOptions = true })
+            NarrationBar(controller, labels, state, field, onOptions = { showOptions = true })
         }
         AnimatedVisibility(
             visible = state.active && !chromeVisible,
@@ -104,18 +168,19 @@ fun ReadAlongOverlay(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            NarrationPill(controller, state, field)
+            NarrationPill(controller, labels, state, field)
         }
     }
 
     if (showOptions) {
-        ReadAlongOptionsSheet(controller, bookTitle, onDismiss = { showOptions = false })
+        NarrationOptionsSheet(controller, labels, extraOptions, onDismiss = { showOptions = false })
     }
 }
 
 @Composable
 private fun NarrationBar(
-    controller: ReadAlongController,
+    controller: NarrationControls,
+    labels: NarrationLabels,
     state: ReadAlongUiState,
     field: Color,
     onOptions: () -> Unit,
@@ -139,15 +204,14 @@ private fun NarrationBar(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "Read-along" + (state.chapter?.let { " · $it" } ?: ""),
+                            labels.title + (state.chapter?.let { " · $it" } ?: ""),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            state.error ?: "${readAlongDuration(state.chapterLeftSeconds)} left in this chapter · " +
-                                "${readAlongDuration(state.bookLeftSeconds)} in the book",
+                            labels.detail(state),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color.White.copy(alpha = 0.82f),
@@ -156,7 +220,7 @@ private fun NarrationBar(
                         )
                     }
                     IconButton(onClick = onOptions) {
-                        Icon(Icons.Filled.Tune, contentDescription = "Narration options")
+                        Icon(Icons.Filled.Tune, contentDescription = labels.optionsButton)
                     }
                 }
                 Row(
@@ -177,11 +241,11 @@ private fun NarrationBar(
                     ) {
                         Text("${speedLabel(state.speed)}×", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                     }
-                    IconButton(onClick = controller::previous, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = { controller.previous() }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.FastRewind, contentDescription = "Previous sentence", modifier = Modifier.size(30.dp))
                     }
-                    PlayButton(state, field, size = 60, onClick = controller::togglePlay)
-                    IconButton(onClick = controller::next, modifier = Modifier.size(48.dp)) {
+                    PlayButton(state, field, size = 60, onClick = { controller.togglePlay() })
+                    IconButton(onClick = { controller.next() }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.FastForward, contentDescription = "Next sentence", modifier = Modifier.size(30.dp))
                     }
                     SleepButton(controller, state)
@@ -209,8 +273,7 @@ private fun NarrationBar(
 }
 
 @Composable
-private fun NarrationPill(controller: ReadAlongController, state: ReadAlongUiState, field: Color) {
-    val left = readAlongDuration(state.chapterLeftSeconds)
+private fun NarrationPill(controller: NarrationControls, labels: NarrationLabels, state: ReadAlongUiState, field: Color) {
     Surface(
         color = field,
         contentColor = Color.White,
@@ -220,11 +283,10 @@ private fun NarrationPill(controller: ReadAlongController, state: ReadAlongUiSta
             .padding(bottom = 20.dp)
             .height(48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .clickable(onClick = controller::togglePlay)
+            .clickable { controller.togglePlay() }
             .semantics {
                 role = Role.Button
-                contentDescription = (if (state.playing) "Pause narration, " else "Play narration, ") +
-                    "$left left in this chapter"
+                contentDescription = labels.pillDescription(state)
             },
     ) {
         Row(
@@ -232,7 +294,7 @@ private fun NarrationPill(controller: ReadAlongController, state: ReadAlongUiSta
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("$left left", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(labels.pill(state), fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Box(
                 Modifier.size(36.dp).clip(CircleShape).background(Color.White),
                 contentAlignment = Alignment.Center,
@@ -276,7 +338,7 @@ private fun PlayButton(state: ReadAlongUiState, field: Color, size: Int, onClick
 }
 
 @Composable
-private fun SleepButton(controller: ReadAlongController, state: ReadAlongUiState) {
+private fun SleepButton(controller: NarrationControls, state: ReadAlongUiState) {
     var open by remember { mutableStateOf(false) }
     Box {
         Box(
@@ -300,7 +362,7 @@ private fun SleepButton(controller: ReadAlongController, state: ReadAlongUiState
 }
 
 @Composable
-private fun SleepMenu(controller: ReadAlongController, expanded: Boolean, onDismiss: () -> Unit) {
+private fun SleepMenu(controller: NarrationControls, expanded: Boolean, onDismiss: () -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(text = { Text("Off") }, onClick = { controller.setSleep(null); onDismiss() })
         SLEEP_MINUTES.forEach { minutes ->
@@ -312,29 +374,34 @@ private fun SleepMenu(controller: ReadAlongController, expanded: Boolean, onDism
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReadAlongOptionsSheet(controller: ReadAlongController, bookTitle: String, onDismiss: () -> Unit) {
+private fun NarrationOptionsSheet(
+    controller: NarrationControls,
+    labels: NarrationLabels,
+    extraOptions: (@Composable () -> Unit)?,
+    onDismiss: () -> Unit,
+) {
     val state by controller.state.collectAsState()
     val prefs by controller.preferences.collectAsState()
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Narration", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                Text(labels.optionsTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
                 Text(
-                    listOf(bookTitle.takeIf { it.isNotBlank() }, "narrated, ${readAlongDuration(controller.playlist.durationSeconds)}")
-                        .filterNotNull().joinToString(" · "),
+                    labels.optionsSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            extraOptions?.invoke()
             OptionGroup("Speed") {
                 ChoiceRow(
                     options = READ_ALONG_SPEEDS,
                     selected = prefs.speed,
                     label = { "${speedLabel(it)}×" },
-                    onSelect = controller::setSpeed,
+                    onSelect = { controller.setSpeed(it) },
                 )
             }
             OptionGroup("Show the sentence") {
@@ -348,7 +415,7 @@ private fun ReadAlongOptionsSheet(controller: ReadAlongController, bookTitle: St
                             ReadAlongSentence.HIDDEN -> "Not shown"
                         }
                     },
-                    onSelect = controller::setSentence,
+                    onSelect = { controller.setSentence(it) },
                 )
             }
             OptionGroup("Pages") {
@@ -356,7 +423,7 @@ private fun ReadAlongOptionsSheet(controller: ReadAlongController, bookTitle: St
                     options = listOf(true, false),
                     selected = prefs.followVoice,
                     label = { if (it) "Follow the voice" else "Stay where I am" },
-                    onSelect = controller::setFollowVoice,
+                    onSelect = { controller.setFollowVoice(it) },
                 )
             }
             HorizontalDivider()
@@ -390,12 +457,12 @@ private fun ReadAlongOptionsSheet(controller: ReadAlongController, bookTitle: St
                 Column(Modifier.weight(1f)) {
                     Text("Keep the screen on", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "While narration plays in the book",
+                        labels.keepScreenOnDetail,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = prefs.keepScreenOn, onCheckedChange = controller::setKeepScreenOn)
+                Switch(checked = prefs.keepScreenOn, onCheckedChange = { controller.setKeepScreenOn(it) })
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -403,14 +470,14 @@ private fun ReadAlongOptionsSheet(controller: ReadAlongController, bookTitle: St
 }
 
 @Composable
-private fun OptionGroup(label: String, content: @Composable () -> Unit) {
+internal fun OptionGroup(label: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, style = MaterialTheme.typography.titleMedium)
         content()
     }
 }
 
-private fun sleepLabel(sleep: ReadAlongSleep?): String = when (sleep) {
+internal fun sleepLabel(sleep: ReadAlongSleep?): String = when (sleep) {
     null -> "Off"
     is ReadAlongSleep.Minutes -> "${sleep.minutes} minutes"
     ReadAlongSleep.EndOfChapter -> "End of this chapter"

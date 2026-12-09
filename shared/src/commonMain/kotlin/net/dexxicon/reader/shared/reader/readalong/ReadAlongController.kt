@@ -86,12 +86,12 @@ class ReadAlongController(
     /** Saves the narration position (BookOrbit keeps it beside the text one). */
     private val save: suspend (NarrationPosition, NarrationClip) -> Unit,
     private val now: () -> Long,
-) {
+) : NarrationControls {
     private val _state = MutableStateFlow(ReadAlongUiState())
-    val state: StateFlow<ReadAlongUiState> = _state.asStateFlow()
+    override val state: StateFlow<ReadAlongUiState> = _state.asStateFlow()
 
     private val _preferences = MutableStateFlow(ReadAlongPreferences())
-    val preferences: StateFlow<ReadAlongPreferences> = _preferences.asStateFlow()
+    override val preferences: StateFlow<ReadAlongPreferences> = _preferences.asStateFlow()
 
     /** The sentence being read, as an index into [NarrationPlaylist.clips]. */
     var clipIndex: Int? = null
@@ -142,11 +142,11 @@ class ReadAlongController(
         playFrom(index)
     }
 
-    fun togglePlay() {
+    override fun togglePlay() {
         if (_state.value.playing) pause() else play()
     }
 
-    fun play() {
+    override fun play() {
         val current = clipIndex
         if (current == null || !loaded) {
             playFrom(current ?: 0)
@@ -157,31 +157,40 @@ class ReadAlongController(
         _state.update { it.copy(active = true, playing = true, error = null) }
     }
 
-    fun pause() {
+    override fun pause() {
         wantPlaying = false
         audio.pause()
         _state.update { it.copy(playing = false, loading = false) }
         saveNow()
     }
 
-    fun next() {
+    override fun stop() {
+        if (!_state.value.active) return
+        pause()
+        _state.update { it.copy(active = false) }
+        page.showSentence(null, _preferences.value.sentence)
+        // The next start marks its sentence afresh, even the same one.
+        clipIndex = null
+    }
+
+    override fun next() {
         val current = clipIndex ?: return playFrom(0)
         if (current < playlist.clips.lastIndex) jumpTo(current + 1)
     }
 
-    fun previous() {
+    override fun previous() {
         val current = clipIndex ?: return playFrom(0)
         jumpTo((current - 1).coerceAtLeast(0))
     }
 
     /** Next speed in the list, wrapping round — the bar's speed button. */
-    fun cycleSpeed(speeds: List<Float>) {
+    override fun cycleSpeed(speeds: List<Float>) {
         val now = _preferences.value.speed
         val next = speeds.firstOrNull { it > now + 0.001f } ?: speeds.first()
         setSpeed(next)
     }
 
-    fun setSpeed(speed: Float) {
+    override fun setSpeed(speed: Float) {
         _preferences.update { it.copy(speed = speed) }
         audio.setSpeed(speed)
         _state.update { it.copy(speed = speed) }
@@ -189,25 +198,25 @@ class ReadAlongController(
         scope.launch { updatePreferences { it.copy(speed = speed) } }
     }
 
-    fun setSentence(sentence: ReadAlongSentence) {
+    override fun setSentence(sentence: ReadAlongSentence) {
         _preferences.update { it.copy(sentence = sentence) }
         page.showSentence(currentClip(), sentence)
         scope.launch { updatePreferences { it.copy(sentence = sentence) } }
     }
 
-    fun setFollowVoice(follow: Boolean) {
+    override fun setFollowVoice(follow: Boolean) {
         _preferences.update { it.copy(followVoice = follow) }
         if (follow) currentClip()?.let(page.followSentence)
         scope.launch { updatePreferences { it.copy(followVoice = follow) } }
     }
 
-    fun setKeepScreenOn(on: Boolean) {
+    override fun setKeepScreenOn(on: Boolean) {
         _preferences.update { it.copy(keepScreenOn = on) }
         scope.launch { updatePreferences { it.copy(keepScreenOn = on) } }
     }
 
     /** Sets the sleep timer; null turns it off. */
-    fun setSleep(minutes: Int?) {
+    override fun setSleep(minutes: Int?) {
         sleepJob?.cancel()
         sleepJob = null
         if (minutes == null) {
@@ -225,7 +234,7 @@ class ReadAlongController(
         }
     }
 
-    fun setSleepAtChapterEnd() {
+    override fun setSleepAtChapterEnd() {
         sleepJob?.cancel()
         sleepJob = null
         _state.update { it.copy(sleep = ReadAlongSleep.EndOfChapter) }

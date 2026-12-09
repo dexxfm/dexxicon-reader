@@ -23,6 +23,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// itself has no image cache of its own, and covers are re-fetched on every reload
     /// otherwise (e.g. reconnecting the CarPlay scene).
     private var coverCache: [String: UIImage] = [:]
+    /// issue #611 — the book the car is having read aloud by the phone's voice.
+    private var readAloudSpeaker: ReadAloudSpeaker?
 
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
@@ -56,6 +58,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         var continueListening: [CarPlayAudiobookCard] = []
         var downloaded: [CarPlayAudiobookCard] = []
         var all: [CarPlayAudiobookCard] = []
+        var readAloud: [CarPlayAudiobookCard] = []
 
         group.enter()
         libraryBridge.continueListening { cards in
@@ -72,9 +75,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             all = cards
             group.leave()
         }
+        group.enter()
+        libraryBridge.readAloudBooks { cards in
+            readAloud = cards
+            group.leave()
+        }
 
         group.notify(queue: .main) { [weak self] in
-            self?.presentLibrary(continueListening: continueListening, downloaded: downloaded, all: all)
+            self?.presentLibrary(continueListening: continueListening, downloaded: downloaded, all: all, readAloud: readAloud)
         }
     }
 
@@ -84,7 +92,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func presentLibrary(
         continueListening: [CarPlayAudiobookCard],
         downloaded: [CarPlayAudiobookCard],
-        all: [CarPlayAudiobookCard]
+        all: [CarPlayAudiobookCard],
+        readAloud: [CarPlayAudiobookCard]
     ) {
         var tabs: [CPListTemplate] = []
         if !continueListening.isEmpty {
@@ -95,6 +104,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
         if !all.isEmpty {
             tabs.append(tab(title: "All audiobooks", cards: all))
+        }
+        // issue #611 — EPUBs read aloud by the phone's voice, as Android Auto's "Read aloud" folder.
+        if !readAloud.isEmpty {
+            tabs.append(tab(title: "Read aloud", cards: readAloud, readAloud: true))
         }
         if tabs.isEmpty {
             // No content anywhere — a tab bar needs at least one tab, so fall back to a plain
@@ -113,22 +126,26 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         )
     }
 
-    private func tab(title: String, cards: [CarPlayAudiobookCard]) -> CPListTemplate {
+    private func tab(title: String, cards: [CarPlayAudiobookCard], readAloud: Bool = false) -> CPListTemplate {
         let template = CPListTemplate(
             title: title,
-            sections: [CPListSection(items: cards.map(listItem), header: nil, sectionIndexTitle: nil)]
+            sections: [CPListSection(items: cards.map { listItem(for: $0, readAloud: readAloud) }, header: nil, sectionIndexTitle: nil)]
         )
         template.tabTitle = title
         return template
     }
 
-    private func listItem(for card: CarPlayAudiobookCard) -> CPListItem {
+    private func listItem(for card: CarPlayAudiobookCard, readAloud: Bool) -> CPListItem {
         let item = CPListItem(text: card.title, detailText: card.author)
         if let progress = card.progress?.doubleValue {
             item.playbackProgress = CGFloat(progress)
         }
         item.handler = { [weak self] _, completion in
-            self?.play(serverId: card.serverId, bookId: card.bookId, completion: completion)
+            if readAloud {
+                self?.readAloud(serverId: card.serverId, bookId: card.bookId, completion: completion)
+            } else {
+                self?.play(serverId: card.serverId, bookId: card.bookId, completion: completion)
+            }
         }
         if let cached = coverCache[card.coverUrl ?? ""] {
             item.setImage(cached)
@@ -221,6 +238,47 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             )
             AudiobookPlaybackController.shared.start(book: book, authHeader: playable.authHeader)
             self.showNowPlaying()
+        }
+    }
+
+    /// issue #611 — reads an EPUB aloud with the phone's voice from where it was last read to; the
+    /// lock screen's controls (and so Now Playing here) are its while it reads.
+    private func readAloud(serverId: String, bookId: String, completion: @escaping () -> Void) {
+        libraryBridge.resolveReadAloud(serverId: serverId, bookId: bookId) { [weak self] book in
+            guard let self, let book, let url = URL(string: book.url) else {
+                completion()
+                return
+            }
+            Task { @MainActor in
+                defer { completion() }
+                guard let publication = await ReadAloudSpeaker.openPublication(url: url, authHeader: book.authHeader),
+                      ReadAloudSpeaker.canRead(publication) else { return }
+                self.readAloudSpeaker?.stopNow()
+                let speaker = ReadAloudSpeaker(publication: publication, title: book.title, author: book.author)
+                let chapters = ReadAloudSpeaker.chapters(of: publication)
+                ReadAloudBridgeKt.readAloudOpen(
+                    serverId: book.serverId,
+                    bookId: book.bookId,
+                    title: book.title,
+                    language: speaker.bookLanguage,
+                    chapterHrefs: chapters.hrefs,
+                    chapterTitles: chapters.titles,
+                    engine: speaker.engine,
+                    page: nil,
+                    inReader: false,
+                    onState: { [weak speaker] active, playing, chapter in
+                        speaker?.noteState(active: active.boolValue, playing: playing.boolValue, chapter: chapter)
+                    }
+                )
+                speaker.describe()
+                self.readAloudSpeaker = speaker
+                if let saved = book.locatorJson {
+                    ReadAloudBridgeKt.readAloudStartAt(locatorJson: saved)
+                } else {
+                    ReadAloudBridgeKt.readAloudStartHere()
+                }
+                self.showNowPlaying()
+            }
         }
     }
 
