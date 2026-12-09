@@ -206,7 +206,11 @@ fun ComicSpreadPager(
     fun turn(forward: Boolean) {
         val target = pagerState.settledPage + if (forward) 1 else -1
         val last = spreads.lastIndex + if (hasEnd) 1 else 0
-        if (target in 0..last) scope.launch { pagerState.animateScrollToPage(target) }
+        if (target !in 0..last) return
+        // issue #613 — "At once": the next page appears without the slide.
+        scope.launch {
+            if (preferences.turnsAtOnce) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
+        }
     }
 
     HorizontalPager(

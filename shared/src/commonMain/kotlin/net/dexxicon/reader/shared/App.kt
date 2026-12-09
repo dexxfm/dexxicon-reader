@@ -1,5 +1,11 @@
 package net.dexxicon.reader.shared
 
+import net.dexxicon.reader.core.designsystem.theme.LocalEink
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -371,6 +377,7 @@ fun App(
         AppTheme.LIGHT -> false
         AppTheme.DARK -> true
         AppTheme.SYSTEM -> isSystemInDarkTheme()
+        AppTheme.EINK -> false
     }
     val nowPlaying by container.nowPlaying.collectAsState()
     // Batch B — one LibraryState for both the Library tab and the two-pane layout's Library
@@ -411,6 +418,7 @@ fun App(
     }
     DexxiconTheme(
         darkTheme = darkTheme,
+        eink = theme.theme == AppTheme.EINK,
         coverBadges = CoverBadges(
             showFormat = theme.showFormatBadges,
             showSeriesNumber = theme.showSeriesNumbers,
@@ -544,10 +552,14 @@ fun App(
                             }
                             Spacer(Modifier.width(16.dp))
                         }
+                        val eink = LocalEink.current
                         NavHost(
                         navController = nav,
                         startDestination = HomeRoute,
                         modifier = Modifier.weight(1f).fillMaxSize(),
+                        // issue #613 — no cross-fade between screens under E-ink.
+                        enterTransition = { if (eink) EnterTransition.None else fadeIn(animationSpec = tween(700)) },
+                        exitTransition = { if (eink) ExitTransition.None else fadeOut(animationSpec = tween(700)) },
                     ) {
                         composable<HomeRoute> {
                             HomeScreen(

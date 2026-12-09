@@ -1,5 +1,9 @@
 package net.dexxicon.reader.shared.reader.epub
 
+import net.dexxicon.reader.shared.reader.GhostingFlash
+import net.dexxicon.reader.shared.reader.PageTurnSettings
+import net.dexxicon.reader.core.designsystem.theme.einkBorder
+import net.dexxicon.reader.core.designsystem.theme.einkShadow
 import net.dexxicon.reader.shared.reader.EndOfBookPill
 
 import net.dexxicon.reader.shared.reader.ReaderChoice
@@ -234,6 +238,8 @@ fun EpubReaderScreen(
     /** issue #615 — where each contents entry starts, for the scrub bar's label and marks. */
     chapters: List<EpubChapterMark> = emptyList(),
     onGoToPosition: (Int) -> Unit = {},
+    /** issue #613 — changes with every page shown (the current locator), for the ghosting flash. */
+    pageKey: Any? = null,
     readerContent: @Composable (EpubMarginGeometry) -> Unit = {},
 ) {
     when (state) {
@@ -288,6 +294,7 @@ fun EpubReaderScreen(
             positionCount = positionCount,
             chapters = chapters,
             onGoToPosition = onGoToPosition,
+            pageKey = pageKey,
             readerContent = readerContent,
         )
     }
@@ -319,7 +326,8 @@ private fun SyncNotice(text: String?, modifier: Modifier = Modifier) {
             shape = Pill,
             color = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            shadowElevation = 6.dp,
+            shadowElevation = einkShadow(6.dp),
+            border = einkBorder(),
             modifier = Modifier
                 .clickable(onClickLabel = "Dismiss") { visible = false }
                 .semantics { liveRegion = LiveRegionMode.Polite },
@@ -385,6 +393,7 @@ private fun ReaderContent(
     positionCount: Int,
     chapters: List<EpubChapterMark>,
     onGoToPosition: (Int) -> Unit,
+    pageKey: Any?,
     readerContent: @Composable (EpubMarginGeometry) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -528,12 +537,15 @@ private fun ReaderContent(
                     readerContent(geometry)
                 }
                 MarginTapTargets(geometry, viewportWidth, onMarginTap, onMarginSwipe)
+                // issue #613 — E-ink's "Clear ghosting" flash, over the whole page.
+                GhostingFlash(pageKey, preferences)
             }
 
             if (state.hasRemoteResume && !resumeDismissed) {
                 Surface(
                     tonalElevation = 3.dp,
-                    shadowElevation = 4.dp,
+                    shadowElevation = einkShadow(4.dp),
+                    border = einkBorder(),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
                 ) {
@@ -1061,6 +1073,8 @@ private fun DisplaySettings(
                 label = ::readerScrollModeLabel,
                 onSelect = { mode -> onChange { it.copy(scrollMode = mode) } },
             )
+            // issue #613
+            PageTurnSettings(preferences, onChange)
 
             Row(
                 Modifier.fillMaxWidth().padding(top = 16.dp),

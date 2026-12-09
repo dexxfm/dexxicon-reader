@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.settings
 
+import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import androidx.compose.foundation.layout.Column
@@ -156,6 +157,8 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeW
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // issue #613
+        PageTurnSettings(prefs, update)
         LayoutSpacer(Modifier.height(12.dp))
         SettingRow(
             title = "Tap edges to turn pages",

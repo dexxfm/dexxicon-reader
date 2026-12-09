@@ -208,16 +208,27 @@ private fun CustomColorsButton(
 @Composable
 private fun ThemePreview(theme: ReaderTheme, preferences: ReaderDisplayPreferences, appDark: Boolean) {
     val (background, text) = theme.previewColors(preferences, appDark)
+    // issue #613 — E-ink's preview is outlined in black with bolder letters, as its page is.
+    val eink = theme == ReaderTheme.EINK
     Box(
         Modifier
             .size(width = 44.dp, height = 34.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(background)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+            .border(
+                if (eink) 2.dp else 1.dp,
+                if (eink) Color.Black else MaterialTheme.colorScheme.outlineVariant,
+                RoundedCornerShape(6.dp),
+            )
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
-        Text("Tn", color = text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+        Text(
+            "Tn",
+            color = text,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = if (eink) FontWeight.ExtraBold else FontWeight.Medium,
+        )
     }
 }
 
@@ -243,6 +254,7 @@ internal fun ReaderTheme.label(): String = when (this) {
     ReaderTheme.DARK -> "Black"
     ReaderTheme.MIDNIGHT -> "Midnight"
     ReaderTheme.NORD -> "Nord"
+    ReaderTheme.EINK -> "E-ink"
     ReaderTheme.CUSTOM_1 -> "Custom 1"
     ReaderTheme.CUSTOM_2 -> "Custom 2"
 }

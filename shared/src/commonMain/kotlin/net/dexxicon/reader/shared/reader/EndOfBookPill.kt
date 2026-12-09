@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader
 
+import net.dexxicon.reader.core.designsystem.theme.einkBorder
+import net.dexxicon.reader.core.designsystem.theme.einkShadow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,7 +41,8 @@ fun EndOfBookPill(onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
             shape = RoundedCornerShape(50),
             color = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
-            shadowElevation = 6.dp,
+            shadowElevation = einkShadow(6.dp),
+            border = einkBorder(),
             modifier = Modifier.clickable(role = Role.Button) { onClick?.invoke() },
         ) {
             Row(Modifier.padding(start = 18.dp, end = 14.dp, top = 11.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {

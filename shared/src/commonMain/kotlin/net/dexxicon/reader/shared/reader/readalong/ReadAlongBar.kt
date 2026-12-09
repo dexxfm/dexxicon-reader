@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.readalong
 
+import net.dexxicon.reader.core.designsystem.theme.einkBorder
+import net.dexxicon.reader.core.designsystem.theme.einkShadow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -189,7 +191,8 @@ private fun NarrationBar(
         color = field,
         contentColor = Color.White,
         shape = RoundedCornerShape(24.dp),
-        shadowElevation = 10.dp,
+        shadowElevation = einkShadow(10.dp),
+        border = einkBorder(),
         modifier = Modifier
             .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
             .widthIn(max = 600.dp)
@@ -278,7 +281,8 @@ private fun NarrationPill(controller: NarrationControls, labels: NarrationLabels
         color = field,
         contentColor = Color.White,
         shape = RoundedCornerShape(24.dp),
-        shadowElevation = 8.dp,
+        shadowElevation = einkShadow(8.dp),
+        border = einkBorder(),
         modifier = Modifier
             .padding(bottom = 20.dp)
             .height(48.dp)

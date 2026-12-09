@@ -74,8 +74,9 @@ class SettingsState(
 
     val versionName: String get() = container.appVersionName
 
+    /** issue #613 — E-ink also switches the reader's page theme; see [applyAppTheme]. */
     fun setTheme(theme: AppTheme) {
-        scope.launch { container.appPreferences.setTheme(theme) }
+        scope.launch { applyAppTheme(container.appPreferences, container.readerPreferences, theme) }
     }
 
     fun setBookViewDefault(mode: BookViewMode) {

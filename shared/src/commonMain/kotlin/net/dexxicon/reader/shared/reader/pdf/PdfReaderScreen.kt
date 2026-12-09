@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.pdf
 
+import net.dexxicon.reader.shared.reader.GhostingFlash
+import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.EndOfBookPill
 
 import net.dexxicon.reader.shared.reader.ReaderChoice
@@ -254,6 +256,8 @@ private fun ReaderContent(
         ) {
             readerContent()
             EndOfBookPill(onEndOfBook, Modifier.align(Alignment.BottomCenter))
+            // issue #613 — E-ink's "Clear ghosting" flash.
+            GhostingFlash(currentPage, preferences)
         }
     }
     if (chromeVisible && sideControls != null) {
@@ -399,6 +403,8 @@ private fun PdfDisplaySettings(
                 onSelect = { s -> onChange { it.copy(swipeSensitivity = s) } },
             )
         }
+        // issue #613
+        PageTurnSettings(preferences, onChange)
         Text(
             "The page colour applies to the margins and spacing — the PDF engine can't recolour " +
                 "the page content itself.",
@@ -438,7 +444,8 @@ private fun ReaderTheme.pdfSurfaceColor(appInDark: Boolean, preferences: ReaderD
     ReaderTheme.GREY -> Color(0xFF3A3D42)
     ReaderTheme.DARK -> Color(0xFF101114)
     // issue #261 — the painted palettes, from the one place they're defined.
-    ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD, ReaderTheme.CUSTOM_1, ReaderTheme.CUSTOM_2 ->
+    ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD, ReaderTheme.EINK, ReaderTheme.CUSTOM_1,
+    ReaderTheme.CUSTOM_2 ->
         Color(preferences.copy(theme = this).paintedColors!!.background)
 }
 

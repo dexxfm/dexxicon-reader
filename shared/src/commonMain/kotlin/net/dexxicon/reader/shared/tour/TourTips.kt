@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.tour
 
+import net.dexxicon.reader.core.designsystem.theme.einkBorder
+import net.dexxicon.reader.core.designsystem.theme.einkShadow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -228,7 +230,8 @@ fun LibraryCoachMarks(targets: TourTargets, tips: List<LibraryTip>, onFinish: ()
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 8.dp,
+            shadowElevation = einkShadow(8.dp),
+            border = einkBorder(),
             modifier = Modifier
                 .padding(horizontal = 16.dp)
                 .widthIn(max = 480.dp)

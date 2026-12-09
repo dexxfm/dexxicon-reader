@@ -9,6 +9,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import net.dexxicon.reader.core.designsystem.component.CoverBadges
 import net.dexxicon.reader.core.designsystem.component.LocalCoverBadges
 
@@ -72,6 +78,49 @@ internal val DarkColors = darkColorScheme(
 )
 
 /**
+ * issue #613 — the E-ink look: pure black on white, no tints, no dimming behind sheets. The
+ * selected thing is filled black with white on it; everything else is black on white, so an
+ * e-ink panel shows it at full contrast. Light greys are kept only for the two raised
+ * container levels, which e-ink shows as a flat grey.
+ */
+internal val EinkColors = lightColorScheme(
+    primary = Color.Black,
+    onPrimary = Color.White,
+    primaryContainer = Color.White,
+    onPrimaryContainer = Color.Black,
+    inversePrimary = Color.White,
+    secondary = Color.Black,
+    onSecondary = Color.White,
+    secondaryContainer = Color.Black,
+    onSecondaryContainer = Color.White,
+    tertiary = Color.Black,
+    onTertiary = Color.White,
+    tertiaryContainer = Color.White,
+    onTertiaryContainer = Color.Black,
+    background = Color.White,
+    onBackground = Color.Black,
+    surface = Color.White,
+    onSurface = Color.Black,
+    surfaceVariant = Color.White,
+    onSurfaceVariant = Color.Black,
+    surfaceTint = Color.White,
+    inverseSurface = Color.Black,
+    inverseOnSurface = Color.White,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color.White,
+    surfaceContainer = Color.White,
+    surfaceContainerHigh = EinkGrey,
+    surfaceContainerHighest = EinkGrey,
+    outline = Color.Black,
+    outlineVariant = Color.Black,
+    scrim = Color.Transparent,
+    error = Color.Black,
+    onError = Color.White,
+    errorContainer = Color.White,
+    onErrorContainer = Color.Black,
+)
+
+/**
  * Phase 4 restructure (issue #126) — the one `DexxiconTheme`, used by native `:app` and
  * `:shared` alike (previously two near-identical copies: this module's own, with dynamic
  * color, and a narrower one in shared/theme/Theme.kt with no dynamic color and no manual
@@ -83,16 +132,28 @@ internal val DarkColors = darkColorScheme(
 @Composable
 fun DexxiconTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    /** issue #613 — the E-ink look ([EinkColors]); wins over [darkTheme] and [dynamicColor]. */
+    eink: Boolean = false,
     dynamicColor: Boolean = false,
     /** The user's cover-overlay settings (issue #252) — see [CoverBadges]. */
     coverBadges: CoverBadges = CoverBadges(),
     content: @Composable () -> Unit,
 ) {
-    val dynamicScheme = if (dynamicColor) resolveDynamicColorScheme(darkTheme) else null
-    val colorScheme = dynamicScheme ?: if (darkTheme) DarkColors else LightColors
-    SystemBarsAppearance(darkTheme)
+    val dark = darkTheme && !eink
+    val dynamicScheme = if (dynamicColor && !eink) resolveDynamicColorScheme(dark) else null
+    val colorScheme = when {
+        eink -> EinkColors
+        dynamicScheme != null -> dynamicScheme
+        dark -> DarkColors
+        else -> LightColors
+    }
+    SystemBarsAppearance(dark)
 
-    CompositionLocalProvider(LocalCoverBadges provides coverBadges, LocalDarkTheme provides darkTheme) {
+    CompositionLocalProvider(
+        LocalCoverBadges provides coverBadges,
+        LocalDarkTheme provides dark,
+        LocalEink provides eink,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = dexxiconTypography(),
@@ -108,6 +169,28 @@ fun DexxiconTheme(
  * disagrees whenever the app's theme is set to Light or Dark explicitly.
  */
 val LocalDarkTheme = staticCompositionLocalOf { false }
+
+/**
+ * issue #613 — whether [DexxiconTheme] is drawing the E-ink look. Where something casts a
+ * shadow or animates, it checks this to draw a black outline instead, or to skip the motion.
+ */
+val LocalEink = staticCompositionLocalOf { false }
+
+/** issue #613 — [elevation], or none under E-ink (shadows smear on an e-ink panel). */
+@Composable
+fun einkShadow(elevation: Dp): Dp = if (LocalEink.current) 0.dp else elevation
+
+/** issue #613 — a black outline in place of a shadow, under E-ink only. */
+@Composable
+fun Modifier.einkOutline(shape: Shape): Modifier =
+    if (LocalEink.current) border(EinkOutlineWidth, Color.Black, shape) else this
+
+/** issue #613 — a black border for a Surface that would otherwise cast a shadow, under E-ink only. */
+@Composable
+fun einkBorder(): BorderStroke? = if (LocalEink.current) BorderStroke(EinkOutlineWidth, Color.Black) else null
+
+/** How thick an E-ink outline is drawn. */
+val EinkOutlineWidth = 1.5.dp
 
 /** Android 12+ wallpaper-seeded color scheme — genuinely platform-specific (no iOS
  * equivalent), so this is the one thing behind an expect/actual rather than a runtime check

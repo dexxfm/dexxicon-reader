@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import net.dexxicon.reader.core.designsystem.theme.LocalDarkTheme
 import net.dexxicon.reader.core.designsystem.theme.Pill
+import net.dexxicon.reader.core.designsystem.theme.einkOutline
+import net.dexxicon.reader.core.designsystem.theme.einkShadow
 
 /**
  * Bottom padding a screen's own scrollable content should reserve when the floating nav
@@ -116,7 +118,8 @@ fun <T> FloatingPillNavBar(
         contentAlignment = Alignment.Center,
     ) {
         val pill = Modifier
-            .shadow(10.dp, Pill)
+            .shadow(einkShadow(10.dp), Pill)
+            .einkOutline(Pill)
             .clip(Pill)
             .background(colors.pill)
             .selectableGroup()
@@ -209,7 +212,8 @@ fun <T> PillNavigationRail(
     Box(modifier.width(PillRailWidth).fillMaxHeight(), contentAlignment = Alignment.Center) {
         Column(
             Modifier
-                .shadow(10.dp, Pill)
+                .shadow(einkShadow(10.dp), Pill)
+                .einkOutline(Pill)
                 .clip(Pill)
                 .background(colors.pill)
                 .selectableGroup()

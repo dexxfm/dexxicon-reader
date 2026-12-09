@@ -31,3 +31,6 @@ internal val MintPale = Color(0xFFD5F2E8)
 
 internal val ErrorRed = Color(0xFFB3261E)
 internal val ErrorRedDark = Color(0xFFF2B8B5)
+
+/** issue #613 — the one grey E-ink keeps, for the raised container levels. */
+internal val EinkGrey = Color(0xFFE6E6E6)

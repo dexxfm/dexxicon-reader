@@ -22,6 +22,9 @@ private val GREY_TEXT = 0xFF17181A.toInt()
 // Readium doesn't expose these as named constants, so the swatch just has to look right next
 // to the actual rendered page.
 val SEPIA_BACKGROUND = 0xFFF5ECDC.toInt()
+
+/** issue #613 — Readium's font weight scale (1.0 is normal): one step bolder for e-ink. */
+const val EINK_FONT_WEIGHT = 1.5
 val DARK_BACKGROUND = 0xFF000000.toInt()
 
 internal fun ReaderDisplayPreferences.epubBackgroundColor(systemInDark: Boolean, wideViewport: Boolean): Int {
@@ -40,8 +43,8 @@ fun ReaderDisplayPreferences.toEpubPreferences(
         ReaderTheme.SEPIA -> Theme.SEPIA
         ReaderTheme.GREY -> Theme.LIGHT
         ReaderTheme.DARK -> Theme.DARK
-        ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD, ReaderTheme.CUSTOM_1,
-        ReaderTheme.CUSTOM_2 -> Theme.LIGHT
+        ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD, ReaderTheme.EINK,
+        ReaderTheme.CUSTOM_1, ReaderTheme.CUSTOM_2 -> Theme.LIGHT
         ReaderTheme.SYSTEM -> if (systemInDark) Theme.DARK else Theme.LIGHT
     }
     val resolvedFontFamily = customFontFamilyId?.takeIf { it in availableFontIds }?.let {
@@ -65,6 +68,8 @@ fun ReaderDisplayPreferences.toEpubPreferences(
     return EpubPreferences(
         fontFamily = resolvedFontFamily,
         fontSize = fontScale,
+        // issue #613 — E-ink sets the text a weight bolder, so thin strokes hold up on the panel.
+        fontWeight = if (theme == ReaderTheme.EINK) EINK_FONT_WEIGHT else null,
         lineHeight = lineSpacing,
         hyphens = hyphenation,
         paragraphIndent = paragraphIndent?.let { if (it) 1.0 else 0.0 },

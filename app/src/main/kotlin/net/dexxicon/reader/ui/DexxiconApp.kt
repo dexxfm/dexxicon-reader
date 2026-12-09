@@ -1,5 +1,8 @@
 package net.dexxicon.reader.ui
 
+import android.os.Build
+import net.dexxicon.reader.shared.settings.EinkDevices
+import net.dexxicon.reader.shared.settings.applyEinkDeviceDefault
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -104,6 +107,14 @@ fun DexxiconApp(
     LaunchedEffect(Unit) {
         shellViewModel.messages.collect { snackbarHostState.showSnackbar(it) }
     }
+    // issue #613 — on a known e-ink device, E-ink turns itself on the first time the app opens.
+    LaunchedEffect(Unit) {
+        applyEinkDeviceDefault(
+            container.appPreferences,
+            container.readerPreferences,
+            EinkDevices.matches(Build.MANUFACTURER, Build.BRAND, Build.MODEL),
+        )
+    }
 
     // :shared's own App() wraps its content in DexxiconTheme internally, but the overlay
     // pieces below (crash sheet, sign-in banner, snackbar) render as its siblings, not inside
@@ -114,8 +125,9 @@ fun DexxiconApp(
         AppTheme.LIGHT -> false
         AppTheme.DARK -> true
         AppTheme.SYSTEM -> isSystemInDarkTheme()
+        AppTheme.EINK -> false
     }
-    DexxiconTheme(darkTheme = darkTheme) {
+    DexxiconTheme(darkTheme = darkTheme, eink = theme.theme == AppTheme.EINK) {
         Box(Modifier.fillMaxSize()) {
             App(
                 container = container,
