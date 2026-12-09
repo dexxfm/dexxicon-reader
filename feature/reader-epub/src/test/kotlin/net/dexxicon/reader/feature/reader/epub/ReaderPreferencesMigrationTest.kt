@@ -17,7 +17,7 @@ import net.dexxicon.reader.core.datastore.EpubMarginPreset
 import net.dexxicon.reader.core.datastore.PlatformStorageContext
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
-import net.dexxicon.reader.core.datastore.ReaderGhosting
+import net.dexxicon.reader.core.datastore.ReaderScreenRefresh
 import net.dexxicon.reader.core.datastore.ReaderPageTurn
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.shared.settings.applyAppTheme
@@ -132,15 +132,15 @@ class ReaderPreferencesMigrationTest {
         val old = store.preferences.first()
         assertThat(old.theme).isEqualTo(ReaderTheme.SEPIA)
         assertThat(old.pageTurn).isEqualTo(ReaderPageTurn.SLIDE)
-        assertThat(old.clearGhosting).isEqualTo(ReaderGhosting.EVERY_5_PAGES)
+        assertThat(old.screenRefresh).isEqualTo(ReaderScreenRefresh.EVERY_5_PAGES)
         assertThat(old.themeBeforeEink).isNull()
 
         // The app-wide E-ink choice, saved and read back.
-        store.update { it.withAppEink().copy(clearGhosting = ReaderGhosting.EVERY_PAGE) }
+        store.update { it.withAppEink().copy(screenRefresh = ReaderScreenRefresh.EVERY_PAGE) }
         val eink = store.preferences.first()
         assertThat(eink.theme).isEqualTo(ReaderTheme.EINK)
-        assertThat(eink.pageTurn).isEqualTo(ReaderPageTurn.AT_ONCE)
-        assertThat(eink.clearGhosting).isEqualTo(ReaderGhosting.EVERY_PAGE)
+        assertThat(eink.pageTurn).isEqualTo(ReaderPageTurn.INSTANT)
+        assertThat(eink.screenRefresh).isEqualTo(ReaderScreenRefresh.EVERY_PAGE)
         assertThat(eink.themeBeforeEink).isEqualTo(ReaderTheme.SEPIA)
         assertThat(eink.pageTurnBeforeEink).isEqualTo(ReaderPageTurn.SLIDE)
 
@@ -149,7 +149,7 @@ class ReaderPreferencesMigrationTest {
         val back = store.preferences.first()
         assertThat(back.theme).isEqualTo(ReaderTheme.SEPIA)
         assertThat(back.pageTurn).isEqualTo(ReaderPageTurn.SLIDE)
-        assertThat(back.clearGhosting).isEqualTo(ReaderGhosting.EVERY_PAGE)
+        assertThat(back.screenRefresh).isEqualTo(ReaderScreenRefresh.EVERY_PAGE)
         assertThat(back.themeBeforeEink).isNull()
         assertThat(back.pageTurnBeforeEink).isNull()
     }

@@ -1,6 +1,6 @@
 package net.dexxicon.reader.shared.reader.comic
 
-import net.dexxicon.reader.shared.reader.GhostingFlash
+import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
@@ -240,8 +240,8 @@ private fun ReaderContent(
                 .windowInsetsPadding(WindowInsets.displayCutout),
         ) {
             readerContent()
-            // issue #613 — E-ink's "Clear ghosting" flash.
-            GhostingFlash(currentPage, preferences)
+            // issue #613 — E-ink's "Screen refresh" flash.
+            ScreenRefreshFlash(currentPage, preferences)
         }
     }
     if (chromeVisible && sideControls != null) {

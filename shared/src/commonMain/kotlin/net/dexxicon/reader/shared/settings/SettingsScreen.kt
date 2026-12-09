@@ -183,7 +183,9 @@ fun SettingsScreen(
                     "Theme",
                     // issue #613
                     if (prefs.theme == AppTheme.EINK) {
-                        "E-ink: black on white everywhere, with no shadows or tints. Books open in the E-ink reader theme."
+                        "E-ink shows black text on a white background throughout the app, without shadows, " +
+                            "tints or animations. Books also open in the E-ink reading theme. E-ink is " +
+                            "selected automatically on e-ink devices."
                     } else {
                         null
                     },

@@ -43,8 +43,8 @@ final class EpubReaderViewController: UIViewController {
     private let url: URL
     private let authHeader: String?
     private let isManga: Bool
-    /// issue #613 — "At once": a page turn without the slide. Set from the reader preferences.
-    private var turnsAtOnce = false
+    /// issue #613 — "Instant": a page turn without the slide. Set from the reader preferences.
+    private var turnsInstantly = false
     private let serverId: String
     private let bookId: String
     private let digestUrl: String?
@@ -561,7 +561,7 @@ final class EpubReaderViewController: UIViewController {
         if prefs.theme == DatastoreReaderTheme.eink {
             epubPrefs.fontWeight = 1.5
         }
-        turnsAtOnce = prefs.turnsAtOnce
+        turnsInstantly = prefs.turnsInstantly
         navigator?.submitPreferences(epubPrefs)
     }
 
@@ -896,7 +896,7 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
 
     private func turnPage(_ navigator: VisualNavigator, physicallyForward: Bool) {
         let readingForward = physicallyForward != isManga
-        let options: NavigatorGoOptions = turnsAtOnce ? NavigatorGoOptions() : .animated
+        let options: NavigatorGoOptions = turnsInstantly ? NavigatorGoOptions() : .animated
         Task {
             if readingForward {
                 // issue #583 — the shared chrome decides whether this turn went past the end.

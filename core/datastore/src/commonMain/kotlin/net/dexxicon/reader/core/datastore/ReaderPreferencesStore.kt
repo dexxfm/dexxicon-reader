@@ -67,10 +67,10 @@ data class ReaderDisplayPreferences(
     val comicSmartZoom: Boolean = false,
     /** Comics only: manga-style right-to-left panel order and page turns. */
     val comicRightToLeft: Boolean = false,
-    /** issue #613 — slide to the next page, or show it at once (every theme). */
+    /** issue #613 — slide to the next page, or show it instantly (every theme). */
     val pageTurn: ReaderPageTurn = ReaderPageTurn.SLIDE,
-    /** issue #613 — the black flash that clears e-ink ghosting; only used by the E-ink theme. */
-    val clearGhosting: ReaderGhosting = ReaderGhosting.EVERY_5_PAGES,
+    /** issue #613 — "Screen refresh", the black flash that clears e-ink ghosting; only used by the E-ink theme. */
+    val screenRefresh: ReaderScreenRefresh = ReaderScreenRefresh.EVERY_5_PAGES,
     /**
      * issue #613 — the reader theme and page turn in use before the app-wide E-ink choice
      * switched them, so leaving E-ink puts them back. Null when E-ink didn't switch them.
@@ -79,10 +79,10 @@ data class ReaderDisplayPreferences(
     val pageTurnBeforeEink: ReaderPageTurn? = null,
 ) {
     /** issue #613 — whether page turns should skip the slide. */
-    val turnsAtOnce: Boolean get() = pageTurn == ReaderPageTurn.AT_ONCE
+    val turnsInstantly: Boolean get() = pageTurn == ReaderPageTurn.INSTANT
 
     /**
-     * issue #613 — the app-wide E-ink choice: the E-ink reader theme and page turns at once,
+     * issue #613 — the app-wide E-ink choice: the E-ink reader theme and Instant page turns,
      * remembering what was there so [withoutAppEink] can put it back.
      */
     fun withAppEink(): ReaderDisplayPreferences =
@@ -91,7 +91,7 @@ data class ReaderDisplayPreferences(
         } else {
             copy(
                 theme = ReaderTheme.EINK,
-                pageTurn = ReaderPageTurn.AT_ONCE,
+                pageTurn = ReaderPageTurn.INSTANT,
                 // Already E-ink by the reader's own choice: that's what leaving puts back.
                 themeBeforeEink = theme,
                 pageTurnBeforeEink = pageTurn,
@@ -231,17 +231,17 @@ enum class ReaderFontFamily(val label: String) {
  */
 enum class ReaderTheme { SYSTEM, LIGHT, SEPIA, SEPIA_DARK, GREY, DARK, MIDNIGHT, NORD, EINK, CUSTOM_1, CUSTOM_2 }
 
-/** issue #613 — how a page turn looks: the usual slide, or the next page at once. */
+/** issue #613 — how a page turn looks: the usual slide, or the next page instantly. */
 enum class ReaderPageTurn(val label: String) {
     SLIDE("Slide"),
-    AT_ONCE("At once"),
+    INSTANT("Instant"),
 }
 
 /**
  * issue #613 — how often the E-ink theme flashes the screen black to clear ghosting (faint
  * traces of earlier pages on an e-ink panel). [everyPages] is null for never.
  */
-enum class ReaderGhosting(val label: String, val everyPages: Int?) {
+enum class ReaderScreenRefresh(val label: String, val everyPages: Int?) {
     NEVER("Never", null),
     EVERY_5_PAGES("Every 5 pages", 5),
     EVERY_PAGE("Every page", 1),
@@ -348,7 +348,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) {
         val COMIC_SMART_ZOOM = booleanPreferencesKey("comic_smart_zoom")
         val COMIC_RIGHT_TO_LEFT = booleanPreferencesKey("comic_right_to_left")
         val PAGE_TURN = stringPreferencesKey("page_turn")
-        val CLEAR_GHOSTING = stringPreferencesKey("clear_ghosting")
+        val SCREEN_REFRESH = stringPreferencesKey("screen_refresh")
         val THEME_BEFORE_EINK = stringPreferencesKey("theme_before_eink")
         val PAGE_TURN_BEFORE_EINK = stringPreferencesKey("page_turn_before_eink")
     }
@@ -394,7 +394,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) {
             prefs[Keys.COMIC_SMART_ZOOM] = next.comicSmartZoom
             prefs[Keys.COMIC_RIGHT_TO_LEFT] = next.comicRightToLeft
             prefs[Keys.PAGE_TURN] = next.pageTurn.name
-            prefs[Keys.CLEAR_GHOSTING] = next.clearGhosting.name
+            prefs[Keys.SCREEN_REFRESH] = next.screenRefresh.name
             next.themeBeforeEink?.let { prefs[Keys.THEME_BEFORE_EINK] = it.name }
                 ?: prefs.remove(Keys.THEME_BEFORE_EINK)
             next.pageTurnBeforeEink?.let { prefs[Keys.PAGE_TURN_BEFORE_EINK] = it.name }
@@ -437,8 +437,8 @@ class ReaderPreferencesStore(context: PlatformStorageContext) {
         comicSmartZoom = this[Keys.COMIC_SMART_ZOOM] ?: false,
         comicRightToLeft = this[Keys.COMIC_RIGHT_TO_LEFT] ?: false,
         pageTurn = this[Keys.PAGE_TURN]?.let { enumOrNull<ReaderPageTurn>(it) } ?: ReaderPageTurn.SLIDE,
-        clearGhosting = this[Keys.CLEAR_GHOSTING]?.let { enumOrNull<ReaderGhosting>(it) }
-            ?: ReaderGhosting.EVERY_5_PAGES,
+        screenRefresh = this[Keys.SCREEN_REFRESH]?.let { enumOrNull<ReaderScreenRefresh>(it) }
+            ?: ReaderScreenRefresh.EVERY_5_PAGES,
         themeBeforeEink = this[Keys.THEME_BEFORE_EINK]?.let { enumOrNull<ReaderTheme>(it) },
         pageTurnBeforeEink = this[Keys.PAGE_TURN_BEFORE_EINK]?.let { enumOrNull<ReaderPageTurn>(it) },
     )

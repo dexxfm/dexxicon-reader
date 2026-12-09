@@ -1,6 +1,6 @@
 package net.dexxicon.reader.shared.reader.epub
 
-import net.dexxicon.reader.shared.reader.GhostingFlash
+import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.core.designsystem.theme.einkBorder
 import net.dexxicon.reader.core.designsystem.theme.einkShadow
@@ -537,8 +537,8 @@ private fun ReaderContent(
                     readerContent(geometry)
                 }
                 MarginTapTargets(geometry, viewportWidth, onMarginTap, onMarginSwipe)
-                // issue #613 — E-ink's "Clear ghosting" flash, over the whole page.
-                GhostingFlash(pageKey, preferences)
+                // issue #613 — E-ink's "Screen refresh" flash, over the whole page.
+                ScreenRefreshFlash(pageKey, preferences)
             }
 
             if (state.hasRemoteResume && !resumeDismissed) {

@@ -170,8 +170,8 @@ private fun ReaderContent(
     var currentLocator by remember { mutableStateOf<Locator?>(null) }
     var chromeVisible by remember { mutableStateOf(true) }
     val tapNavEnabled by rememberUpdatedState(preferences.tapNavigation)
-    // issue #613 — "At once" turns pages without Readium's slide (its own swipe still slides).
-    val slideTurns by rememberUpdatedState(!preferences.turnsAtOnce)
+    // issue #613 — "Instant" turns pages without Readium's slide (its own swipe still slides).
+    val slideTurns by rememberUpdatedState(!preferences.turnsInstantly)
     val navHolder = remember { arrayOfNulls<EpubNavigatorFragment?>(1) }
     val addHighlight by rememberUpdatedState(onAddHighlight)
     val currentReadAlong by rememberUpdatedState(readAlong)

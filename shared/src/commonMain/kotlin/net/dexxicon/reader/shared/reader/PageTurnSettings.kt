@@ -19,12 +19,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
-import net.dexxicon.reader.core.datastore.ReaderGhosting
+import net.dexxicon.reader.core.datastore.ReaderScreenRefresh
 import net.dexxicon.reader.core.datastore.ReaderPageTurn
 import net.dexxicon.reader.core.datastore.ReaderTheme
 
 /**
- * issue #613 — "Page turns" (every theme) and, under the E-ink theme, "Clear ghosting": the
+ * issue #613 — "Page turns" (every theme) and, under the E-ink theme, "Screen refresh": the
  * same two choices in every reader's settings and in Book defaults.
  */
 @Composable
@@ -39,16 +39,16 @@ internal fun PageTurnSettings(
         label = { it.label },
         onSelect = { turn -> onChange { it.copy(pageTurn = turn) } },
     )
-    SettingNote("E-ink turns the page at once, without the slide.")
+    SettingNote("Choose how the page changes. Instant works best on e-ink screens. This setting applies to all themes.")
     if (preferences.theme == ReaderTheme.EINK) {
         ReaderChoice(
-            title = "Clear ghosting",
-            entries = ReaderGhosting.entries,
-            selected = preferences.clearGhosting,
+            title = "Screen refresh",
+            entries = ReaderScreenRefresh.entries,
+            selected = preferences.screenRefresh,
             label = { it.label },
-            onSelect = { g -> onChange { it.copy(clearGhosting = g) } },
+            onSelect = { g -> onChange { it.copy(screenRefresh = g) } },
         )
-        SettingNote("A quick black flash that wipes faint traces of earlier pages.")
+        SettingNote("Briefly flashes the screen to remove faint marks left by earlier pages.")
     }
 }
 
@@ -66,7 +66,7 @@ private fun SettingNote(text: String) {
  * issue #613 — counts page turns and says when to flash. [turned] is called once per page
  * change; it returns true when the screen should flash black to clear e-ink ghosting.
  */
-class GhostingCounter(private val ghosting: () -> ReaderGhosting) {
+class ScreenRefreshCounter(private val ghosting: () -> ReaderScreenRefresh) {
     private var turns = 0
 
     fun turned(): Boolean {
@@ -79,16 +79,16 @@ class GhostingCounter(private val ghosting: () -> ReaderGhosting) {
 private const val FLASH_MILLIS = 120L
 
 /**
- * issue #613 — the "Clear ghosting" flash: a full-screen black frame for a moment after every
- * [ReaderGhosting.everyPages]th page change, which makes an e-ink panel redraw every pixel.
+ * issue #613 — the "Screen refresh" flash: a full-screen black frame for a moment after every
+ * [ReaderScreenRefresh.everyPages]th page change, which makes an e-ink panel redraw every pixel.
  * Only under the E-ink theme; [page] is whatever identifies the page shown (it's the change
  * that counts, not the value). Draw it over the page, inside the reader's own box.
  */
 @Composable
-fun GhostingFlash(page: Any?, preferences: ReaderDisplayPreferences, modifier: Modifier = Modifier) {
-    val on = preferences.theme == ReaderTheme.EINK && preferences.clearGhosting != ReaderGhosting.NEVER
-    val ghosting by androidx.compose.runtime.rememberUpdatedState(preferences.clearGhosting)
-    val counter = remember { GhostingCounter { ghosting } }
+fun ScreenRefreshFlash(page: Any?, preferences: ReaderDisplayPreferences, modifier: Modifier = Modifier) {
+    val on = preferences.theme == ReaderTheme.EINK && preferences.screenRefresh != ReaderScreenRefresh.NEVER
+    val ghosting by androidx.compose.runtime.rememberUpdatedState(preferences.screenRefresh)
+    val counter = remember { ScreenRefreshCounter { ghosting } }
     var flashing by remember { mutableStateOf(false) }
     var seen by remember { mutableIntStateOf(0) }
     LaunchedEffect(page) {

@@ -33,7 +33,7 @@ class EdgeTapNavigator(
      * Reflowable EPUBs say true even on the last page, so the caller checks the page moved.
      */
     private val onForward: (turned: Boolean) -> Unit = {},
-    /** issue #613 — whether a turn slides (false: "At once", the next page appears without it). */
+    /** issue #613 — whether a turn slides (false: "Instant", the next page appears without it). */
     private val animated: () -> Boolean = { true },
 ) : InputListener {
 

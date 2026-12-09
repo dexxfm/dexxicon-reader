@@ -7,11 +7,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
-import net.dexxicon.reader.core.datastore.ReaderGhosting
+import net.dexxicon.reader.core.datastore.ReaderScreenRefresh
 import net.dexxicon.reader.core.datastore.ReaderPageColors
 import net.dexxicon.reader.core.datastore.ReaderPageTurn
 import net.dexxicon.reader.core.datastore.ReaderTheme
-import net.dexxicon.reader.shared.reader.GhostingCounter
+import net.dexxicon.reader.shared.reader.ScreenRefreshCounter
 import net.dexxicon.reader.shared.reader.label
 
 /** issue #613 — the E-ink theme, page turns, ghosting flash and e-ink device list. */
@@ -36,29 +36,29 @@ class EinkThemeTest {
 
     @Test
     fun ghostingFlashesOnItsCount() {
-        assertEquals(listOf(5, 10, 15), (1..15).filter { ReaderGhosting.EVERY_5_PAGES.flashesOn(it) })
-        assertEquals((1..4).toList(), (1..4).filter { ReaderGhosting.EVERY_PAGE.flashesOn(it) })
-        assertTrue((0..20).none { ReaderGhosting.NEVER.flashesOn(it) })
-        assertFalse(ReaderGhosting.EVERY_PAGE.flashesOn(0))
+        assertEquals(listOf(5, 10, 15), (1..15).filter { ReaderScreenRefresh.EVERY_5_PAGES.flashesOn(it) })
+        assertEquals((1..4).toList(), (1..4).filter { ReaderScreenRefresh.EVERY_PAGE.flashesOn(it) })
+        assertTrue((0..20).none { ReaderScreenRefresh.NEVER.flashesOn(it) })
+        assertFalse(ReaderScreenRefresh.EVERY_PAGE.flashesOn(0))
     }
 
     @Test
     fun ghostingDefaultsToEveryFivePagesAndTurnsSlide() {
         val defaults = ReaderDisplayPreferences()
-        assertEquals(ReaderGhosting.EVERY_5_PAGES, defaults.clearGhosting)
+        assertEquals(ReaderScreenRefresh.EVERY_5_PAGES, defaults.screenRefresh)
         assertEquals(ReaderPageTurn.SLIDE, defaults.pageTurn)
-        assertFalse(defaults.turnsAtOnce)
+        assertFalse(defaults.turnsInstantly)
     }
 
     @Test
     fun counterFollowsTheChoiceAsItChanges() {
-        var ghosting = ReaderGhosting.EVERY_5_PAGES
-        val counter = GhostingCounter { ghosting }
+        var ghosting = ReaderScreenRefresh.EVERY_5_PAGES
+        val counter = ScreenRefreshCounter { ghosting }
         val flashes = (1..10).map { counter.turned() }
         assertEquals(listOf(false, false, false, false, true, false, false, false, false, true), flashes)
-        ghosting = ReaderGhosting.EVERY_PAGE
+        ghosting = ReaderScreenRefresh.EVERY_PAGE
         assertTrue(counter.turned())
-        ghosting = ReaderGhosting.NEVER
+        ghosting = ReaderScreenRefresh.NEVER
         assertFalse(counter.turned())
     }
 
@@ -67,8 +67,8 @@ class EinkThemeTest {
         val before = ReaderDisplayPreferences(theme = ReaderTheme.SEPIA, pageTurn = ReaderPageTurn.SLIDE)
         val eink = before.withAppEink()
         assertEquals(ReaderTheme.EINK, eink.theme)
-        assertEquals(ReaderPageTurn.AT_ONCE, eink.pageTurn)
-        assertTrue(eink.turnsAtOnce)
+        assertEquals(ReaderPageTurn.INSTANT, eink.pageTurn)
+        assertTrue(eink.turnsInstantly)
         // Choosing it again doesn't forget what was there.
         assertEquals(eink, eink.withAppEink())
 
@@ -95,7 +95,7 @@ class EinkThemeTest {
 
     @Test
     fun leavingWithoutHavingChosenItChangesNothing() {
-        val prefs = ReaderDisplayPreferences(theme = ReaderTheme.MIDNIGHT, pageTurn = ReaderPageTurn.AT_ONCE)
+        val prefs = ReaderDisplayPreferences(theme = ReaderTheme.MIDNIGHT, pageTurn = ReaderPageTurn.INSTANT)
         assertEquals(prefs, prefs.withoutAppEink())
     }
 

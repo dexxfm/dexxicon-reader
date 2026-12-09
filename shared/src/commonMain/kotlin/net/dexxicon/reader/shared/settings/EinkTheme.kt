@@ -6,7 +6,7 @@ import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 
 /**
  * issue #613 — sets the app's theme. Choosing E-ink also switches the reader to the E-ink
- * page theme and page turns at once; leaving it puts back what the reader had before.
+ * page theme and Instant page turns; leaving it puts back what the reader had before.
  */
 suspend fun applyAppTheme(app: AppPreferencesStore, reader: ReaderPreferencesStore, theme: AppTheme) {
     app.setTheme(theme)
