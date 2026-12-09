@@ -97,7 +97,7 @@ class BookDetailState(
     private var hardcoverJob: Job? = null
 
     /** issue #617 — this book's audiobook, or this audiobook's book. */
-    val pairing = BookPairing(container, scope)
+    val pairing = BookPairing(container, scope) { message = it }
 
     /** issue #301 — a pull-to-retry after [error] is in flight. */
     var retrying by mutableStateOf(false)

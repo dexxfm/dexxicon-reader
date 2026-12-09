@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.CatalogRepository
+import net.dexxicon.reader.core.datastore.KnownPair
 import net.dexxicon.reader.core.datastore.PairMatchBy
 import net.dexxicon.reader.core.datastore.PairingSettings
 import net.dexxicon.reader.core.datastore.PairingStore
@@ -101,8 +102,28 @@ class AudiobookPairs(
         val ranked = found?.let { ranked(of, it, settings.matchBy, details) }.orEmpty()
         val result = choose(ownKey, wantsAudio, ranked, settings)
         // A search that failed isn't kept: the next look tries again.
-        if (found != null) lock.withLock { cache[ownKey] = result }
+        if (found != null) {
+            lock.withLock { cache[ownKey] = result }
+            keepForSettings(of, ownKey, wantsAudio, result.paired)
+        }
         return result
+    }
+
+    /** Settings' Paired books: the pair found for [of] (its key [ownKey]), or none any more. */
+    private suspend fun keepForSettings(of: BookDetail, ownKey: String, wantsAudio: Boolean, paired: PairedTitle?) {
+        when {
+            paired == null && wantsAudio -> store.forgetPair(bookKey = ownKey)
+            paired == null -> store.forgetPair(audioKey = ownKey)
+            wantsAudio -> store.rememberPair(KnownPair(ownKey, paired.key, of.summary.title, paired.title))
+            else -> store.rememberPair(KnownPair(paired.key, ownKey, paired.title, of.summary.title))
+        }
+    }
+
+    /** Unpairs a pair from Settings' list: kept apart by hand, as the pair sheet's Unpair does. */
+    suspend fun unpair(pair: KnownPair) {
+        store.pairByHand(pair.bookKey, null)
+        store.forgetPair(bookKey = pair.bookKey)
+        forget()
     }
 
     /** Pairs by hand first, then (when switched on) the best match; [found] is ranked. */

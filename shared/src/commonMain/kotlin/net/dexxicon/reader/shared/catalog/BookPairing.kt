@@ -10,6 +10,7 @@ import net.dexxicon.reader.core.data.PendingAudiobookStart
 import net.dexxicon.reader.core.data.PendingReaderJump
 import net.dexxicon.reader.core.data.ReaderJumpTarget
 import net.dexxicon.reader.core.data.pairing.AudioPlace
+import net.dexxicon.reader.core.data.pairing.NarrationAudio
 import net.dexxicon.reader.core.data.pairing.PairLookup
 import net.dexxicon.reader.core.data.pairing.PairedTitle
 import net.dexxicon.reader.core.data.pairing.PairedTitleKey
@@ -19,6 +20,7 @@ import net.dexxicon.reader.core.data.pairing.audioPositionMsOf
 import net.dexxicon.reader.core.data.pairing.bookPlaceFor
 import net.dexxicon.reader.core.data.pairing.bookPlaceOf
 import net.dexxicon.reader.core.data.pairing.chapterAt
+import net.dexxicon.reader.core.data.pairing.listenedPlaceMs
 import net.dexxicon.reader.core.data.pairing.searchTitleOf
 import net.dexxicon.reader.core.data.pairing.switchOutcome
 import net.dexxicon.reader.core.datastore.PairDownload
@@ -39,6 +41,8 @@ import net.dexxicon.reader.shared.openReader
 data class PairSwitchQuestion(
     /** True going from the book to its audiobook. */
     val toAudio: Boolean,
+    /** What's listened to: "audiobook", or the book's "narration". */
+    val audioNoun: String = "audiobook",
     /** "Chapter 3, where you are in the book". */
     val currentLabel: String,
     val currentHint: String,
@@ -57,6 +61,8 @@ data class PairSwitchQuestion(
 class BookPairing(
     private val container: AppContainer,
     private val scope: CoroutineScope,
+    /** A one-line notice for the page's snackbar. */
+    private val onMessage: (String) -> Unit = {},
 ) {
     /** What was found; null while looking, and for a book that can't have a pair (a comic). */
     var lookup by mutableStateOf<PairLookup?>(null)
@@ -83,10 +89,20 @@ class BookPairing(
     var searching by mutableStateOf(false)
         private set
 
-    private var own: BookDetail? = null
+    private var own by mutableStateOf<BookDetail?>(null)
     private var job: Job? = null
 
-    /** The audiobook to play from book details: a paired one only (it comes before a read-along). */
+    /** Listen opens the narration's audiobook while it loads; a second tap waits for it. */
+    private var opening = false
+
+    /**
+     * Whether book details shows Listen (decision 4): with a paired audiobook, or with a read-along
+     * whose narration can play on its own. The audiobook comes first.
+     */
+    val canListen: Boolean
+        get() = pairedAudiobook != null || own?.let(NarrationAudio::canListen) == true
+
+    /** The audiobook to play from book details: a paired one (it comes before a read-along). */
     val pairedAudiobook: BookDetail?
         get() = other?.takeIf { own?.summary?.format == ContentFormat.EPUB && it.summary.format == ContentFormat.AUDIOBOOK }
 
@@ -99,6 +115,24 @@ class BookPairing(
         val format = detail.summary.format
         if (format != ContentFormat.EPUB && format != ContentFormat.AUDIOBOOK) return
         job?.cancel()
+        val narrated = NarrationAudio.bookIdOf(detail.summary.id)
+        if (narrated != null) {
+            // A book's narration, playing on its own: its book is the one to read.
+            job = scope.launch {
+                val book = container.detailForOpening(detail.summary.serverId, narrated).detail ?: return@launch
+                lookup = PairLookup(
+                    PairedTitle(
+                        book.summary.serverId, "", narrated, book.summary.title, book.summary.authorLine,
+                        book.summary.coverUrl, ContentFormat.EPUB, null,
+                    ),
+                    byHand = false,
+                    found = emptyList(),
+                )
+                other = book
+                container.progressRepository.observe(book.summary.serverId, narrated).collect { otherProgress = it }
+            }
+            return
+        }
         job = scope.launch {
             val found = runCatching {
                 if (format == ContentFormat.EPUB) container.audiobookPairs.audiobookFor(detail)
@@ -123,13 +157,42 @@ class BookPairing(
     }
 
     fun listen(bookProgress: ReadingProgress?, onOpen: (BookDetail) -> Unit) {
-        val audio = pairedAudiobook ?: return
+        pairedAudiobook?.let { audio ->
+            listenTo(audio, otherProgress, bookProgress, "audiobook", onOpen)
+            return
+        }
+        // decision 4 — no paired audiobook: the book's own narration, without the text.
+        val book = own?.takeIf(NarrationAudio::canListen) ?: return
+        if (opening) return
+        opening = true
+        scope.launch {
+            val serverId = book.summary.serverId
+            val id = NarrationAudio.idOf(book.summary.id)
+            val narration = container.detailForOpening(serverId, id).detail
+            opening = false
+            if (narration == null) {
+                onMessage("Couldn't load the book's narration")
+                return@launch
+            }
+            listenTo(narration, container.progressRepository.get(serverId, id), bookProgress, "narration", onOpen)
+        }
+    }
+
+    /** Listen to [audio] (an audiobook, or the book's narration — [noun]) from the book's chapter, or its own place. */
+    private fun listenTo(
+        audio: BookDetail,
+        audioProgress: ReadingProgress?,
+        bookProgress: ReadingProgress?,
+        noun: String,
+        onOpen: (BookDetail) -> Unit,
+    ) {
         val info = audio.audio
         val chapters = info?.chapters.orEmpty()
         val duration = info?.durationMs ?: 0L
         val bookPlace = bookPlaceOf(bookProgress?.locator, bookProgress?.percent)
         val carried = audioPlaceFor(bookPlace, chapters, duration)
-        val ownMs = audioPositionMsOf(otherProgress?.locator, otherProgress?.percent, duration)
+        // Played to its end, it starts over: the book's chapter is the place to go.
+        val ownMs = listenedPlaceMs(audioPositionMsOf(audioProgress?.locator, audioProgress?.percent, duration), duration)
         val open = { onOpen(audio) }
         val carry = {
             if (carried != null) PendingAudiobookStart.set(audio.summary.serverId, audio.summary.id, carried.positionMs)
@@ -144,10 +207,11 @@ class BookPairing(
             ask = {
                 PairSwitchQuestion(
                     toAudio = true,
+                    audioNoun = noun,
                     currentLabel = "${placeName(bookPlace.chapterTitle, carried, chapters)}, where you are in the book",
-                    currentHint = carried?.let { "About ${durationLabel(it.positionMs)} into the audiobook" } ?: "",
+                    currentHint = carried?.let { "About ${durationLabel(it.positionMs)} into the $noun" } ?: "",
                     furtherLabel = "${audioChapterName(ownMs, chapters)}, where you stopped listening",
-                    furtherHint = ownMs?.let { "${durationLabel(it)} into the audiobook" } ?: "",
+                    furtherHint = ownMs?.let { "${durationLabel(it)} into the $noun" } ?: "",
                     carry = carry,
                     keep = { open() },
                 )
@@ -166,6 +230,7 @@ class BookPairing(
     /** [listenedMs]: where the audiobook is (the player's own position, when it's playing). */
     fun readBook(listenedMs: Long?, audioDetail: BookDetail, onOpen: (BookDetail) -> Unit) {
         val book = pairedBook ?: return
+        val noun = if (NarrationAudio.isNarration(audioDetail.summary.id)) "narration" else "audiobook"
         val info = audioDetail.audio
         val chapters = info?.chapters.orEmpty()
         val duration = info?.durationMs ?: 0L
@@ -202,7 +267,8 @@ class BookPairing(
             ask = {
                 PairSwitchQuestion(
                     toAudio = false,
-                    currentLabel = "${target.chapterTitle ?: durationLabel(carriedMs)}, where you are in the audiobook",
+                    audioNoun = noun,
+                    currentLabel = "${target.chapterTitle ?: durationLabel(carriedMs)}, where you are in the $noun",
                     currentHint = target.fraction?.let { "About ${percentLabel(it)} into the book" } ?: "",
                     furtherLabel = "${bookPlace.chapterTitle ?: audioChapterName(ownMs, chapters)}, where you stopped reading",
                     furtherHint = bookPlace.fraction?.let { "${percentLabel(it)} into the book" } ?: "",

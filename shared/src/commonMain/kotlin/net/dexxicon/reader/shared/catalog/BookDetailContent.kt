@@ -794,13 +794,14 @@ private fun ActionButtons(
     // issue #495 — a book with narration reads, or reads along, side by side.
     val readAlongInfo = detail.readAlong?.takeIf { format == ContentFormat.EPUB && !catalogOnly }
 
-    val readButton: @Composable (Modifier) -> Unit = { m ->
+    val readButton: @Composable (Modifier, PaddingValues) -> Unit = { m, padding ->
         Button(
             onClick = {
                 if (copies.size > 1) showPicker = true else onOpen(copies.first())
             },
             enabled = canOpen,
             modifier = m.heightIn(min = 54.dp),
+            contentPadding = padding,
         ) {
             ButtonLabel(
                 { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
@@ -816,13 +817,16 @@ private fun ActionButtons(
     // issue #617 — Read, Read along and Listen stay separate; Listen is the paired audiobook.
     val listen = pairing?.onListen?.takeIf { !catalogOnly }
     if (readAlongInfo != null || listen != null) {
-        Row(horizontalArrangement = Arrangement.spacedBy(if (readAlongInfo != null && listen != null) 8.dp else 10.dp)) {
-            readButton(Modifier.weight(1f))
+        // Read, Read along and Listen (decision 3): "Read along" gets the room its two words need.
+        val three = readAlongInfo != null && listen != null
+        val tight = PaddingValues(horizontal = 10.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(if (three) 8.dp else 10.dp)) {
+            readButton(Modifier.weight(if (three) 0.85f else 1f), if (three) tight else ButtonDefaults.ContentPadding)
             if (readAlongInfo != null) {
                 FilledTonalButton(
                     onClick = readAlong.onRead,
-                    modifier = Modifier.weight(1f).heightIn(min = 54.dp),
-                    contentPadding = if (listen != null) PaddingValues(horizontal = 10.dp) else ButtonDefaults.ContentPadding,
+                    modifier = Modifier.weight(if (three) 1.3f else 1f).heightIn(min = 54.dp),
+                    contentPadding = if (three) tight else ButtonDefaults.ContentPadding,
                 ) {
                     ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Read along")
                 }
@@ -831,13 +835,14 @@ private fun ActionButtons(
                 FilledTonalButton(
                     onClick = listen,
                     modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+                    contentPadding = if (three) tight else ButtonDefaults.ContentPadding,
                 ) {
                     ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Listen")
                 }
             }
         }
     } else {
-        readButton(Modifier.fillMaxWidth())
+        readButton(Modifier.fillMaxWidth(), ButtonDefaults.ContentPadding)
     }
 
     ProgressRow(detail, progress)

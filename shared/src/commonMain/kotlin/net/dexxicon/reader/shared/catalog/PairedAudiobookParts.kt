@@ -142,9 +142,9 @@ internal fun PairSwitchSheet(question: PairSwitchQuestion, onAnswer: (current: B
                 )
                 Text(
                     if (question.toAudio) {
-                        "You've listened further than you've read. The audiobook can start at the chapter you're on in the book."
+                        "You've listened further than you've read. The ${question.audioNoun} can start at the chapter you're on in the book."
                     } else {
-                        "You've read further than you've listened. The book can open at the chapter you're on in the audiobook."
+                        "You've read further than you've listened. The book can open at the chapter you're on in the ${question.audioNoun}."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -399,7 +399,7 @@ internal fun rememberPairingSlot(
         null
     }
     return PairingSlot(
-        onListen = pairing.pairedAudiobook?.let { { pairing.listen(progress, onOpenReader) } },
+        onListen = if (pairing.canListen) ({ pairing.listen(progress, onOpenReader) }) else null,
         card = card,
     )
 }

@@ -72,11 +72,29 @@ data class PairingSettings(
      * "serverId::bookId", or [UNPAIRED] for a book whose audiobook was taken away.
      */
     val byHand: Map<String, String> = emptyMap(),
+    /** Every pair found so far (automatically or by hand), for Settings' Paired books. */
+    val known: List<KnownPair> = emptyList(),
 ) {
+    /** The pairs in use: found, and not taken apart by hand since. */
+    val pairs: List<KnownPair>
+        get() = known.filter { byHand[it.bookKey].let { hand -> hand == null || hand == it.audioKey } }
+
+    /** How many of [pairs] were made by hand. */
+    val pairedByHand: Int
+        get() = pairs.count { byHand[it.bookKey] == it.audioKey }
+
     companion object {
         const val UNPAIRED = "-"
     }
 }
+
+/** issue #617 — a book and its audiobook, as Settings lists them. Keys are "serverId::bookId". */
+data class KnownPair(
+    val bookKey: String,
+    val audioKey: String,
+    val bookTitle: String,
+    val audioTitle: String,
+)
 
 /** issue #617 — the pairing settings and the pairs made by hand, in a file of their own. */
 class PairingStore(context: PlatformStorageContext) {
@@ -90,6 +108,7 @@ class PairingStore(context: PlatformStorageContext) {
             audiobooksOnTheirOwn = p[ON_THEIR_OWN] ?: true,
             download = PairDownload.fromKey(p[DOWNLOAD]),
             byHand = decodePairs(p[BY_HAND]),
+            known = decodeKnown(p[KNOWN]),
         )
     }.distinctUntilChanged()
 
@@ -128,6 +147,28 @@ class PairingStore(context: PlatformStorageContext) {
         }
     }
 
+    /** Keeps [pair] for Settings' list, in place of any other for its book. */
+    suspend fun rememberPair(pair: KnownPair) {
+        dataStore.edit {
+            val known = decodeKnown(it[KNOWN])
+            val old = known.firstOrNull { k -> k.bookKey == pair.bookKey }
+            val kept = pair.copy(
+                bookTitle = pair.bookTitle.ifBlank { old?.bookTitle.orEmpty() },
+                audioTitle = pair.audioTitle.ifBlank { old?.takeIf { k -> k.audioKey == pair.audioKey }?.audioTitle.orEmpty() },
+            )
+            if (kept != old) it[KNOWN] = encodeKnown(known.filter { k -> k.bookKey != pair.bookKey } + kept)
+        }
+    }
+
+    /** Drops the pairs [bookKey] or [audioKey] is in from Settings' list (no longer paired). */
+    suspend fun forgetPair(bookKey: String? = null, audioKey: String? = null) {
+        dataStore.edit {
+            val known = decodeKnown(it[KNOWN])
+            val left = known.filter { k -> k.bookKey != bookKey && k.audioKey != audioKey }
+            if (left.size != known.size) it[KNOWN] = encodeKnown(left)
+        }
+    }
+
     private companion object {
         val AUTO_PAIR = booleanPreferencesKey("auto_pair")
         val ON_SWITCH = stringPreferencesKey("on_switch")
@@ -135,6 +176,7 @@ class PairingStore(context: PlatformStorageContext) {
         val ON_THEIR_OWN = booleanPreferencesKey("audiobooks_on_their_own")
         val DOWNLOAD = stringPreferencesKey("download_both")
         val BY_HAND = stringPreferencesKey("pairs_by_hand")
+        val KNOWN = stringPreferencesKey("known_pairs")
 
         /** One DataStore per file per process — see [SyncStateStore]'s doc comment. */
         private val dataStores = mutableMapOf<String, DataStore<Preferences>>()
@@ -158,6 +200,22 @@ internal fun decodePairs(text: String?): Map<String, String> =
             if (book.isBlank() || audio.isBlank()) null else book to audio
         }
         .toMap()
+
+/** One pair a line, "book\taudio\tbook title\taudio title"; tabs and line breaks in titles become spaces. */
+internal fun encodeKnown(pairs: List<KnownPair>): String =
+    pairs.joinToString("\n") { p ->
+        listOf(p.bookKey, p.audioKey, p.bookTitle, p.audioTitle).joinToString("\t") { it.replace(Regex("[\t\r\n]"), " ") }
+    }
+
+internal fun decodeKnown(text: String?): List<KnownPair> =
+    text.orEmpty().lineSequence()
+        .mapNotNull { line ->
+            val parts = line.split('\t')
+            if (parts.size < 4 || parts[0].isBlank() || parts[1].isBlank()) null
+            else KnownPair(parts[0], parts[1], parts[2], parts[3])
+        }
+        .distinctBy { it.bookKey }
+        .toList()
 
 /** Beside Hardcover's file, in the same folder on each platform. */
 internal fun pairingFilePath(context: PlatformStorageContext): String =

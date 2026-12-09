@@ -133,6 +133,8 @@ import net.dexxicon.reader.core.datastore.EndOfBookStore
 import net.dexxicon.reader.core.datastore.PairingSettings
 import net.dexxicon.reader.core.datastore.PairingStore
 import net.dexxicon.reader.core.data.pairing.AudiobookPairs
+import net.dexxicon.reader.core.data.pairing.NarrationAudio
+import net.dexxicon.reader.core.data.pairing.NarrationAudiobooks
 import net.dexxicon.reader.core.data.whatsnext.WhatsNextRepository
 import net.dexxicon.reader.core.data.whatsnext.MangaNext
 import net.dexxicon.reader.core.serverapi.anilist.AniListNextApi
@@ -470,6 +472,7 @@ class AppContainer(
         stumpSource = stumpSource,
         codexSource = codexSource,
         storytellerSource = storytellerSource,
+        narration = NarrationAudiobooks(readAlongRepository),
     )
     private val bookOrbitStatsApi = BookOrbitStatsApi(httpClient)
 
@@ -934,7 +937,7 @@ class AppContainer(
     val bookDetailRequest: StateFlow<AudiobookRef?> = _bookDetailRequest.asStateFlow()
 
     fun requestBookDetail(book: AudiobookRef?) {
-        _bookDetailRequest.value = book
+        _bookDetailRequest.value = book?.narratedBook()
     }
 
     /**
@@ -945,8 +948,13 @@ class AppContainer(
     val endOfBookRequest: StateFlow<AudiobookRef?> = _endOfBookRequest.asStateFlow()
 
     fun requestEndOfBook(book: AudiobookRef?) {
-        _endOfBookRequest.value = book
+        // issue #617 — the narration played to its end: the book itself is finished.
+        _endOfBookRequest.value = book?.narratedBook()
     }
+
+    /** issue #617 — a book's narration, played on its own, stands for its book here. */
+    private fun AudiobookRef.narratedBook(): AudiobookRef =
+        NarrationAudio.bookIdOf(bookId)?.let { copy(bookId = it) } ?: this
 
     /**
      * issue #617 — a book to open in its reader once the player has closed ("Read the book"

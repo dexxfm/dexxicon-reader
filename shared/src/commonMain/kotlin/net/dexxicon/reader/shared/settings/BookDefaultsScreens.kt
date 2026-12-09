@@ -55,7 +55,12 @@ import net.dexxicon.reader.shared.reader.epub.EpubMarginSettings
  * ever one [AppContainer].
  */
 @Composable
-fun AudiobookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeWhatsNext: () -> Unit = {}) {
+fun AudiobookDefaultsScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onCustomizeWhatsNext: () -> Unit = {},
+    onOpenPairs: () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     val state = remember { SettingsState(container, scope) }
     val prefs by state.playerPreferences.collectAsState()
@@ -110,7 +115,7 @@ fun AudiobookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCusto
             modifier = Modifier.padding(top = 4.dp),
         )
         // issue #617
-        PairingSettingsSection(container)
+        PairingSettingsSection(container, onOpenPairs)
         // issue #583
         WhenYouFinishSection(container, audiobooks = true, onCustomize = onCustomizeWhatsNext)
         LayoutSpacer(Modifier.height(24.dp))

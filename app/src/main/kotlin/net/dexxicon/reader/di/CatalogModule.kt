@@ -1,5 +1,7 @@
 package net.dexxicon.reader.di
 
+import net.dexxicon.reader.core.data.ReadAlongRepository
+import net.dexxicon.reader.core.data.pairing.NarrationAudiobooks
 import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
 import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
@@ -107,10 +109,11 @@ object CatalogModule {
         stumpSource: StumpCatalogSource,
         codexSource: CodexCatalogSource,
         storytellerSource: StorytellerCatalogSource,
+        readAlongRepository: ReadAlongRepository,
     ): CatalogRepository =
         CatalogRepository(
             serverRepository, grimmorySource, bookOrbitSource, komgaSource, kavitaSource,
             audiobookshelfSource, opdsSource, io, calibreSource, stumpSource, codexSource,
-            storytellerSource,
+            storytellerSource, NarrationAudiobooks(readAlongRepository),
         )
 }

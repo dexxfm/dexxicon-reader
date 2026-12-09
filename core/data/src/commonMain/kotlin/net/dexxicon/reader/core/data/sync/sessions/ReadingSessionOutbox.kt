@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data.sync.sessions
 
+import net.dexxicon.reader.core.data.pairing.NarrationAudio
 import kotlin.math.roundToLong
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -123,6 +124,11 @@ class ReadingSessionOutbox(
                 continue
             }
             if (!server.enabled) continue
+            // issue #617 — a book's narration played on its own: the server knows no book by its id.
+            if (NarrationAudio.isNarration(row.bookId)) {
+                if (row.closed) dao.delete(row.id)
+                continue
+            }
             val target = sessionTargetOf(server.type)
             if (target == null) {
                 dao.delete(row.id)

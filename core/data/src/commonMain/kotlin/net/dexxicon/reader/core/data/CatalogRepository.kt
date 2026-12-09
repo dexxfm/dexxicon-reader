@@ -1,5 +1,7 @@
 package net.dexxicon.reader.core.data
 
+import net.dexxicon.reader.core.data.pairing.NarrationAudio
+import net.dexxicon.reader.core.data.pairing.NarrationAudiobooks
 import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
 import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
@@ -64,6 +66,8 @@ class CatalogRepository(
     private val codexSource: CodexCatalogSource,
     /** issue #354 */
     private val storytellerSource: StorytellerCatalogSource,
+    /** issue #617 — a read-along book's narration, as an audiobook of its own. */
+    private val narration: NarrationAudiobooks? = null,
 ) {
     /** The configured server ids — Browse re-queries whenever this changes (add / remove). */
     val serverIds: Flow<Set<String>> =
@@ -128,7 +132,12 @@ class CatalogRepository(
 
     suspend fun detail(serverId: String, bookId: String): Outcome<BookDetail> = withContext(io) {
         val (server, source) = resolve(serverId) ?: return@withContext notFound()
-        source.detail(server, bookId)
+        // issue #617 — the narration's id: the book, played as its narration.
+        val narrated = NarrationAudio.bookIdOf(bookId) ?: return@withContext source.detail(server, bookId)
+        when (val book = source.detail(server, narrated)) {
+            is Outcome.Success -> narration?.detail(book.value)?.let { Outcome.Success(it) } ?: notFound()
+            else -> book
+        }
     }
 
     /**

@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data.pairing
 
+import net.dexxicon.reader.core.model.audiobookStartMs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -222,6 +223,13 @@ enum class SwitchOutcome {
     /** Ask first: the other one is further on, and [PairSwitch.ASK] is set. */
     ASK,
 }
+
+/**
+ * Where an audiobook was left, as switching weighs it: null when it wasn't started, or was played
+ * to its end — it starts over then, so the place carried from the book is the one to use.
+ */
+fun listenedPlaceMs(positionMs: Long?, durationMs: Long): Long? =
+    positionMs?.let { audiobookStartMs(it, durationMs) }?.takeIf { it > 0L }
 
 /**
  * [carriedMs] is the chapter you're on in the one you're leaving, [ownMs] where the other one
