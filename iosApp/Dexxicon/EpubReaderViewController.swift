@@ -306,7 +306,7 @@ final class EpubReaderViewController: UIViewController {
             // issue #611 — read aloud with the phone's voice, and "Read along" for the Listen menu.
             prepareReadAloud(publication)
             ReadAloudBridgeKt.readAloudSetReadAlongHere(start: narration.available ? { [weak self] in
-                Task {  in await self?.startNarrationHere() }
+                Task { @MainActor in await self?.startNarrationHere() }
             } : nil)
             // issue #495 — opened with "Read along": narration starts from this page once it shows.
             if narration.autoStart {
