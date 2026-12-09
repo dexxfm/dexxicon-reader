@@ -7,6 +7,7 @@ import net.dexxicon.reader.core.model.NarrationPlaylist
 import net.dexxicon.reader.core.serverapi.epub.MediaOverlays
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongScripts
+import net.dexxicon.reader.shared.reader.readaloud.ReadAloudScripts
 import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.shared.ExperimentalReadiumApi
@@ -145,7 +146,7 @@ internal suspend fun EpubNavigatorFragment.readAloudStart(): Locator =
  */
 internal suspend fun EpubNavigatorFragment.readAloudAtSelection(): Locator? {
     val selected = runCatching { currentSelection()?.locator }.getOrNull() ?: return null
-    val selector = ReadAlongScripts.result(runCatching { evaluateJavascript(SELECTION_BLOCK) }.getOrNull())
+    val selector = ReadAlongScripts.result(runCatching { evaluateJavascript(ReadAloudScripts.SELECTION_BLOCK) }.getOrNull())
         ?: return selected
     return selected.copy(
         locations = selected.locations.copy(
@@ -153,26 +154,6 @@ internal suspend fun EpubNavigatorFragment.readAloudAtSelection(): Locator? {
         ),
     )
 }
-
-/** A CSS selector for the block (paragraph) the selection starts in. */
-private val SELECTION_BLOCK = """(function() {
-    const s = window.getSelection();
-    if (!s || s.rangeCount < 1) return null;
-    let n = s.getRangeAt(0).startContainer;
-    if (n.nodeType !== 1) n = n.parentElement;
-    while (n && n.parentElement && n.parentElement.tagName.toLowerCase() !== 'body' &&
-           getComputedStyle(n).display.indexOf('inline') === 0) n = n.parentElement;
-    const parts = [];
-    while (n && n.nodeType === 1 && n.tagName.toLowerCase() !== 'html') {
-        if (n.id) { parts.unshift('#' + CSS.escape(n.id)); return parts.join(' > '); }
-        let i = 1;
-        for (let c = n.previousElementSibling; c; c = c.previousElementSibling) i++;
-        parts.unshift(n.tagName.toLowerCase() + ':nth-child(' + i + ')');
-        n = n.parentElement;
-    }
-    parts.unshift('html');
-    return parts.join(' > ');
-})()"""
 
 /** "Read from here" for read-along: the narrated sentence the selection is in (its file and id). */
 @OptIn(ExperimentalReadiumApi::class)

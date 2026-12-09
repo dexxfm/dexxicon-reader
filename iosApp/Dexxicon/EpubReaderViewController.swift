@@ -79,6 +79,9 @@ final class EpubReaderViewController: UIViewController {
     private var readAlongPlayer: ReadAlongAudioPlayer?
     private var narratedSentence: (href: String, fragment: String, underline: Bool)?
     private var readAlongGeneration = 0
+    // issue #611 — the phone's voice reading this book aloud.
+    private var readAloudSpeaker: ReadAloudSpeaker?
+    private var readAloudGeneration = 0
     private var decoratedHref: String?
 
     init(url: URL, authHeader: String?, isManga: Bool, serverId: String, bookId: String, digestUrl: String?) {
@@ -117,6 +120,10 @@ final class EpubReaderViewController: UIViewController {
         if isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true {
             ReadAlongBridgeKt.readAlongClose()
             readAlongPlayer = nil
+            ReadAloudBridgeKt.readAloudCloseReader()
+            ReadAloudBridgeKt.readAloudSetReadAlongHere(start: nil)
+            readAloudSpeaker?.stopNow()
+            readAloudSpeaker = nil
         }
     }
 
@@ -240,7 +247,7 @@ final class EpubReaderViewController: UIViewController {
             // shape confirmed for Readium Swift (no selection-created event exists).
             var config = EPUBNavigatorViewController.Configuration(
                 preferences: EPUBPreferences(readingProgression: isManga ? .rtl : nil),
-                editingActions: (narration.available
+                editingActions: (narration.available || ReadAloudSpeaker.canRead(publication)
                     ? [EditingAction(title: "Read from here", action: #selector(readFromHere(_:)))]
                     : []) + EditingAction.defaultActions + [
                     EditingAction(title: "Highlight", action: #selector(highlight(_:))),
@@ -296,6 +303,11 @@ final class EpubReaderViewController: UIViewController {
             navigator = nav
             currentLocator = initialLocator
             embedChrome(nav)
+            // issue #611 — read aloud with the phone's voice, and "Read along" for the Listen menu.
+            prepareReadAloud(publication)
+            ReadAloudBridgeKt.readAloudSetReadAlongHere(start: narration.available ? { [weak self] in
+                Task {  in await self?.startNarrationHere() }
+            } : nil)
             // issue #495 — opened with "Read along": narration starts from this page once it shows.
             if narration.autoStart {
                 Task { @MainActor in
@@ -1108,16 +1120,42 @@ extension EpubReaderViewController {
         )
     }
 
-    /// The selection menu's "Read from here": the sentence the selection starts in, else the next.
+    /// The selection menu's "Read from here". Narrated books read along from the sentence the selection
+    /// starts in (else the next); the phone's voice reads from the selected paragraph (issue #611). With
+    /// both there and neither playing, the Listen menu asks which.
     @objc fileprivate func readFromHere(_ sender: Any?) {
         guard let navigator else { return }
-        guard let href = navigator.currentSelection?.locator.href.string ?? currentLocator?.href.string,
-              let script = ReadAlongBridgeKt.readAlongSelectionScript(href: href) else { return }
+        let selection = navigator.currentSelection?.locator
+        let readingAloud = ReadAloudBridgeKt.readAloudActive()
+        let readingAlong = ReadAlongBridgeKt.readAlongActive()
+        let canReadAlong = readAlongPlayer != nil && !readingAloud
+        let canReadAloud = readAloudSpeaker != nil && !readingAlong
         Task { @MainActor in
-            let result = await navigator.evaluateJavaScript(script)
+            var alongFragment: String?
+            var alongHref: String?
+            if canReadAlong, let href = selection?.href.string ?? self.currentLocator?.href.string,
+               let script = ReadAlongBridgeKt.readAlongSelectionScript(href: href),
+               case let .success(value) = await navigator.evaluateJavaScript(script) {
+                alongHref = href
+                alongFragment = value as? String
+            }
+            var aloudJson: String?
+            if canReadAloud, let selection, let json = try? selection.jsonString() {
+                var paragraph: String?
+                if case let .success(value) = await navigator.evaluateJavaScript(ReadAloudBridgeKt.readAloudSelectionScript()) {
+                    paragraph = value as? String
+                }
+                aloudJson = ReadAloudBridgeKt.readAloudSelectionLocator(locatorJson: json, cssSelector: paragraph)
+            }
             navigator.clearSelection()
-            if case let .success(value) = result, let id = value as? String {
-                ReadAlongBridgeKt.readAlongPlayFrom(href: href, fragment: id)
+            let readAlong: (() -> Void)? = alongFragment.map { id in { ReadAlongBridgeKt.readAlongPlayFrom(href: alongHref ?? "", fragment: id) } }
+            let readAloud: (() -> Void)? = aloudJson.map { json in { ReadAloudBridgeKt.readAloudStartAt(locatorJson: json) } }
+            if let readAlong, let readAloud, !readingAloud, !readingAlong {
+                ReadAloudBridgeKt.readAloudAsk(readAlong: readAlong, readAloud: readAloud)
+            } else if let readAlong {
+                readAlong()
+            } else if let readAloud {
+                readAloud()
             }
         }
     }
@@ -1161,5 +1199,73 @@ private extension EpubReaderViewController {
             }
             return "<div style=\"\(css)\"/>"
         })
+    }
+}
+
+// MARK: issue #611 — read aloud with the phone's voice
+
+extension EpubReaderViewController {
+    /// Sets up read aloud for a book that reflows: `:shared`'s controller (the bar, the options),
+    /// Readium's synthesizer, and the sentence marked and followed on the page.
+    @MainActor
+    fileprivate func prepareReadAloud(_ publication: Publication) {
+        guard ReadAloudSpeaker.canRead(publication) else { return }
+        let speaker = ReadAloudSpeaker(
+            publication: publication,
+            title: publication.metadata.title ?? "",
+            author: publication.metadata.authors.first?.name
+        )
+        speaker.locateHere = { [weak self] in
+            guard let navigator = self?.navigator else { return nil }
+            if let first = await navigator.firstVisibleElementLocator() { return first }
+            return self?.currentLocator ?? navigator.currentLocation
+        }
+        let page = ReadAloudSwiftPage(
+            show: { [weak self] json, underline in
+                DispatchQueue.main.async { self?.showSpokenSentence(json, underline: underline.boolValue) }
+            },
+            follow: { [weak self] json in
+                DispatchQueue.main.async { self?.followSpokenSentence(json) }
+            }
+        )
+        ReadAloudBridgeKt.readAloudOpen(
+            serverId: serverId,
+            bookId: bookId,
+            title: publication.metadata.title ?? "",
+            language: speaker.bookLanguage,
+            chapterHrefs: flatToc.map { $0.link.href },
+            chapterTitles: flatToc.map { $0.link.title ?? $0.link.href },
+            engine: speaker.engine,
+            page: page,
+            inReader: true,
+            onState: { [weak speaker] active, playing, chapter in
+                speaker?.noteState(active: active.boolValue, playing: playing.boolValue, chapter: chapter)
+            }
+        )
+        speaker.describe()
+        readAloudSpeaker = speaker
+    }
+
+    /// Marks the sentence being read aloud, in read-along's teal; nil clears it.
+    fileprivate func showSpokenSentence(_ json: String?, underline: Bool) {
+        guard let navigator else { return }
+        readAloudGeneration += 1
+        guard let json, let locator = try? Locator(jsonString: json) else {
+            navigator.apply(decorations: [], in: "readaloud")
+            return
+        }
+        let dark = darkPage
+        let tint = Self.readAlongTint(dark: dark, underline: underline)
+        let style = Self.highlightStyle(tint: tint, darkPage: dark, style: underline ? "underline" : "highlight")
+        navigator.apply(
+            decorations: [Decoration(id: "readaloud#\(readAloudGeneration)", locator: locator, style: style)],
+            in: "readaloud"
+        )
+    }
+
+    /// Turns to the sentence being read aloud.
+    fileprivate func followSpokenSentence(_ json: String) {
+        guard let navigator, let locator = try? Locator(jsonString: json) else { return }
+        Task { @MainActor in _ = await navigator.go(to: locator, options: .init()) }
     }
 }

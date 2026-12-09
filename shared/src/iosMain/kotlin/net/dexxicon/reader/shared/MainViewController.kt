@@ -65,6 +65,11 @@ import net.dexxicon.reader.shared.reader.comic.ComicProgressBridge
 import net.dexxicon.reader.shared.reader.comic.ComicReader
 import net.dexxicon.reader.shared.reader.epub.EpubProgressBridge
 import net.dexxicon.reader.shared.reader.readalong.readAlongSession
+import net.dexxicon.reader.shared.reader.readaloud.readAloudSession
+import net.dexxicon.reader.shared.reader.readaloud.readAloudFinished
+import net.dexxicon.reader.shared.reader.readaloud.readAloudPendingListen
+import net.dexxicon.reader.shared.reader.readaloud.readAloudAskHandled
+import net.dexxicon.reader.shared.reader.readaloud.readAlongHereHook
 import net.dexxicon.reader.shared.reader.epub.EpubMarginGeometry
 import net.dexxicon.reader.shared.reader.epub.EpubReaderActions
 import net.dexxicon.reader.shared.reader.epub.EpubReaderNativeState
@@ -523,6 +528,10 @@ fun EpubReaderViewController(
     val activeHighlightId by appContainer.epubActiveHighlightId.collectAsState()
     // issue #495
     val readAlong by readAlongSession.collectAsState()
+    // issue #611 — the phone's voice; the car's book has no bar here.
+    val readAloud by readAloudSession.collectAsState()
+    val readAloudHere = readAloud?.takeIf { it.inReader }
+    val pendingListen by readAloudPendingListen.collectAsState()
     val bookmarks by appContainer.bookmarkRepository.observe(serverId, bookId).collectAsState(emptyList())
     val highlights by appContainer.highlightRepository.observe(serverId, bookId).collectAsState(emptyList())
     val highlightColors by produceState(HighlightColor.palette(null), serverId) {
@@ -536,6 +545,9 @@ fun EpubReaderViewController(
     val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
     val positionCount by epubPositionCount.collectAsState()
     val endOfBook = rememberEndOfBook(serverId, bookId, onBack)
+    val endOfBookNow by rememberUpdatedState(endOfBook)
+    // issue #611 — the end of the book read aloud: on to the end-of-book page.
+    LaunchedEffect(Unit) { readAloudFinished.collect { endOfBookNow?.invoke() } }
 
     // issue #183: pulls server-side bookmarks/highlights into the local DB (and pushes any
     // locally-pending ones) on open — the same two calls Android's EpubReaderViewModel.init{}
@@ -641,8 +653,12 @@ fun EpubReaderViewController(
                 },
                 onMarginSwipe = { forward -> actions.onMarginTap(if (forward) "right" else "left") },
                 readAlong = readAlong?.controller,
-                coverUrl = readAlong?.coverUrl,
-                bookTitle = readAlong?.title.orEmpty(),
+                onReadAlongHere = { readAlongHereHook?.invoke() },
+                readAloud = readAloudHere?.controller,
+                pendingListen = pendingListen,
+                onPendingListenHandled = ::readAloudAskHandled,
+                coverUrl = readAlong?.coverUrl ?: readAloudHere?.coverUrl,
+                bookTitle = readAlong?.title ?: readAloudHere?.title.orEmpty(),
                 onEndOfBook = endOfBook,
                 atEnd = atEnd,
                 position = EpubScrub.positionOf(currentLocatorJson),
