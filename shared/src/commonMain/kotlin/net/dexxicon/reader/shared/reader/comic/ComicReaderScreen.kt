@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.comic
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.ReaderChoice
@@ -262,7 +264,7 @@ private fun ReaderContent(
     }
 
     if (showSettings) {
-        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSettings = false }) {
             ComicSettings(
                 preferences = preferences,
                 onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },

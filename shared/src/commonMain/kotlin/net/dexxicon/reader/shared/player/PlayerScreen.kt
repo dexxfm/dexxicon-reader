@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.player
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -241,7 +243,7 @@ private fun PlayerBody(
     }
 
     if (showChapters && state != null) {
-        ModalBottomSheet(onDismissRequest = { showChapters = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showChapters = false }) {
             LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                 itemsIndexed(state.chapters) { index, chapter ->
                     val current = index == state.currentChapterIndex
@@ -264,7 +266,7 @@ private fun PlayerBody(
     }
 
     if (showSpeed && state != null) {
-        ModalBottomSheet(onDismissRequest = { showSpeed = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSpeed = false }) {
             Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                 Text("Playback speed", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
                 PLAYBACK_SPEEDS.forEach { speed ->
@@ -289,7 +291,7 @@ private fun PlayerBody(
     }
 
     if (showSleep && state != null) {
-        ModalBottomSheet(onDismissRequest = { showSleep = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSleep = false }) {
             Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                 Text("Sleep timer", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
                 SLEEP_OPTIONS.forEach { (label, ms) ->

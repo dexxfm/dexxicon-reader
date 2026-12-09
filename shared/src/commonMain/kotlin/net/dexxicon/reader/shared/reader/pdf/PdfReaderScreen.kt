@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.pdf
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.EndOfBookPill
@@ -289,7 +291,7 @@ private fun ReaderContent(
     }
 
     if (showBookmarks) {
-        ModalBottomSheet(onDismissRequest = { showBookmarks = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showBookmarks = false }) {
             if (bookmarks.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
                     Text("Tap the bookmark icon to save your place")
@@ -309,7 +311,7 @@ private fun ReaderContent(
     }
 
     if (showToc) {
-        ModalBottomSheet(onDismissRequest = { showToc = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showToc = false }) {
             TocList(
                 entries = state.toc,
                 currentRef = state.currentTocRef,
@@ -319,7 +321,7 @@ private fun ReaderContent(
     }
 
     if (showSettings) {
-        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSettings = false }) {
             PdfDisplaySettings(
                 preferences = preferences,
                 onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },

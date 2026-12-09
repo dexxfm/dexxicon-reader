@@ -14,6 +14,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.border
 import net.dexxicon.reader.core.designsystem.component.CoverBadges
 import net.dexxicon.reader.core.designsystem.component.LocalCoverBadges
@@ -80,8 +91,8 @@ internal val DarkColors = darkColorScheme(
 /**
  * issue #613 — the E-ink look: pure black on white, no tints, no dimming behind sheets. The
  * selected thing is filled black with white on it; everything else is black on white, so an
- * e-ink panel shows it at full contrast. Light greys are kept only for the two raised
- * container levels, which e-ink shows as a flat grey.
+ * e-ink panel shows it at full contrast. One light grey is kept for the raised
+ * container levels and the unfilled part of a slider.
  */
 internal val EinkColors = lightColorScheme(
     primary = Color.Black,
@@ -91,8 +102,9 @@ internal val EinkColors = lightColorScheme(
     inversePrimary = Color.White,
     secondary = Color.Black,
     onSecondary = Color.White,
-    secondaryContainer = Color.Black,
-    onSecondaryContainer = Color.White,
+    // Grey, not black: Material's sliders draw their unfilled track in this colour.
+    secondaryContainer = EinkGrey,
+    onSecondaryContainer = Color.Black,
     tertiary = Color.Black,
     onTertiary = Color.White,
     tertiaryContainer = Color.White,
@@ -188,6 +200,47 @@ fun Modifier.einkOutline(shape: Shape): Modifier =
 /** issue #613 — a black border for a Surface that would otherwise cast a shadow, under E-ink only. */
 @Composable
 fun einkBorder(): BorderStroke? = if (LocalEink.current) BorderStroke(EinkOutlineWidth, Color.Black) else null
+
+/**
+ * issue #613 — a bottom sheet's scrim: none under E-ink. Material's default is the scheme's
+ * scrim colour at 32%, which would still dim the page even with a transparent scrim colour.
+ */
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+fun einkSheetScrim(): Color = if (LocalEink.current) Color.Transparent else BottomSheetDefaults.ScrimColor
+
+/**
+ * issue #613 — a bottom sheet's drag handle. Under E-ink, where nothing dims the page behind the
+ * sheet, it also draws the sheet's rounded top edge in black so the sheet stands off the page.
+ * (A border on the sheet itself is drawn where the sheet sits before it slides up.)
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+val EinkAwareSheetHandle: @Composable () -> Unit = {
+    if (LocalEink.current) {
+        Box(
+            Modifier.fillMaxWidth().drawBehind {
+                val stroke = EinkOutlineWidth.toPx()
+                val corner = SheetCorner.toPx()
+                // The top edge and its rounded corners only: clipped above the straight sides.
+                clipRect(bottom = corner) {
+                    drawRoundRect(
+                        color = Color.Black,
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, corner * 4),
+                        cornerRadius = CornerRadius(corner - stroke / 2),
+                        style = Stroke(stroke),
+                    )
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) { BottomSheetDefaults.DragHandle() }
+    } else {
+        BottomSheetDefaults.DragHandle()
+    }
+}
+
+/** Material's bottom-sheet corner (its ExpandedShape). */
+private val SheetCorner = 28.dp
 
 /** How thick an E-ink outline is drawn. */
 val EinkOutlineWidth = 1.5.dp

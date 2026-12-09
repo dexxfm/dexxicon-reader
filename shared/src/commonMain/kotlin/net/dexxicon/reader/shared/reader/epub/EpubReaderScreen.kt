@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.epub
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.core.designsystem.theme.einkBorder
@@ -639,7 +641,7 @@ private fun ReaderContent(
     }
 
     if (showToc) {
-        ModalBottomSheet(onDismissRequest = { showToc = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showToc = false }) {
             TocList(
                 entries = state.toc,
                 currentRef = state.currentTocRef,
@@ -649,7 +651,7 @@ private fun ReaderContent(
     }
 
     if (showSettings) {
-        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSettings = false }) {
             DisplaySettings(
                 preferences = preferences,
                 downloadedFonts = downloadedFonts,
@@ -659,7 +661,7 @@ private fun ReaderContent(
     }
 
     if (showBookmarks) {
-        ModalBottomSheet(onDismissRequest = { showBookmarks = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showBookmarks = false }) {
             if (bookmarks.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
                     Text("Tap the bookmark icon to save your place")
@@ -679,7 +681,7 @@ private fun ReaderContent(
     }
 
     if (showHighlights) {
-        ModalBottomSheet(onDismissRequest = { showHighlights = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showHighlights = false }) {
             HighlightList(
                 highlights = highlights,
                 onSelect = { h -> onGoToHighlight(h); showHighlights = false },
@@ -690,7 +692,7 @@ private fun ReaderContent(
 
     val active = highlights.firstOrNull { it.id == activeHighlightId }
     if (active != null) {
-        ModalBottomSheet(onDismissRequest = { onActiveHighlightChange(null) }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { onActiveHighlightChange(null) }) {
             HighlightEditor(
                 highlight = active,
                 onNote = { onSetNote(active.id, it) },

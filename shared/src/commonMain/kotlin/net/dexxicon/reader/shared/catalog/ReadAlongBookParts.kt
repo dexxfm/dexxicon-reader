@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.catalog
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -86,7 +88,7 @@ internal fun ReadAlongDownloadSheet(
     onDownload: (withNarration: Boolean) -> Unit,
 ) {
     var withNarration by remember { mutableStateOf(true) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()

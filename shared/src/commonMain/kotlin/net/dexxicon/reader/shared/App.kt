@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.core.designsystem.theme.LocalEink
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -1777,7 +1779,7 @@ fun AddServerScreen(
     }
 
     if (showSyncPicker) {
-        ModalBottomSheet(onDismissRequest = { showSyncPicker = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSyncPicker = false }) {
             ReadingSyncSheet(
                 serverName = state.displayName.trim(),
                 ownSync = state.hasOwnSync,

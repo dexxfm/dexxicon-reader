@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.readalong
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.core.designsystem.theme.einkBorder
 import net.dexxicon.reader.core.designsystem.theme.einkShadow
 import androidx.compose.animation.AnimatedVisibility
@@ -386,7 +388,7 @@ private fun NarrationOptionsSheet(
 ) {
     val state by controller.state.collectAsState()
     val prefs by controller.preferences.collectAsState()
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),

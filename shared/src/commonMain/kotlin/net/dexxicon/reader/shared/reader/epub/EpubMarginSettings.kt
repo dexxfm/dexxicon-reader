@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.epub
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -99,7 +101,7 @@ private fun CustomMarginsSheet(
     val margins = preferences.epubMargins
     fun set(next: EpubMargins) = onChange { it.withCustomEpubMargins(next) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()

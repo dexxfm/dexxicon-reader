@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.hardcover
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -411,7 +413,7 @@ private fun HardcoverSignInScreen(state: HardcoverSettingsState) {
 fun BookOrbitSheet(choices: List<BookOrbitChoice>, onDone: (Map<String, Boolean>) -> Unit) {
     val picked = remember(choices) { mutableStateMapOf<String, Boolean>().apply { choices.forEach { put(it.server.id, it.appSyncs) } } }
     val done = { onDone(picked.toMap()) }
-    ModalBottomSheet(onDismissRequest = done, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = done, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding()) {
             Text("BookOrbit may already sync to Hardcover", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
@@ -515,7 +517,7 @@ private fun FindSheet(
     onClose: () -> Unit,
 ) {
     var text by remember(row) { mutableStateOf(row.match.title) }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding()) {
             Text(
                 "Find: ${row.match.title}".uppercase(),
