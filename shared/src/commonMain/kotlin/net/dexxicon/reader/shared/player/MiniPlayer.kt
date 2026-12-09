@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.player
 
+import net.dexxicon.reader.core.designsystem.theme.einkBorder
+import net.dexxicon.reader.core.designsystem.theme.einkShadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +72,8 @@ fun MiniPlayer(
             shape = RoundedCornerShape(22.dp),
             color = field,
             contentColor = Color.White,
-            shadowElevation = 10.dp,
+            shadowElevation = einkShadow(10.dp),
+            border = einkBorder(),
             modifier = Modifier.fillMaxWidth().height(height),
         ) {
             Box {

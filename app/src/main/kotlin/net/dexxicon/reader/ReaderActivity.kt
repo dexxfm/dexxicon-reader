@@ -24,6 +24,8 @@ import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.datastore.AppPreferences
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
 import net.dexxicon.reader.core.datastore.AppTheme
+import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
+import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.network.DexxiconHttpClient
@@ -107,11 +109,16 @@ class ReaderActivity : FragmentActivity() {
                 AppTheme.LIGHT -> false
                 AppTheme.DARK -> true
                 AppTheme.SYSTEM -> isSystemInDarkTheme()
+                AppTheme.EINK -> false
             }
-            DexxiconTheme(darkTheme = darkTheme) {
+            val app = remember { AndroidAppContainer.get(applicationContext, database, okHttpClient) }
+            // issue #613 — the reader's chrome goes E-ink with the app, or with the E-ink page theme.
+            val readerPrefs by remember { app.readerPreferences.preferences }
+                .collectAsState(initial = ReaderDisplayPreferences())
+            val eink = prefs.theme == AppTheme.EINK || readerPrefs.theme == ReaderTheme.EINK
+            DexxiconTheme(darkTheme = darkTheme, eink = eink) {
                 val navController = rememberNavController()
                 // issue #583 — past the last page: close, and the app shows the end of the book.
-                val app = remember { AndroidAppContainer.get(applicationContext, database, okHttpClient) }
                 val endSettings by app.endOfBookSettings.collectAsState()
                 val onFinished: (() -> Unit)? = if (EndOfBookRules.offered(endSettings, audiobook = false)) {
                     {

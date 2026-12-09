@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.readaloud
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -144,7 +146,7 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
     val languages = ReadAloudVoices.languages(voices)
     val languageName = languages.firstOrNull { it.first == ReadAloudVoices.baseLanguage(language) }?.second
         ?: language ?: "Your phone's language"
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +37,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import net.dexxicon.reader.core.designsystem.theme.LocalDarkTheme
+import net.dexxicon.reader.core.designsystem.theme.LocalEink
+import net.dexxicon.reader.core.designsystem.theme.EinkOutlineWidth
 import net.dexxicon.reader.core.designsystem.theme.Mint
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.designsystem.theme.Teal900
@@ -71,9 +74,15 @@ fun <T> ChoiceRow(
     enabled: (T) -> Boolean = { true },
 ) {
     val dark = LocalDarkTheme.current
+    // issue #613 — E-ink: an outlined track, the chosen option filled black.
+    val eink = LocalEink.current
     val track = MaterialTheme.colorScheme.surfaceVariant
-    val chosen = if (dark) Mint else Teal900
-    val onChosen = if (dark) Teal900 else Color.White
+    val chosen = when {
+        eink -> Color.Black
+        dark -> Mint
+        else -> Teal900
+    }
+    val onChosen = if (dark && !eink) Teal900 else Color.White
     val text = MaterialTheme.colorScheme.onSurface
     // Clipped to the pill, so a track that scrolls still ends round at the edge it runs under.
     BoxWithConstraints(modifier.fillMaxWidth().clip(Pill)) {
@@ -91,6 +100,16 @@ fun <T> ChoiceRow(
                         size = Size(size.width, height),
                         cornerRadius = CornerRadius(height / 2),
                     )
+                    if (eink) {
+                        val stroke = EinkOutlineWidth.toPx()
+                        drawRoundRect(
+                            color = Color.Black,
+                            topLeft = Offset(stroke / 2, inset + stroke / 2),
+                            size = Size(size.width - stroke, height - stroke),
+                            cornerRadius = CornerRadius((height - stroke) / 2),
+                            style = Stroke(stroke),
+                        )
+                    }
                 }
                 .padding(horizontal = HalfGap),
             content = {

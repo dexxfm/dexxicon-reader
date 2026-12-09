@@ -140,6 +140,7 @@ private fun ReaderDisplayPreferences.iosEpubBackground(systemInDark: Boolean): C
     ReaderTheme.SEPIA -> Color(0xFFFAF4E8)
     ReaderTheme.GREY -> Color(0xFFC8CBCF)
     ReaderTheme.DARK -> Color.Black
+    ReaderTheme.EINK -> Color.White
     ReaderTheme.CUSTOM_1 -> Color(custom1Background or 0xFF000000.toInt())
     ReaderTheme.CUSTOM_2 -> Color(custom2Background or 0xFF000000.toInt())
     ReaderTheme.SYSTEM, ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD ->
@@ -275,14 +276,18 @@ fun setPlayerActions(
  * colours whatever the app is set to. Android's `ReaderActivity` does the same.
  */
 @Composable
-private fun AppThemed(content: @Composable () -> Unit) {
+private fun AppThemed(reader: Boolean = false, content: @Composable () -> Unit) {
     val preferences by appContainer.appPreferences.preferences.collectAsState(initial = AppPreferences())
+    // issue #613 — a reader's chrome goes E-ink with the app, or with the E-ink page theme.
+    val readerTheme by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
+    val eink = preferences.theme == AppTheme.EINK || (reader && readerTheme.theme == ReaderTheme.EINK)
     val darkTheme = when (preferences.theme) {
         AppTheme.LIGHT -> false
         AppTheme.DARK -> true
         AppTheme.SYSTEM -> isSystemInDarkTheme()
+        AppTheme.EINK -> false
     }
-    DexxiconTheme(darkTheme = darkTheme, content = content)
+    DexxiconTheme(darkTheme = darkTheme, eink = eink, content = content)
 }
 
 /**
@@ -600,7 +605,7 @@ fun EpubReaderViewController(
     }
 
     // issue #460 — the toolbars in the app's theme, as on Android.
-    if (actions != null) AppThemed {
+    if (actions != null) AppThemed(reader = true) {
         Box(Modifier.fillMaxSize()) {
             EpubReaderScreen(
                 state = screenState,
@@ -663,6 +668,7 @@ fun EpubReaderViewController(
                 atEnd = atEnd,
                 position = EpubScrub.positionOf(currentLocatorJson),
                 positionCount = positionCount,
+                pageKey = currentLocatorJson,
                 chapters = chapterMarks,
                 onGoToPosition = actions.goToPosition,
                 readerContent = { geometry ->
@@ -755,7 +761,7 @@ fun PdfReaderViewController(
     }
 
     // issue #460 — the toolbars in the app's theme, as on Android.
-    if (actions != null) AppThemed {
+    if (actions != null) AppThemed(reader = true) {
         Box(Modifier.fillMaxSize()) {
             PdfReaderScreen(
                 state = screenState,
@@ -852,7 +858,7 @@ fun ComicReaderViewController(
     }
 
     // issue #460 — the toolbar in the app's theme, as on Android.
-    AppThemed {
+    AppThemed(reader = true) {
         ComicReader(
             title = title,
             pageCount = pageCount,

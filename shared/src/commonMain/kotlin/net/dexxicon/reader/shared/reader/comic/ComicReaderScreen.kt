@@ -1,5 +1,9 @@
 package net.dexxicon.reader.shared.reader.comic
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
+import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
+import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -238,6 +242,8 @@ private fun ReaderContent(
                 .windowInsetsPadding(WindowInsets.displayCutout),
         ) {
             readerContent()
+            // issue #613 — E-ink's "Screen refresh" flash.
+            ScreenRefreshFlash(currentPage, preferences)
         }
     }
     if (chromeVisible && sideControls != null) {
@@ -258,7 +264,7 @@ private fun ReaderContent(
     }
 
     if (showSettings) {
-        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSettings = false }) {
             ComicSettings(
                 preferences = preferences,
                 onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },
@@ -335,6 +341,8 @@ private fun ComicSettings(
             label = { it.label },
             onSelect = { s -> onChange { it.copy(swipeSensitivity = s) } },
         )
+        // issue #613
+        PageTurnSettings(preferences, onChange)
         Row(
             Modifier.fillMaxWidth().padding(top = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -423,7 +431,8 @@ private fun ReaderTheme.comicSurfaceColor(
     ReaderTheme.GREY -> Color(0xFF3A3D42)
     ReaderTheme.DARK -> Color(0xFF101114)
     // issue #261 — the painted palettes, from the one place they're defined.
-    ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD, ReaderTheme.CUSTOM_1, ReaderTheme.CUSTOM_2 ->
+    ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD, ReaderTheme.EINK, ReaderTheme.CUSTOM_1,
+    ReaderTheme.CUSTOM_2 ->
         Color(preferences.copy(theme = this).paintedColors!!.background)
 }
 

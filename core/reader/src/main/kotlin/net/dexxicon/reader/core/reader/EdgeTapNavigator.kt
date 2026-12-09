@@ -33,12 +33,16 @@ class EdgeTapNavigator(
      * Reflowable EPUBs say true even on the last page, so the caller checks the page moved.
      */
     private val onForward: (turned: Boolean) -> Unit = {},
+    /** issue #613 — whether a turn slides (false: "Instant", the next page appears without it). */
+    private val animated: () -> Boolean = { true },
 ) : InputListener {
 
     private fun turnForward(): Boolean {
-        onForward(navigator.goForward(true))
+        onForward(navigator.goForward(animated()))
         return true
     }
+
+    private fun turnBackward(): Boolean = navigator.goBackward(animated())
 
     override fun onTap(event: TapEvent): Boolean {
         val width = viewWidth().takeIf { it > 0 }
@@ -49,8 +53,8 @@ class EdgeTapNavigator(
         val x = event.point.x
         val rtl = rightToLeft()
         return when {
-            x < width * EDGE_FRACTION -> if (rtl) turnForward() else navigator.goBackward(true)
-            x > width * (1f - EDGE_FRACTION) -> if (rtl) navigator.goBackward(true) else turnForward()
+            x < width * EDGE_FRACTION -> if (rtl) turnForward() else turnBackward()
+            x > width * (1f - EDGE_FRACTION) -> if (rtl) turnBackward() else turnForward()
             else -> {
                 onCenterTap()
                 true
@@ -69,7 +73,7 @@ class EdgeTapNavigator(
         if (abs(dx) < width * SWIPE_FRACTION || abs(dx) < abs(dy) * 1.5f) return false
         val forward = dx < 0
         val rtl = rightToLeft()
-        return if (forward != rtl) turnForward() else navigator.goBackward(true)
+        return if (forward != rtl) turnForward() else turnBackward()
     }
 
     private companion object {

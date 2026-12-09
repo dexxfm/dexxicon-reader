@@ -34,8 +34,9 @@ fun ConfirmExit(container: AppContainer, onExit: () -> Unit) {
         AppTheme.LIGHT -> false
         AppTheme.DARK -> true
         AppTheme.SYSTEM -> isSystemInDarkTheme()
+        AppTheme.EINK -> false
     }
-    DexxiconTheme(darkTheme = darkTheme) {
+    DexxiconTheme(darkTheme = darkTheme, eink = preferences.theme == AppTheme.EINK) {
         // Back again, or a tap outside, stays in the app: only the button closes it.
         AlertDialog(
             onDismissRequest = { asking = false },

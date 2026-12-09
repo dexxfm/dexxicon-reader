@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import net.dexxicon.reader.core.designsystem.theme.einkOutline
 import net.dexxicon.reader.core.designsystem.theme.CoverShapeSmall
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.seriesNumberLabel
@@ -81,7 +82,9 @@ fun CoverImage(
             // Phase 4 (issue #115): the mockup's grid-tile cover radius (10px), not M3's
             // default small-shape square-ish corner.
             .clip(CoverShapeSmall)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            // issue #613 — E-ink: every cover outlined in black, as the mockup draws it.
+            .einkOutline(CoverShapeSmall),
         contentAlignment = Alignment.Center,
     ) {
         // issue #163 — a genuine load failure (a 404 for a book with no cover, a

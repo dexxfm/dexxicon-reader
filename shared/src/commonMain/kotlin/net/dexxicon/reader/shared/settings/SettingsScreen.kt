@@ -179,11 +179,21 @@ fun SettingsScreen(
         }
         val appearance: @Composable (Boolean) -> Unit = { first ->
             SettingsSection("Appearance", first) {
-                SettingGroup("Theme") {
+                SettingGroup(
+                    "Theme",
+                    // issue #613
+                    if (prefs.theme == AppTheme.EINK) {
+                        "E-ink shows black text on a white background throughout the app, without shadows, " +
+                            "tints or animations. Books also open in the E-ink reading theme. E-ink is " +
+                            "selected automatically on e-ink devices."
+                    } else {
+                        null
+                    },
+                ) {
                     ChoiceRow(
                         options = AppTheme.entries,
                         selected = prefs.theme,
-                        label = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                        label = { it.label },
                         onSelect = state::setTheme,
                     )
                 }

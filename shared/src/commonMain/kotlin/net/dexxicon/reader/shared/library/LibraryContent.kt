@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.library
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.automirrored.filled.Sort
 import net.dexxicon.reader.core.designsystem.component.ChoicePill
@@ -577,7 +579,7 @@ private fun FacetFiltersChip(groups: List<FacetGroup>, onSelect: (Facet) -> Unit
         leadingIcon = { Icon(Icons.Filled.FilterList, contentDescription = null) },
     )
     if (open) {
-        ModalBottomSheet(onDismissRequest = { open = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { open = false }) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

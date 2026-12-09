@@ -9,6 +9,23 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.border
 import net.dexxicon.reader.core.designsystem.component.CoverBadges
 import net.dexxicon.reader.core.designsystem.component.LocalCoverBadges
 
@@ -72,6 +89,50 @@ internal val DarkColors = darkColorScheme(
 )
 
 /**
+ * issue #613 — the E-ink look: pure black on white, no tints, no dimming behind sheets. The
+ * selected thing is filled black with white on it; everything else is black on white, so an
+ * e-ink panel shows it at full contrast. One light grey is kept for the raised
+ * container levels and the unfilled part of a slider.
+ */
+internal val EinkColors = lightColorScheme(
+    primary = Color.Black,
+    onPrimary = Color.White,
+    primaryContainer = Color.White,
+    onPrimaryContainer = Color.Black,
+    inversePrimary = Color.White,
+    secondary = Color.Black,
+    onSecondary = Color.White,
+    // Grey, not black: Material's sliders draw their unfilled track in this colour.
+    secondaryContainer = EinkGrey,
+    onSecondaryContainer = Color.Black,
+    tertiary = Color.Black,
+    onTertiary = Color.White,
+    tertiaryContainer = Color.White,
+    onTertiaryContainer = Color.Black,
+    background = Color.White,
+    onBackground = Color.Black,
+    surface = Color.White,
+    onSurface = Color.Black,
+    surfaceVariant = Color.White,
+    onSurfaceVariant = Color.Black,
+    surfaceTint = Color.White,
+    inverseSurface = Color.Black,
+    inverseOnSurface = Color.White,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color.White,
+    surfaceContainer = Color.White,
+    surfaceContainerHigh = EinkGrey,
+    surfaceContainerHighest = EinkGrey,
+    outline = Color.Black,
+    outlineVariant = Color.Black,
+    scrim = Color.Transparent,
+    error = Color.Black,
+    onError = Color.White,
+    errorContainer = Color.White,
+    onErrorContainer = Color.Black,
+)
+
+/**
  * Phase 4 restructure (issue #126) — the one `DexxiconTheme`, used by native `:app` and
  * `:shared` alike (previously two near-identical copies: this module's own, with dynamic
  * color, and a narrower one in shared/theme/Theme.kt with no dynamic color and no manual
@@ -83,16 +144,28 @@ internal val DarkColors = darkColorScheme(
 @Composable
 fun DexxiconTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    /** issue #613 — the E-ink look ([EinkColors]); wins over [darkTheme] and [dynamicColor]. */
+    eink: Boolean = false,
     dynamicColor: Boolean = false,
     /** The user's cover-overlay settings (issue #252) — see [CoverBadges]. */
     coverBadges: CoverBadges = CoverBadges(),
     content: @Composable () -> Unit,
 ) {
-    val dynamicScheme = if (dynamicColor) resolveDynamicColorScheme(darkTheme) else null
-    val colorScheme = dynamicScheme ?: if (darkTheme) DarkColors else LightColors
-    SystemBarsAppearance(darkTheme)
+    val dark = darkTheme && !eink
+    val dynamicScheme = if (dynamicColor && !eink) resolveDynamicColorScheme(dark) else null
+    val colorScheme = when {
+        eink -> EinkColors
+        dynamicScheme != null -> dynamicScheme
+        dark -> DarkColors
+        else -> LightColors
+    }
+    SystemBarsAppearance(dark)
 
-    CompositionLocalProvider(LocalCoverBadges provides coverBadges, LocalDarkTheme provides darkTheme) {
+    CompositionLocalProvider(
+        LocalCoverBadges provides coverBadges,
+        LocalDarkTheme provides dark,
+        LocalEink provides eink,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = dexxiconTypography(),
@@ -108,6 +181,69 @@ fun DexxiconTheme(
  * disagrees whenever the app's theme is set to Light or Dark explicitly.
  */
 val LocalDarkTheme = staticCompositionLocalOf { false }
+
+/**
+ * issue #613 — whether [DexxiconTheme] is drawing the E-ink look. Where something casts a
+ * shadow or animates, it checks this to draw a black outline instead, or to skip the motion.
+ */
+val LocalEink = staticCompositionLocalOf { false }
+
+/** issue #613 — [elevation], or none under E-ink (shadows smear on an e-ink panel). */
+@Composable
+fun einkShadow(elevation: Dp): Dp = if (LocalEink.current) 0.dp else elevation
+
+/** issue #613 — a black outline in place of a shadow, under E-ink only. */
+@Composable
+fun Modifier.einkOutline(shape: Shape): Modifier =
+    if (LocalEink.current) border(EinkOutlineWidth, Color.Black, shape) else this
+
+/** issue #613 — a black border for a Surface that would otherwise cast a shadow, under E-ink only. */
+@Composable
+fun einkBorder(): BorderStroke? = if (LocalEink.current) BorderStroke(EinkOutlineWidth, Color.Black) else null
+
+/**
+ * issue #613 — a bottom sheet's scrim: none under E-ink. Material's default is the scheme's
+ * scrim colour at 32%, which would still dim the page even with a transparent scrim colour.
+ */
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+fun einkSheetScrim(): Color = if (LocalEink.current) Color.Transparent else BottomSheetDefaults.ScrimColor
+
+/**
+ * issue #613 — a bottom sheet's drag handle. Under E-ink, where nothing dims the page behind the
+ * sheet, it also draws the sheet's rounded top edge in black so the sheet stands off the page.
+ * (A border on the sheet itself is drawn where the sheet sits before it slides up.)
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+val EinkAwareSheetHandle: @Composable () -> Unit = {
+    if (LocalEink.current) {
+        Box(
+            Modifier.fillMaxWidth().drawBehind {
+                val stroke = EinkOutlineWidth.toPx()
+                val corner = SheetCorner.toPx()
+                // The top edge and its rounded corners only: clipped above the straight sides.
+                clipRect(bottom = corner) {
+                    drawRoundRect(
+                        color = Color.Black,
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, corner * 4),
+                        cornerRadius = CornerRadius(corner - stroke / 2),
+                        style = Stroke(stroke),
+                    )
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) { BottomSheetDefaults.DragHandle() }
+    } else {
+        BottomSheetDefaults.DragHandle()
+    }
+}
+
+/** Material's bottom-sheet corner (its ExpandedShape). */
+private val SheetCorner = 28.dp
+
+/** How thick an E-ink outline is drawn. */
+val EinkOutlineWidth = 1.5.dp
 
 /** Android 12+ wallpaper-seeded color scheme — genuinely platform-specific (no iOS
  * equivalent), so this is the one thing behind an expect/actual rather than a runtime check

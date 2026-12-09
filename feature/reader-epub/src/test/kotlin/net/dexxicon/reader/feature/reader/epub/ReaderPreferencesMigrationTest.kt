@@ -11,10 +11,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import net.dexxicon.reader.core.datastore.AppPreferencesStore
+import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.datastore.EpubMarginPreset
 import net.dexxicon.reader.core.datastore.PlatformStorageContext
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
+import net.dexxicon.reader.core.datastore.ReaderScreenRefresh
+import net.dexxicon.reader.core.datastore.ReaderPageTurn
+import net.dexxicon.reader.core.datastore.ReaderTheme
+import net.dexxicon.reader.shared.settings.applyAppTheme
+import net.dexxicon.reader.shared.settings.applyEinkDeviceDefault
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 import net.dexxicon.reader.core.datastore.readerPreferencesFilePath
 import okio.Path.Companion.toPath
@@ -108,6 +115,72 @@ class ReaderPreferencesMigrationTest {
 
         val store = ReaderPreferencesStore(storageContext)
         assertThat(store.preferences.first().epubMarginPreset).isEqualTo(EpubMarginPreset.FIT)
+    }
+
+    @Test
+    fun `issue 613 - an older store reads the page-turn defaults and the new choices are kept`() = runBlocking {
+        val storageContext = storageContext()
+        val job = SupervisorJob()
+        val legacy = PreferenceDataStoreFactory.createWithPath(
+            scope = CoroutineScope(job + Dispatchers.IO),
+            produceFile = { readerPreferencesFilePath(storageContext).toPath() },
+        )
+        legacy.edit { it[stringPreferencesKey("theme")] = ReaderTheme.SEPIA.name }
+        job.cancelAndJoin()
+
+        val store = ReaderPreferencesStore(storageContext)
+        val old = store.preferences.first()
+        assertThat(old.theme).isEqualTo(ReaderTheme.SEPIA)
+        assertThat(old.pageTurn).isEqualTo(ReaderPageTurn.SLIDE)
+        assertThat(old.screenRefresh).isEqualTo(ReaderScreenRefresh.EVERY_5_PAGES)
+        assertThat(old.themeBeforeEink).isNull()
+
+        // The app-wide E-ink choice, saved and read back.
+        store.update { it.withAppEink().copy(screenRefresh = ReaderScreenRefresh.EVERY_PAGE) }
+        val eink = store.preferences.first()
+        assertThat(eink.theme).isEqualTo(ReaderTheme.EINK)
+        assertThat(eink.pageTurn).isEqualTo(ReaderPageTurn.INSTANT)
+        assertThat(eink.screenRefresh).isEqualTo(ReaderScreenRefresh.EVERY_PAGE)
+        assertThat(eink.themeBeforeEink).isEqualTo(ReaderTheme.SEPIA)
+        assertThat(eink.pageTurnBeforeEink).isEqualTo(ReaderPageTurn.SLIDE)
+
+        // Leaving it clears the remembered values from the store too.
+        store.update { it.withoutAppEink() }
+        val back = store.preferences.first()
+        assertThat(back.theme).isEqualTo(ReaderTheme.SEPIA)
+        assertThat(back.pageTurn).isEqualTo(ReaderPageTurn.SLIDE)
+        assertThat(back.screenRefresh).isEqualTo(ReaderScreenRefresh.EVERY_PAGE)
+        assertThat(back.themeBeforeEink).isNull()
+        assertThat(back.pageTurnBeforeEink).isNull()
+    }
+
+    @Test
+    fun `issue 613 - an e-ink device turns E-ink on once, and never over a chosen theme`() = runBlocking {
+        val storageContext = storageContext()
+        val app = AppPreferencesStore(storageContext)
+        val reader = ReaderPreferencesStore(storageContext)
+
+        assertThat(applyEinkDeviceDefault(app, reader, isEinkDevice = false)).isFalse()
+        // Not an e-ink device: nothing is used up, so the check is still there to take.
+        assertThat(applyEinkDeviceDefault(app, reader, isEinkDevice = true)).isTrue()
+        assertThat(app.preferences.first().theme).isEqualTo(AppTheme.EINK)
+        assertThat(reader.preferences.first().theme).isEqualTo(ReaderTheme.EINK)
+
+        // The user goes back to System; the next start doesn't switch it again.
+        applyAppTheme(app, reader, AppTheme.SYSTEM)
+        assertThat(applyEinkDeviceDefault(app, reader, isEinkDevice = true)).isFalse()
+        assertThat(app.preferences.first().theme).isEqualTo(AppTheme.SYSTEM)
+        assertThat(reader.preferences.first().theme).isEqualTo(ReaderTheme.SYSTEM)
+    }
+
+    @Test
+    fun `issue 613 - the e-ink device check leaves a picked theme alone`() = runBlocking {
+        val storageContext = storageContext()
+        val app = AppPreferencesStore(storageContext)
+        val reader = ReaderPreferencesStore(storageContext)
+        app.setTheme(AppTheme.DARK)
+        assertThat(applyEinkDeviceDefault(app, reader, isEinkDevice = true)).isFalse()
+        assertThat(app.preferences.first().theme).isEqualTo(AppTheme.DARK)
     }
 
     private fun storageContext() = PlatformStorageContext(

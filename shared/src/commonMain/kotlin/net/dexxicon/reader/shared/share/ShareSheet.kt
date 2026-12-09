@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.share
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -87,7 +89,7 @@ fun ShareSheet(container: AppContainer, load: suspend () -> ShareSubject?, onDis
         subject = runCatching { load() }.getOrNull()
         failed = subject == null
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = onDismiss, sheetState = sheetState) {
         val s = subject
         when {
             s != null -> ShareSheetContent(container, s, onClose = onDismiss)

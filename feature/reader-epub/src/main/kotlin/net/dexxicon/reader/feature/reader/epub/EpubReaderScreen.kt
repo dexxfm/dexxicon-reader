@@ -170,6 +170,8 @@ private fun ReaderContent(
     var currentLocator by remember { mutableStateOf<Locator?>(null) }
     var chromeVisible by remember { mutableStateOf(true) }
     val tapNavEnabled by rememberUpdatedState(preferences.tapNavigation)
+    // issue #613 — "Instant" turns pages without Readium's slide (its own swipe still slides).
+    val slideTurns by rememberUpdatedState(!preferences.turnsInstantly)
     val navHolder = remember { arrayOfNulls<EpubNavigatorFragment?>(1) }
     val addHighlight by rememberUpdatedState(onAddHighlight)
     val currentReadAlong by rememberUpdatedState(readAlong)
@@ -432,6 +434,7 @@ private fun ReaderContent(
                 onCenterTap = { chromeVisible = !chromeVisible },
                 enabled = { tapNavEnabled },
                 onForward = forwardTurn,
+                animated = { slideTurns },
             ).also { l -> it.addInputListener(l) }
         }
         onDispose { if (nav != null && listener != null) nav.removeInputListener(listener) }
@@ -477,16 +480,16 @@ private fun ReaderContent(
             val nav = navigator
             when {
                 !tapNavEnabled -> chromeVisible = !chromeVisible
-                position < 0.28f -> nav?.goBackward(true)
-                position > 0.72f -> nav?.goForward(true)?.let(forwardTurn)
+                position < 0.28f -> nav?.goBackward(slideTurns)
+                position > 0.72f -> nav?.goForward(slideTurns)?.let(forwardTurn)
                 else -> chromeVisible = !chromeVisible
             }
         },
         onMarginSwipe = { forward ->
             if (forward) {
-                navigator?.goForward(true)?.let(forwardTurn)
+                navigator?.goForward(slideTurns)?.let(forwardTurn)
             } else {
-                navigator?.goBackward(true)
+                navigator?.goBackward(slideTurns)
             }
         },
         readAlong = readAlong,
@@ -503,6 +506,7 @@ private fun ReaderContent(
         atEnd = atEnd,
         position = currentLocator?.locations?.position,
         positionCount = lastPosition,
+        pageKey = currentLocator,
         chapters = chapterMarks,
         onGoToPosition = { p -> positions.getOrNull(p - 1)?.let { navigator?.go(it, false) } },
         readerContent = { geometry ->

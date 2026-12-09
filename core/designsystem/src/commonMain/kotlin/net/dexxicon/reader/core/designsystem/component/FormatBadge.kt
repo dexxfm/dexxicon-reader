@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import net.dexxicon.reader.core.designsystem.theme.LocalEink
+import net.dexxicon.reader.core.designsystem.theme.einkOutline
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.model.ContentFormat
 
@@ -91,9 +93,11 @@ val BADGE_FORMATS: List<ContentFormat> = listOf(
 @Composable
 fun FormatBadge(format: ContentFormat, modifier: Modifier = Modifier) {
     val text = format.badgeText ?: return
+    // issue #613 — E-ink: a white tag outlined in black, not a colour fill that greys out.
+    val eink = LocalEink.current
     Text(
         text = text,
-        color = Color.White,
+        color = if (eink) Color.Black else Color.White,
         fontSize = 9.sp,
         fontWeight = FontWeight.Bold,
         lineHeight = 10.sp,
@@ -103,7 +107,8 @@ fun FormatBadge(format: ContentFormat, modifier: Modifier = Modifier) {
         // mockup has no legend screen to match it against.
         modifier = modifier
             .clip(Pill)
-            .background(format.badgeColor)
+            .background(if (eink) Color.White else format.badgeColor)
+            .einkOutline(Pill)
             .padding(horizontal = 4.dp, vertical = 2.dp),
     )
 }

@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.catalog
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
@@ -886,7 +888,7 @@ private fun ActionButtons(
     }
 
     if (showPicker) {
-        ModalBottomSheet(onDismissRequest = { showPicker = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showPicker = false }) {
             Column(
                 Modifier
                     .fillMaxWidth()

@@ -1,5 +1,9 @@
 package net.dexxicon.reader.shared.reader.pdf
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
+import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
+import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.EndOfBookPill
 
 import net.dexxicon.reader.shared.reader.ReaderChoice
@@ -254,6 +258,8 @@ private fun ReaderContent(
         ) {
             readerContent()
             EndOfBookPill(onEndOfBook, Modifier.align(Alignment.BottomCenter))
+            // issue #613 — E-ink's "Screen refresh" flash.
+            ScreenRefreshFlash(currentPage, preferences)
         }
     }
     if (chromeVisible && sideControls != null) {
@@ -285,7 +291,7 @@ private fun ReaderContent(
     }
 
     if (showBookmarks) {
-        ModalBottomSheet(onDismissRequest = { showBookmarks = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showBookmarks = false }) {
             if (bookmarks.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
                     Text("Tap the bookmark icon to save your place")
@@ -305,7 +311,7 @@ private fun ReaderContent(
     }
 
     if (showToc) {
-        ModalBottomSheet(onDismissRequest = { showToc = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showToc = false }) {
             TocList(
                 entries = state.toc,
                 currentRef = state.currentTocRef,
@@ -315,7 +321,7 @@ private fun ReaderContent(
     }
 
     if (showSettings) {
-        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSettings = false }) {
             PdfDisplaySettings(
                 preferences = preferences,
                 onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },
@@ -399,6 +405,8 @@ private fun PdfDisplaySettings(
                 onSelect = { s -> onChange { it.copy(swipeSensitivity = s) } },
             )
         }
+        // issue #613
+        PageTurnSettings(preferences, onChange)
         Text(
             "The page colour applies to the margins and spacing — the PDF engine can't recolour " +
                 "the page content itself.",
@@ -438,7 +446,8 @@ private fun ReaderTheme.pdfSurfaceColor(appInDark: Boolean, preferences: ReaderD
     ReaderTheme.GREY -> Color(0xFF3A3D42)
     ReaderTheme.DARK -> Color(0xFF101114)
     // issue #261 — the painted palettes, from the one place they're defined.
-    ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD, ReaderTheme.CUSTOM_1, ReaderTheme.CUSTOM_2 ->
+    ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD, ReaderTheme.EINK, ReaderTheme.CUSTOM_1,
+    ReaderTheme.CUSTOM_2 ->
         Color(preferences.copy(theme = this).paintedColors!!.background)
 }
 

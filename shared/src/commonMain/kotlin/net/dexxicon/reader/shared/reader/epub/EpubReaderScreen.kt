@@ -1,5 +1,11 @@
 package net.dexxicon.reader.shared.reader.epub
 
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
+import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
+import net.dexxicon.reader.shared.reader.PageTurnSettings
+import net.dexxicon.reader.core.designsystem.theme.einkBorder
+import net.dexxicon.reader.core.designsystem.theme.einkShadow
 import net.dexxicon.reader.shared.reader.EndOfBookPill
 
 import net.dexxicon.reader.shared.reader.ReaderChoice
@@ -234,6 +240,8 @@ fun EpubReaderScreen(
     /** issue #615 — where each contents entry starts, for the scrub bar's label and marks. */
     chapters: List<EpubChapterMark> = emptyList(),
     onGoToPosition: (Int) -> Unit = {},
+    /** issue #613 — changes with every page shown (the current locator), for the ghosting flash. */
+    pageKey: Any? = null,
     readerContent: @Composable (EpubMarginGeometry) -> Unit = {},
 ) {
     when (state) {
@@ -288,6 +296,7 @@ fun EpubReaderScreen(
             positionCount = positionCount,
             chapters = chapters,
             onGoToPosition = onGoToPosition,
+            pageKey = pageKey,
             readerContent = readerContent,
         )
     }
@@ -319,7 +328,8 @@ private fun SyncNotice(text: String?, modifier: Modifier = Modifier) {
             shape = Pill,
             color = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            shadowElevation = 6.dp,
+            shadowElevation = einkShadow(6.dp),
+            border = einkBorder(),
             modifier = Modifier
                 .clickable(onClickLabel = "Dismiss") { visible = false }
                 .semantics { liveRegion = LiveRegionMode.Polite },
@@ -385,6 +395,7 @@ private fun ReaderContent(
     positionCount: Int,
     chapters: List<EpubChapterMark>,
     onGoToPosition: (Int) -> Unit,
+    pageKey: Any?,
     readerContent: @Composable (EpubMarginGeometry) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -528,12 +539,15 @@ private fun ReaderContent(
                     readerContent(geometry)
                 }
                 MarginTapTargets(geometry, viewportWidth, onMarginTap, onMarginSwipe)
+                // issue #613 — E-ink's "Screen refresh" flash, over the whole page.
+                ScreenRefreshFlash(pageKey, preferences)
             }
 
             if (state.hasRemoteResume && !resumeDismissed) {
                 Surface(
                     tonalElevation = 3.dp,
-                    shadowElevation = 4.dp,
+                    shadowElevation = einkShadow(4.dp),
+                    border = einkBorder(),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
                 ) {
@@ -627,7 +641,7 @@ private fun ReaderContent(
     }
 
     if (showToc) {
-        ModalBottomSheet(onDismissRequest = { showToc = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showToc = false }) {
             TocList(
                 entries = state.toc,
                 currentRef = state.currentTocRef,
@@ -637,7 +651,7 @@ private fun ReaderContent(
     }
 
     if (showSettings) {
-        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSettings = false }) {
             DisplaySettings(
                 preferences = preferences,
                 downloadedFonts = downloadedFonts,
@@ -647,7 +661,7 @@ private fun ReaderContent(
     }
 
     if (showBookmarks) {
-        ModalBottomSheet(onDismissRequest = { showBookmarks = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showBookmarks = false }) {
             if (bookmarks.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
                     Text("Tap the bookmark icon to save your place")
@@ -667,7 +681,7 @@ private fun ReaderContent(
     }
 
     if (showHighlights) {
-        ModalBottomSheet(onDismissRequest = { showHighlights = false }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showHighlights = false }) {
             HighlightList(
                 highlights = highlights,
                 onSelect = { h -> onGoToHighlight(h); showHighlights = false },
@@ -678,7 +692,7 @@ private fun ReaderContent(
 
     val active = highlights.firstOrNull { it.id == activeHighlightId }
     if (active != null) {
-        ModalBottomSheet(onDismissRequest = { onActiveHighlightChange(null) }) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { onActiveHighlightChange(null) }) {
             HighlightEditor(
                 highlight = active,
                 onNote = { onSetNote(active.id, it) },
@@ -1061,6 +1075,8 @@ private fun DisplaySettings(
                 label = ::readerScrollModeLabel,
                 onSelect = { mode -> onChange { it.copy(scrollMode = mode) } },
             )
+            // issue #613
+            PageTurnSettings(preferences, onChange)
 
             Row(
                 Modifier.fillMaxWidth().padding(top = 16.dp),

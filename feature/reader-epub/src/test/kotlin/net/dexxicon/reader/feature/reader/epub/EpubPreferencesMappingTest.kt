@@ -155,6 +155,17 @@ class EpubPreferencesMappingTest {
         assertThat(dark.backgroundColor).isNull()
     }
 
+    @Test fun `E-ink paints black on white over a light base with heavier type`() {
+        val eink = ReaderDisplayPreferences(theme = ReaderTheme.EINK).toEpubPreferences(systemInDark = true)
+        assertThat(eink.theme).isEqualTo(Theme.LIGHT)
+        assertThat(eink.backgroundColor?.int).isEqualTo(0xFFFFFFFF.toInt())
+        assertThat(eink.textColor?.int).isEqualTo(0xFF000000.toInt())
+        assertThat(eink.fontWeight).isEqualTo(EINK_FONT_WEIGHT)
+
+        val white = ReaderDisplayPreferences(theme = ReaderTheme.LIGHT).toEpubPreferences(systemInDark = false)
+        assertThat(white.fontWeight).isNull()
+    }
+
     @Test fun `custom themes apply their exact background and foreground colours`() {
         val palettes = mapOf(
             ReaderTheme.SEPIA_DARK to (0xFFC4B090.toInt() to 0xFF2E2014.toInt()),

@@ -17,7 +17,13 @@ import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.core.model.HomeLayout
 import okio.Path.Companion.toPath
 
-enum class AppTheme { SYSTEM, LIGHT, DARK }
+/** issue #613 adds [EINK]: black on white everywhere, for e-ink screens. */
+enum class AppTheme(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+    EINK("E-ink"),
+}
 
 /** What tapping a book cover does in the per-server catalog and the merged Browse screen.
  * Home's Continue/On Deck shelves always jump straight to the reader regardless of this —
@@ -157,6 +163,23 @@ class AppPreferencesStore(context: PlatformStorageContext) {
         val TOUR_ON = booleanPreferencesKey("tour_on")
         val TOUR_SEEN = stringSetPreferencesKey("tour_seen")
         val SHARE_HASHTAGS = stringPreferencesKey("share_hashtags")
+        val EINK_DEVICE_CHECKED = booleanPreferencesKey("eink_device_checked")
+    }
+
+    /**
+     * issue #613 — true once only: the first time it's asked, and only while the theme is
+     * still the default (System). The app asks it on an e-ink device to turn E-ink on once,
+     * without ever overriding a theme the user picked.
+     */
+    suspend fun takeEinkDeviceCheck(): Boolean {
+        var first = false
+        dataStore.edit { p ->
+            if (p[Keys.EINK_DEVICE_CHECKED] != true) {
+                p[Keys.EINK_DEVICE_CHECKED] = true
+                first = (p[Keys.THEME] ?: AppTheme.SYSTEM.name) == AppTheme.SYSTEM.name
+            }
+        }
+        return first
     }
 
     /** issue #557 — the welcome and the tour. */
