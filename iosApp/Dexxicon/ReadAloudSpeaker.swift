@@ -133,6 +133,7 @@ final class ReadAloudSpeaker: NSObject {
             publication: publication,
             config: configuration(),
             engineFactory: { [weak self] in AVTTSEngine(delegate: self) },
+            tokenizerFactory: Self.tokenizerFactory,
             delegate: self
         )
         return synthesizer
@@ -167,6 +168,42 @@ final class ReadAloudSpeaker: NSObject {
             holdsRemote = false
             AudiobookPlaybackController.shared.takeBackRemote(from: self)
         }
+    }
+
+    /// Sentences, as Readium splits them, and also where it ran two together: Readium drops the space
+    /// between a book's sentence spans (Storyteller's and other narrated books: "stone.Every"), so its
+    /// splitter saw a whole paragraph as one sentence and the whole paragraph was shaded.
+    static let tokenizerFactory: PublicationSpeechSynthesizer.TokenizerFactory = { defaultLanguage in
+        makeTextContentTokenizer(
+            defaultLanguage: defaultLanguage,
+            contextSnippetLength: 50,
+            textTokenizerFactory: { language in
+                let sentences = makeDefaultTextTokenizer(unit: .sentence, language: language)
+                return { text in try sentences(text).flatMap { splitRunTogether(text, $0) } }
+            }
+        )
+    }
+
+    /// Splits `range` of `text` after a sentence's end (and any closing quote) run straight into a capital.
+    static func splitRunTogether(_ text: String, _ range: Range<String.Index>) -> [Range<String.Index>] {
+        var pieces: [Range<String.Index>] = []
+        var start = range.lowerBound
+        var index = range.lowerBound
+        while index < range.upperBound {
+            var next = text.index(after: index)
+            if ".!?\u{2026}".contains(text[index]) {
+                while next < range.upperBound, "\"'\u{201D}\u{2019})]".contains(text[next]) {
+                    next = text.index(after: next)
+                }
+                if next < range.upperBound, text[next].isUppercase {
+                    pieces.append(start ..< next)
+                    start = next
+                }
+            }
+            index = next
+        }
+        if start < range.upperBound { pieces.append(start ..< range.upperBound) }
+        return pieces
     }
 
     /// The phone's voices, for the picker: iOS's are all on the phone; better ones first.
