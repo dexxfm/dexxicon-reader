@@ -62,6 +62,8 @@ sealed interface ComicReaderState {
         val initialPage: Int?,
         val title: String,
         val pageCount: Int,
+        val authors: List<String> = emptyList(),
+        val series: String? = null,
     ) : ComicReaderState
 }
 
@@ -129,7 +131,7 @@ class ComicReaderViewModel @Inject constructor(
         if (updated.comicRightToLeft != current.comicRightToLeft) {
             setRightToLeft(updated.comicRightToLeft)
         } else {
-            viewModelScope.launch { preferencesStore.update { updated } }
+            viewModelScope.launch { preferencesStore.update(transform) }
         }
     }
 
@@ -162,7 +164,8 @@ class ComicReaderViewModel @Inject constructor(
         // DownloadRepository.localFile returns a plain path (issue #126 — java.io.File isn't
         // portable), so this Android-only caller wraps it back into a File itself.
         val localFile = downloadRepository.localFile(route.serverId, route.bookId)?.let(::File)
-        val downloadTitle = downloadRepository.get(route.serverId, route.bookId)?.title
+        val download = downloadRepository.get(route.serverId, route.bookId)
+        val downloadTitle = download?.title
         val detail = (catalogRepository.detail(route.serverId, route.bookId) as? Outcome.Success)?.value
         mangaGenre.value = detail?.categories.orEmpty().any { it.contains("manga", ignoreCase = true) }
 
@@ -247,6 +250,8 @@ class ComicReaderViewModel @Inject constructor(
                     initialPage = targetPage,
                     title = detail?.summary?.title ?: downloadTitle ?: "",
                     pageCount = opened.value.readingOrder.size,
+                    authors = detail?.summary?.authors ?: download?.authors.orEmpty(),
+                    series = detail?.summary?.series ?: download?.series,
                 )
                 // issue #534 — the reading session starts with the book on screen.
                 readingSessions.bookOpened(

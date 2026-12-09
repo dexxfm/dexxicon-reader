@@ -16,6 +16,9 @@ import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.datastore.EpubMarginPreset
 import net.dexxicon.reader.core.datastore.PlatformStorageContext
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
+import net.dexxicon.reader.core.datastore.ReaderBarItem
+import net.dexxicon.reader.core.datastore.ReaderBarLocation
+import net.dexxicon.reader.core.datastore.ReaderBarSelection
 import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderScreenRefresh
 import net.dexxicon.reader.core.datastore.ReaderPageTurn
@@ -38,6 +41,59 @@ import org.robolectric.annotation.Config
 class ReaderPreferencesMigrationTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+
+    @Test
+    fun `bar selections persist in selection order and can be moved or removed`() = runBlocking {
+        val store = ReaderPreferencesStore(storageContext())
+        assertThat(store.preferences.first().barItems).isEmpty()
+
+        store.update {
+            it.withBarItem(ReaderBarItem.BOOK_TITLE, ReaderBarLocation.TOP_LEFT)
+                .withBarItem(ReaderBarItem.AUTHOR_NAMES, ReaderBarLocation.TOP_LEFT)
+                .withBarItem(ReaderBarItem.BOOK_PAGE, ReaderBarLocation.BOTTOM_RIGHT)
+        }
+        val initial = store.preferences.first()
+        assertThat(initial.barItems).containsExactly(
+            ReaderBarSelection(ReaderBarItem.BOOK_TITLE, ReaderBarLocation.TOP_LEFT),
+            ReaderBarSelection(ReaderBarItem.AUTHOR_NAMES, ReaderBarLocation.TOP_LEFT),
+            ReaderBarSelection(ReaderBarItem.BOOK_PAGE, ReaderBarLocation.BOTTOM_RIGHT),
+        ).inOrder()
+
+        store.update {
+            it.withBarItem(ReaderBarItem.BOOK_TITLE, ReaderBarLocation.TOP_LEFT)
+        }
+        assertThat(store.preferences.first().barItems).isEqualTo(initial.barItems)
+
+        store.update {
+            it.withBarItem(ReaderBarItem.BOOK_TITLE, ReaderBarLocation.BOTTOM_RIGHT)
+                .withBarItem(ReaderBarItem.AUTHOR_NAMES, ReaderBarLocation.OFF)
+        }
+        assertThat(store.preferences.first().barItems).containsExactly(
+            ReaderBarSelection(ReaderBarItem.BOOK_PAGE, ReaderBarLocation.BOTTOM_RIGHT),
+            ReaderBarSelection(ReaderBarItem.BOOK_TITLE, ReaderBarLocation.BOTTOM_RIGHT),
+        ).inOrder()
+    }
+
+    @Test
+    fun `invalid bar selections do not prevent other preferences from loading`() = runBlocking {
+        val context = storageContext()
+        val job = SupervisorJob()
+        val dataStore = PreferenceDataStoreFactory.createWithPath(
+            scope = CoroutineScope(job + Dispatchers.IO),
+            produceFile = { readerPreferencesFilePath(context).toPath() },
+        )
+        dataStore.edit {
+            it[stringPreferencesKey("bar_items")] =
+                "BOOK_TITLE:TOP_LEFT;UNKNOWN:TOP_RIGHT;BOOK_TITLE:BOTTOM_LEFT;BOOK_PAGE:OFF"
+            it[stringPreferencesKey("theme")] = "DARK"
+        }
+        job.cancelAndJoin()
+        val preferences = ReaderPreferencesStore(context).preferences.first()
+        assertThat(preferences.barItems).containsExactly(
+            ReaderBarSelection(ReaderBarItem.BOOK_TITLE, ReaderBarLocation.TOP_LEFT),
+        )
+        assertThat(preferences.theme.name).isEqualTo("DARK")
+    }
 
     @Test
     fun `legacy fit seeds independent PDF and comic settings`() = runBlocking {

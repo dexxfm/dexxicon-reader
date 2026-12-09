@@ -90,6 +90,8 @@ sealed interface EpubReaderState {
         val initialLocator: Locator?,
         val title: String,
         val fonts: List<DownloadedFontFamily>,
+        val authors: List<String> = emptyList(),
+        val series: String? = null,
         /** A newer position from KOReader sync / another device, if any (0.0–1.0). */
         val remoteResumePercent: Double? = null,
         val remoteResumeLocator: Locator? = null,
@@ -158,6 +160,13 @@ class EpubReaderViewModel @Inject constructor(
 
     val updatePreferences: (suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit) =
         preferencesStore::update
+
+    fun barFontPath(familyId: String): String? {
+        val family = (_state.value as? EpubReaderState.Ready)?.fonts?.firstOrNull { it.id == familyId } ?: return null
+        val face = family.faces.filter { it.style.equals("normal", ignoreCase = true) }
+            .minByOrNull { kotlin.math.abs(it.weight - 400) } ?: family.faces.firstOrNull() ?: return null
+        return fontLibrary.filePath(family, face)
+    }
 
     /** issue #495 — the book's narration, once its playlist has loaded; null for none. */
     private val _readAlong = MutableStateFlow<ReadAlongController?>(null)
@@ -394,6 +403,8 @@ class EpubReaderViewModel @Inject constructor(
                     initialLocator = initial,
                     title = detail?.summary?.title ?: downloadTitle ?: "",
                     fonts = fonts,
+                    authors = detail?.summary?.authors ?: download?.authors.orEmpty(),
+                    series = detail?.summary?.series ?: download?.series,
                     remoteResumePercent = remote?.percent,
                     remoteResumeLocator = remoteLocator,
                     syncNotice = syncNoticeText(noticed),

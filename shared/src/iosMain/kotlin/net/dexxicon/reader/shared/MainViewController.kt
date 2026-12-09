@@ -19,6 +19,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.LoadedFont
 import androidx.compose.ui.viewinterop.UIKitViewController
 import androidx.compose.ui.window.ComposeUIViewController
 import coil3.SingletonImageLoader
@@ -41,6 +45,8 @@ import net.dexxicon.reader.core.data.EndOfBookRules
 import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderTheme
+import net.dexxicon.reader.core.datastore.ReaderBarItem
+import net.dexxicon.reader.core.datastore.ReaderFontFamily
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
@@ -63,6 +69,13 @@ import net.dexxicon.reader.shared.player.PairedBookAction
 import net.dexxicon.reader.shared.player.PlayerScreen
 import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.reader.AudiobookProgressSync
+import net.dexxicon.reader.shared.reader.ReaderBarValues
+import net.dexxicon.reader.shared.reader.withChapterPositions
+import net.dexxicon.reader.shared.reader.chapterIndexAtPosition
+import net.dexxicon.reader.shared.reader.epub.epubChapterBarScript
+import net.dexxicon.reader.shared.reader.epub.needsEpubChapterBar
+import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.shared.reader.comic.ComicProgressBridge
 import net.dexxicon.reader.shared.reader.comic.ComicReader
 import net.dexxicon.reader.core.data.series.IssueRef
@@ -92,6 +105,8 @@ import net.dexxicon.reader.shared.reader.pdf.pageFromLocatorJson
 import net.dexxicon.reader.shared.reader.pdf.progressionFromLocatorJson as pdfProgressionFromLocatorJson
 import platform.UIKit.UIViewController
 import platform.Foundation.NSData
+import platform.Foundation.NSBundle
+import platform.Foundation.create
 import platform.posix.memcpy
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -147,8 +162,32 @@ private fun ReaderDisplayPreferences.iosEpubBackground(systemInDark: Boolean): C
     ReaderTheme.EINK -> Color.White
     ReaderTheme.CUSTOM_1 -> Color(custom1Background or 0xFF000000.toInt())
     ReaderTheme.CUSTOM_2 -> Color(custom2Background or 0xFF000000.toInt())
-    ReaderTheme.SYSTEM, ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD ->
-        if (systemInDark) Color.Black else Color.White
+    ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD -> Color(checkNotNull(paintedColors).background)
+    ReaderTheme.SYSTEM -> if (systemInDark) Color.Black else Color.White
+}
+
+@Composable
+private fun readerBarBook(serverId: String, bookId: String): ReaderBarValues {
+    val values by produceState(ReaderBarValues(), serverId, bookId) {
+        val download = appContainer.downloadRepository.get(serverId, bookId)
+        val detail = when (val result = appContainer.catalogRepository.detail(serverId, bookId)) {
+            is Outcome.Success -> result.value
+            is Outcome.Failure -> {
+                Logger.w("ReaderBars", "Could not load book metadata: ${result.error.message}")
+                null
+            }
+        }
+        value = ReaderBarValues(
+            bookTitle = detail?.summary?.title ?: download?.title.orEmpty(),
+            bookSeries = detail?.summary?.series ?: download?.series,
+            authors = detail?.summary?.authors ?: download?.authors.orEmpty(),
+        )
+    }
+    return values
+}
+
+private fun ReaderDisplayPreferences.needsBarBook(): Boolean = barItems.any {
+    it.item == ReaderBarItem.BOOK_TITLE || it.item == ReaderBarItem.BOOK_SERIES || it.item == ReaderBarItem.AUTHOR_NAMES
 }
 
 /**
@@ -389,6 +428,8 @@ fun setEpubReaderActions(
 ) {
     epubPositionCount.value = 0
     epubChapterHrefs.value = null
+    epubChapterStarts.value = emptyList()
+    epubFragmentChapter.value = null
     appContainer.epubReaderActions = EpubReaderActions(
         goToBookmark = goToBookmark,
         goToHighlight = goToHighlight,
@@ -406,6 +447,8 @@ fun setEpubReaderActions(
  * them, so the chrome knows the last page. 0 until then (and for each new book).
  */
 private val epubPositionCount = MutableStateFlow(0)
+private val epubChapterStarts = MutableStateFlow<List<Int?>>(emptyList())
+private val epubFragmentChapter = MutableStateFlow<Pair<String, Int?>?>(null)
 private val epubForwardTurns = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
 
 fun epubReaderSetPositionCount(count: Int) {
@@ -421,6 +464,19 @@ private val epubChapterHrefs = MutableStateFlow<Pair<List<String>, List<String>>
 fun epubReaderSetChapterHrefs(tocHrefs: List<String>, positionHrefs: List<String>) {
     epubChapterHrefs.value = tocHrefs to positionHrefs
 }
+
+fun epubReaderSetChapterStarts(starts: String) {
+    epubChapterStarts.value = starts.split(',').map { it.toIntOrNull() }
+}
+
+fun epubReaderSetFragmentChapter(locatorJson: String, index: Int) {
+    epubFragmentChapter.value = locatorJson to index.takeIf { it >= 0 }
+}
+
+fun epubReaderNeedsChapterBar(preferences: ReaderDisplayPreferences): Boolean = preferences.needsEpubChapterBar()
+
+fun epubReaderChapterBarScript(tocHrefs: List<String>, currentHref: String): String? =
+    epubChapterBarScript(tocHrefs, currentHref)
 
 /** issue #583 — Swift made a forward turn; [turned] is what Readium's goForward said. */
 fun epubReaderForwardTurn(turned: Boolean) {
@@ -551,14 +607,50 @@ fun EpubReaderViewController(
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
     val downloadedFonts by appContainer.fontLibrary.families.collectAsState()
     val missingFonts by appContainer.fontLibrary.missingFamilies.collectAsState()
+    val barFontFamily = remember(preferences.fontFamily, preferences.customFontFamilyId, preferences.barItems, downloadedFonts, missingFonts) {
+        val id = preferences.customFontFamilyId
+        val family = downloadedFonts.firstOrNull { it.id == id && it.enabled && it.id !in missingFonts }
+        val face = family?.faces?.filter { it.style.equals("normal", ignoreCase = true) }
+            ?.minByOrNull { kotlin.math.abs(it.weight - 400) } ?: family?.faces?.firstOrNull()
+        val asset = when (preferences.fontFamily) {
+            ReaderFontFamily.ACCESSIBLE_DFA -> "readium-css/fonts/AccessibleDfA.otf"
+            ReaderFontFamily.IA_WRITER_DUOSPACE -> "readium-css/fonts/iAWriterDuospace-Regular.ttf"
+            ReaderFontFamily.OPEN_DYSLEXIC -> "fonts/OpenDyslexic-Regular.otf"
+            else -> null
+        }
+        val path = when {
+            preferences.barItems.isEmpty() -> null
+            id != null && family != null && face != null -> appContainer.fontLibrary.filePath(family, face)
+            id != null -> null
+            asset != null -> NSBundle.mainBundle.resourcePath?.let { "$it/Readium_ReadiumNavigator.bundle/Assets/Static/$asset" }
+            else -> null
+        }
+        if (id != null && path == null && preferences.barItems.isNotEmpty()) {
+            Logger.w("ReaderBars", "Downloaded bar font is unavailable: $id")
+        }
+        if (path == null) {
+            null
+        } else {
+            val data = NSData.create(contentsOfFile = path)?.toByteArray()
+            if (data == null) {
+                Logger.w("ReaderBars", "Could not read the bar font: $path")
+                null
+            } else {
+                FontFamily(LoadedFont(path, { data }, FontWeight.Normal, FontStyle.Normal))
+            }
+        }
+    }
     val actions = appContainer.epubReaderActions
     val scope = rememberCoroutineScope()
     val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
     val positionCount by epubPositionCount.collectAsState()
+    val chapterStarts by epubChapterStarts.collectAsState()
+    val fragmentChapter by epubFragmentChapter.collectAsState()
     val endOfBook = rememberEndOfBook(serverId, bookId, onBack)
     val endOfBookNow by rememberUpdatedState(endOfBook)
     // issue #611 — the end of the book read aloud: on to the end-of-book page.
     LaunchedEffect(Unit) { readAloudFinished.collect { endOfBookNow?.invoke() } }
+    val barBook = if (preferences.needsBarBook()) readerBarBook(serverId, bookId) else ReaderBarValues()
 
     // issue #183: pulls server-side bookmarks/highlights into the local DB (and pushes any
     // locally-pending ones) on open — the same two calls Android's EpubReaderViewModel.init{}
@@ -578,6 +670,9 @@ fun EpubReaderViewController(
     val chapterMarks = remember(toc, chapterHrefs) {
         chapterHrefs?.let { (tocHrefs, positionHrefs) -> EpubScrub.chapterMarks(toc, tocHrefs, positionHrefs) }.orEmpty()
     }
+    val bookPosition = currentLocatorJson?.let(::pageFromLocatorJson)
+    val visibleChapter = fragmentChapter?.takeIf { it.first == currentLocatorJson }
+    val chapterIndex = if (visibleChapter != null) visibleChapter.second else chapterIndexAtPosition(chapterStarts, bookPosition)
 
     val currentBookmark = remember(bookmarks, currentProgression) {
         val here = currentProgression
@@ -623,6 +718,16 @@ fun EpubReaderViewController(
                 currentBookmark = currentBookmark,
                 chromeVisible = chromeVisible,
                 pageBackground = preferences.iosEpubBackground(isSystemInDarkTheme()),
+                barFontFamily = barFontFamily,
+                barValues = barBook.copy(
+                    chapterTitle = (screenState as? EpubReaderUiState.Ready)?.let { ready ->
+                        chapterIndex?.let { ready.toc.getOrNull(it)?.title }
+                    },
+                    chapterNumber = chapterIndex?.plus(1),
+                    bookPage = bookPosition,
+                    bookPages = positionCount.takeIf { it > 0 },
+                    bookProgress = currentProgression,
+                ).withChapterPositions(chapterIndex, chapterStarts, bookPosition, positionCount),
                 fullscreen = fullscreen,
                 onToggleFullscreen = toggleFullscreen,
                 activeHighlightId = activeHighlightId,
@@ -712,12 +817,19 @@ fun setPdfReaderActions(
     submitPreferences: (ReaderDisplayPreferences) -> Unit,
 ) {
     appContainer.resetPdfChrome()
+    pdfChapterStarts.value = emptyList()
     appContainer.pdfReaderActions = PdfReaderActions(
         goToPage = goToPage,
         goToLocatorJson = goToLocatorJson,
         goToToc = goToToc,
         submitPreferences = submitPreferences,
     )
+}
+
+private val pdfChapterStarts = MutableStateFlow<List<Int?>>(emptyList())
+
+fun pdfReaderSetChapterStarts(starts: String) {
+    pdfChapterStarts.value = starts.split(',').map { it.toIntOrNull() }
 }
 
 /** A native PDF centre tap toggles the shared chrome. */
@@ -747,6 +859,8 @@ fun PdfReaderViewController(
     val scope = rememberCoroutineScope()
     val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
     val endOfBook = rememberEndOfBook(serverId, bookId, onBack)
+    val barBook = if (preferences.needsBarBook()) readerBarBook(serverId, bookId) else ReaderBarValues()
+    val chapterStarts by pdfChapterStarts.collectAsState()
 
     // issue #183: same reasoning as EpubReaderViewController's own sync call — pulls
     // server-side bookmarks into the local DB (and pushes any locally-pending ones) on open.
@@ -776,6 +890,17 @@ fun PdfReaderViewController(
                 bookmarks = bookmarks,
                 currentBookmark = currentBookmark,
                 currentPage = currentPage,
+                barValues = barBook.copy(
+                    chapterTitle = (screenState as? PdfReaderUiState.Ready)?.let { ready ->
+                        ready.toc.firstOrNull { it.ref == ready.currentTocRef }?.title
+                    },
+                    chapterNumber = (screenState as? PdfReaderUiState.Ready)?.currentTocRef?.toIntOrNull()?.plus(1),
+                ).withChapterPositions(
+                    (screenState as? PdfReaderUiState.Ready)?.currentTocRef?.toIntOrNull(),
+                    chapterStarts,
+                    currentPage,
+                    (screenState as? PdfReaderUiState.Ready)?.pageCount,
+                ),
                 chromeVisible = chromeVisible,
                 fullscreen = fullscreen,
                 onToggleFullscreen = toggleFullscreen,
@@ -864,6 +989,7 @@ fun ComicReaderViewController(
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
     val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
     val scope = rememberCoroutineScope()
+    val barBook = if (preferences.needsBarBook()) readerBarBook(serverId, bookId) else ReaderBarValues()
     var saveJob by remember { mutableStateOf<Job?>(null) }
     // issue #583 — the last page is saved at once: the reader closes before the usual second's wait.
     // issue #612 — and the series goes on into its next issue, when that's on.
@@ -904,6 +1030,7 @@ fun ComicReaderViewController(
                 }
             },
             preferences = preferences,
+            barValues = barBook,
             onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
             onPageChanged = { page ->
                 saveJob?.cancel()

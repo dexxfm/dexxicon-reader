@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import net.dexxicon.reader.core.common.Logger
 import kotlin.math.roundToInt
 import okio.Path.Companion.toPath
 
@@ -77,6 +78,7 @@ data class ReaderDisplayPreferences(
      */
     val themeBeforeEink: ReaderTheme? = null,
     val pageTurnBeforeEink: ReaderPageTurn? = null,
+    val barItems: List<ReaderBarSelection> = emptyList(),
 ) {
     /** issue #613 — whether page turns should skip the slide. */
     val turnsInstantly: Boolean get() = pageTurn == ReaderPageTurn.INSTANT
@@ -118,6 +120,12 @@ data class ReaderDisplayPreferences(
 
     /** Legacy shorthand: the EPUB/PDF navigators still take a plain scroll flag. */
     val scroll: Boolean get() = scrollMode.scrolling
+
+    fun withBarItem(item: ReaderBarItem, location: ReaderBarLocation): ReaderDisplayPreferences {
+        if (barItems.firstOrNull { it.item == item }?.location == location) return this
+        val remaining = barItems.filterNot { it.item == item }
+        return copy(barItems = if (location == ReaderBarLocation.OFF) remaining else remaining + ReaderBarSelection(item, location))
+    }
 
     /** The EPUB margins in effect: the preset's, or the custom values. */
     val epubMargins: EpubMargins
@@ -254,6 +262,17 @@ enum class ReaderScreenRefresh(val label: String, val everyPages: Int?) {
     }
 }
 
+enum class ReaderBarItem {
+    BOOK_TITLE, BOOK_SERIES, CHAPTER_TITLE, CHAPTER_NUMBER, AUTHOR_NAMES,
+    CHAPTER_PAGE, CHAPTER_PROGRESS, BOOK_PAGE, BOOK_PROGRESS, TIME_12_HOUR, TIME_24_HOUR,
+}
+
+enum class ReaderBarLocation {
+    OFF, TOP_LEFT, TOP_CENTER, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_CENTER, BOTTOM_RIGHT,
+}
+
+data class ReaderBarSelection(val item: ReaderBarItem, val location: ReaderBarLocation)
+
 /**
  * Page-fit modes. The PDF and comic engines currently distinguish only page fit and width.
  */
@@ -361,6 +380,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         val SCREEN_REFRESH = stringPreferencesKey("screen_refresh")
         val THEME_BEFORE_EINK = stringPreferencesKey("theme_before_eink")
         val PAGE_TURN_BEFORE_EINK = stringPreferencesKey("page_turn_before_eink")
+        val BAR_ITEMS = stringPreferencesKey("bar_items")
     }
 
     val preferences: Flow<ReaderDisplayPreferences> = dataStore.data.map { it.toPrefs() }
@@ -409,6 +429,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
                 ?: prefs.remove(Keys.THEME_BEFORE_EINK)
             next.pageTurnBeforeEink?.let { prefs[Keys.PAGE_TURN_BEFORE_EINK] = it.name }
                 ?: prefs.remove(Keys.PAGE_TURN_BEFORE_EINK)
+            prefs[Keys.BAR_ITEMS] = next.barItems.joinToString(";") { "${it.item.name}:${it.location.name}" }
         }
     }
 
@@ -451,6 +472,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
             ?: ReaderScreenRefresh.EVERY_5_PAGES,
         themeBeforeEink = this[Keys.THEME_BEFORE_EINK]?.let { enumOrNull<ReaderTheme>(it) },
         pageTurnBeforeEink = this[Keys.PAGE_TURN_BEFORE_EINK]?.let { enumOrNull<ReaderPageTurn>(it) },
+        barItems = decodeBarItems(this[Keys.BAR_ITEMS]),
     )
 
     private fun Preferences.fitMode(key: Preferences.Key<String>): ReaderFitMode =
@@ -468,6 +490,24 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
                 PreferenceDataStoreFactory.createWithPath(produceFile = { path.toPath() })
             }
     }
+}
+
+private fun decodeBarItems(encoded: String?): List<ReaderBarSelection> {
+    if (encoded.isNullOrEmpty()) return emptyList()
+    val result = mutableListOf<ReaderBarSelection>()
+    for (entry in encoded.split(';')) {
+        val parts = entry.split(':')
+        val item = parts.getOrNull(0)?.let { enumOrNull<ReaderBarItem>(it) }
+        val location = parts.getOrNull(1)?.let { enumOrNull<ReaderBarLocation>(it) }
+        if (parts.size != 2 || item == null || location == null || location == ReaderBarLocation.OFF ||
+            result.any { it.item == item }
+        ) {
+            Logger.w("ReaderPreferences", "Ignoring invalid reader bar selection: $entry")
+        } else {
+            result.add(ReaderBarSelection(item, location))
+        }
+    }
+    return result
 }
 
 private inline fun <reified T : Enum<T>> enumOrNull(name: String): T? =

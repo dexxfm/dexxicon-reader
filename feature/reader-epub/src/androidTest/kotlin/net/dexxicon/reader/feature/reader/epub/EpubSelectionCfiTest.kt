@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicReference
 import net.dexxicon.reader.core.serverapi.annotation.EPUB_SOURCE_NEEDED
 import net.dexxicon.reader.core.serverapi.annotation.epubSelectionCfiScript
 import net.dexxicon.reader.core.serverapi.annotation.epubVisibleTextRangeScript
+import net.dexxicon.reader.shared.reader.epub.epubChapterBarScript
 import org.json.JSONTokener
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -160,6 +161,57 @@ class EpubSelectionCfiTest {
         load("<p>changed</p>")
         val text = JSONTokener(evaluate(epubVisibleTextRangeScript("position"))).nextValue() as String
         assertEquals("null", evaluate(epubSelectionCfiScript(chapter("<p>original</p>"), 4, text, "position", point = true)))
+    }
+
+    @Test
+    fun chapterBarResolvesNestedAndEscapedFragmentsAtVisibleText() {
+        load("<h1 id='first' style='display:none'>First</h1><h2 id='part two'>Second</h2><p>Text</p>")
+        val script = checkNotNull(epubChapterBarScript(
+            listOf("other.xhtml#before", "chapter.xhtml#first", "chapter.xhtml#part%20two", "other.xhtml#after"),
+            "chapter.xhtml",
+        ))
+        assertEquals("2", evaluate(script))
+    }
+
+    @Test
+    fun chapterBarDoesNotGuessWhenAnEarlierAnchorIsMissing() {
+        load("<p>Visible</p><h2 id='later' style='margin-top:300px'>Later</h2>")
+        val script = checkNotNull(epubChapterBarScript(
+            listOf("chapter.xhtml", "chapter.xhtml#missing", "chapter.xhtml#later"),
+            "chapter.xhtml",
+        ))
+        assertEquals("null", evaluate(script))
+    }
+
+    @Test
+    fun chapterBarKeepsPreviousEntryBeforeNextAnchor() {
+        load("<h1 id='first'>First</h1><h2 id='next' style='margin-top:300px'>Next</h2>")
+        val script = checkNotNull(epubChapterBarScript(
+            listOf("chapter.xhtml#first", "chapter.xhtml#next"),
+            "chapter.xhtml",
+        ))
+        assertEquals("0", evaluate(script))
+    }
+
+    @Test
+    fun chapterBarRecognizesAnAnchorAfterAVisibleChapterHeading() {
+        load("<p>Chapter 41</p><h1 id='chapter'>Chapter title</h1>")
+        val script = checkNotNull(epubChapterBarScript(listOf("chapter.xhtml#chapter"), "chapter.xhtml"))
+        assertEquals("0", evaluate(script))
+    }
+
+    @Test
+    fun chapterBarRecognizesAnEmptyAnchorAfterAVisibleChapterHeading() {
+        load("<p>Chapter 41</p><h1><a id='chapter'></a>Chapter title</h1>")
+        val script = checkNotNull(epubChapterBarScript(listOf("chapter.xhtml#chapter"), "chapter.xhtml"))
+        assertEquals("0", evaluate(script))
+    }
+
+    @Test
+    fun chapterBarDoesNotAdvanceToAnOffscreenEmptyAnchor() {
+        load("<h1 id='first'>First</h1><h1 style='margin-top:300px'><a id='next'></a>Next</h1>")
+        val script = checkNotNull(epubChapterBarScript(listOf("chapter.xhtml#first", "chapter.xhtml#next"), "chapter.xhtml"))
+        assertEquals("0", evaluate(script))
     }
 
     private fun capture(source: String, text: String, key: String? = null): String =

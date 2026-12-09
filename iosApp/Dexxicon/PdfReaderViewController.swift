@@ -176,6 +176,9 @@ final class PdfReaderViewController: UIViewController {
             goToToc: { [weak self] entry in self?.goToToc(entry) },
             submitPreferences: { [weak self] prefs in self?.submitPreferences(prefs) }
         )
+        MainViewControllerKt.pdfReaderSetChapterStarts(
+            starts: flatToc.map { Self.pageNumber(from: $0.link.href).map { String($0) } ?? "" }.joined(separator: ",")
+        )
 
         let chrome = MainViewControllerKt.PdfReaderViewController(
             onBack: { [weak self] in self?.dismiss(animated: true) },

@@ -2,6 +2,7 @@ package net.dexxicon.reader.shared.settings
 
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.ResetTextButton
+import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -180,6 +181,7 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeW
                 onCheckedChange = { on -> update { it.copy(tapNavigation = on) } },
             )
         }
+        ReaderBarSettings(prefs, update)
 
         // issue #583
         WhenYouFinishSection(container, audiobooks = false, onCustomize = onCustomizeWhatsNext)

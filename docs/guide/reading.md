@@ -16,6 +16,15 @@ is used when you have one.
 - Tap the middle of the page to show or hide the toolbar.
 - The fullscreen button hides the system bars until you leave the reader.
 - Turn pages by swiping. **Page-turn swipe** sets how far you have to drag.
+- **Header and footer bars** in display settings or **Settings › Book Defaults › Books › General**
+  lets you place book details, progress and the time at the left, centre or right of either bar.
+  Both locations change the same settings. All items are off by default. Items sharing a location
+  appear in the order selected; a bar with no selected items takes no space.
+- Chapter information uses the book's contents when available. EPUB page numbers use Readium
+  positions. Chapter boundaries use the start of each contents entry's resource, as in Readium's
+  web timeline; chapter page counts and progress are omitted when boundaries are unavailable.
+- On some devices, downloaded WOFF or WOFF2 fonts may fall back to the UI font in the bars.
+  The book text can still use the downloaded font.
 - Your place is saved as you read; see [Sync and offline](sync-and-offline.md).
 
 ## EPUB

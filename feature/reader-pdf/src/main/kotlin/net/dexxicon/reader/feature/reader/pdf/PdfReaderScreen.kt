@@ -44,6 +44,8 @@ import org.readium.r2.navigator.pdf.PdfNavigatorFactory
 import org.readium.r2.navigator.pdf.PdfNavigatorFragment
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
+import net.dexxicon.reader.shared.reader.ReaderBarValues
+import net.dexxicon.reader.shared.reader.withChapterPositions
 
 private const val NAV_FRAGMENT_TAG = "dexxicon.pdf.navigator"
 
@@ -136,6 +138,8 @@ private fun ReaderContent(
             ?.first
             ?.toString()
     }
+    val chapterIndex = currentTocRef?.toIntOrNull()
+    val chapterStarts = remember(flatToc) { flatToc.map { pageFromTocHref(it.second.href.toString()) } }
 
     val initialPrefs = remember(state.publication) { preferences.toPdfiumPreferences() }
     DisposableEffect(state.publication) {
@@ -226,6 +230,13 @@ private fun ReaderContent(
         bookmarks = bookmarks,
         currentBookmark = currentBookmark,
         currentPage = page,
+        barValues = ReaderBarValues(
+            bookTitle = state.title,
+            bookSeries = state.series,
+            authors = state.authors,
+            chapterTitle = chapterIndex?.let { tocEntries.getOrNull(it)?.title },
+            chapterNumber = chapterIndex?.plus(1),
+        ).withChapterPositions(chapterIndex, chapterStarts, page, state.pageCount),
         chromeVisible = chromeVisible,
         fullscreen = fullscreen.value,
         onToggleFullscreen = { fullscreen.value = !fullscreen.value },

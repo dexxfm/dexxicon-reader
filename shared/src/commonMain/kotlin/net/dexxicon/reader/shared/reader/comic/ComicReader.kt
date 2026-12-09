@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import net.dexxicon.reader.core.data.reachesLastPage
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
+import net.dexxicon.reader.shared.reader.ReaderBarValues
 
 /** Two-page layout needs at least this much width (dp on Android, points on iOS). */
 const val TWO_PAGE_MIN_WIDTH_DP = 720
@@ -59,6 +60,7 @@ fun ComicReader(
     fullscreen: Boolean = false,
     onToggleFullscreen: (() -> Unit)? = null,
     pageBackground: Color? = null,
+    barValues: ReaderBarValues = ReaderBarValues(),
     /** issue #583 — set when the end of the book is offered: a page after the last goes on to it. */
     onFinished: (() -> Unit)? = null,
     /**
@@ -94,6 +96,7 @@ fun ComicReader(
         isDoubleSpread = twoPage,
         canUseDoubleSpread = widthDp >= TWO_PAGE_MIN_WIDTH_DP,
         currentPage = currentPage,
+        barValues = barValues,
         lastVisiblePage = lastVisiblePage,
         onGoToPage = { page ->
             currentPage = page

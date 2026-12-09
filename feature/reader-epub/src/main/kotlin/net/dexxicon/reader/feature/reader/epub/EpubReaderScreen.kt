@@ -1,6 +1,7 @@
 package net.dexxicon.reader.feature.reader.epub
 
 import android.content.res.Configuration
+import android.graphics.Typeface
 import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.compose.LocalActivity
@@ -30,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
@@ -42,8 +45,18 @@ import net.dexxicon.reader.core.designsystem.theme.rememberReaderFullscreen
 import net.dexxicon.reader.shared.reader.epub.EpubReaderScreen as SharedEpubReaderScreen
 import net.dexxicon.reader.shared.reader.epub.EpubScrub
 import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
+import net.dexxicon.reader.shared.reader.epub.epubChapterBarScript
+import net.dexxicon.reader.shared.reader.epub.epubChapterPositionStarts
+import net.dexxicon.reader.shared.reader.epub.needsEpubChapterBar
 import net.dexxicon.reader.shared.reader.epub.TocEntry
-import org.readium.r2.shared.publication.services.positions
+import net.dexxicon.reader.shared.reader.ReaderBarValues
+import net.dexxicon.reader.shared.reader.withChapterPositions
+import net.dexxicon.reader.shared.reader.chapterIndexAtPosition
+import org.readium.r2.shared.publication.services.positionsByReadingOrder
+import net.dexxicon.reader.core.common.Logger
+import net.dexxicon.reader.core.datastore.ReaderFontFamily
+import kotlinx.coroutines.CancellationException
+import java.io.File
 import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.DecorableNavigator
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
@@ -96,6 +109,7 @@ fun EpubReaderScreen(
                 s.copy(initialLocator = resume)
             },
             preferences = prefs,
+            barFontPath = viewModel::barFontPath,
             highlights = highlights,
             bookmarks = bookmarks,
             onBack = onBack,
@@ -125,6 +139,7 @@ fun EpubReaderScreen(
 private fun ReaderContent(
     state: EpubReaderState.Ready,
     preferences: net.dexxicon.reader.core.datastore.ReaderDisplayPreferences,
+    barFontPath: (String) -> String?,
     highlights: List<net.dexxicon.reader.core.model.Highlight>,
     bookmarks: List<net.dexxicon.reader.core.model.Bookmark>,
     onBack: () -> Unit,
@@ -151,8 +166,32 @@ private fun ReaderContent(
         Configuration.UI_MODE_NIGHT_YES
     // Auto page layout: two pages in landscape, one in portrait.
     val configuration = LocalConfiguration.current
+    val context = LocalContext.current
     val wideViewport = configuration.screenWidthDp > configuration.screenHeightDp
     val isReflowable = state.publication.metadata.layout != Layout.FIXED
+    val barFontFamily = remember(preferences.fontFamily, preferences.customFontFamilyId, preferences.barItems, state.fonts) {
+        if (preferences.barItems.isEmpty()) return@remember null
+        val custom = preferences.customFontFamilyId
+        val asset = when (preferences.fontFamily) {
+            ReaderFontFamily.ACCESSIBLE_DFA -> "readium/readium-css/fonts/AccessibleDfA.otf"
+            ReaderFontFamily.IA_WRITER_DUOSPACE -> "readium/readium-css/fonts/iAWriterDuospace-Regular.ttf"
+            ReaderFontFamily.OPEN_DYSLEXIC -> "readium/fonts/OpenDyslexic-Regular.otf"
+            else -> null
+        }
+        try {
+            val typeface = when {
+                custom != null -> barFontPath(custom)?.let { Typeface.createFromFile(File(it)) }
+                asset != null -> Typeface.createFromAsset(context.assets, asset)
+                preferences.fontFamily == ReaderFontFamily.FANTASY -> Typeface.create("fantasy", Typeface.NORMAL)
+                else -> null
+            }
+            if (custom != null && typeface == null) Logger.w("EpubReader", "Bar font not found: $custom")
+            typeface?.let { FontFamily(it) }
+        } catch (e: RuntimeException) {
+            Logger.w("EpubReader", "Could not load the bar font: ${e.message}")
+            null
+        }
+    }
 
     if (activity == null) {
         Surface(Modifier.fillMaxSize()) {
@@ -293,13 +332,54 @@ private fun ReaderContent(
 
     // issue #583 — on the last page: the end-of-book pill shows, and a forward turn goes on to it.
     // issue #615 — the positions also back the scrub bar's jumps.
-    var positions by remember { mutableStateOf<List<Locator>>(emptyList()) }
+    var positions by remember(state.publication) { mutableStateOf<List<Locator>>(emptyList()) }
     val lastPosition = positions.size
+    var chapterStarts by remember(state.publication) { mutableStateOf<List<Int?>>(emptyList()) }
     LaunchedEffect(state.publication) {
-        positions = runCatching { state.publication.positions() }.getOrDefault(emptyList())
+        val groups = try {
+            state.publication.positionsByReadingOrder()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w("EpubReader", "Could not load reader positions: ${e.message}")
+            return@LaunchedEffect
+        }
+        positions = groups.flatten()
+        chapterStarts = epubChapterPositionStarts(
+            tocHrefs = flatToc.map { it.second.href.toString() },
+            resourceHrefs = state.publication.readingOrder.map { it.href.toString() },
+            resourceStarts = groups.map { it.firstOrNull()?.locations?.position },
+        )
     }
     val chapterMarks = remember(tocEntries, positions) {
         EpubScrub.chapterMarks(tocEntries, flatToc.map { it.second.href.toString() }, positions.map { it.href.toString() })
+    }
+    var fragmentChapter by remember(state.publication) { mutableStateOf<Pair<Locator, Int?>?>(null) }
+    val fragmentScript = remember(flatToc, currentLocator, fixedLayout, preferences.barItems) {
+        if (fixedLayout || !preferences.needsEpubChapterBar()) null else currentLocator?.let { locator ->
+            epubChapterBarScript(flatToc.map { it.second.href.toString() }, locator.href.toString())
+        }
+    }
+    LaunchedEffect(navigator, currentLocator, preferences) {
+        fragmentChapter = null
+        val nav = navigator ?: return@LaunchedEffect
+        val locator = currentLocator ?: return@LaunchedEffect
+        if (fixedLayout || !preferences.needsEpubChapterBar()) return@LaunchedEffect
+        val script = fragmentScript ?: return@LaunchedEffect
+        val index = try {
+            nav.evaluateJavascript(script)?.toIntOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w("EpubReader", "Could not resolve the visible chapter: ${e.message}")
+            null
+        }
+        fragmentChapter = locator to index
+    }
+    val barChapterIndex = if (fragmentScript != null) {
+        fragmentChapter?.takeIf { it.first == currentLocator }?.second
+    } else {
+        chapterIndexAtPosition(chapterStarts, currentLocator?.locations?.position)
     }
     val atEnd = remember(currentLocator, lastPosition) {
         val locations = currentLocator?.locations ?: return@remember false
@@ -502,6 +582,17 @@ private fun ReaderContent(
         onPendingListenHandled = { pendingListen = null },
         coverUrl = state.coverUrl,
         bookTitle = state.title,
+        barValues = ReaderBarValues(
+            bookTitle = state.title,
+            bookSeries = state.series,
+            authors = state.authors,
+            chapterTitle = barChapterIndex?.let { tocEntries.getOrNull(it)?.title },
+            chapterNumber = barChapterIndex?.plus(1),
+            bookPage = currentLocator?.locations?.position,
+            bookPages = lastPosition.takeIf { it > 0 },
+            bookProgress = currentLocator?.locations?.totalProgression,
+        ).withChapterPositions(barChapterIndex, chapterStarts, currentLocator?.locations?.position, lastPosition),
+        barFontFamily = barFontFamily,
         onEndOfBook = onFinished,
         atEnd = atEnd,
         position = currentLocator?.locations?.position,
