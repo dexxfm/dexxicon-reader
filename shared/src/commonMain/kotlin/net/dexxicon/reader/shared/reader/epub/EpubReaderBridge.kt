@@ -102,8 +102,10 @@ class EpubProgressBridge(
      */
     fun initialStart(serverId: String, bookId: String, digestUrl: String?, onResolved: (EpubStart) -> Unit) {
         scope.launch {
-            positionHolds["$serverId::$bookId"] = OpeningPositionHold()
-            val jump = PendingReaderJump.take(serverId, bookId)?.toStart()?.takeUnless { it.isEmpty }
+            val jumpTarget = PendingReaderJump.take(serverId, bookId)
+            // issue #617 — picked up from the book's audiobook: the landing spot is the new place.
+            positionHolds["$serverId::$bookId"] = OpeningPositionHold(active = jumpTarget?.keepPlace != true)
+            val jump = jumpTarget?.toStart()?.takeUnless { it.isEmpty }
             val bookOrbit = progressRepository.usesBookOrbitEpubCfi(serverId)
             val sourceUrl = progressRepository.epubSourceUrl(serverId, bookId, digestUrl)
             // issue #462 — one request to the book's server, any type (see syncEpubOnOpen). A
@@ -134,6 +136,7 @@ class EpubProgressBridge(
             val result = EpubStart(
                 start.locatorJson, start.spineIndex, start.progression, start.text, jump != null,
                 start.epubCfi, bookOrbit && sourceUrl != null, syncNoticeText(noticed), sourceUrl, opening,
+                chapterTitle = start.chapterTitle,
             )
             readingSessions?.bookOpened(
                 SessionBook(serverId, bookId, ContentFormat.EPUB, sourceUrl),
@@ -186,6 +189,8 @@ class EpubStart(
     val syncNotice: String?,
     val sourceUrl: String?,
     private val opening: EpubOpenSync?,
+    /** issue #617 — the chapter of this title in the book's contents, tried before [progression]. */
+    val chapterTitle: String? = null,
 ) {
     /** The "Continue from NN% (synced)" offer for a reader that opened at [localPercent]: the
      *  position the server sent as the book opened, when it's meaningfully further on. */
@@ -223,3 +228,8 @@ internal fun progressionFromLocatorJson(json: String): Double? = runCatching {
 internal fun titleFromLocatorJson(json: String): String? = runCatching {
     Json.parseToJsonElement(json).jsonObject["title"]?.jsonPrimitive?.contentOrNull
 }.getOrNull()
+
+/** issue #617 — for Swift: the index in [titles] (the book's contents, flattened) of the chapter
+ *  called [wanted], or -1. */
+fun contentsIndexMatching(titles: List<String>, wanted: String): Int =
+    net.dexxicon.reader.core.data.pairing.chapterIndexMatching(titles, wanted) ?: -1

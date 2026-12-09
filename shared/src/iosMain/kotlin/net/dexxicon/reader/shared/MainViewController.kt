@@ -58,6 +58,7 @@ import net.dexxicon.reader.shared.player.SideColumnAirPlayButton
 import net.dexxicon.reader.shared.player.NowPlaying
 import net.dexxicon.reader.shared.player.PlayerActions
 import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
+import net.dexxicon.reader.shared.player.PairedBookAction
 import net.dexxicon.reader.shared.player.PlayerScreen
 import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.reader.AudiobookProgressSync
@@ -308,6 +309,8 @@ fun PlayerViewController(onBack: () -> Unit): UIViewController = ComposeUIViewCo
                     // issue #469 — AirPlay, iOS's audio output picker.
                     topBarActions = { AirPlayButton() },
                     sideColumnActions = { SideColumnAirPlayButton() },
+                    // issue #617 — the book, for an audiobook paired with one.
+                    bookAction = { PairedBookAction(appContainer, state, onBack) },
                 )
             }
         }

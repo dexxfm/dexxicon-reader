@@ -52,6 +52,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -231,6 +232,8 @@ fun BookDetailContent(
                         val copies = state.copies.ifEmpty {
                             listOf(BookCopy(detail.summary.serverId, "Library", detail.summary.id))
                         }
+                        // issue #617 — its audiobook (or its book), from any server.
+                        val pairing = rememberPairingSlot(state, detail, progress, onOpenReader)
                         DetailContent(
                             detail = detail,
                             copies = copies,
@@ -241,8 +244,9 @@ fun BookDetailContent(
                             onOpen = { copy ->
                                 state.resolveReaderLaunch(detail, copy.serverId, copy.bookId, onOpenReader)
                             },
-                            onDownload = state::onDownload,
+                            onDownload = { state.pairing.download(state::onDownload) },
                             onRemoveDownload = state::onRemoveDownload,
+                            pairing = pairing,
                             readAlong = ReadAlongActions(
                                 audioBytes = state.narrationBytes,
                                 onRead = { state.readAlong(detail, onOpenReader) },
@@ -348,6 +352,7 @@ private fun DetailContent(
     onOpen: (BookCopy) -> Unit,
     onDownload: () -> Unit,
     onRemoveDownload: () -> Unit,
+    pairing: PairingSlot?,
     readAlong: ReadAlongActions,
     onSetStatus: (ReadingStatus) -> Unit,
     onSetRating: (Int) -> Unit,
@@ -427,7 +432,7 @@ private fun DetailContent(
                     Spacer(Modifier.height(16.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
-                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong,
+                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong, pairing,
                     )
                 }
                 Column(
@@ -459,7 +464,7 @@ private fun DetailContent(
                     Spacer(Modifier.height(20.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
-                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong,
+                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong, pairing,
                     )
                     Spacer(Modifier.height(20.dp))
                     yourReading()
@@ -773,6 +778,7 @@ private fun ActionButtons(
     onOpenHighlights: () -> Unit,
     saveCopy: SaveCopyAction?,
     readAlong: ReadAlongActions,
+    pairing: PairingSlot? = null,
 ) {
     val format = detail.summary.format
     // issue #298 — an OPDS book's actions are the catalog's own: Read (an open-access file)
@@ -807,14 +813,27 @@ private fun ActionButtons(
             )
         }
     }
-    if (readAlongInfo != null) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    // issue #617 — Read, Read along and Listen stay separate; Listen is the paired audiobook.
+    val listen = pairing?.onListen?.takeIf { !catalogOnly }
+    if (readAlongInfo != null || listen != null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(if (readAlongInfo != null && listen != null) 8.dp else 10.dp)) {
             readButton(Modifier.weight(1f))
-            FilledTonalButton(
-                onClick = readAlong.onRead,
-                modifier = Modifier.weight(1f).heightIn(min = 54.dp),
-            ) {
-                ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Read along")
+            if (readAlongInfo != null) {
+                FilledTonalButton(
+                    onClick = readAlong.onRead,
+                    modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+                    contentPadding = if (listen != null) PaddingValues(horizontal = 10.dp) else ButtonDefaults.ContentPadding,
+                ) {
+                    ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Read along")
+                }
+            }
+            if (listen != null) {
+                FilledTonalButton(
+                    onClick = listen,
+                    modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+                ) {
+                    ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Listen")
+                }
             }
         }
     } else {
@@ -822,6 +841,11 @@ private fun ActionButtons(
     }
 
     ProgressRow(detail, progress)
+
+    pairing?.card?.takeIf { !catalogOnly }?.let { card ->
+        Spacer(Modifier.height(10.dp))
+        card()
+    }
 
     // issue #259 — audiobooks can span many files, so there's no single file to save a copy of.
     // issue #349 — a book read page by page from the server has no file to save or keep.
@@ -1075,7 +1099,7 @@ private fun oneDecimal(value: Double): String {
 
 /** The icon and words of a pill button on this screen, centred (issue #395). */
 @Composable
-private fun RowScope.ButtonLabel(
+internal fun RowScope.ButtonLabel(
     icon: @Composable () -> Unit,
     label: String,
     style: androidx.compose.ui.text.TextStyle? = null,

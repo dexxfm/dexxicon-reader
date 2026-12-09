@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.CircleShape
+import net.dexxicon.reader.core.data.pairing.libraryPairs
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material3.DropdownMenu
@@ -162,6 +166,14 @@ fun LibraryBooksPane(
 ) {
     val uiState by state.uiState.collectAsState()
     val overlays by state.overlays.collectAsState()
+    // issue #617 — books whose audiobook is here too; the audiobooks folded in, when set so.
+    val pairingSettings by state.pairingSettings.collectAsState()
+    val pairs = remember(uiState.books, pairingSettings) {
+        libraryPairs(uiState.books, pairingSettings.byHand, pairingSettings.autoPair)
+    }
+    val books = remember(uiState.books, pairs, pairingSettings.audiobooksOnTheirOwn) {
+        if (pairingSettings.audiobooksOnTheirOwn) uiState.books else uiState.books.filterNot { it.key in pairs.audiobooks }
+    }
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
 
@@ -344,12 +356,13 @@ fun LibraryBooksPane(
                             Box(Modifier.padding(horizontal = 4.dp)) { h() }
                         }
                     }
-                    itemsIndexed(uiState.books, key = { _, it -> it.key }) { index, book ->
+                    itemsIndexed(books, key = { _, it -> it.key }) { index, book ->
                         LibraryGridCard(
                             book = book,
-                            slotAspect = CoverAspects.rowSlotOf(uiState.books.size, index, columns) {
-                                uiState.books[it].let { b -> b.coverAspect ?: CoverAspects.shapeOf(b.coverUrl) }
+                            slotAspect = CoverAspects.rowSlotOf(books.size, index, columns) {
+                                books[it].let { b -> b.coverAspect ?: CoverAspects.shapeOf(b.coverUrl) }
                             },
+                            paired = book.key in pairs.books,
                             progress = book.progressFrom(overlays),
                             downloaded = book.downloadedIn(overlays),
                             onClick = { onTapCover(book) },
@@ -364,9 +377,10 @@ fun LibraryBooksPane(
                     contentPadding = PaddingValues(top = 4.dp, bottom = FloatingNavClearance),
                 ) {
                     header?.let { h -> item(key = HEADER_KEY) { Box(Modifier.padding(horizontal = 16.dp)) { h() } } }
-                    items(uiState.books, key = { it.key }) { book ->
+                    items(books, key = { it.key }) { book ->
                         LibraryRow(
                             book = book,
+                            paired = book.key in pairs.books,
                             progress = book.progressFrom(overlays),
                             downloaded = book.downloadedIn(overlays),
                             onClick = { onTapCover(book) },
@@ -377,6 +391,19 @@ fun LibraryBooksPane(
                 }
             }
         }
+    }
+}
+
+/** issue #617 — on a book whose audiobook is in Library too. */
+@Composable
+private fun PairedBadge(modifier: Modifier = Modifier) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = modifier,
+    ) {
+        Icon(Icons.Filled.Headphones, contentDescription = null, modifier = Modifier.padding(4.dp).size(14.dp))
     }
 }
 
@@ -419,6 +446,7 @@ private fun AggregatedBook.downloadedIn(overlays: BookOverlays): Boolean =
 @Composable
 private fun LibraryRow(
     book: AggregatedBook,
+    paired: Boolean,
     progress: Float?,
     downloaded: Boolean,
     onClick: () -> Unit,
@@ -434,7 +462,8 @@ private fun LibraryRow(
         // issue #257 — list rows' covers are too small for the "#3" badge; say it here instead.
         if (series != null) append(if (isEmpty()) "" else " · ").append(series)
         append(if (isEmpty()) "" else " · ")
-        append(book.format.name.lowercase())
+        // issue #617 — its audiobook is in Library too.
+        append(if (paired) "book + audio" else book.format.name.lowercase())
         book.opensGroup?.bookCount?.let { append(" · ").append(bookCountText(it)) }
         if (libraries > 1) append(" · On $libraries libraries")
         if (pct != null) append(" · $pct% read")
@@ -464,6 +493,7 @@ private fun LibraryRow(
 private fun LibraryGridCard(
     book: AggregatedBook,
     slotAspect: Float,
+    paired: Boolean,
     progress: Float?,
     downloaded: Boolean,
     onClick: () -> Unit,
@@ -473,6 +503,8 @@ private fun LibraryGridCard(
     val pct = progress?.let { (it * 100).toInt() }
     val secondary = when {
         book.copies.size > 1 -> "On ${book.copies.size} libraries"
+        // issue #617 — its audiobook is in Library too.
+        paired -> "Book + audio"
         // issue #328 — a series card says how many books it opens onto.
         else -> book.opensGroup?.bookCount?.let(::bookCountText) ?: book.authorLine
     }
@@ -484,6 +516,7 @@ private fun LibraryGridCard(
         if (series != null) append(", $series")
         if (pct != null) append(", $pct% read")
         if (downloaded) append(", downloaded")
+        if (paired) append(", also an audiobook")
     }
     Box {
         Column(
@@ -491,16 +524,19 @@ private fun LibraryGridCard(
                 .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
                 .semantics(mergeDescendants = true) { contentDescription = label },
         ) {
-            CoverImage(
-                coverUrl = book.coverUrl,
-                contentDescription = null,
-                progress = progress,
-                downloaded = downloaded,
-                format = book.format,
-                seriesIndex = book.seriesIndex,
-                aspectRatio = book.coverAspect,
-                slotAspect = slotAspect,
-            )
+            Box {
+                CoverImage(
+                    coverUrl = book.coverUrl,
+                    contentDescription = null,
+                    progress = progress,
+                    downloaded = downloaded,
+                    format = book.format,
+                    seriesIndex = book.seriesIndex,
+                    aspectRatio = book.coverAspect,
+                    slotAspect = slotAspect,
+                )
+                if (paired) PairedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
+            }
             Text(
                 book.title,
                 style = MaterialTheme.typography.bodyMedium,

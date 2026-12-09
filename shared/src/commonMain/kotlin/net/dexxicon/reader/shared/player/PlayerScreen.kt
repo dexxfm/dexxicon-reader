@@ -130,6 +130,8 @@ fun PlayerScreen(
     topBarActions: @Composable RowScope.() -> Unit = {},
     /** issue #469 — the same controls as round side-column buttons, on the iPhone Duo (#343). */
     sideColumnActions: @Composable () -> Unit = {},
+    /** issue #617 — "Read the book from Chapter 7", under the transport, for a paired audiobook. */
+    bookAction: @Composable () -> Unit = {},
 ) {
     // issue #394 — playback ends as the screen closes on a finished book: keep showing the book
     // on the way out rather than a loading spinner.
@@ -139,7 +141,7 @@ fun PlayerScreen(
     val state = state ?: lastShown[0]
     // issue #395 — the player, its sheets included, takes the cover's colour.
     CoverTheme(state?.coverUrl) {
-        PlayerBody(state, actions, onBack, error, resumeConflict, onResumeConflict, topBarActions, sideColumnActions)
+        PlayerBody(state, actions, onBack, error, resumeConflict, onResumeConflict, topBarActions, sideColumnActions, bookAction)
     }
 }
 
@@ -154,6 +156,7 @@ private fun PlayerBody(
     onResumeConflict: (useServerPosition: Boolean) -> Unit,
     topBarActions: @Composable RowScope.() -> Unit,
     sideColumnActions: @Composable () -> Unit,
+    bookAction: @Composable () -> Unit,
 ) {
     var showChapters by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
@@ -207,6 +210,7 @@ private fun PlayerBody(
                 onSpeed = { showSpeed = true },
                 onSleep = { showSleep = true },
                 showSecondaryControls = sideColumn == null,
+                bookAction = bookAction,
             )
         }
     }
@@ -360,6 +364,7 @@ private fun NowPlayingContent(
     onSleep: () -> Unit,
     /** False where speed and the sleep timer sit in the side column instead (issue #343). */
     showSecondaryControls: Boolean = true,
+    bookAction: @Composable () -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Cover on the left, controls on the right — only for a genuinely wide area
@@ -390,6 +395,7 @@ private fun NowPlayingContent(
             }
             Scrubber(state, onSeek)
             TransportControls(state, onPlayPause, onSkipForward, onSkipBack, onNextChapter, onPrevChapter)
+            bookAction()
             if (showSecondaryControls) SecondaryControls(state, onSpeed, onSleep)
         }
 

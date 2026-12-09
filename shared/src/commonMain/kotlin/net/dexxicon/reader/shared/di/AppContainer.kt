@@ -130,6 +130,9 @@ import net.dexxicon.reader.core.serverapi.metron.MetronApi
 import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.EndOfBookSettings
 import net.dexxicon.reader.core.datastore.EndOfBookStore
+import net.dexxicon.reader.core.datastore.PairingSettings
+import net.dexxicon.reader.core.datastore.PairingStore
+import net.dexxicon.reader.core.data.pairing.AudiobookPairs
 import net.dexxicon.reader.core.data.whatsnext.WhatsNextRepository
 import net.dexxicon.reader.core.data.whatsnext.MangaNext
 import net.dexxicon.reader.core.serverapi.anilist.AniListNextApi
@@ -275,6 +278,8 @@ class AppContainer(
     siteStore: (String) -> SiteStore,
     /** issue #583 — what happens when you finish a book, and What's next's setup. */
     val endOfBookStore: EndOfBookStore,
+    /** issue #617 — books and their audiobooks. */
+    val pairingStore: PairingStore,
     fontDirectory: String,
     /** Phase 4 Stage E1 (issue #136) — Settings' About row. Resolved once per platform, same
      * "plain value, no expect/actual needed" shape as [koSyncRawDeviceId]/[koSyncDeviceModel]:
@@ -467,6 +472,9 @@ class AppContainer(
         storytellerSource = storytellerSource,
     )
     private val bookOrbitStatsApi = BookOrbitStatsApi(httpClient)
+
+    /** issue #617 — a book's audiobook, or an audiobook's book, on any of your servers. */
+    val audiobookPairs: AudiobookPairs = AudiobookPairs(catalogRepository, pairingStore)
     private val grimmoryStatsApi = GrimmoryStatsApi(httpClient)
 
     /** issue #535 — reading sessions read back, for book details and Stats › Me. */
@@ -762,6 +770,10 @@ class AppContainer(
     val endOfBookSettings: StateFlow<EndOfBookSettings> =
         endOfBookStore.settings.stateIn(scope, SharingStarted.Eagerly, EndOfBookSettings())
 
+    /** issue #617 — Settings › Audiobooks › Books and their audiobooks. */
+    val pairingSettings: StateFlow<PairingSettings> =
+        pairingStore.settings.stateIn(scope, SharingStarted.Eagerly, PairingSettings())
+
     val hardcoverInfo = HardcoverInfo(
         api = hardcoverApi,
         account = hardcoverAccount,
@@ -934,6 +946,17 @@ class AppContainer(
 
     fun requestEndOfBook(book: AudiobookRef?) {
         _endOfBookRequest.value = book
+    }
+
+    /**
+     * issue #617 — a book to open in its reader once the player has closed ("Read the book"
+     * from its audiobook). Held like [bookDetailRequest], so it survives the player closing.
+     */
+    private val _openBookRequest = MutableStateFlow<AudiobookRef?>(null)
+    val openBookRequest: StateFlow<AudiobookRef?> = _openBookRequest.asStateFlow()
+
+    fun requestOpenBook(book: AudiobookRef?) {
+        _openBookRequest.value = book
     }
 
     /** issue #583 — whether a reader should offer the end of a book (comic) or an audiobook at all. */

@@ -96,6 +96,9 @@ class BookDetailState(
         private set
     private var hardcoverJob: Job? = null
 
+    /** issue #617 — this book's audiobook, or this audiobook's book. */
+    val pairing = BookPairing(container, scope)
+
     /** issue #301 — a pull-to-retry after [error] is in flight. */
     var retrying by mutableStateOf(false)
         private set
@@ -151,6 +154,7 @@ class BookDetailState(
                 loadSeries(result.value)
                 refreshSeriesBadges(result.value)
                 loadHardcover(result.value)
+                pairing.load(result.value)
             }
             is Outcome.Failure -> {
                 // Offline? Fall back to what the downloaded copy remembers.
@@ -158,6 +162,7 @@ class BookDetailState(
                 if (offline != null) {
                     detail = offline
                     error = null
+                    pairing.load(offline)
                 } else {
                     error = result.error.message ?: "Couldn't load this book"
                 }

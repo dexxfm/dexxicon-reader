@@ -461,6 +461,15 @@ fun App(
             }
         }
 
+        // issue #617 — "Read the book" in the player: the book opens once the player has closed.
+        LaunchedEffect(nav) {
+            container.openBookRequest.filterNotNull().collect { book ->
+                container.requestOpenBook(null)
+                val detail = container.detailForOpening(book.serverId, book.bookId).detail ?: return@collect
+                container.openReader(detail, book.serverId, book.bookId, onOpenReader)
+            }
+        }
+
         // issue #583 — a reader went past the last page, or an audiobook played to its end.
         LaunchedEffect(nav) {
             container.endOfBookRequest.filterNotNull().collect { book ->

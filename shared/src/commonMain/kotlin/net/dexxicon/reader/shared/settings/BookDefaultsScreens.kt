@@ -109,6 +109,8 @@ fun AudiobookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCusto
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
         )
+        // issue #617
+        PairingSettingsSection(container)
         // issue #583
         WhenYouFinishSection(container, audiobooks = true, onCustomize = onCustomizeWhatsNext)
         LayoutSpacer(Modifier.height(24.dp))

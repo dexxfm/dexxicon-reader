@@ -120,6 +120,9 @@ class LibraryState(
     private val homeState: HomeState? = null,
 ) {
     private val _uiState = MutableStateFlow(LibraryUiState(scope = initialScope))
+
+    /** issue #617 — for showing books with their audiobooks. */
+    val pairingSettings = container.pairingSettings
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
     /** issue #253 — every server's libraries, for the Books tab's library picker. Only the
