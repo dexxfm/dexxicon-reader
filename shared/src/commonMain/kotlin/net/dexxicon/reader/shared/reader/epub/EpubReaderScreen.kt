@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,6 +76,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -144,6 +148,12 @@ import net.dexxicon.reader.shared.reader.ReaderProportionalScaleControl
 import net.dexxicon.reader.shared.reader.ReaderFullscreenButton
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongOverlay
+import net.dexxicon.reader.shared.reader.readaloud.Listen
+import net.dexxicon.reader.shared.reader.readaloud.ListenAction
+import net.dexxicon.reader.shared.reader.readaloud.ListenChoiceMenu
+import net.dexxicon.reader.shared.reader.readaloud.PendingListen
+import net.dexxicon.reader.shared.reader.readaloud.ReadAloudController
+import net.dexxicon.reader.shared.reader.readaloud.ReadAloudOverlay
 import net.dexxicon.reader.shared.settings.SettingRow
 
 /** issue #117: grey background, unchanged from Android's original standalone screen. */
@@ -204,6 +214,13 @@ fun EpubReaderScreen(
     onMarginSwipe: (Boolean) -> Unit = {},
     /** issue #495 — the book's narration, once there is some to play; null for none. */
     readAlong: ReadAlongController? = null,
+    /** issue #495 — starts the book's narration from the page on screen (the platform finds where). */
+    onReadAlongHere: () -> Unit = {},
+    /** issue #611 — the device's voice reading the book aloud; null where it can't (fixed layout). */
+    readAloud: ReadAloudController? = null,
+    /** issue #611 — "Read from here" on a narrated book, waiting for the choice of voice. */
+    pendingListen: PendingListen? = null,
+    onPendingListenHandled: () -> Unit = {},
     /** issue #495 — the narration bar takes its colour from the cover, like the mini player. */
     coverUrl: String? = null,
     bookTitle: String = "",
@@ -260,6 +277,10 @@ fun EpubReaderScreen(
             onMarginTap = onMarginTap,
             onMarginSwipe = onMarginSwipe,
             readAlong = readAlong,
+            onReadAlongHere = onReadAlongHere,
+            readAloud = readAloud,
+            pendingListen = pendingListen,
+            onPendingListenHandled = onPendingListenHandled,
             coverUrl = coverUrl,
             bookTitle = bookTitle.ifBlank { state.title },
             onEndOfBook = onEndOfBook?.takeIf { atEnd },
@@ -353,6 +374,10 @@ private fun ReaderContent(
     onMarginTap: (Float) -> Unit,
     onMarginSwipe: (Boolean) -> Unit,
     readAlong: ReadAlongController?,
+    onReadAlongHere: () -> Unit,
+    readAloud: ReadAloudController?,
+    pendingListen: PendingListen?,
+    onPendingListenHandled: () -> Unit,
     coverUrl: String?,
     bookTitle: String,
     onEndOfBook: (() -> Unit)?,
@@ -364,7 +389,24 @@ private fun ReaderContent(
 ) {
     val scope = rememberCoroutineScope()
     // issue #615 — the narration bar has the bottom while it plays, with its own progress.
-    val narrating = readAlong?.let { it.state.collectAsState().value.active } == true
+    val readingAlong = readAlong?.let { it.state.collectAsState().value.active } == true
+    // issue #611 — or read aloud's, by the device's voice.
+    val readingAloud = readAloud?.let { it.state.collectAsState().value.active } == true
+    val narrating = readingAlong || readingAloud
+    val listenAction = Listen.action(readAlong, readAloud, narrating)
+    var listenMenu by remember { mutableStateOf(false) }
+    val listen = {
+        when (listenAction) {
+            ListenAction.NONE -> Unit
+            ListenAction.READ_ALOUD -> readAloud?.startHere()
+            ListenAction.READ_ALONG -> onReadAlongHere()
+            ListenAction.ASK -> listenMenu = true
+            ListenAction.STOP -> {
+                readAlong?.stop()
+                readAloud?.stop()
+            }
+        }
+    }
     var showToc by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showHighlights by remember { mutableStateOf(false) }
@@ -419,6 +461,34 @@ private fun ReaderContent(
                                 }
                                 IconButton(onClick = { showToc = true }, modifier = actionModifier) {
                                     Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Contents")
+                                }
+                                if (listenAction != ListenAction.NONE) {
+                                    // issue #611 — pressed while a voice reads; the narrated book's menu hangs off it.
+                                    Box {
+                                        FilledIconToggleButton(
+                                            checked = narrating,
+                                            onCheckedChange = { listen() },
+                                            modifier = actionModifier.semantics { contentDescription = "Listen" },
+                                            colors = IconButtonDefaults.filledIconToggleButtonColors(
+                                                containerColor = Color.Transparent,
+                                                contentColor = LocalContentColor.current,
+                                                checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                                checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                                            ),
+                                        ) {
+                                            Icon(Icons.Filled.Headphones, contentDescription = null)
+                                        }
+                                        ListenChoiceMenu(
+                                            expanded = listenMenu || pendingListen != null,
+                                            narrationSeconds = readAlong?.playlist?.durationSeconds,
+                                            onDismiss = {
+                                                listenMenu = false
+                                                onPendingListenHandled()
+                                            },
+                                            onReadAlong = { pendingListen?.readAlong?.invoke() ?: onReadAlongHere() },
+                                            onReadAloud = { pendingListen?.readAloud?.invoke() ?: readAloud?.startHere() },
+                                        )
+                                    }
                                 }
                                 IconButton(onClick = { showSettings = true }, modifier = actionModifier) {
                                     Icon(Icons.Filled.TextFields, contentDescription = "Display settings")
@@ -492,7 +562,7 @@ private fun ReaderContent(
 
             SyncNotice(state.syncNotice, Modifier.align(Alignment.BottomCenter))
             // issue #583 — not over the narration bar, which has its own place at the bottom.
-            EndOfBookPill(onEndOfBook?.takeIf { readAlong == null }, Modifier.align(Alignment.BottomCenter))
+            EndOfBookPill(onEndOfBook?.takeIf { readAlong == null && !readingAloud }, Modifier.align(Alignment.BottomCenter))
         }
     }
     // Issue #343 — the toolbar as round buttons in the side column: Back, then the actions.
@@ -518,8 +588,32 @@ private fun ReaderContent(
             SideColumnButton("bookmark.square", Icons.Filled.Bookmarks, "Bookmarks", { showBookmarks = true })
             SideColumnButton("highlighter", Icons.Filled.BorderColor, "Highlights", { showHighlights = true })
             SideColumnButton("list.bullet", Icons.AutoMirrored.Filled.ListAlt, "Contents", { showToc = true })
+            if (listenAction != ListenAction.NONE) {
+                Box {
+                    SideColumnButton("headphones", Icons.Filled.Headphones, "Listen", { listen() }, active = narrating)
+                    ListenChoiceMenu(
+                        expanded = listenMenu || pendingListen != null,
+                        narrationSeconds = readAlong?.playlist?.durationSeconds,
+                        onDismiss = {
+                            listenMenu = false
+                            onPendingListenHandled()
+                        },
+                        onReadAlong = { pendingListen?.readAlong?.invoke() ?: onReadAlongHere() },
+                        onReadAloud = { pendingListen?.readAloud?.invoke() ?: readAloud?.startHere() },
+                    )
+                }
+            }
             SideColumnButton("textformat.size", Icons.Filled.TextFields, "Display settings", { showSettings = true })
         }
+    }
+    if (readAloud != null) {
+        ReadAloudOverlay(
+            controller = readAloud,
+            chromeVisible = chromeVisible,
+            coverUrl = coverUrl,
+            bookTitle = bookTitle,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
     if (readAlong != null) {
         ReadAlongOverlay(

@@ -22,6 +22,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongPage
+import net.dexxicon.reader.shared.reader.readaloud.PendingListen
+import net.dexxicon.reader.shared.reader.readaloud.ReadAloudController
+import net.dexxicon.reader.shared.reader.readaloud.ReadAloudPage
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +81,10 @@ fun EpubReaderScreen(
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val highlightColors by viewModel.highlightColors.collectAsStateWithLifecycle()
     val readAlong by viewModel.readAlong.collectAsStateWithLifecycle()
+    val readAloud by viewModel.readAloud.collectAsStateWithLifecycle()
+    // issue #611 — the end of the book read aloud: on to the end-of-book page, as a last page turn does.
+    val currentOnFinished by rememberUpdatedState(onFinished)
+    LaunchedEffect(viewModel) { viewModel.readAloudFinished.collect { currentOnFinished?.invoke() } }
 
     when (val s = state) {
         is EpubReaderState.Loading -> SharedEpubReaderScreen(EpubReaderUiState.Loading, onBack)
@@ -106,6 +113,8 @@ fun EpubReaderScreen(
             readAlong = readAlong,
             onAttachReadAlongPage = viewModel::attachReadAlongPage,
             takeReadAlongStart = viewModel::takeReadAlongStart,
+            readAloud = readAloud,
+            onAttachReadAloudPage = viewModel::attachReadAloudPage,
             onFinished = onFinished,
         )
     }
@@ -133,6 +142,8 @@ private fun ReaderContent(
     readAlong: ReadAlongController?,
     onAttachReadAlongPage: (ReadAlongPage?) -> Unit,
     takeReadAlongStart: () -> Boolean,
+    readAloud: ReadAloudController?,
+    onAttachReadAloudPage: (ReadAloudPage?, (suspend () -> Locator?)?) -> Unit,
     onFinished: (() -> Unit)?,
 ) {
     val activity = LocalActivity.current as? FragmentActivity
@@ -162,6 +173,9 @@ private fun ReaderContent(
     val navHolder = remember { arrayOfNulls<EpubNavigatorFragment?>(1) }
     val addHighlight by rememberUpdatedState(onAddHighlight)
     val currentReadAlong by rememberUpdatedState(readAlong)
+    val currentReadAloud by rememberUpdatedState(readAloud)
+    // issue #611 — "Read from here" in a narrated book: which to start is asked first.
+    var pendingListen by remember { mutableStateOf<PendingListen?>(null) }
     val scope = rememberCoroutineScope()
 
     // The same flattened order backs both the shared TOC sheet (as portable TocEntry rows,
@@ -221,10 +235,28 @@ private fun ReaderContent(
                         navigator = { navHolder[0] },
                         publication = state.publication,
                         onHighlight = { locator, cfi -> addHighlight(locator, cfi) },
-                        // issue #495
+                        // issue #495, #611 — the narration, or the phone's voice, from the selection.
                         readFromHere = {
-                            currentReadAlong?.let { controller ->
-                                { nav: EpubNavigatorFragment -> nav.startNarrationAtSelection(controller) }
+                            val along = currentReadAlong
+                            val aloud = currentReadAloud
+                            if (along == null && aloud == null) {
+                                null
+                            } else {
+                                { nav: EpubNavigatorFragment ->
+                                    val alongAt = along?.let { nav.narrationAtSelection(it) }
+                                    val aloudAt = aloud?.let { nav.readAloudAtSelection() }?.toJSON()?.toString()
+                                    val alongActive = along?.state?.value?.active == true
+                                    val aloudActive = aloud?.state?.value?.active == true
+                                    when {
+                                        alongAt != null && aloudAt != null && !alongActive && !aloudActive ->
+                                            pendingListen = PendingListen(
+                                                readAlong = { along.playFrom(alongAt.first, alongAt.second) },
+                                                readAloud = { aloud.startAt(aloudAt) },
+                                            )
+                                        alongAt != null && !aloudActive -> along.playFrom(alongAt.first, alongAt.second)
+                                        aloudAt != null && !alongActive -> aloud.startAt(aloudAt)
+                                    }
+                                }
                             }
                         },
                     )
@@ -361,6 +393,27 @@ private fun ReaderContent(
         onDispose { onAttachReadAlongPage(null) }
     }
 
+    // issue #611 — the sentence read aloud, marked and followed on this page.
+    DisposableEffect(navigator, readAloud, darkPage) {
+        val nav = navigator
+        if (nav != null && readAloud != null) {
+            onAttachReadAloudPage(
+                ReadAloudPage(
+                    showSentence = { json, style ->
+                        scope.launch {
+                            runCatching { nav.applyDecorations(readAloudDecorations(json, style, darkPage), READ_ALOUD_GROUP) }
+                        }
+                    },
+                    followSentence = { json ->
+                        readAloudLocator(json)?.let { locator -> scope.launch { runCatching { nav.go(locator, animated = false) } } }
+                    },
+                ),
+                { nav.readAloudStart() },
+            )
+        }
+        onDispose { onAttachReadAloudPage(null, null) }
+    }
+
     // issue #495 — opened with "Read along": start from this page once it has laid out.
     LaunchedEffect(navigator, readAlong) {
         val nav = navigator ?: return@LaunchedEffect
@@ -437,6 +490,13 @@ private fun ReaderContent(
             }
         },
         readAlong = readAlong,
+        onReadAlongHere = {
+            val nav = navigator
+            if (nav != null && readAlong != null) scope.launch { nav.startNarrationHere(state.publication, readAlong) }
+        },
+        readAloud = readAloud,
+        pendingListen = pendingListen,
+        onPendingListenHandled = { pendingListen = null },
         coverUrl = state.coverUrl,
         bookTitle = state.title,
         onEndOfBook = onFinished,

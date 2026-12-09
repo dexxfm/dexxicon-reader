@@ -113,3 +113,73 @@ internal suspend fun Publication.mediaOverlayPlaylist(): NarrationPlaylist? {
         labels = labels,
     )
 }
+
+/** issue #611 — the decoration group the sentence read aloud is drawn in. */
+internal const val READ_ALOUD_GROUP = "readaloud"
+
+/** A sentence read aloud, as Readium's text to speech gave it (a locator's JSON). */
+internal fun readAloudLocator(json: String?): Locator? =
+    json?.let { runCatching { Locator.fromJSON(org.json.JSONObject(it)) }.getOrNull() }
+
+/** issue #611 — the sentence read aloud, marked as read-along marks its sentence. */
+internal fun readAloudDecorations(locatorJson: String?, style: ReadAlongSentence, darkPage: Boolean): List<Decoration> {
+    if (style == ReadAlongSentence.HIDDEN) return emptyList()
+    val locator = readAloudLocator(locatorJson) ?: return emptyList()
+    val decorationStyle = when (style) {
+        ReadAlongSentence.UNDERLINED ->
+            highlightStyle(if (darkPage) LINE_ON_DARK else LINE_ON_LIGHT, darkPage, HighlightStyle.UNDERLINE)
+        else -> highlightStyle(if (darkPage) SHADE_ON_DARK else SHADE_ON_LIGHT, darkPage, HighlightStyle.HIGHLIGHT)
+    }
+    return listOf(Decoration(id = "readaloud", locator = locator, style = decorationStyle))
+}
+
+/** issue #611 — where reading aloud starts from the page on screen: the first thing showing on it. */
+@OptIn(ExperimentalReadiumApi::class)
+internal suspend fun EpubNavigatorFragment.readAloudStart(): Locator =
+    runCatching { firstVisibleElementLocator() }.getOrNull() ?: currentLocator.value
+
+/**
+ * issue #611 — "Read from here": the selection, which reading aloud starts at. Readium's text to
+ * speech starts from an element (a CSS selector), which a selection's locator doesn't carry, so the
+ * paragraph the selection starts in is found on the page and added.
+ */
+internal suspend fun EpubNavigatorFragment.readAloudAtSelection(): Locator? {
+    val selected = runCatching { currentSelection()?.locator }.getOrNull() ?: return null
+    val selector = ReadAlongScripts.result(runCatching { evaluateJavascript(SELECTION_BLOCK) }.getOrNull())
+        ?: return selected
+    return selected.copy(
+        locations = selected.locations.copy(
+            otherLocations = selected.locations.otherLocations + ("cssSelector" to selector),
+        ),
+    )
+}
+
+/** A CSS selector for the block (paragraph) the selection starts in. */
+private val SELECTION_BLOCK = """(function() {
+    const s = window.getSelection();
+    if (!s || s.rangeCount < 1) return null;
+    let n = s.getRangeAt(0).startContainer;
+    if (n.nodeType !== 1) n = n.parentElement;
+    while (n && n.parentElement && n.parentElement.tagName.toLowerCase() !== 'body' &&
+           getComputedStyle(n).display.indexOf('inline') === 0) n = n.parentElement;
+    const parts = [];
+    while (n && n.nodeType === 1 && n.tagName.toLowerCase() !== 'html') {
+        if (n.id) { parts.unshift('#' + CSS.escape(n.id)); return parts.join(' > '); }
+        let i = 1;
+        for (let c = n.previousElementSibling; c; c = c.previousElementSibling) i++;
+        parts.unshift(n.tagName.toLowerCase() + ':nth-child(' + i + ')');
+        n = n.parentElement;
+    }
+    parts.unshift('html');
+    return parts.join(' > ');
+})()"""
+
+/** "Read from here" for read-along: the narrated sentence the selection is in (its file and id). */
+@OptIn(ExperimentalReadiumApi::class)
+internal suspend fun EpubNavigatorFragment.narrationAtSelection(controller: ReadAlongController): Pair<String, String>? {
+    val href = currentLocator.value.href.toString()
+    val ids = controller.playlist.fragmentsIn(href)
+    if (ids.isEmpty()) return null
+    val id = ReadAlongScripts.result(evaluateJavascript(ReadAlongScripts.atSelection(ids))) ?: return null
+    return href to id
+}

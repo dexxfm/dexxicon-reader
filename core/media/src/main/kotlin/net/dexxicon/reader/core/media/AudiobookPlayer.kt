@@ -182,6 +182,12 @@ class AudiobookPlayer @Inject constructor(
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
+            // issue #611 — a book read aloud has the session for now: its voice isn't this audiobook.
+            if (!holdsCurrent(player)) {
+                stopPolling()
+                _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+                return
+            }
             _state.value = _state.value.copy(
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
@@ -295,7 +301,9 @@ class AudiobookPlayer @Inject constructor(
 
     /** issue #216 — starts playback of whatever's already loaded, without touching position:
      *  resolves a resume conflict by keeping the current position. */
-    fun resume() = withController { it.play() }
+    fun resume() = withController { c ->
+        if (holdsCurrent(c)) c.play() else current?.let { load(it, _state.value.positionMs, autoplay = true) }
+    }
 
     /** issue #216 — seeks then starts playback: resolves a resume conflict by accepting the
      *  server's position. */
@@ -333,6 +341,10 @@ class AudiobookPlayer @Inject constructor(
     fun isLoaded(key: String): Boolean = current?.key == key
 
     fun playPause() = withController { c ->
+        if (!holdsCurrent(c)) {
+            current?.let { load(it, _state.value.positionMs, autoplay = true) }
+            return@withController
+        }
         if (c.isPlaying) {
             c.pause()
         } else {
@@ -413,8 +425,11 @@ class AudiobookPlayer @Inject constructor(
             // Releasing the controller only disconnects it — the service keeps playing.
             // Stop and clear so the "X" on the mini-player actually ends playback and drops
             // the media notification.
-            it.stop()
-            it.clearMediaItems()
+            // issue #611 — not a book being read aloud, which has the session for now.
+            if (holdsCurrent(it)) {
+                it.stop()
+                it.clearMediaItems()
+            }
             it.removeListener(playerListener)
             it.release()
         }
@@ -452,6 +467,17 @@ class AudiobookPlayer @Inject constructor(
 
     private fun stopPolling() {
         pollJob?.cancel()
+    }
+
+    /**
+     * issue #611 — whether the session's player is this audiobook's, not the voice of a book being
+     * read aloud, which takes the session while it reads.
+     */
+    private fun holdsCurrent(player: Player): Boolean {
+        val id = player.currentMediaItem?.mediaId ?: return true
+        // The voice's chapters carry no id; an audiobook always has its key.
+        if (id.isEmpty()) return false
+        return !id.startsWith(READ_ALOUD_MEDIA_PREFIX) && (current == null || id == current?.key)
     }
 
     companion object {
