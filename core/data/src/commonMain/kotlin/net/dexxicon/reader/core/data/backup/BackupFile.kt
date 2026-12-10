@@ -40,6 +40,8 @@ data class BackupFile(
     /** The device it was made on, as shown in the restore list ("Pixel 9"). */
     val device: String = "",
     val createdAt: Long = 0L,
+    /** What the user chose to include ([BackupPart] names). A backup without this has everything. */
+    val parts: List<String> = BackupPart.entries.map { it.name },
     /** Settings files by name ("app", "reader", "player"…), each a list of its values. */
     val settings: Map<String, List<BackupPref>> = emptyMap(),
     val servers: List<BackupServer> = emptyList(),
@@ -50,6 +52,19 @@ data class BackupFile(
 ) {
     companion object {
         const val KIND = "dexxicon-reader-backup"
+    }
+}
+
+/** The four switches under "Included in the backup". */
+enum class BackupPart(val title: String, val subtitle: String) {
+    SETTINGS("Settings", "Themes, reading settings and the Home screen layout"),
+    READING("Reading progress and status", "For books on all of your servers"),
+    HIGHLIGHTS("Highlights and bookmarks", "Including your notes"),
+    SERVERS("Servers", "Server addresses and user names"),
+    ;
+
+    companion object {
+        fun of(names: Collection<String>): Set<BackupPart> = entries.filter { it.name in names }.toSet()
     }
 }
 

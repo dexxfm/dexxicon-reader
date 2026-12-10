@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -35,8 +36,11 @@ data class BackupSettings(
     /** When an automatic backup last tried, and why it failed (null when it worked). */
     val lastAttemptAt: Long? = null,
     val lastError: String? = null,
-    /** After a restore, what Manage servers says until it's dismissed. */
+    /** After a restore, what Manage servers says until it's dismissed, and the servers to sign in to. */
     val restoreNotice: String? = null,
+    val restoreSignIn: Set<String> = emptySet(),
+    /** Parts switched off under "Included in the backup" (BackupPart names). */
+    val excludedParts: Set<String> = emptySet(),
 )
 
 class BackupStore(path: String) {
@@ -60,6 +64,8 @@ class BackupStore(path: String) {
             lastAttemptAt = p[ATTEMPT_AT],
             lastError = p[ERROR],
             restoreNotice = p[RESTORE_NOTICE],
+            restoreSignIn = p[RESTORE_SIGN_IN].orEmpty(),
+            excludedParts = p[EXCLUDED].orEmpty(),
         )
     }.distinctUntilChanged()
 
@@ -116,7 +122,19 @@ class BackupStore(path: String) {
         }
     }
 
-    suspend fun setRestoreNotice(text: String?) { dataStore.edit { it.putOrRemove(RESTORE_NOTICE, text) } }
+    suspend fun setRestoreNotice(text: String?, signIn: Set<String> = emptySet()) {
+        dataStore.edit {
+            it.putOrRemove(RESTORE_NOTICE, text)
+            if (text == null || signIn.isEmpty()) it.remove(RESTORE_SIGN_IN) else it[RESTORE_SIGN_IN] = signIn
+        }
+    }
+
+    suspend fun setPartIncluded(part: String, included: Boolean) {
+        dataStore.edit {
+            val now = it[EXCLUDED].orEmpty()
+            it[EXCLUDED] = if (included) now - part else now + part
+        }
+    }
 
     private fun androidx.datastore.preferences.core.MutablePreferences.putOrRemove(
         key: Preferences.Key<String>,
@@ -140,6 +158,8 @@ class BackupStore(path: String) {
         val ATTEMPT_AT = longPreferencesKey("last_attempt_at")
         val ERROR = stringPreferencesKey("last_error")
         val RESTORE_NOTICE = stringPreferencesKey("restore_notice")
+        val RESTORE_SIGN_IN = stringSetPreferencesKey("restore_sign_in")
+        val EXCLUDED = stringSetPreferencesKey("excluded_parts")
 
         /** One DataStore per file per process — see [SyncStateStore]'s doc comment. */
         private val dataStores = mutableMapOf<String, DataStore<Preferences>>()

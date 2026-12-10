@@ -52,8 +52,8 @@ class RoomBackupLocalData(
             val here = serverDao.findById(s.id)
             serverDao.upsert(s.toEntity(here))
         }
-        if (plan.clearReading) {
-            database.readingProgressDao().deleteAll()
+        if (plan.clearProgress) database.readingProgressDao().deleteAll()
+        if (plan.clearAnnotations) {
             database.highlightDao().deleteAll()
             database.bookmarkDao().deleteAll()
         }
@@ -64,8 +64,9 @@ class RoomBackupLocalData(
         val bookmarkDao = database.bookmarkDao()
         plan.bookmarksToSave.forEach { bookmarkDao.upsert(it.toEntity()) }
         val replace = plan.mode == RestoreMode.REPLACE
+        val settings = plan.settings ?: return
         sections.forEach { section ->
-            val values = plan.settings[section.backupName]
+            val values = settings[section.backupName]
             if (values != null) {
                 section.importFromBackup(BackupPrefs.decode(values), replace)
             } else if (replace) {

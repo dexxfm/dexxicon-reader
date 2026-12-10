@@ -53,9 +53,9 @@ class BackupManagerTest {
             val saved = plan.serversToSave.associateBy { it.id }
             data = data.copy(
                 servers = data.servers.filter { it.id !in removed && it.id !in saved } + plan.serversToSave,
-                progress = (if (plan.clearReading) emptyList() else data.progress.filter { p -> plan.progressToSave.none { it.key == p.key } }) +
+                progress = (if (plan.clearProgress) emptyList() else data.progress.filter { p -> plan.progressToSave.none { it.key == p.key } }) +
                     plan.progressToSave,
-                highlights = (if (plan.clearReading) emptyList() else data.highlights) + plan.highlightsToSave,
+                highlights = (if (plan.clearAnnotations) emptyList() else data.highlights) + plan.highlightsToSave,
             )
         }
     }
@@ -209,6 +209,16 @@ class BackupManagerTest {
         clock += 24L * 60 * 60 * 1000
         m.runScheduled(NetworkStatus.AVAILABLE)
         assertThat(destination.uploads).isEqualTo(2)
+    }
+
+    @Test
+    fun `a part switched off stays out of the backup`() = runTest {
+        val m = manager()
+        m.setIncluded(BackupPart.READING, false)
+        val file = m.makeBackup()
+        assertThat(file.progress).isEmpty()
+        assertThat(file.servers).hasSize(1)
+        assertThat(file.parts).doesNotContain(BackupPart.READING.name)
     }
 
     @Test

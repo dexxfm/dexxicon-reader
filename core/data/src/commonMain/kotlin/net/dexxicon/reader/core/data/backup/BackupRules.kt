@@ -74,9 +74,12 @@ data class RestorePlan(
     val progressToSave: List<BackupProgress>,
     val highlightsToSave: List<BackupHighlight>,
     val bookmarksToSave: List<BackupBookmark>,
-    /** Replace: clear progress, highlights and bookmarks first. */
-    val clearReading: Boolean,
-    val settings: Map<String, List<BackupPref>>,
+    /** Replace: clear reading places first. */
+    val clearProgress: Boolean,
+    /** Replace: clear highlights and bookmarks first. */
+    val clearAnnotations: Boolean,
+    /** Null when the backup left settings out: then they aren't touched, even by Replace. */
+    val settings: Map<String, List<BackupPref>>?,
     /** Servers new to this device: each needs its password (or sign-in) again. */
     val needSignIn: List<BackupServer>,
 )
@@ -112,6 +115,12 @@ object BackupRestore {
     )
 
     private fun replace(local: BackupFile, backup: BackupFile): RestorePlan {
+        val parts = BackupPart.of(backup.parts)
+        // A part the backup left out stays as it is here, even when replacing.
+        if (BackupPart.SERVERS !in parts) {
+            return replace(local, backup.copy(servers = local.servers, syncServers = local.syncServers, parts = backup.parts + BackupPart.SERVERS.name))
+                .copy(needSignIn = emptyList())
+        }
         val backupIds = backup.servers.map { it.id }.toSet()
         val localIds = local.servers.map { it.id }.toSet()
         val backupSyncIds = backup.syncServers.map { it.id }.toSet()
@@ -121,11 +130,12 @@ object BackupRestore {
             serverIdsToRemove = local.servers.map { it.id }.filter { it !in backupIds },
             syncServersToSave = backup.syncServers,
             syncServerIdsToRemove = local.syncServers.map { it.id }.filter { it !in backupSyncIds },
-            progressToSave = backup.progress,
-            highlightsToSave = backup.highlights,
-            bookmarksToSave = backup.bookmarks,
-            clearReading = true,
-            settings = backup.settings,
+            progressToSave = if (BackupPart.READING in parts) backup.progress else emptyList(),
+            highlightsToSave = if (BackupPart.HIGHLIGHTS in parts) backup.highlights else emptyList(),
+            bookmarksToSave = if (BackupPart.HIGHLIGHTS in parts) backup.bookmarks else emptyList(),
+            clearProgress = BackupPart.READING in parts,
+            clearAnnotations = BackupPart.HIGHLIGHTS in parts,
+            settings = backup.settings.takeIf { BackupPart.SETTINGS in parts },
             needSignIn = backup.servers.filter { it.id !in localIds },
         )
     }
@@ -170,8 +180,9 @@ object BackupRestore {
             progressToSave = progressToSave,
             highlightsToSave = highlights,
             bookmarksToSave = bookmarks,
-            clearReading = false,
-            settings = backup.settings,
+            clearProgress = false,
+            clearAnnotations = false,
+            settings = backup.settings.takeIf { BackupPart.SETTINGS in BackupPart.of(backup.parts) },
             needSignIn = newServers,
         )
     }

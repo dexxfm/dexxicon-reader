@@ -27,7 +27,7 @@ class BackupRulesTest {
         val plan = BackupRestore.plan(local, backup, RestoreMode.MERGE)
         assertThat(plan.progressToSave.map { it.bookId to it.percent })
             .containsExactly("ahead-there" to 0.6, "only-there" to 0.1)
-        assertThat(plan.clearReading).isFalse()
+        assertThat(plan.clearProgress).isFalse()
     }
 
     @Test
@@ -124,7 +124,8 @@ class BackupRulesTest {
             settings = mapOf("app" to emptyList()),
         )
         val plan = BackupRestore.plan(local, backup, RestoreMode.REPLACE)
-        assertThat(plan.clearReading).isTrue()
+        assertThat(plan.clearProgress).isTrue()
+        assertThat(plan.clearAnnotations).isTrue()
         assertThat(plan.serverIdsToRemove).containsExactly("only-here")
         assertThat(plan.syncServerIdsToRemove).containsExactly("sync-here")
         assertThat(plan.serversToSave.map { it.id }).containsExactly("kept", "new")
@@ -205,5 +206,31 @@ class BackupRulesTest {
     fun `frequency defaults to daily`() {
         assertThat(BackupFrequency.of(null)).isEqualTo(BackupFrequency.DAILY)
         assertThat(BackupFrequency.of("WEEKLY")).isEqualTo(BackupFrequency.WEEKLY)
+    }
+
+    // --- Parts left out ------------------------------------------------------------------------
+
+    @Test
+    fun `replace leaves alone what the backup left out`() {
+        val local = BackupFile(
+            servers = listOf(server("a")),
+            highlights = listOf(BackupHighlight("h", "a", "b", "{}")),
+            progress = listOf(place("a", "b", 0.5)),
+        )
+        val backup = BackupFile(
+            parts = listOf(BackupPart.READING.name),
+            progress = listOf(place("a", "b", 0.2)),
+        )
+        val plan = BackupRestore.plan(local, backup, RestoreMode.REPLACE)
+        assertThat(plan.serverIdsToRemove).isEmpty()
+        assertThat(plan.needSignIn).isEmpty()
+        assertThat(plan.clearProgress).isTrue()
+        assertThat(plan.clearAnnotations).isFalse()
+        assertThat(plan.settings).isNull()
+    }
+
+    @Test
+    fun `a backup without the parts field has everything`() {
+        assertThat(BackupPart.of(BackupFile().parts)).containsExactlyElementsIn(BackupPart.entries)
     }
 }

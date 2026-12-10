@@ -163,14 +163,28 @@ class BackupManager(
     // --- Backing up and restoring ------------------------------------------------------------
 
     /** Everything that goes into a backup made now, secrets taken out. */
-    suspend fun makeBackup(): BackupFile = BackupSecrets.scrub(
-        local.read().copy(
-            app = appVersion,
-            platform = platform.platformName,
-            device = platform.deviceName,
-            createdAt = now(),
-        ),
-    )
+    suspend fun makeBackup(): BackupFile {
+        val excluded = store.current().excludedParts
+        val parts = BackupPart.entries.filter { it.name !in excluded }
+        val all = local.read()
+        return BackupSecrets.scrub(
+            all.copy(
+                app = appVersion,
+                platform = platform.platformName,
+                device = platform.deviceName,
+                createdAt = now(),
+                parts = parts.map { it.name },
+                settings = if (BackupPart.SETTINGS in parts) all.settings else emptyMap(),
+                progress = if (BackupPart.READING in parts) all.progress else emptyList(),
+                highlights = if (BackupPart.HIGHLIGHTS in parts) all.highlights else emptyList(),
+                bookmarks = if (BackupPart.HIGHLIGHTS in parts) all.bookmarks else emptyList(),
+                servers = if (BackupPart.SERVERS in parts) all.servers else emptyList(),
+                syncServers = if (BackupPart.SERVERS in parts) all.syncServers else emptyList(),
+            ),
+        )
+    }
+
+    suspend fun setIncluded(part: BackupPart, included: Boolean) = store.setPartIncluded(part.name, included)
 
     /** Backs up now; the oldest backups past the number kept are then deleted. */
     suspend fun backUpNow(): Result<Unit> = exclusive {
@@ -205,6 +219,7 @@ class BackupManager(
             store.setRestoreNotice(
                 "Your data was restored from ${BackupText.day(file.createdAt, now())}. " +
                     "Sign in to each server again to continue. Your reading progress has already been restored.",
+                plan.needSignIn.map { it.id }.toSet(),
             )
         }
         return summary
