@@ -67,10 +67,16 @@ class EpubScrubTest {
     }
 
     @Test
-    fun `entries sharing a file keep the first one's name`() {
+    fun `entries sharing a file keep the first one's name and are marked as sharing`() {
         val sameFile = listOf(TocEntry(0, "Part I", "0"), TocEntry(1, "Chapter 1", "1"))
         val marks = EpubScrub.chapterMarks(sameFile, listOf("p1.xhtml", "p1.xhtml#c1"), listOf("p1.xhtml", "p1.xhtml"))
-        assertThat(marks).containsExactly(EpubChapterMark("Part I", 1, 0))
+        assertThat(marks).containsExactly(EpubChapterMark("Part I", 1, 0, sharedFile = true))
+    }
+
+    @Test
+    fun `an entry alone in its file isn't marked as sharing`() {
+        val marks = EpubScrub.chapterMarks(toc, tocHrefs, positionHrefs)
+        assertThat(marks.none { it.sharedFile }).isTrue()
     }
 
     @Test
@@ -121,15 +127,35 @@ class EpubScrubTest {
     }
 
     @Test
-    fun `entries sharing a file are named by the first while dragging`() {
-        // "Chapter 1" starts at an anchor inside Part I's file: pages can't place it more finely.
+    fun `no label in a file shared by several chapters, a label again in the next file`() {
+        // Chapters 1-3 start at anchors inside one file: a page there can't be placed among them.
+        val book = listOf(
+            TocEntry(0, "Part One", "0"),
+            TocEntry(1, "Chapter 1", "1"),
+            TocEntry(1, "Chapter 2", "2"),
+            TocEntry(1, "Chapter 3", "3"),
+            TocEntry(1, "Chapter 4", "4"),
+        )
+        val marks = EpubScrub.chapterMarks(
+            book,
+            listOf("part1.xhtml", "shared.xhtml#c1", "shared.xhtml#c2", "shared.xhtml#c3", "ch4.xhtml"),
+            listOf("part1.xhtml") + List(4) { "shared.xhtml" } + List(2) { "ch4.xhtml" },
+        )
+        assertThat(EpubScrub.dragLabel(marks, 1)).isEqualTo("Part One")
+        (2..5).forEach { assertThat(EpubScrub.dragLabel(marks, it)).isNull() }
+        assertThat(EpubScrub.dragLabel(marks, 6)).isEqualTo("Chapter 4")
+        assertThat(EpubScrub.dragLabel(marks, 7)).isEqualTo("Chapter 4")
+    }
+
+    @Test
+    fun `no label when a parent and its first chapter share a file`() {
         val sameFile = listOf(TocEntry(0, "Part I", "0"), TocEntry(1, "Chapter 1", "1"), TocEntry(0, "Part II", "2"))
         val marks = EpubScrub.chapterMarks(
             sameFile,
             listOf("p1.xhtml", "p1.xhtml#c1", "p2.xhtml"),
             List(4) { "p1.xhtml" } + List(2) { "p2.xhtml" },
         )
-        assertThat(EpubScrub.dragLabel(marks, 3)).isEqualTo("Part I")
+        assertThat(EpubScrub.dragLabel(marks, 3)).isNull()
         assertThat(EpubScrub.dragLabel(marks, 5)).isEqualTo("Part II")
     }
 

@@ -42,8 +42,12 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** issue #615 — where a contents entry starts, as a Readium position (1-based). */
-data class EpubChapterMark(val title: String, val position: Int, val depth: Int = 0)
+/**
+ * issue #615 — where a contents entry starts, as a Readium position (1-based). [sharedFile] is
+ * true when more contents entries start in the same file (`file.xhtml#fragment`), so a page in it
+ * may belong to a later one than [title].
+ */
+data class EpubChapterMark(val title: String, val position: Int, val depth: Int = 0, val sharedFile: Boolean = false)
 
 /**
  * issue #615 — the EPUB reader's scrub bar: a slider, as at the bottom of the PDF and comic
@@ -77,7 +81,8 @@ object EpubScrub {
             .mapNotNull { (entry, href) ->
                 firstPosition[href.substringBefore('#')]?.let { EpubChapterMark(entry.title, it, entry.depth) }
             }
-            .distinctBy { it.position }
+            .groupBy { it.position }
+            .map { (_, sameStart) -> sameStart.first().copy(sharedFile = sameStart.size > 1) }
             .sortedBy { it.position }
     }
 
@@ -87,10 +92,14 @@ object EpubScrub {
     /**
      * issue #692 — the chapter name shown over the slider while it's dragged: the chapter the
      * [dragged] page is in, on one line. Null when nothing is being dragged, the page comes before
-     * the first contents entry, or that chapter has no title.
+     * the first contents entry, or that chapter has no title. Null too when that chapter's file
+     * holds several contents entries: the page can't be placed among them, and naming the first
+     * would often be wrong.
      */
     fun dragLabel(marks: List<EpubChapterMark>, dragged: Int?): String? =
-        dragged?.let { chapterAt(marks, it) }?.title?.replace(WHITESPACE, " ")?.trim()?.takeIf { it.isNotEmpty() }
+        dragged?.let { chapterAt(marks, it) }
+            ?.takeUnless { it.sharedFile }
+            ?.title?.replace(WHITESPACE, " ")?.trim()?.takeIf { it.isNotEmpty() }
 
     private val WHITESPACE = Regex("\\s+")
 
