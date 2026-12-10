@@ -1,8 +1,10 @@
 package net.dexxicon.reader.shared.backup
 
+import io.ktor.http.decodeURLPart
 import net.dexxicon.reader.core.data.backup.BackupFrequency
 import net.dexxicon.reader.core.data.backup.BackupLocation
 import net.dexxicon.reader.core.data.backup.BackupText
+import net.dexxicon.reader.core.data.backup.WebDavBackups
 import net.dexxicon.reader.core.datastore.BackupSettings
 
 /**
@@ -34,6 +36,11 @@ object BackupWording {
 
     const val NOT_SET_UP = "Not set up in this version of the app yet."
 
+    /** issue #660 — under a WebDAV book server in the backup folder choice. */
+    fun serverFolderNote(serverAddress: String) =
+        "Uses this server's sign-in. Saved in $serverAddress/${WebDavBackups.SERVER_FOLDER}."
+
+
     fun systemNote(ios: Boolean) = if (ios) {
         "If iCloud Backup is turned on, your iPhone already includes this app in its own backup. " +
             "A Dexxicon Reader backup can also be viewed, created and restored from within the app."
@@ -56,7 +63,8 @@ object BackupWording {
             BackupLocation.GOOGLE_DRIVE -> who + "Saved in a hidden app folder in Google Drive."
             BackupLocation.ONEDRIVE -> who + "Saved in OneDrive › Apps › Dexxicon Reader."
             BackupLocation.ICLOUD -> "Saved in iCloud Drive › Dexxicon Reader."
-            BackupLocation.WEBDAV -> who + "Saved in ${settings.webDavUrl.orEmpty()}"
+            // issue #660 — the address as people read it ("Dexxicon Reader backups", not "%20").
+            BackupLocation.WEBDAV -> who + "Saved in ${settings.webDavUrl.orEmpty().let { runCatching { it.decodeURLPart() }.getOrDefault(it) }}"
             null -> ""
         }
     }
