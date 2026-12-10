@@ -1,10 +1,10 @@
 package net.dexxicon.reader.core.data.series
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 
 /** issue #636 — continuing into the next issue opens it at page 1. */
 class PendingFirstPageTest {
