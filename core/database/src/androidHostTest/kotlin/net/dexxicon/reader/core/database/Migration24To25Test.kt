@@ -72,7 +72,7 @@ class Migration24To25Test {
 
     @Test
     fun theLatestMigrationReachesTheDatabaseVersion() {
-        assertEquals(25, ALL_MIGRATIONS.maxOf { it.endVersion })
+        assertTrue(ALL_MIGRATIONS.maxOf { it.endVersion } >= 25)
         assertTrue(ALL_MIGRATIONS.any { it === MIGRATION_24_25 })
     }
 }

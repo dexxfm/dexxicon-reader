@@ -92,16 +92,20 @@ class PlayerViewModel @Inject constructor(
         // at all, so a downloaded audiobook still tried (and failed) to stream in airplane
         // mode, surfacing a raw "Unable to resolve host" exception message.
         val localFile = downloadRepository.localFile(route.serverId, route.bookId)?.let(::File)
+        // issue #674 — or a downloaded copy kept as several files.
+        val localTracks = downloadRepository.localTracks(route.serverId, route.bookId)
+        val download = if (localTracks != null) downloadRepository.get(route.serverId, route.bookId) else null
+        val downloaded = localFile != null || localTracks != null
         val detail = (catalogRepository.detail(route.serverId, route.bookId) as? Outcome.Success)?.value
 
-        if (localFile == null && detail == null) {
+        if (!downloaded && detail == null) {
             _screen.value = PlayerScreenState(loading = false, error = "Couldn't load this audiobook")
             return
         }
 
         val acquisition = detail?.acquisitions?.firstOrNull { it.format == ContentFormat.AUDIOBOOK }
             ?: detail?.primaryAcquisition
-        if (localFile == null && acquisition == null) {
+        if (!downloaded && acquisition == null) {
             _screen.value = PlayerScreenState(loading = false, error = "This book has no audio to play")
             return
         }
@@ -112,7 +116,7 @@ class PlayerViewModel @Inject constructor(
             // for Android Auto. Chapters/exact duration aren't known without a server round
             // trip; the player's own onEvents callback backfills the real duration once
             // ExoPlayer has prepared the local file.
-            val download = downloadRepository.get(route.serverId, route.bookId)
+            val download = download ?: downloadRepository.get(route.serverId, route.bookId)
             val progress = progressRepository.get(route.serverId, route.bookId)
             val localMs = progress?.locator
                 ?.let { runCatching { JSONObject(it).optLong("position", 0L) }.getOrDefault(0L) }
@@ -123,8 +127,11 @@ class PlayerViewModel @Inject constructor(
                 title = download?.title ?: "Audiobook",
                 author = download?.authorLine.orEmpty(),
                 coverUrl = download?.coverUrl,
-                streamUrl = Uri.fromFile(localFile).toString(),
-                durationMs = 0L,
+                streamUrl = localTracks?.first()?.url ?: Uri.fromFile(localFile).toString(),
+                // issue #674 — a book of several files keeps its files' lengths and chapters.
+                durationMs = if (localTracks != null) localTracks.sumOf { it.durationMs } else 0L,
+                chapters = download?.chapters.orEmpty().takeIf { localTracks != null }.orEmpty(),
+                tracks = localTracks.orEmpty(),
             )
             player.play(audiobook, carried ?: audiobookStartMsFromPercent(localMs, progress?.percent))
             _screen.value = PlayerScreenState(loading = false)
@@ -140,13 +147,16 @@ class PlayerViewModel @Inject constructor(
             coverUrl = detail.summary.coverUrl,
             // A downloaded copy plays from disk even when the server is reachable — no
             // reason to burn data/battery re-streaming a book already sitting locally.
-            streamUrl = localFile?.let { Uri.fromFile(it).toString() } ?: acquisition!!.href,
+            streamUrl = localTracks?.first()?.url ?: localFile?.let { Uri.fromFile(it).toString() } ?: acquisition!!.href,
             durationMs = durationMs,
             narrator = detail.narratorLine.takeIf { it.isNotBlank() },
-            chapters = detail.audio?.chapters.orEmpty(),
-            // issue #352 — a downloaded copy is one file.
-            tracks = if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty(),
+            // issue #674 — a copy of several files plays with the chapters saved alongside it,
+            // which match its files even if the server's book has changed since.
+            chapters = download?.chapters?.takeIf { it.isNotEmpty() } ?: detail.audio?.chapters.orEmpty(),
+            // issue #352 — a downloaded copy of one file plays alone.
+            tracks = localTracks ?: if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty(),
         )
+        val href = acquisition?.href ?: download?.sourceUrl ?: audiobook.streamUrl
         progressRepository.save(
             ReadingProgress(
                 serverId = route.serverId,
@@ -155,7 +165,7 @@ class PlayerViewModel @Inject constructor(
                 author = detail.summary.authorLine,
                 coverUrl = detail.summary.coverUrl,
                 format = ContentFormat.AUDIOBOOK,
-                digestUrl = acquisition!!.href,
+                digestUrl = href,
             ),
         )
         if (carried != null) {
@@ -174,7 +184,7 @@ class PlayerViewModel @Inject constructor(
         val remoteMs = progressRepository.nativeAudiobookPositionMs(
             serverId = route.serverId,
             bookId = route.bookId,
-            digestUrl = acquisition.href,
+            digestUrl = href,
             durationMs = durationMs,
         )
         if (remoteMs != null && abs(remoteMs - localMs) > RESUME_CONFLICT_TOLERANCE_MS) {
@@ -190,7 +200,7 @@ class PlayerViewModel @Inject constructor(
             val startMs = remoteMs ?: progressRepository.audiobookResumeMs(
                 serverId = route.serverId,
                 bookId = route.bookId,
-                digestUrl = acquisition.href,
+                digestUrl = href,
                 durationMs = durationMs,
                 localMs = localMs,
             )

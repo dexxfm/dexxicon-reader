@@ -25,10 +25,15 @@ import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.database.dao.DownloadDao
 import net.dexxicon.reader.core.database.entity.DownloadEntity
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
+import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Download
+import net.dexxicon.reader.core.model.DownloadPart
+import net.dexxicon.reader.core.model.DownloadPartsCodec
 import net.dexxicon.reader.core.model.DownloadStatus
+import net.dexxicon.reader.core.model.downloadParts
+import net.dexxicon.reader.core.model.localTracks
 import net.dexxicon.reader.core.model.fileExtension
 import okio.FileSystem
 import okio.Path
@@ -93,16 +98,19 @@ class IosDownloadRepository(
 
     override suspend fun enqueue(detail: BookDetail): EnqueueResult = withContext(io) {
         // issue #349 — read page by page from the server: there's no file to save.
-        // issue #352 — nor, yet, can an audiobook made of several files.
-        if (detail.pageStream != null || !detail.audio?.tracks.isNullOrEmpty()) return@withContext EnqueueResult.NoFile
+        if (detail.pageStream != null) return@withContext EnqueueResult.NoFile
         val prefs = appPreferences.preferences.first()
         val s = detail.summary
-        val acquisition = detail.acquisitions.firstOrNull { it.format == s.format }
-            ?: detail.primaryAcquisition
+        // issue #674 — an audiobook made of several files is saved file by file.
+        val parts = detail.audio?.downloadParts().orEmpty()
+        val sourceUrl = (detail.acquisitions.firstOrNull { it.format == s.format } ?: detail.primaryAcquisition)?.href
+            ?: parts.firstOrNull()?.url
             ?: return@withContext EnqueueResult.NoFile
 
         val limit = prefs.downloadLimitBytes
-        val needed = detail.fileSizeBytes ?: 0L
+        val needed = detail.fileSizeBytes
+            ?: parts.takeIf { p -> p.isNotEmpty() && p.all { it.sizeBytes != null } }?.sumOf { it.sizeBytes!! }
+            ?: 0L
         if (limit != null && needed > 0L) {
             fun sizeOf(d: Download) = d.totalBytes ?: d.downloadedBytes.coerceAtLeast(0L)
             val all = downloads.first()
@@ -131,10 +139,17 @@ class IosDownloadRepository(
             series = s.series,
             coverUrl = s.coverUrl,
             format = s.format,
-            sourceUrl = acquisition.href,
+            sourceUrl = sourceUrl,
             durationMs = detail.audio?.durationMs,
             seriesIndex = s.seriesIndex,
+            parts = parts,
+            chapters = detail.audio?.chapters.orEmpty().takeIf { parts.isNotEmpty() }.orEmpty(),
         )
+        // issue #674 — files kept from an earlier try are reused only for the same files.
+        if (dao.find(entity.key)?.audioParts != entity.audioParts) {
+            cancelJob(entity.key)
+            runCatching { fs.deleteRecursively(partsFolder(s.serverId, s.id)) }
+        }
         dao.upsert(entity)
         startDownload(entity.key)
         EnqueueResult.Queued
@@ -149,6 +164,8 @@ class IosDownloadRepository(
         val entity = dao.find(key) ?: return
         val format = runCatching { ContentFormat.valueOf(entity.format) }
             .getOrDefault(ContentFormat.UNKNOWN)
+        val parts = DownloadPartsCodec.decode(entity.audioParts).first
+        if (parts.isNotEmpty()) return downloadParts(key, parts, partsFolder(entity.serverId, entity.bookId))
         val dir = booksDir(entity.serverId)
         fs.createDirectories(dir)
         val target = dir / "${downloadFileStem(entity.bookId)}.${format.fileExtension}"
@@ -185,6 +202,71 @@ class IosDownloadRepository(
         } catch (e: Exception) {
             fail(key, partial, e.message ?: "Download failed")
         }
+    }
+
+    /**
+     * issue #674 — an audiobook made of several files: each is saved in turn into [folder] as
+     * `001.mp3`, `002.mp3`, ... Files finished on an earlier try are kept, so a retry carries on
+     * where the last one stopped. Progress is the whole book's.
+     */
+    private suspend fun downloadParts(key: String, parts: List<DownloadPart>, folder: Path) {
+        fs.createDirectories(folder)
+        val progress = PartsProgress(
+            parts,
+            parts.indices.mapNotNull { i ->
+                fs.metadataOrNull(folder / parts[i].fileName(i))?.takeIf { it.isRegularFile }?.let { i to (it.size ?: 0L) }
+            }.toMap(),
+        )
+        var partial: Path? = null
+        try {
+            mark(key, DownloadStatus.RUNNING, progress.savedBytes, progress.totalBytes(), null, null)
+            for ((index, part) in parts.withIndex()) {
+                if (progress.isSaved(index)) continue
+                val target = folder / part.fileName(index)
+                val inFlight = folder / "${target.name}.part"
+                partial = inFlight
+                httpClient.prepareGet(part.url).execute { response ->
+                    val channel = response.bodyAsChannel()
+                    fs.sink(inFlight).buffer().use { sink ->
+                        val buffer = ByteArray(64 * 1024)
+                        var downloaded = 0L
+                        var lastReported = 0L
+                        while (!channel.isClosedForRead) {
+                            val read = channel.readAvailable(buffer, 0, buffer.size)
+                            if (read <= 0) continue
+                            sink.write(buffer, 0, read)
+                            downloaded += read
+                            if (downloaded - lastReported >= REPORT_EVERY_BYTES) {
+                                mark(
+                                    key, DownloadStatus.RUNNING,
+                                    progress.savedBytes + downloaded, progress.totalBytes(downloaded), null, null,
+                                )
+                                lastReported = downloaded
+                            }
+                        }
+                    }
+                }
+                fs.atomicMove(inFlight, target)
+                partial = null
+                progress.saved(index, fs.metadata(target).size ?: 0L)
+                mark(key, DownloadStatus.RUNNING, progress.savedBytes, progress.totalBytes(), null, null)
+            }
+            mark(key, DownloadStatus.DONE, progress.savedBytes, progress.savedBytes, folder.toString(), null)
+        } catch (e: CancellationException) {
+            partial?.let { runCatching { fs.delete(it) } }
+            throw e
+        } catch (e: ResponseException) {
+            failParts(key, progress, partial, "Server returned HTTP ${e.response.status.value}")
+        } catch (e: Exception) {
+            failParts(key, progress, partial, e.message ?: "Download failed")
+        }
+    }
+
+    /** issue #674 — the files already saved stay (a retry needs only the rest) and still count
+     *  towards storage; only the file in flight goes. */
+    private suspend fun failParts(key: String, progress: PartsProgress, partial: Path?, message: String) {
+        partial?.let { runCatching { fs.delete(it) } }
+        mark(key, DownloadStatus.FAILED, progress.savedBytes, null, null, message)
     }
 
     private suspend fun fail(key: String, partial: Path, message: String) {
@@ -234,6 +316,11 @@ class IosDownloadRepository(
     }
 
     private suspend fun deleteLocal(entity: DownloadEntity) {
+        // issue #674 — a book of several files: its folder, finished or not.
+        if (entity.audioParts != null) {
+            runCatching { fs.deleteRecursively(partsFolder(entity.serverId, entity.bookId)) }
+            return
+        }
         val path = resolveLocal(entity) ?: entity.localPath ?: return
         runCatching { fs.delete(path.toPath()) }
         runCatching { fs.delete("$path.part".toPath()) }
@@ -245,9 +332,22 @@ class IosDownloadRepository(
 
     override suspend fun localFile(serverId: String, bookId: String): String? = withContext(io) {
         val entity = dao.find(key(serverId, bookId)) ?: return@withContext null
-        if (entity.status != DownloadStatus.DONE.name) return@withContext null
+        if (entity.status != DownloadStatus.DONE.name || entity.audioParts != null) return@withContext null
         resolveLocal(entity)
     }
+
+    override suspend fun localTracks(serverId: String, bookId: String): List<AudioTrack>? = withContext(io) {
+        val entity = dao.find(key(serverId, bookId)) ?: return@withContext null
+        if (entity.status != DownloadStatus.DONE.name) return@withContext null
+        val parts = DownloadPartsCodec.decode(entity.audioParts).first.takeIf { it.isNotEmpty() }
+            ?: return@withContext null
+        // Found from today's Documents directory, so a moved app container (#337) doesn't matter.
+        val folder = partsFolder(serverId, bookId)
+        if (parts.indices.any { !fs.exists(folder / parts[it].fileName(it)) }) return@withContext null
+        parts.localTracks(folder.toString())
+    }
+
+    private fun partsFolder(serverId: String, bookId: String): Path = booksDir(serverId) / downloadPartsFolderName(bookId)
 
     /**
      * Issue #337 — [DownloadEntity.localPath] is absolute, so it names the app's data container

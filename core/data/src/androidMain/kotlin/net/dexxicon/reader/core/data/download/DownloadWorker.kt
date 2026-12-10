@@ -14,6 +14,8 @@ import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.database.dao.DownloadDao
 import net.dexxicon.reader.core.database.entity.DownloadEntity
 import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.DownloadPart
+import net.dexxicon.reader.core.model.DownloadPartsCodec
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.fileExtension
 import okhttp3.OkHttpClient
@@ -43,6 +45,11 @@ class DownloadWorker(
 
         val format = runCatching { ContentFormat.valueOf(entity.format) }
             .getOrDefault(ContentFormat.UNKNOWN)
+        val parts = DownloadPartsCodec.decode(entity.audioParts).first
+        if (parts.isNotEmpty()) {
+            val folder = File(applicationContext.filesDir, "library/${entity.serverId}/${downloadPartsFolderName(entity.bookId)}")
+            return@withContext downloadParts(key, parts, folder)
+        }
         val dir = File(applicationContext.filesDir, "library/${entity.serverId}").apply { mkdirs() }
         val target = File(dir, "${downloadFileStem(entity.bookId)}.${format.fileExtension}")
         val partial = File(dir, "${target.name}.part")
@@ -93,6 +100,76 @@ class DownloadWorker(
         } catch (e: Exception) {
             failWith(key, partial, e.message ?: "Download failed")
         }
+    }
+
+    /**
+     * issue #674 — an audiobook made of several files: each is saved in turn into [folder] as
+     * `001.mp3`, `002.mp3`, ... Files finished on an earlier try are kept, so a retry carries on
+     * where the last one stopped. Progress is the whole book's.
+     */
+    private suspend fun downloadParts(key: String, parts: List<DownloadPart>, folder: File): Result {
+        folder.mkdirs()
+        val progress = PartsProgress(
+            parts,
+            parts.indices.mapNotNull { i ->
+                File(folder, parts[i].fileName(i)).takeIf { it.isFile }?.let { i to it.length() }
+            }.toMap(),
+        )
+        var partial: File? = null
+        try {
+            mark(key, DownloadStatus.RUNNING, progress.savedBytes, progress.totalBytes(), null, null)
+            runCatching { setForeground(foregroundInfo()) }
+            for ((index, part) in parts.withIndex()) {
+                if (progress.isSaved(index)) continue
+                val target = File(folder, part.fileName(index))
+                val inFlight = File(folder, "${target.name}.part").also { partial = it }
+                client.newCall(Request.Builder().url(part.url).build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return failParts(key, progress, inFlight, "Server returned HTTP ${resp.code}")
+                    val body = resp.body ?: return failParts(key, progress, inFlight, "Empty response")
+                    body.byteStream().use { input ->
+                        inFlight.outputStream().use { output ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 8)
+                            var downloaded = 0L
+                            var lastReported = 0L
+                            while (true) {
+                                if (isStopped) return failParts(key, progress, inFlight, null)
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                if (downloaded - lastReported >= REPORT_EVERY_BYTES) {
+                                    mark(
+                                        key, DownloadStatus.RUNNING,
+                                        progress.savedBytes + downloaded, progress.totalBytes(downloaded), null, null,
+                                    )
+                                    runCatching { setForeground(foregroundInfo()) }
+                                    lastReported = downloaded
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+                }
+                if (!inFlight.renameTo(target)) {
+                    inFlight.copyTo(target, overwrite = true)
+                    inFlight.delete()
+                }
+                progress.saved(index, target.length())
+                mark(key, DownloadStatus.RUNNING, progress.savedBytes, progress.totalBytes(), null, null)
+            }
+            mark(key, DownloadStatus.DONE, progress.savedBytes, progress.savedBytes, folder.absolutePath, null)
+            return Result.success()
+        } catch (e: Exception) {
+            return failParts(key, progress, partial, e.message ?: "Download failed")
+        }
+    }
+
+    /** issue #674 — the files already saved stay (a retry needs only the rest) and still count
+     *  towards storage; only the file in flight goes. */
+    private suspend fun failParts(key: String, progress: PartsProgress, partial: File?, message: String?): Result {
+        partial?.delete()
+        mark(key, if (message == null) DownloadStatus.QUEUED else DownloadStatus.FAILED, progress.savedBytes, null, null, message)
+        return Result.failure()
     }
 
     private suspend fun failWith(key: String, partial: File, message: String?): Result {

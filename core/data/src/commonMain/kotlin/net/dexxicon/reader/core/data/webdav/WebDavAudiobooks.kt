@@ -160,6 +160,8 @@ object WebDavAudiobooks {
         val disc: Int? = null,
         /** The number of the disc folder it's in, if any. */
         val folderDisc: Int? = null,
+        /** issue #674 — the file's size, for download progress. */
+        val sizeBytes: Long? = null,
     )
 
     /**
@@ -190,7 +192,7 @@ object WebDavAudiobooks {
         val tracks = mutableListOf<AudioTrack>()
         val chapters = mutableListOf<Chapter>()
         parts.forEachIndexed { i, part ->
-            tracks += AudioTrack(part.url, start, part.durationMs, extension(part.fileName).takeIf { it.isNotEmpty() })
+            tracks += AudioTrack(part.url, start, part.durationMs, extension(part.fileName).takeIf { it.isNotEmpty() }, part.sizeBytes)
             if (part.chapters.isNotEmpty()) {
                 chapters += part.chapters.filter { it.startMs < part.durationMs || part.durationMs <= 0 }
                     .map { it.copy(startMs = start + it.startMs) }

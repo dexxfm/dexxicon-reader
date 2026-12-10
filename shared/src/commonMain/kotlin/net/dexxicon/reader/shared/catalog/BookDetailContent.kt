@@ -879,8 +879,8 @@ private fun ActionButtons(
 
     // issue #259 — audiobooks can span many files, so there's no single file to save a copy of.
     // issue #349 — a book read page by page from the server has no file to save or keep.
-    // issue #352 — nor, yet, is an audiobook made of several files.
-    val streamed = detail.pageStream != null || !detail.audio?.tracks.isNullOrEmpty()
+    // issue #674 — an audiobook made of several files is kept file by file.
+    val streamed = detail.pageStream != null
     val fileActions = fileActions(
         format = format,
         streamed = streamed,
@@ -1026,8 +1026,8 @@ private fun List<BookCopy>.isCatalogOnly(): Boolean = isNotEmpty() && all { it.i
 internal data class FileActions(val offline: Boolean, val saveCopy: Boolean)
 
 /**
- * issue #259 — an audiobook has no single file to save a copy of. Issue #349/#352 — a book
- * read page by page, or an audiobook of several files, has none to keep or save. Issue #545 —
+ * issue #259 — an audiobook has no single file to save a copy of. Issue #349 — a book read
+ * page by page has none to keep or save (an audiobook of several files is kept, #674). Issue #545 —
  * an OPDS book can be kept and saved like any other once the catalog offers it as a free file
  * (only open-access files are kept as its acquisitions); one it only lends or sells can't.
  */

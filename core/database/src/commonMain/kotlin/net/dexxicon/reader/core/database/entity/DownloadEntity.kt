@@ -5,8 +5,11 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
+import net.dexxicon.reader.core.model.Chapter
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Download
+import net.dexxicon.reader.core.model.DownloadPart
+import net.dexxicon.reader.core.model.DownloadPartsCodec
 import net.dexxicon.reader.core.model.DownloadStatus
 
 @Entity(tableName = "downloads")
@@ -34,8 +37,13 @@ data class DownloadEntity(
     @ColumnInfo(defaultValue = "NULL") val durationMs: Long? = null,
     /** issue #282 — see [Download.seriesIndex]. */
     @ColumnInfo(defaultValue = "NULL") val seriesIndex: Double? = null,
+    /** issue #674 — [Download.parts] and [Download.chapters] as [DownloadPartsCodec] keeps
+     *  them; null for a book kept as one file. */
+    @ColumnInfo(defaultValue = "NULL") val audioParts: String? = null,
 ) {
-    fun toDomain(): Download = Download(
+    fun toDomain(): Download = DownloadPartsCodec.decode(audioParts).let { (parts, chapters) -> toDomain(parts, chapters) }
+
+    private fun toDomain(parts: List<DownloadPart>, chapters: List<Chapter>): Download = Download(
         serverId = serverId,
         bookId = bookId,
         title = title,
@@ -52,6 +60,8 @@ data class DownloadEntity(
         updatedAt = updatedAt,
         durationMs = durationMs,
         sourceUrl = sourceUrl,
+        parts = parts,
+        chapters = chapters,
     )
 
     companion object {
@@ -67,6 +77,8 @@ data class DownloadEntity(
             sourceUrl: String,
             durationMs: Long? = null,
             seriesIndex: Double? = null,
+            parts: List<DownloadPart> = emptyList(),
+            chapters: List<Chapter> = emptyList(),
         ): DownloadEntity = DownloadEntity(
             key = "$serverId::$bookId",
             serverId = serverId,
@@ -86,6 +98,7 @@ data class DownloadEntity(
             createdAt = Clock.System.now().toEpochMilliseconds(),
             durationMs = durationMs,
             seriesIndex = seriesIndex,
+            audioParts = DownloadPartsCodec.encode(parts, chapters),
         )
     }
 }

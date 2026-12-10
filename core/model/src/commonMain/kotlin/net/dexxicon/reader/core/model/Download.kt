@@ -26,8 +26,18 @@ data class Download(
     val durationMs: Long? = null,
     /** Acquisition URL used for this particular downloaded file. */
     val sourceUrl: String? = null,
+    /**
+     * issue #674 — the files of an audiobook made of several, in play order, and its chapters
+     * across the whole book. Empty for a book kept as one file. Such a download's [localPath]
+     * is the folder holding the files.
+     */
+    val parts: List<DownloadPart> = emptyList(),
+    val chapters: List<Chapter> = emptyList(),
 ) {
     val key: String get() = "$serverId::$bookId"
+
+    /** issue #674 — an audiobook kept as several files in a folder. */
+    val isMultiFile: Boolean get() = parts.isNotEmpty()
     val authorLine: String get() = authors.joinToString(", ")
 
     /** 0f–1f, or null when the total size isn't known yet. */

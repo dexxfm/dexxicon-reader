@@ -2,6 +2,7 @@ package net.dexxicon.reader.core.data.download
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
+import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.Download
 
@@ -55,8 +56,16 @@ interface DownloadRepository {
      *  server deleted *before* [removeAllForServer] existed. */
     suspend fun removeOrphaned()
 
-    /** The on-disk path for a completed download, or null. */
+    /** The on-disk path for a completed download, or null. Null too for an audiobook kept as
+     *  several files: see [localTracks]. */
     suspend fun localFile(serverId: String, bookId: String): String?
+
+    /**
+     * issue #674 — a completed download of an audiobook made of several files: its files on
+     * this device, as `file://` tracks placed end to end. Null for any other download, or when
+     * a file is missing.
+     */
+    suspend fun localTracks(serverId: String, bookId: String): List<AudioTrack>? = null
 }
 
 /** Outcome of [DownloadRepository.enqueue]. */
