@@ -4,6 +4,8 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
@@ -35,25 +37,71 @@ class HostHealthTest {
     }
 
     @Test
-    fun aHostThatKeepsFailingWaitsLongerEachTimeUpToTwoMinutes() {
+    fun aHostThatKeepsFailingWaitsLongerEachTimeUpToThirtySeconds() {
+        // issue #659 — the app's own waits: 10 s, then 20 s, then never more than 30 s.
+        val health = HostHealth(now = { clock })
         val waits = (1..5).map {
             health.markDown("https://calibre.lan:443", "timed out")
             val start = clock
             while (health.refusal("https://calibre.lan:443") != null) clock += 1_000
             clock - start
         }
-        assertEquals(listOf(20_000L, 40_000L, 80_000L, 120_000L, 120_000L), waits)
+        assertEquals(listOf(10_000L, 20_000L, 30_000L, 30_000L, 30_000L), waits)
         // Requests already under way when it went down don't make the wait longer.
         health.markDown("https://calibre.lan:443", "timed out")
         health.markDown("https://calibre.lan:443", "refused")
-        clock += 119_999
+        clock += 29_999
         assertNotNull(health.refusal("https://calibre.lan:443"))
         // An answer starts it over.
         clock += 1
         health.markUp("https://calibre.lan:443")
         health.markDown("https://calibre.lan:443", "timed out")
-        clock += 20_000
+        clock += 10_000
         assertNull(health.refusal("https://calibre.lan:443"))
+    }
+
+    @Test
+    fun theLongestWaitFitsTheCombinedListDeadline() {
+        // issue #659 — the first wait covers one 10 s connection timeout, and the longest is
+        // twice the 15 s a combined list gives one server, well short of the old 2 minutes.
+        assertEquals(10_000L, HostHealth.DEFAULT_COOLDOWN_MILLIS)
+        assertEquals(30_000L, HostHealth.MAX_COOLDOWN_MILLIS)
+    }
+
+    @Test
+    fun aCacheOnlyRequestIsRecognised() {
+        assertTrue(HostHealth.isCacheOnly("only-if-cached, max-stale=2147483647"))
+        assertTrue(HostHealth.isCacheOnly("max-stale=60,Only-If-Cached"))
+        assertEquals(false, HostHealth.isCacheOnly("no-cache"))
+        assertEquals(false, HostHealth.isCacheOnly(null))
+    }
+
+    @Test
+    fun aCoverMissingFromTheCacheDoesntMarkItsServerDown() = runTest {
+        // issue #659 — offline, a cover asked for only from the cache gets a 504 without the
+        // server being asked; a later request to that server must still go out.
+        var asked = 0
+        val engine = MockEngine { request ->
+            asked++
+            if (HostHealth.isCacheOnly(request.headers[HttpHeaders.CacheControl])) {
+                respondError(HttpStatusCode.GatewayTimeout)
+            } else {
+                respond("ok")
+            }
+        }
+        val client = createHttpClient(engine, NoAuthHeaderProvider, health)
+
+        runCatching {
+            client.get("http://books.lan/cover/1") { header(HttpHeaders.CacheControl, "only-if-cached, max-stale=2147483647") }
+        }
+        assertNull(health.refusal("http://books.lan:80"), "a cache miss isn't the server failing")
+        client.get("http://books.lan/api/books")
+        assertEquals(2, asked)
+
+        // A 504 from the server's own proxy still counts.
+        val proxied = createHttpClient(MockEngine { respondError(HttpStatusCode.GatewayTimeout) }, NoAuthHeaderProvider, health)
+        runCatching { proxied.get("http://proxy.lan/api/books") }
+        assertNotNull(health.refusal("http://proxy.lan:80"))
     }
 
     @Test

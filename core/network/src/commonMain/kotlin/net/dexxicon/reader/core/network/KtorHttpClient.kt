@@ -6,6 +6,7 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.plugin
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodedPath
@@ -49,6 +50,8 @@ fun createHttpClient(
 /** issue #507 — see [HostHealth]. */
 internal fun HttpClient.installHostHealth(health: HostHealth) {
     plugin(HttpSend).intercept { request ->
+        // issue #659 — a cache-only request never goes to the host, so it says nothing about it.
+        if (HostHealth.isCacheOnly(request.headers[HttpHeaders.CacheControl])) return@intercept execute(request)
         val host = request.url.build().let { HostHealth.endpointOf(it.protocol.name, it.host, it.port) }
         health.refusal(host)?.let { throw it }
         val call = try {
