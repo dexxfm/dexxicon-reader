@@ -188,4 +188,22 @@ class PairingRulesTest {
         assertThat(byHand.audiobooks).containsExactly(other.key)
         assertThat(libraryPairs(listOf(book, audio), emptyMap(), autoPair = false).books).isEmpty()
     }
+
+    @Test
+    fun `Library pairs a server book with its own audiobook, even with automatic pairing off`() {
+        // issue #617 — Storyteller: one book, its text and its audiobook listed side by side.
+        val book = entry("Anathem", "Neal Stephenson", ContentFormat.EPUB, "st", "b6")
+        val audio = entry("Anathem", "Neal Stephenson", ContentFormat.AUDIOBOOK, "st", AudiobookHalf.idOf("b6"))
+        val elsewhere = entry("Anathem", "Neal Stephenson", ContentFormat.AUDIOBOOK, "abs", "9")
+        val pairs = libraryPairs(listOf(book, elsewhere, audio), emptyMap(), autoPair = false)
+        assertThat(pairs.books).containsExactly(book.key)
+        assertThat(pairs.audiobooks).containsExactly(audio.key)
+        // Kept apart by hand, it stays apart.
+        assertThat(libraryPairs(listOf(book, audio), mapOf("st::b6" to PairingSettings.UNPAIRED), autoPair = true).books).isEmpty()
+    }
+
+    @Test
+    fun `the same-book match is the best there is`() {
+        assertThat(PairMatch.entries.first()).isEqualTo(PairMatch.SAME_BOOK)
+    }
 }

@@ -26,7 +26,11 @@ import net.dexxicon.reader.core.model.ContentFormat
  */
 
 /** Why a book and an audiobook were taken to be the same book. Never the title alone. */
-enum class PairMatch { ISBN, TITLE_AND_AUTHOR }
+/**
+ * Why two titles were paired, best first. [SAME_BOOK]: one server book's text and its audiobook
+ * ([AudiobookHalf]), paired whether or not automatic pairing is on.
+ */
+enum class PairMatch { SAME_BOOK, ISBN, TITLE_AND_AUTHOR }
 
 /** The parts of a book that pairing compares. */
 data class PairIdentity(val title: String, val author: String?, val isbn: String? = null)
@@ -272,15 +276,19 @@ fun libraryPairs(books: List<AggregatedBook>, byHand: Map<String, String>, autoP
     for (book in books) {
         if (book.format != ContentFormat.EPUB || book.opensGroup != null) continue
         val hand = book.copies.firstNotNullOfOrNull { byHand["${it.serverId}::${it.bookId}"] }
+        // A server book's own audiobook ([AudiobookHalf]), listed beside it.
+        val sameBook = book.copies.firstNotNullOfOrNull { audioByCopy[pairKeyOf(it.serverId, AudiobookHalf.idOf(it.bookId))] }
         val audio = when {
             hand == PairingSettings.UNPAIRED -> null
             hand != null -> audioByCopy[hand]
+            sameBook != null -> sameBook
             !autoPair -> null
             else -> {
                 val own = PairIdentity(book.title, book.authors.firstOrNull())
                 audiobooks.firstOrNull { pairMatch(own, PairIdentity(it.title, it.authors.firstOrNull()), PairMatchBy.ISBN_THEN_TITLE) != null }
             }
         } ?: continue
+        if (audio.key == book.key) continue
         pairedBooks += book.key
         pairedAudio += audio.key
     }

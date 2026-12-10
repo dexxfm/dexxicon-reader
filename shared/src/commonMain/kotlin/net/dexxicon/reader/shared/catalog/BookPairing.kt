@@ -168,6 +168,12 @@ class BookPairing(
         scope.launch {
             val serverId = book.summary.serverId
             val id = NarrationAudio.idOf(book.summary.id)
+            // Narration inside the EPUB plays from the kept copy: the audio player can't stream it.
+            if (container.narrationAudiobooks.needsDownload(book)) {
+                opening = false
+                onMessage(NEEDS_DOWNLOAD)
+                return@launch
+            }
             val narration = container.detailForOpening(serverId, id).detail
             opening = false
             if (narration == null) {
@@ -277,6 +283,11 @@ class BookPairing(
                 )
             },
         )
+    }
+
+    internal companion object {
+        /** Listen, for narration inside a book's EPUB that isn't kept on the device. */
+        const val NEEDS_DOWNLOAD = "To listen, download the book with its narration first"
     }
 
     private fun decide(

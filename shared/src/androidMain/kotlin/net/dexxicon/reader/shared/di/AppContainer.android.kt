@@ -106,6 +106,8 @@ fun createAppContainer(
         endOfBookStore = EndOfBookStore(PlatformStorageContext(appContext)),
         pairingStore = PairingStore(PlatformStorageContext(appContext)),
         fontDirectory = appContext.filesDir.resolve("fonts").absolutePath,
+        // issue #617 — the same folder as the app's own (Hilt) catalog uses.
+        narrationDirectory = appContext.cacheDir.resolve("narration").absolutePath,
         bookFileWriter = AndroidBookFileWriter(appContext),
         appVersionName = runCatching {
             appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName

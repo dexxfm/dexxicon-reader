@@ -77,6 +77,8 @@ class AudiobookPairs(
 
     /** Pairs [book] with [audiobook] by hand; null takes its audiobook away. */
     suspend fun pairByHand(book: PairedTitleKey, audiobook: PairedTitle?) {
+        // Never with itself.
+        if (audiobook?.key == book.key) return
         store.pairByHand(book.key, audiobook?.key)
         forget()
     }
@@ -100,7 +102,7 @@ class AudiobookPairs(
         val found = searchServers(searchTitleOf(summary.title), format)
         val details = found?.let { isbnDetails(of, it, settings.matchBy) }.orEmpty()
         val ranked = found?.let { ranked(of, it, settings.matchBy, details) }.orEmpty()
-        val result = choose(ownKey, wantsAudio, ranked, settings)
+        val result = choosePair(ownKey, wantsAudio, withSameBook(of, ownKey, ranked), settings)
         // A search that failed isn't kept: the next look tries again.
         if (found != null) {
             lock.withLock { cache[ownKey] = result }
@@ -124,36 +126,6 @@ class AudiobookPairs(
         store.pairByHand(pair.bookKey, null)
         store.forgetPair(bookKey = pair.bookKey)
         forget()
-    }
-
-    /** Pairs by hand first, then (when switched on) the best match; [found] is ranked. */
-    private fun choose(ownKey: String, wantsAudio: Boolean, found: List<PairedTitle>, settings: PairingSettings): PairLookup {
-        if (wantsAudio) {
-            val byHand = settings.byHand[ownKey]
-            if (byHand == PairingSettings.UNPAIRED) return PairLookup(null, byHand = true, found = found)
-            if (byHand != null) {
-                val paired = found.firstOrNull { it.key == byHand } ?: titleFromKey(byHand)
-                return PairLookup(paired, byHand = true, found = found)
-            }
-        } else {
-            // An audiobook paired by hand: the book that names it.
-            settings.byHand.entries.firstOrNull { it.value == ownKey }?.let { (bookKey, _) ->
-                val paired = found.firstOrNull { it.key == bookKey } ?: titleFromKey(bookKey)
-                return PairLookup(paired, byHand = true, found = found)
-            }
-        }
-        if (!settings.autoPair) return PairLookup(null, byHand = false, found = found)
-        val auto = found.firstOrNull { candidate ->
-            candidate.match != null && (wantsAudio || settings.byHand[candidate.key] == null)
-        }
-        return PairLookup(auto, byHand = false, found = found)
-    }
-
-    /** A title known only by its key (paired by hand, not in this search): enough to open it. */
-    private fun titleFromKey(key: String): PairedTitle? {
-        val serverId = key.substringBefore("::", "").takeIf { it.isNotEmpty() } ?: return null
-        val bookId = key.substringAfter("::", "").takeIf { it.isNotEmpty() } ?: return null
-        return PairedTitle(serverId, "", bookId, "", "", null, ContentFormat.UNKNOWN, match = null)
     }
 
     private suspend fun searchServers(query: String, format: ContentFormat): List<AggregatedBook>? {
@@ -191,9 +163,13 @@ class AudiobookPairs(
         details: Map<String, BookDetail>,
     ): List<PairedTitle> {
         val own = PairIdentity(of.summary.title, of.summary.authors.firstOrNull(), of.isbn)
-        return found.map { book ->
-            val copy = book.primary
+        val ownKey = pairKeyOf(of.summary.serverId, of.summary.id)
+        return found.flatMap { book ->
+            // A merged card may hold this server book's other half as one of its copies.
+            val copy = book.copies.firstOrNull { AudiobookHalf.sameBook(ownKey, pairKeyOf(it.serverId, it.bookId)) } ?: book.primary
             val key = pairKeyOf(copy.serverId, copy.bookId)
+            // Never itself.
+            if (key == ownKey) return@flatMap emptyList()
             val identity = PairIdentity(book.title, book.authors.firstOrNull(), details[key]?.isbn)
             PairedTitle(
                 serverId = copy.serverId,
@@ -203,8 +179,8 @@ class AudiobookPairs(
                 authorLine = book.authorLine,
                 coverUrl = book.coverUrl,
                 format = book.format,
-                match = pairMatch(own, identity, matchBy),
-            )
+                match = if (AudiobookHalf.sameBook(ownKey, key)) PairMatch.SAME_BOOK else pairMatch(own, identity, matchBy),
+            ).let(::listOf)
         }.sortedBy { it.match?.ordinal ?: Int.MAX_VALUE }
     }
 
@@ -217,4 +193,58 @@ class AudiobookPairs(
 /** issue #617 — a book as [AudiobookPairs] keys pairs made by hand. */
 data class PairedTitleKey(val serverId: String, val bookId: String) {
     val key: String get() = pairKeyOf(serverId, bookId)
+}
+
+/** Pairs by hand first, then (when switched on) the best match; [found] is ranked. */
+internal fun choosePair(ownKey: String, wantsAudio: Boolean, found: List<PairedTitle>, settings: PairingSettings): PairLookup {
+    if (wantsAudio) {
+        val byHand = settings.byHand[ownKey]
+        if (byHand == PairingSettings.UNPAIRED) return PairLookup(null, byHand = true, found = found)
+        if (byHand != null) {
+            val paired = found.firstOrNull { it.key == byHand } ?: titleFromKey(byHand)
+            return PairLookup(paired, byHand = true, found = found)
+        }
+    } else {
+        // An audiobook paired by hand: the book that names it.
+        settings.byHand.entries.firstOrNull { it.value == ownKey }?.let { (bookKey, _) ->
+            val paired = found.firstOrNull { it.key == bookKey } ?: titleFromKey(bookKey)
+            return PairLookup(paired, byHand = true, found = found)
+        }
+    }
+    // One server book's text and audiobook pair whatever the setting, unless kept apart by hand.
+    found.firstOrNull { it.match == PairMatch.SAME_BOOK && (wantsAudio || settings.byHand[it.key] == null) }
+        ?.let { return PairLookup(it, byHand = false, found = found) }
+    if (!settings.autoPair) return PairLookup(null, byHand = false, found = found)
+    val auto = found.firstOrNull { candidate ->
+        candidate.match != null && (wantsAudio || settings.byHand[candidate.key] == null)
+    }
+    return PairLookup(auto, byHand = false, found = found)
+}
+
+/**
+ * [found], with [of]'s other half on the same server book ([AudiobookHalf]) first, even when
+ * the search missed it: an audiobook half always has its book, and a book its listed half.
+ */
+internal fun withSameBook(of: BookDetail, ownKey: String, found: List<PairedTitle>): List<PairedTitle> {
+    val summary = of.summary
+    val otherId = AudiobookHalf.bookIdOf(summary.id) ?: return found
+    if (found.any { it.match == PairMatch.SAME_BOOK }) return found
+    val book = PairedTitle(
+        serverId = summary.serverId,
+        serverName = found.firstOrNull { it.serverId == summary.serverId }?.serverName.orEmpty(),
+        bookId = otherId,
+        title = summary.title,
+        authorLine = summary.authorLine,
+        coverUrl = summary.coverUrl,
+        format = ContentFormat.EPUB,
+        match = PairMatch.SAME_BOOK,
+    )
+    return listOf(book) + found.filter { it.key != book.key && it.key != ownKey }
+}
+
+/** A title known only by its key (paired by hand, not in this search): enough to open it. */
+internal fun titleFromKey(key: String): PairedTitle? {
+    val serverId = key.substringBefore("::", "").takeIf { it.isNotEmpty() } ?: return null
+    val bookId = key.substringAfter("::", "").takeIf { it.isNotEmpty() } ?: return null
+    return PairedTitle(serverId, "", bookId, "", "", null, ContentFormat.UNKNOWN, match = null)
 }

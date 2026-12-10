@@ -135,6 +135,7 @@ import net.dexxicon.reader.core.datastore.PairingStore
 import net.dexxicon.reader.core.data.pairing.AudiobookPairs
 import net.dexxicon.reader.core.data.pairing.NarrationAudio
 import net.dexxicon.reader.core.data.pairing.NarrationAudiobooks
+import net.dexxicon.reader.core.data.pairing.EmbeddedNarration
 import net.dexxicon.reader.core.data.whatsnext.WhatsNextRepository
 import net.dexxicon.reader.core.data.whatsnext.MangaNext
 import net.dexxicon.reader.core.serverapi.anilist.AniListNextApi
@@ -283,6 +284,8 @@ class AppContainer(
     /** issue #617 — books and their audiobooks. */
     val pairingStore: PairingStore,
     fontDirectory: String,
+    /** issue #617 — where narration inside a book's EPUB is copied out to play on its own. */
+    narrationDirectory: String,
     /** Phase 4 Stage E1 (issue #136) — Settings' About row. Resolved once per platform, same
      * "plain value, no expect/actual needed" shape as [koSyncRawDeviceId]/[koSyncDeviceModel]:
      * Android reads it via `PackageManager` (the same call
@@ -459,6 +462,11 @@ class AppContainer(
         tokenManager = tokenManager,
         io = io,
     )
+    /** issue #617 — a book's narration, played without its text. */
+    val narrationAudiobooks = NarrationAudiobooks(
+        readAlongRepository,
+        EmbeddedNarration(downloadRepository, narrationDirectory, io),
+    )
     val catalogRepository: CatalogRepository = CatalogRepository(
         serverRepository = serverRepository,
         grimmorySource = GrimmoryCatalogSource(grimmoryBrowseApi),
@@ -472,7 +480,7 @@ class AppContainer(
         stumpSource = stumpSource,
         codexSource = codexSource,
         storytellerSource = storytellerSource,
-        narration = NarrationAudiobooks(readAlongRepository),
+        narration = narrationAudiobooks,
     )
     private val bookOrbitStatsApi = BookOrbitStatsApi(httpClient)
 

@@ -1,6 +1,6 @@
 package net.dexxicon.reader.shared.reader
 
-import net.dexxicon.reader.core.data.pairing.NarrationAudio
+import net.dexxicon.reader.core.data.pairing.keepsPlaceOnDevice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -148,7 +148,7 @@ class AudiobookProgressSync(
         localMs: Long,
     ): Long {
         // issue #617 — a book's narration is kept on this device only.
-        if (durationMs <= 0L || NarrationAudio.isNarration(bookId)) return localMs
+        if (durationMs <= 0L || keepsPlaceOnDevice(bookId)) return localMs
         val server = serverRepository.get(serverId) ?: return localMs
         val remoteMs = pull(server, bookId, durationMs) ?: return localMs
         return maxOf(localMs, remoteMs)

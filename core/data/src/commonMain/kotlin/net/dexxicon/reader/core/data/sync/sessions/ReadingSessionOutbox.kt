@@ -1,6 +1,6 @@
 package net.dexxicon.reader.core.data.sync.sessions
 
-import net.dexxicon.reader.core.data.pairing.NarrationAudio
+import net.dexxicon.reader.core.data.pairing.keepsPlaceOnDevice
 import kotlin.math.roundToLong
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -124,8 +124,8 @@ class ReadingSessionOutbox(
                 continue
             }
             if (!server.enabled) continue
-            // issue #617 — a book's narration played on its own: the server knows no book by its id.
-            if (NarrationAudio.isNarration(row.bookId)) {
+            // issue #617 — a narration, or an audiobook half: its place stays on this device.
+            if (keepsPlaceOnDevice(row.bookId)) {
                 if (row.closed) dao.delete(row.id)
                 continue
             }

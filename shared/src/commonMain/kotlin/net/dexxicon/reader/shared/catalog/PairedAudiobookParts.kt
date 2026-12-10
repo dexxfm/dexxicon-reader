@@ -325,6 +325,7 @@ private fun FoundRow(title: PairedTitle, paired: Boolean, onPair: () -> Unit) {
                     title.serverName.takeIf { it.isNotBlank() },
                     title.authorLine.takeIf { it.isNotBlank() },
                     when (title.match) {
+                        PairMatch.SAME_BOOK -> "same book on the server"
                         PairMatch.ISBN -> "same ISBN"
                         PairMatch.TITLE_AND_AUTHOR -> "title and author"
                         null -> "found by search"

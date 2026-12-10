@@ -12,6 +12,7 @@ import kotlin.time.TimeSource
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.htmlToPlainText
+import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
 import net.dexxicon.reader.core.model.BookDetail
@@ -34,7 +35,9 @@ import net.dexxicon.reader.core.serverapi.browse.StorytellerFile
  * issue #354 — browses Storyteller through its REST API (see [StorytellerApi]). A Storyteller
  * book can hold an ebook, an audiobook and the read-along EPUB made from the two; the app opens
  * the text: the ebook, else the read-along EPUB, whose narration plays on the device (issue #529).
- * A book with only an audiobook is listed as one and plays in the audiobook player (issue #529).
+ * A book with only an audiobook is listed as one and plays in the audiobook player (issue #529);
+ * a book with both its text and an audiobook is listed twice, the audiobook as an
+ * [AudiobookHalf] that pairs with its book (issue #617).
  *
  * Storyteller has no libraries, and its book list comes whole, with no paging or search, so the
  * list is fetched once a minute at most and searched, sorted and paged here. Its collections
@@ -65,7 +68,15 @@ class StorytellerCatalogSource(
     }
 
     override suspend fun detail(server: Server, bookId: String): Outcome<BookDetail> = call {
-        val book = api.book(server.resolve(StorytellerApi.bookPath(bookId)))
+        val half = AudiobookHalf.bookIdOf(bookId)
+        val book = api.book(server.resolve(StorytellerApi.bookPath(half ?: bookId)))
+        // issue #617 — a book's audiobook, listed beside its text.
+        if (half != null) {
+            if (textFileOf(book) == null) throw NotFoundException()
+            return@call audiobookDetail(server, book).let { audio ->
+                audio.copy(summary = audio.summary.copy(id = bookId, format = ContentFormat.AUDIOBOOK))
+            }
+        }
         val (format, file) = textFileOf(book) ?: return@call audiobookDetail(server, book)
         BookDetail(
             summary = book.toSummary(server),
@@ -207,7 +218,7 @@ class StorytellerCatalogSource(
     private suspend fun readable(server: Server): List<StorytellerBook> {
         val key = "${server.id}::${server.normalizedBaseUrl}"
         cacheMutex.withLock { cache[key] }?.takeIf { it.at.elapsedNow() < CACHE_FOR }?.let { return it.books }
-        val books = fetch(server).filter { formatOf(it) != null }
+        val books = fetch(server).filter { formatOf(it) != null }.flatMap { listOfNotNull(it, it.audiobookHalf()) }
         cacheMutex.withLock { cache[key] = Cached(books, TimeSource.Monotonic.markNow()) }
         return books
     }
@@ -271,6 +282,17 @@ class StorytellerCatalogSource(
         private fun StorytellerBook.isIn(formats: Set<ContentFormat>?): Boolean = formats == null || formatOf(this) in formats
 
         /**
+         * issue #617 — a book with its text and an audiobook also lists the audiobook, under an
+         * [AudiobookHalf] id with the text taken away; null for any other book.
+         */
+        fun StorytellerBook.audiobookHalf(): StorytellerBook? =
+            if (textFileOf(this) != null && audiobook?.usable == true) {
+                copy(uuid = AudiobookHalf.idOf(uuid), ebook = null, readaloud = null)
+            } else {
+                null
+            }
+
+        /**
          * issue #529 — a book's read-along EPUB, whose narration is inside it. "Book only" is the
          * plain ebook when the book has one.
          */
@@ -304,7 +326,8 @@ class StorytellerCatalogSource(
             ReadingStatus.ABANDONED -> emptyList()
         }
 
-        fun coverUrl(server: Server, uuid: String): String = server.resolve(StorytellerApi.coverPath(uuid))
+        fun coverUrl(server: Server, uuid: String): String =
+            server.resolve(StorytellerApi.coverPath(AudiobookHalf.bookIdOf(uuid) ?: uuid))
 
         fun StorytellerBook.toSummary(server: Server): BookSummary {
             val series = mainSeries()

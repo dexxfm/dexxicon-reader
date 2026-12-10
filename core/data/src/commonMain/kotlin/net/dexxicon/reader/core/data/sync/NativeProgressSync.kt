@@ -37,6 +37,7 @@ import net.dexxicon.reader.core.serverapi.browse.CodexApi
 import net.dexxicon.reader.core.serverapi.browse.StorytellerApi
 import net.dexxicon.reader.core.data.catalog.StorytellerAudiobook
 import net.dexxicon.reader.core.data.catalog.StorytellerCatalogSource
+import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -187,7 +188,9 @@ class NativeProgressSync(
                 // (Storyteller can't drop one), and "To read" reads as the start of the book.
                 ServerType.STORYTELLER -> {
                     val uuid = storytellerStatusUuid(server, status) ?: return@runCatching
-                    storytellerApi().setStatus(server.resolve(StorytellerApi.statusPath(bookId)), uuid)
+                    // issue #617 — an audiobook half's status is its book's.
+                    val book = AudiobookHalf.bookIdOf(bookId) ?: bookId
+                    storytellerApi().setStatus(server.resolve(StorytellerApi.statusPath(book)), uuid)
                     return@runCatching
                 }
                 // issue #511 — Codex's finished flag; unread also takes it back to the first page.

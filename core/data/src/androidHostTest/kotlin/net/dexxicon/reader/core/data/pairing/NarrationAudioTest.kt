@@ -45,13 +45,40 @@ class NarrationAudioTest {
     }
 
     @Test
+    fun `an audiobook half names its book, and pairs only with that book on that server`() {
+        val id = AudiobookHalf.idOf("b6")
+        assertThat(AudiobookHalf.isHalf(id)).isTrue()
+        assertThat(AudiobookHalf.bookIdOf(id)).isEqualTo("b6")
+        assertThat(AudiobookHalf.isHalf("b6")).isFalse()
+        assertThat(AudiobookHalf.isHalf("~audiobook")).isFalse()
+        assertThat(AudiobookHalf.sameBook("st::b6", "st::$id")).isTrue()
+        assertThat(AudiobookHalf.sameBook("st::$id", "st::b6")).isTrue()
+        // Never itself, another server, or another book.
+        assertThat(AudiobookHalf.sameBook("st::b6", "st::b6")).isFalse()
+        assertThat(AudiobookHalf.sameBook("st::$id", "st::$id")).isFalse()
+        assertThat(AudiobookHalf.sameBook("other::b6", "st::$id")).isFalse()
+        assertThat(AudiobookHalf.sameBook("st::b7", "st::$id")).isFalse()
+    }
+
+    @Test
+    fun `a narration and an audiobook half keep their place on the device, a book doesn't`() {
+        assertThat(keepsPlaceOnDevice(NarrationAudio.idOf("41"))).isTrue()
+        assertThat(keepsPlaceOnDevice(AudiobookHalf.idOf("b6"))).isTrue()
+        assertThat(keepsPlaceOnDevice("b6")).isFalse()
+    }
+
+    @Test
     fun `Listen comes with a read-along the server streams`() {
         assertThat(NarrationAudio.canListen(book())).isTrue()
     }
 
     @Test
-    fun `no Listen for narration only inside the EPUB, no read-along, or an audiobook`() {
-        assertThat(NarrationAudio.canListen(book(readAlong = narration(embedded = true)))).isFalse()
+    fun `Listen comes with narration inside the EPUB too`() {
+        assertThat(NarrationAudio.canListen(book(readAlong = narration(embedded = true)))).isTrue()
+    }
+
+    @Test
+    fun `no Listen with no read-along, or for an audiobook`() {
         assertThat(NarrationAudio.canListen(book(readAlong = null))).isFalse()
         assertThat(NarrationAudio.canListen(book(format = ContentFormat.AUDIOBOOK))).isFalse()
     }

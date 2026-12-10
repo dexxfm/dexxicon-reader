@@ -1,6 +1,6 @@
 package net.dexxicon.reader.core.data
 
-import net.dexxicon.reader.core.data.pairing.NarrationAudio
+import net.dexxicon.reader.core.data.pairing.keepsPlaceOnDevice
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -66,8 +66,8 @@ internal fun pruneCandidates(
     downloadedKeys: Set<String>,
 ): List<ReadingProgressEntity> = rows
     .filter { it.serverId == serverId && !it.dirty && it.bookId !in seen && it.key !in downloadedKeys }
-    // issue #617 — a book's narration is kept on this device only; the server has no such book.
-    .filter { !NarrationAudio.isNarration(it.bookId) }
+    // issue #617 — a book's narration, and an audiobook half, keep their place on this device only.
+    .filter { !keepsPlaceOnDevice(it.bookId) }
     .filter { row -> (row.percent ?: 0.0).let { it > 0.0 && it < 0.985 } }
     .take(MAX_PRUNE_CHECKS)
 
@@ -593,7 +593,7 @@ class ReadingProgressRepository(
         durationMs: Long,
         localMs: Long,
     ): Long = withContext(io) {
-        if (durationMs <= 0L || NarrationAudio.isNarration(bookId)) return@withContext localMs
+        if (durationMs <= 0L || keepsPlaceOnDevice(bookId)) return@withContext localMs
         val server = activeServer(serverId) ?: return@withContext localMs
 
         if (usesNative(server)) {
@@ -621,7 +621,7 @@ class ReadingProgressRepository(
         digestUrl: String?,
         durationMs: Long,
     ): Long? = withContext(io) {
-        if (durationMs <= 0L || NarrationAudio.isNarration(bookId)) return@withContext null
+        if (durationMs <= 0L || keepsPlaceOnDevice(bookId)) return@withContext null
         val server = activeServer(serverId)?.takeIf { usesNative(it) } ?: return@withContext null
         nativeSync.pull(server, bookId, ContentFormat.AUDIOBOOK, digestUrl)?.let { np ->
             np.positionMs ?: (np.percent.coerceIn(0.0, 1.0) * durationMs).toLong()
@@ -641,7 +641,7 @@ class ReadingProgressRepository(
         localPercent: Double?,
     ): NativeProgress? = withContext(io) {
         val server = activeServer(serverId) ?: return@withContext null
-        if (!usesNative(server) || NarrationAudio.isNarration(bookId)) return@withContext null
+        if (!usesNative(server) || keepsPlaceOnDevice(bookId)) return@withContext null
         val local = localPercent ?: 0.0
         nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))
             ?.takeIf { it.percent - local > 0.01 && it.percent <= 1.0 }
@@ -712,8 +712,8 @@ class ReadingProgressRepository(
         failedIds: Set<String>,
     ) {
         if (server == null || server.id in failedIds) return
-        // issue #617 — a book's narration is kept on this device only.
-        if (NarrationAudio.isNarration(row.bookId)) return
+        // issue #617 — a book's narration, and an audiobook half, are kept on this device only.
+        if (keepsPlaceOnDevice(row.bookId)) return
         val localPercent = row.percent ?: return
         val format = row.format?.let { runCatching { ContentFormat.valueOf(it) }.getOrNull() }
             ?: ContentFormat.EPUB
@@ -786,9 +786,9 @@ class ReadingProgressRepository(
      *  saved in the meantime; that one stays dirty. */
     private suspend fun pushToServer(progress: ReadingProgress) {
         val percent = progress.percent ?: return
-        // issue #617 — a book's narration played on its own is kept on this device only: the
-        // server knows no book by its id.
-        if (NarrationAudio.isNarration(progress.bookId)) {
+        // issue #617 — a book's narration played on its own, and an audiobook half, are kept on
+        // this device only: the server knows no narration, and an audiobook half is the book.
+        if (keepsPlaceOnDevice(progress.bookId)) {
             confirmPushed(progress)
             return
         }
