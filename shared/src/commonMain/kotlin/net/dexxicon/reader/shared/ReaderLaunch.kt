@@ -135,8 +135,11 @@ suspend fun AppContainer.openReader(
         readAlong != null && !readAlong.embedded && (wantsReadAlong || acquisition.href == readAlong.href) -> readAlong.textOnlyHref
         else -> acquisition.href
     }
-    val url = localFile?.let { "file://$it" } ?: remoteHref
-    val header = if (localFile != null) null else authHeaderProvider.freshAuthHeader(Url(remoteHref))
+    // issue #674 — a downloaded audiobook kept as several files plays from them.
+    val keptTracks = if (detail.summary.format == ContentFormat.AUDIOBOOK) downloadRepository.localTracks(serverId, bookId) else null
+    val keptChapters = keptTracks?.let { downloadRepository.get(serverId, bookId)?.chapters }.orEmpty()
+    val url = keptTracks?.first()?.url ?: localFile?.let { "file://$it" } ?: remoteHref
+    val header = if (localFile != null || keptTracks != null) null else authHeaderProvider.freshAuthHeader(Url(remoteHref))
     // issue #108 — same genre-tag check as Android's ComicReaderViewModel.mangaGenre.
     val isManga = detail.categories.any { it.contains("manga", ignoreCase = true) }
     // issue #114 — same metadata Android's PlayerViewModel.load() resolves from this exact
@@ -149,9 +152,9 @@ suspend fun AppContainer.openReader(
                 author = detail.summary.authorLine.takeIf { it.isNotBlank() },
                 narrator = detail.narratorLine.takeIf { it.isNotBlank() },
                 coverUrl = detail.summary.coverUrl,
-                durationMs = it.durationMs,
-                chapters = it.chapters,
-                tracks = if (localFile != null) emptyList() else it.tracks,
+                durationMs = keptTracks?.sumOf { t -> t.durationMs }?.takeIf { ms -> ms > 0 } ?: it.durationMs,
+                chapters = keptChapters.ifEmpty { it.chapters },
+                tracks = keptTracks ?: if (localFile != null) emptyList() else it.tracks,
             )
         }
     onOpenReader(serverId, bookId, detail.summary.format, url, header, isManga, detail.summary.title, audiobook)
@@ -207,7 +210,8 @@ fun Download.toBookDetail(): BookDetail = BookDetail(
         coverUrl = coverUrl,
         format = format,
     ),
-    fileExtension = localPath?.substringAfterLast('.', "")?.lowercase()?.takeIf { it.isNotBlank() }
+    fileExtension = parts.firstOrNull()?.fileExtension
+        ?: localPath?.takeIf { !isMultiFile }?.substringAfterLast('.', "")?.lowercase()?.takeIf { it.isNotBlank() }
         ?: format.fileExtension,
     fileSizeBytes = totalBytes,
     acquisitions = localPath?.let {
@@ -223,10 +227,11 @@ fun Download.toBookDetail(): BookDetail = BookDetail(
     // issue #250: without this, iOS's shared player screen refuses to show a resumed
     // position against an unknown (zero) duration — see PlayerScreen.kt's own
     // durationKnown guard — so a downloaded audiobook looked stuck at 0:00 even while
-    // genuinely playing. Chapters aren't captured at download time, so chapter
-    // navigation stays unavailable offline; only duration is needed to unblock the
-    // position display.
-    audio = durationMs
+    // genuinely playing. Chapters aren't captured for a download of one file, so chapter
+    // navigation stays unavailable offline for it; only duration is needed to unblock the
+    // position display. issue #674 — a download of several files keeps its chapters (the
+    // files themselves are found by [AppContainer.openReader]).
+    audio = (durationMs ?: parts.sumOf { it.durationMs }.takeIf { isMultiFile })
         ?.takeIf { format == ContentFormat.AUDIOBOOK }
-        ?.let { AudiobookInfo(durationMs = it) },
+        ?.let { AudiobookInfo(durationMs = it, chapters = chapters) },
 )

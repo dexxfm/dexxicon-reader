@@ -29,7 +29,7 @@ import net.dexxicon.reader.core.database.entity.SyncServerEntity
         ReadingSessionEntity::class,
         SyncServerEntity::class,
     ],
-    version = 25,
+    version = 26,
     exportSchema = true,
 )
 @ConstructedBy(DexxiconDatabaseConstructor::class)

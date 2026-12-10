@@ -23,9 +23,13 @@ import net.dexxicon.reader.core.common.Dispatcher
 import net.dexxicon.reader.core.database.dao.DownloadDao
 import net.dexxicon.reader.core.database.entity.DownloadEntity
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
+import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.Download
+import net.dexxicon.reader.core.model.DownloadPartsCodec
 import net.dexxicon.reader.core.model.DownloadStatus
+import net.dexxicon.reader.core.model.downloadParts
+import net.dexxicon.reader.core.model.localTracks
 import java.io.File
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -69,17 +73,20 @@ class AndroidDownloadRepository @Inject constructor(
 
     override suspend fun enqueue(detail: BookDetail): EnqueueResult = withContext(io) {
         // issue #349 — read page by page from the server: there's no file to save.
-        // issue #352 — nor, yet, can an audiobook made of several files.
-        if (detail.pageStream != null || !detail.audio?.tracks.isNullOrEmpty()) return@withContext EnqueueResult.NoFile
+        if (detail.pageStream != null) return@withContext EnqueueResult.NoFile
         val prefs = appPreferences.preferences.first()
         val wifiOnly = prefs.downloadsWifiOnly
         val s = detail.summary
-        val acquisition = detail.acquisitions.firstOrNull { it.format == s.format }
-            ?: detail.primaryAcquisition
+        // issue #674 — an audiobook made of several files is saved file by file.
+        val parts = detail.audio?.downloadParts().orEmpty()
+        val sourceUrl = (detail.acquisitions.firstOrNull { it.format == s.format } ?: detail.primaryAcquisition)?.href
+            ?: parts.firstOrNull()?.url
             ?: return@withContext EnqueueResult.NoFile
 
         val limit = prefs.downloadLimitBytes
-        val needed = detail.fileSizeBytes ?: 0L
+        val needed = detail.fileSizeBytes
+            ?: parts.takeIf { p -> p.isNotEmpty() && p.all { it.sizeBytes != null } }?.sumOf { it.sizeBytes!! }
+            ?: 0L
         if (limit != null && needed > 0L) {
             fun sizeOf(d: Download) = d.totalBytes ?: d.downloadedBytes.coerceAtLeast(0L)
             val all = downloads.first()
@@ -108,10 +115,14 @@ class AndroidDownloadRepository @Inject constructor(
             series = s.series,
             coverUrl = s.coverUrl,
             format = s.format,
-            sourceUrl = acquisition.href,
+            sourceUrl = sourceUrl,
             durationMs = detail.audio?.durationMs,
             seriesIndex = s.seriesIndex,
+            parts = parts,
+            chapters = detail.audio?.chapters.orEmpty().takeIf { parts.isNotEmpty() }.orEmpty(),
         )
+        // issue #674 — files kept from an earlier try are reused only for the same files.
+        if (dao.find(entity.key)?.audioParts != entity.audioParts) partsFolder(s.serverId, s.id).deleteRecursively()
         dao.upsert(entity)
         workManager.enqueueUniqueWork(
             DownloadWorker.workName(entity.key),
@@ -135,20 +146,14 @@ class AndroidDownloadRepository @Inject constructor(
     override suspend fun remove(serverId: String, bookId: String) = withContext(io) {
         val key = key(serverId, bookId)
         workManager.cancelUniqueWork(DownloadWorker.workName(key))
-        dao.find(key)?.localPath?.let { path ->
-            File(path).delete()
-            File("$path.part").delete()
-        }
+        dao.find(key)?.let(::deleteLocal)
         dao.deleteByKey(key)
     }
 
     override suspend fun removeAllForServer(serverId: String) = withContext(io) {
         dao.forServer(serverId).forEach { entity ->
             workManager.cancelUniqueWork(DownloadWorker.workName(entity.key))
-            entity.localPath?.let { path ->
-                File(path).delete()
-                File("$path.part").delete()
-            }
+            deleteLocal(entity)
         }
         dao.deleteForServer(serverId)
     }
@@ -156,19 +161,41 @@ class AndroidDownloadRepository @Inject constructor(
     override suspend fun removeOrphaned() = withContext(io) {
         dao.findOrphaned().forEach { entity ->
             workManager.cancelUniqueWork(DownloadWorker.workName(entity.key))
-            entity.localPath?.let { path ->
-                File(path).delete()
-                File("$path.part").delete()
-            }
+            deleteLocal(entity)
         }
         dao.deleteOrphaned()
     }
 
+    private fun deleteLocal(entity: DownloadEntity) {
+        // issue #674 — a book of several files: its folder, finished or not.
+        if (entity.audioParts != null) {
+            partsFolder(entity.serverId, entity.bookId).deleteRecursively()
+            return
+        }
+        entity.localPath?.let { path ->
+            File(path).delete()
+            File("$path.part").delete()
+        }
+    }
+
     override suspend fun localFile(serverId: String, bookId: String): String? = withContext(io) {
         val entity = dao.find(key(serverId, bookId)) ?: return@withContext null
-        if (entity.status != DownloadStatus.DONE.name) return@withContext null
+        if (entity.status != DownloadStatus.DONE.name || entity.audioParts != null) return@withContext null
         entity.localPath?.takeIf { File(it).exists() }
     }
+
+    override suspend fun localTracks(serverId: String, bookId: String): List<AudioTrack>? = withContext(io) {
+        val entity = dao.find(key(serverId, bookId)) ?: return@withContext null
+        if (entity.status != DownloadStatus.DONE.name) return@withContext null
+        val parts = DownloadPartsCodec.decode(entity.audioParts).first.takeIf { it.isNotEmpty() }
+            ?: return@withContext null
+        val folder = partsFolder(serverId, bookId)
+        if (parts.indices.any { !File(folder, parts[it].fileName(it)).isFile }) return@withContext null
+        parts.localTracks(folder.absolutePath)
+    }
+
+    private fun partsFolder(serverId: String, bookId: String) =
+        File(context.filesDir, "library/$serverId/${downloadPartsFolderName(bookId)}")
 
     private fun key(serverId: String, bookId: String) = "$serverId::$bookId"
 

@@ -13,6 +13,7 @@ import net.dexxicon.reader.core.media.LibraryNode
 import net.dexxicon.reader.core.media.MediaLibraryContentSource
 import net.dexxicon.reader.core.media.MediaPage
 import net.dexxicon.reader.core.media.PlayableAudiobook
+import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.DownloadStatus
@@ -188,17 +189,26 @@ class MediaLibraryContentSourceImpl @Inject constructor(
         // DownloadRepository.localFile returns a plain path (issue #126 — java.io.File isn't
         // portable), so this Android-only caller wraps it back into a File itself.
         val localFile = downloadRepository.localFile(serverId, bookId)?.let(::File)
+        // issue #674 — or a downloaded copy kept as several files.
+        val localTracks = downloadRepository.localTracks(serverId, bookId)
+        val offline: suspend () -> PlayableAudiobook? = {
+            when {
+                localTracks != null -> resolveFromLocalTracks(mediaId, serverId, bookId, localTracks)
+                localFile != null -> resolveFromLocal(mediaId, serverId, bookId, localFile)
+                else -> null
+            }
+        }
 
         val detail = (catalogRepository.detail(serverId, bookId) as? Outcome.Success)?.value
         // Offline / expired session: a downloaded book is still playable from its local file
         // and the position we last saved — no server round-trip.
-        if (detail == null) return localFile?.let { resolveFromLocal(mediaId, serverId, bookId, it) }
+        if (detail == null) return offline()
 
         val acquisition = detail.acquisitions.firstOrNull { it.format == ContentFormat.AUDIOBOOK }
             ?: detail.primaryAcquisition
-            ?: return localFile?.let { resolveFromLocal(mediaId, serverId, bookId, it) }
+            ?: return offline()
 
-        val uri = localFile?.let { Uri.fromFile(it).toString() } ?: acquisition.href
+        val uri = localTracks?.first()?.url ?: localFile?.let { Uri.fromFile(it).toString() } ?: acquisition.href
         val durationMs = detail.audio?.durationMs ?: 0L
 
         // Record the book so the position write-back ([ServicePositionWriter]) has metadata
@@ -226,7 +236,7 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             localMs = localMs,
         )
 
-        val tracks = if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty()
+        val tracks = localTracks ?: if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty()
         return PlayableAudiobook(
             mediaId = mediaId,
             uri = uri,
@@ -236,9 +246,40 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             startPositionMs = audiobookStartMs(startMs, durationMs),
             durationMs = durationMs,
             mimeType = castMimeType(acquisition.mediaType, detail.fileExtension),
-            chapters = detail.audio?.chapters ?: emptyList(),
+            chapters = (if (localTracks != null) downloadRepository.get(serverId, bookId)?.chapters else null)
+                ?.takeIf { it.isNotEmpty() }
+                ?: detail.audio?.chapters.orEmpty(),
             tracks = tracks,
             // issue #614 — a Cast receiver plays each file with its own type.
+            trackMimeTypes = tracks.map { castMimeType(null, it.fileExtension) },
+        )
+    }
+
+    /** issue #674 — the same, for a downloaded copy kept as several files: its files, chapters
+     *  and length come from the download itself. */
+    private suspend fun resolveFromLocalTracks(
+        mediaId: String,
+        serverId: String,
+        bookId: String,
+        tracks: List<AudioTrack>,
+    ): PlayableAudiobook {
+        val progress = progressRepository.get(serverId, bookId)
+        val download = downloadRepository.get(serverId, bookId)
+        val localMs = progress?.locator
+            ?.let { runCatching { JSONObject(it).optLong("position", 0L) }.getOrDefault(0L) }
+            ?: 0L
+        val durationMs = tracks.sumOf { it.durationMs }
+        return PlayableAudiobook(
+            mediaId = mediaId,
+            uri = tracks.first().url,
+            title = progress?.title ?: download?.title ?: "Audiobook",
+            author = (progress?.author ?: download?.authorLine)?.takeIf { it.isNotBlank() },
+            artworkUri = progress?.coverUrl ?: download?.coverUrl,
+            startPositionMs = audiobookStartMs(localMs, durationMs),
+            durationMs = durationMs,
+            mimeType = castMimeType(null, tracks.first().fileExtension),
+            chapters = download?.chapters.orEmpty(),
+            tracks = tracks,
             trackMimeTypes = tracks.map { castMimeType(null, it.fileExtension) },
         )
     }

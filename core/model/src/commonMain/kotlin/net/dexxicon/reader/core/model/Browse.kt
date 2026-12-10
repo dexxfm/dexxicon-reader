@@ -235,6 +235,8 @@ data class AudioTrack(
     val durationMs: Long,
     /** The file's extension, lower-case, no dot (e.g. `mp3`). */
     val fileExtension: String? = null,
+    /** issue #674 — the file's size, when the server gives it (for download progress). */
+    val sizeBytes: Long? = null,
 )
 
 /** How book listings are ordered. */

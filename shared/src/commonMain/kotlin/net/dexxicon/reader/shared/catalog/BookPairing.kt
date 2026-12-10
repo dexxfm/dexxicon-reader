@@ -350,8 +350,8 @@ class BookPairing(
     }
 
     private fun downloadAudiobook(audio: BookDetail) {
-        // A streamed audiobook in several files can't be kept yet (#352); its own page says so.
-        if (!audio.audio?.tracks.isNullOrEmpty() || audio.primaryAcquisition == null) return
+        // issue #674 — one of several files is kept file by file, like one of a single file.
+        if (audio.primaryAcquisition == null && audio.audio?.tracks.isNullOrEmpty()) return
         scope.launch { container.downloadRepository.enqueue(audio) }
     }
 

@@ -370,6 +370,7 @@ class WebDavCatalogSource(
                 track = kept?.track,
                 disc = kept?.disc,
                 folderDisc = file.disc,
+                sizeBytes = file.entry.size,
             )
         }
         val ordered = if (several) WebDavAudiobooks.playOrder(parts) else parts

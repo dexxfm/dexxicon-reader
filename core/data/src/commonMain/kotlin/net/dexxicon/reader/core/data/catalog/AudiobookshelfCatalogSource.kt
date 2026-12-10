@@ -161,6 +161,7 @@ class AudiobookshelfCatalogSource(
                     startMs = track.startOffset.toMillis(),
                     durationMs = track.duration.toMillis(),
                     fileExtension = track.extension(),
+                    sizeBytes = track.metadata?.size,
                 )
             },
         )
