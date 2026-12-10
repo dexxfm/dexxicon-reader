@@ -375,6 +375,8 @@ class WebDavCatalogSource(
         coverUrl = stored?.let { detailsStore.coverFile(server.id, it) }?.let { "file://$it" },
         format = f.format,
         shelfId = WebDavLibraries.libraryOf(server, f.path),
+        // Not for PDF or CBR: they have no details to read, so they'd never stop waiting.
+        detailsPending = stored == null && f.format.hasDetails(f.entry.name),
     )
 
     private fun signatureOf(e: WebDavEntry) = WebDavDetailsStore.signature(e.etag, e.size, e.modifiedMillis)

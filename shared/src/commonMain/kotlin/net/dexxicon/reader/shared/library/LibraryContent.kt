@@ -459,8 +459,9 @@ private fun LibraryRow(
     val libraries = book.copies.size
     val series = seriesPositionText(book.series, book.seriesIndex)
         ?.takeIf { LocalCoverBadges.current.showSeriesNumber }
+    val authorLine = net.dexxicon.reader.shared.catalog.cardAuthorLine(book.authorLine, book.detailsPending)
     val subtitle = buildString {
-        if (book.authorLine.isNotBlank()) append(book.authorLine)
+        if (authorLine.isNotBlank()) append(authorLine)
         // issue #257 — list rows' covers are too small for the "#3" badge; say it here instead.
         if (series != null) append(if (isEmpty()) "" else " · ").append(series)
         append(if (isEmpty()) "" else " · ")
@@ -483,7 +484,7 @@ private fun LibraryRow(
                 .fillMaxWidth()
                 .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
                 .semantics(mergeDescendants = true) {
-                    contentDescription = "${book.title}, ${book.authorLine}, $subtitle"
+                    contentDescription = "${book.title}, $authorLine, $subtitle"
                 },
         )
         LibraryMenu(menuOpen, { menuOpen = false }, actions)
@@ -503,18 +504,19 @@ private fun LibraryGridCard(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val pct = progress?.let { (it * 100).toInt() }
+    val authorLine = net.dexxicon.reader.shared.catalog.cardAuthorLine(book.authorLine, book.detailsPending)
     val secondary = when {
         book.copies.size > 1 -> "On ${book.copies.size} libraries"
         // issue #617 — its audiobook is in Library too.
         paired -> "Book + audio"
         // issue #328 — a series card says how many books it opens onto.
-        else -> book.opensGroup?.bookCount?.let(::bookCountText) ?: book.authorLine
+        else -> book.opensGroup?.bookCount?.let(::bookCountText) ?: authorLine
     }
     val series = seriesPositionText(book.series, book.seriesIndex)
         ?.takeIf { LocalCoverBadges.current.showSeriesNumber }
     val label = buildString {
         append(book.title)
-        if (book.authorLine.isNotBlank()) append(", ${book.authorLine}")
+        if (authorLine.isNotBlank()) append(", $authorLine")
         if (series != null) append(", $series")
         if (pct != null) append(", $pct% read")
         if (downloaded) append(", downloaded")

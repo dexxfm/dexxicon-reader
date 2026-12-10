@@ -452,8 +452,9 @@ private fun BookRow(
     val pct = progress?.let { (it * 100).toInt() }
     val series = seriesPositionText(book.series, book.seriesIndex)
         ?.takeIf { LocalCoverBadges.current.showSeriesNumber }
+    val authorLine = cardAuthorLine(book.authorLine, book.detailsPending)
     val subtitle = buildString {
-        if (book.authorLine.isNotBlank()) append(book.authorLine)
+        if (authorLine.isNotBlank()) append(authorLine)
         // issue #257 — list rows' covers are too small for the "#3" badge; say it here instead.
         if (series != null) append(if (isEmpty()) "" else " · ").append(series)
         append(if (isEmpty()) "" else " · ")
@@ -473,7 +474,7 @@ private fun BookRow(
                 .fillMaxWidth()
                 .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
                 .semantics(mergeDescendants = true) {
-                    contentDescription = "${book.title}, ${book.authorLine}, $subtitle"
+                    contentDescription = "${book.title}, $authorLine, $subtitle"
                 },
         )
         BooksMenu(menuOpen, { menuOpen = false }, actions)
@@ -494,9 +495,10 @@ private fun BookGridCard(
     val pct = progress?.let { (it * 100).toInt() }
     val series = seriesPositionText(book.series, book.seriesIndex)
         ?.takeIf { LocalCoverBadges.current.showSeriesNumber }
+    val authorLine = cardAuthorLine(book.authorLine, book.detailsPending)
     val label = buildString {
         append(book.title)
-        if (book.authorLine.isNotBlank()) append(", ${book.authorLine}")
+        if (authorLine.isNotBlank()) append(", $authorLine")
         if (series != null) append(", $series")
         if (pct != null) append(", $pct% read")
         if (downloaded) append(", downloaded")
@@ -524,9 +526,9 @@ private fun BookGridCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            if (book.authorLine.isNotBlank()) {
+            if (authorLine.isNotBlank()) {
                 Text(
-                    book.authorLine,
+                    authorLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

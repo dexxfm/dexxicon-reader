@@ -118,6 +118,8 @@ data class AggregatedBook(
     val opensGroup: BookGroup? = null,
     /** See [BookSummary.coverAspect]. */
     val coverAspect: Float? = null,
+    /** See [BookSummary.detailsPending]. */
+    val detailsPending: Boolean = false,
 ) {
     val authorLine: String get() = authors.joinToString(", ")
 
@@ -162,6 +164,11 @@ data class BookSummary(
     /** Cover width / height when the source declares one (BookOrbit's per-library setting);
      *  null lets the UI infer it from the cover image. */
     val coverAspect: Float? = null,
+    /**
+     * issue #616 — a WebDAV book whose details (title, author, cover) haven't been read from
+     * its file yet: it shows its file name, and "Details not loaded" where the author goes.
+     */
+    val detailsPending: Boolean = false,
 ) {
     val authorLine: String get() = authors.joinToString(", ")
 }
