@@ -3,7 +3,9 @@ package net.dexxicon.reader.shared.reader.comic
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -116,7 +118,14 @@ fun ComicReader(
             done()
         }
         Snackbar(
-            action = { TextButton(onClick = onNoticeUndo) { Text("Undo", fontWeight = FontWeight.Bold) } },
+            // issue #646 — the action colour of the app's other Undo messages (SnackbarHost's own),
+            // not the TextButton's primary, which was hard to read on the message's dark grey.
+            action = {
+                TextButton(
+                    onClick = onNoticeUndo,
+                    colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionColor),
+                ) { Text("Undo", fontWeight = FontWeight.Bold) }
+            },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(start = 12.dp, end = 12.dp, bottom = if (chromeVisible) 104.dp else 24.dp),
