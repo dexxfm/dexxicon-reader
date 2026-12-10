@@ -16,6 +16,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.ByteArrayContent
 import io.ktor.util.encodeBase64
 import net.dexxicon.reader.core.datastore.BackupSettings
+import net.dexxicon.reader.core.model.Server
+import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.serverapi.webdav.WebDavClient
 import net.dexxicon.reader.core.serverapi.webdav.WebDavPaths
 
@@ -90,12 +92,41 @@ class WebDavBackupFolder(
     }
 }
 
-/** The WebDAV place: its folder for the saved settings, and setting one up. */
-class WebDavBackups(private val http: HttpClient, private val password: SecretSlot) {
+/**
+ * The WebDAV place: its folder for the saved settings, and setting one up.
+ *
+ * issue #660 — the folder can also be on a WebDAV server already added for books ([servers]).
+ * Its requests then carry no `Authorization` of their own: the app's HTTP client signs requests
+ * to a known server with that server's saved sign-in, the same way the book browser's are, so
+ * the backup settings keep only the server's id and the password stays with the server.
+ */
+class WebDavBackups(
+    private val http: HttpClient,
+    private val password: SecretSlot,
+    private val servers: suspend () -> List<Server> = { emptyList() },
+) {
 
     suspend fun destination(settings: BackupSettings): BackupDestination {
+        settings.webDavServerId?.let { id ->
+            val server = servers().firstOrNull { it.id == id }
+                ?: throw BackupNotReadyException("The WebDAV server used for backups is no longer in the app. Choose another backup location.")
+            return WebDavBackupFolder(http, folderOn(server), authorization = null)
+        }
         val url = settings.webDavUrl ?: throw BackupNotReadyException("Choose a WebDAV folder first.")
         return WebDavBackupFolder(http, url, WebDavBackupFolder.basic(settings.webDavUser, password.get()))
+    }
+
+    /**
+     * issue #660 — backs up to a folder on [server], a WebDAV server already added for books,
+     * using its sign-in: the folder is checked (made if needed) and picked as the backup place.
+     */
+    suspend fun connectServer(manager: BackupManager, server: Server) {
+        require(server.type == ServerType.WEBDAV) { "Choose a WebDAV server." }
+        val folder = folderOn(server)
+        WebDavBackupFolder(http, folder, authorization = null).check()
+        // A password typed for an earlier WebDAV address isn't needed any more.
+        password.put(null)
+        manager.useWebDav(folder, server.username.trim().takeIf { it.isNotEmpty() }, serverId = server.id)
     }
 
     /**
@@ -111,4 +142,16 @@ class WebDavBackups(private val http: HttpClient, private val password: SecretSl
     }
 
     suspend fun forget() = password.put(null)
+
+    companion object {
+        /** issue #660 — the folder made for backups at the top of a WebDAV book server. */
+        const val SERVER_FOLDER = "Dexxicon Reader backups"
+
+        /** The backup folder's address on [server]. */
+        fun folderOn(server: Server): String = WebDavPaths.url(server.baseUrl, SERVER_FOLDER, folder = true)
+
+        /** issue #660 — the WebDAV servers the backup place can use, by name. */
+        fun choices(servers: List<Server>): List<Server> =
+            servers.filter { it.type == ServerType.WEBDAV && it.enabled }.sortedBy { it.displayName.lowercase() }
+    }
 }

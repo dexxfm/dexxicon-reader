@@ -857,7 +857,11 @@ class AppContainer(
      * folder. Null only where no [BackupStore] was given (a debug preview with no app data).
      */
     /** issue #628 — WebDAV backups (the password in the credential store, never in a backup). */
-    val webDavBackups = net.dexxicon.reader.core.data.backup.WebDavBackups(httpClient, CredentialSlot(credentialStore, "webdav"))
+    val webDavBackups = net.dexxicon.reader.core.data.backup.WebDavBackups(
+        httpClient,
+        CredentialSlot(credentialStore, "webdav"),
+        servers = { serverRepository.allServers.first() },
+    )
 
     val backupManager: BackupManager? = backupStore?.let { store ->
         BackupManager(
