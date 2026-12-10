@@ -14,6 +14,7 @@ import kotlinx.serialization.json.putJsonObject
 import net.dexxicon.reader.core.data.OpeningPageHolds
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.resumePage
+import net.dexxicon.reader.core.data.series.PendingFirstPage
 import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
 import net.dexxicon.reader.core.data.sync.sessions.SessionBook
 import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
@@ -47,15 +48,17 @@ class ComicProgressBridge(
         scope.launch {
             val progress = progressRepository.get(serverId, bookId)
             val localPercent = progress?.locator?.let(::progressionFromLocatorJson)
-            val remote = runCatching {
+            // issue #636 — the series stream continued into this issue: page 1, wherever it was left.
+            val fromStart = PendingFirstPage.take(serverId, bookId)
+            val remote = if (fromStart) null else runCatching {
                 progressRepository.nativeRemoteAhead(serverId, bookId, ContentFormat.COMIC, digestUrl, localPercent)
             }.getOrNull()
             // issue #521 — the saved page only while it agrees with the row's percent: marked
             // unread, the row is 0% beside its last page, and opens at the first.
-            val resolved = remote?.page ?: progress.resumePage()
+            val resolved = PendingFirstPage.openingPage(fromStart, remote?.page ?: progress.resumePage())
             readingSessions?.bookOpened(
                 SessionBook(serverId, bookId, ContentFormat.COMIC, digestUrl?.takeUnless { it.startsWith("file:") }),
-                SessionPoint(remote?.percent ?: progress?.percent, resolved?.toString()),
+                SessionPoint(if (fromStart) 0.0 else remote?.percent ?: progress?.percent, resolved?.toString()),
             )
             withContext(Dispatchers.Main) { onResolved(resolved) }
         }

@@ -13,6 +13,7 @@ import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.data.reviewToSave
 import net.dexxicon.reader.core.data.series.IssueRef
 import net.dexxicon.reader.core.data.series.NextIssue
+import net.dexxicon.reader.core.data.series.PendingFirstPage
 import net.dexxicon.reader.core.data.series.RunIssue
 import net.dexxicon.reader.core.data.series.SeriesStreamRules
 import net.dexxicon.reader.core.data.series.StreamQuestion
@@ -245,6 +246,8 @@ class SeriesBetweenState(
         val book = nextDetail ?: return
         val issue = pass()
         if (step.download) scope.launch { runCatching { container.downloadRepository.enqueue(book) } }
+        // issue #636 — continuing, the next issue opens at page 1 even if it was opened before.
+        PendingFirstPage.set(step.next.copy.serverId, step.next.copy.bookId)
         stream.opened(step.next, book)
         if (directly && markedRead && !undone) {
             stream.hold(
