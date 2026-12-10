@@ -1,8 +1,12 @@
 package net.dexxicon.reader.core.media
 
+import android.os.Looper
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.session.CommandButton
 import com.google.common.truth.Truth.assertThat
+import net.dexxicon.reader.core.datastore.PlayerPreferences
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -47,5 +51,43 @@ class SkipStepsTest {
         assertThat(SkipSteps.forwardIcon(45_000L)).isEqualTo(CommandButton.ICON_SKIP_FORWARD)
         assertThat(SkipSteps.backName(20_000L)).isEqualTo("Rewind 20 seconds")
         assertThat(SkipSteps.forwardIcon(10_000L)).isEqualTo(CommandButton.ICON_SKIP_FORWARD_10)
+    }
+
+    @Test
+    fun thePlayerScreenUsesTheCastStepsWhileCasting() {
+        // issue #658 — the same 5 s / 15 s as the notification's buttons, whatever the settings say.
+        assertThat(SkipSteps.screenBackSeconds(casting = true, setting = 15)).isEqualTo(5)
+        assertThat(SkipSteps.screenForwardSeconds(casting = true, setting = 30)).isEqualTo(15)
+        assertThat(SkipSteps.screenBackSeconds(casting = true, setting = 10)).isEqualTo(5)
+    }
+
+    @Test
+    fun thePlayerScreenUsesTheSettingsOnThePhone() {
+        assertThat(SkipSteps.screenBackSeconds(casting = false, setting = 10)).isEqualTo(10)
+        assertThat(SkipSteps.screenForwardSeconds(casting = false, setting = 45)).isEqualTo(45)
+    }
+
+    @Test
+    fun theScreenStateShowsTheStepsInUse() {
+        val options = PlayerPreferences(skipBackSeconds = 10, skipForwardSeconds = 45)
+        val phone = PlayerUiState(options = options)
+        assertThat(phone.skipBackSeconds).isEqualTo(10)
+        assertThat(phone.skipForwardSeconds).isEqualTo(45)
+        val casting = phone.copy(isCasting = true)
+        assertThat(casting.skipBackSeconds).isEqualTo(5)
+        assertThat(casting.skipForwardSeconds).isEqualTo(15)
+    }
+
+    @Test
+    fun aCastPlayerIsRecognisedByItsRemotePlayback() {
+        assertThat(SkipSteps.isCasting(playerOn(DeviceInfo.PLAYBACK_TYPE_REMOTE))).isTrue()
+        assertThat(SkipSteps.isCasting(playerOn(DeviceInfo.PLAYBACK_TYPE_LOCAL))).isFalse()
+    }
+
+    private fun playerOn(playbackType: Int): Player = object : SimpleBasePlayer(Looper.getMainLooper()) {
+        override fun getState(): State = State.Builder()
+            .setAvailableCommands(Player.Commands.Builder().addAllCommands().build())
+            .setDeviceInfo(DeviceInfo.Builder(playbackType).build())
+            .build()
     }
 }

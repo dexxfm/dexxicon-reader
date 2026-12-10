@@ -60,8 +60,16 @@ data class PlayerUiState(
      *  screen looked fully loaded — cover, title, transport controls — with a Play button that
      *  simply did nothing forever (issue #190). Cleared automatically by the next [play]. */
     val error: String? = null,
+    /** issue #658 — playing on a Cast device rather than on this phone. */
+    val isCasting: Boolean = false,
 ) {
     val currentChapterIndex: Int get() = audiobook?.chapterIndexAt(positionMs) ?: 0
+
+    /** issue #658 — the player screen's rewind step: 5 s while casting, else the setting's. */
+    val skipBackSeconds: Int get() = SkipSteps.screenBackSeconds(isCasting, options.skipBackSeconds)
+
+    /** issue #658 — the player screen's fast-forward step: 15 s while casting, else the setting's. */
+    val skipForwardSeconds: Int get() = SkipSteps.screenForwardSeconds(isCasting, options.skipForwardSeconds)
     val currentChapterTitle: String? get() = audiobook?.chapterAt(positionMs)?.title
 }
 
@@ -171,6 +179,7 @@ class AudiobookPlayer @Inject constructor(
                 .onSuccess { c ->
                     controller = c
                     c.addListener(playerListener)
+                    _state.value = _state.value.copy(isCasting = SkipSteps.isCasting(c))
                     queued.forEach { it(c) }
                 }
                 .onFailure { e ->
@@ -182,6 +191,9 @@ class AudiobookPlayer @Inject constructor(
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
+            // issue #658 — the session moves between the phone and a Cast device.
+            val casting = SkipSteps.isCasting(player)
+            if (casting != _state.value.isCasting) _state.value = _state.value.copy(isCasting = casting)
             // issue #611 — a book read aloud has the session for now: its voice isn't this audiobook.
             if (!holdsCurrent(player)) {
                 stopPolling()
@@ -355,11 +367,14 @@ class AudiobookPlayer @Inject constructor(
     }
 
     fun seekTo(positionMs: Long) = withController { it.seekTo(positionMs.coerceAtLeast(0L)) }
+    // issue #658 — while casting, the same 5 s / 15 s steps as the notification's buttons.
     fun skipForward() = withController {
-        it.seekTo(it.currentPosition + options.skipForwardSeconds * 1000L)
+        val step = SkipSteps.screenForwardSeconds(SkipSteps.isCasting(it), options.skipForwardSeconds)
+        it.seekTo(it.currentPosition + step * 1000L)
     }
     fun skipBack() = withController {
-        it.seekTo((it.currentPosition - options.skipBackSeconds * 1000L).coerceAtLeast(0L))
+        val step = SkipSteps.screenBackSeconds(SkipSteps.isCasting(it), options.skipBackSeconds)
+        it.seekTo((it.currentPosition - step * 1000L).coerceAtLeast(0L))
     }
 
     fun seekToChapter(index: Int) = withController { c ->
