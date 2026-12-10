@@ -30,9 +30,23 @@ fun nextIssueLine(pages: Int?, downloaded: Boolean, otherServerName: String?): S
 /** "Turn the page to open Saga #13". */
 fun turnPageHint(nextTitle: String): String = "Turn the page to open $nextTitle"
 
-/** A reading site's line on the page between issues: its update, sent once the next issue opens. */
-fun siteBetweenLine(update: String): String =
-    if (update.isBlank()) "Sent when the next issue opens." else "${update.trimEnd('.')}. Sent when the next issue opens."
+/**
+ * A reading site's line on the page between issues: its update, sent once the next issue opens,
+ * or at the last issue of the series once you finish (issue #635).
+ */
+fun siteBetweenLine(update: String, atSeriesEnd: Boolean = false): String {
+    val sent = if (atSeriesEnd) "Sent when you finish." else "Sent when the next issue opens."
+    return if (update.isBlank()) sent else "${update.trimEnd('.')}. $sent"
+}
+
+/** issue #635 — over the card in place of the next issue, at the last issue of the series. */
+const val SERIES_END_KICKER = "END OF THE SERIES"
+
+/** Under it: "Saga #14 is the last issue on your servers." */
+fun seriesEndLine(title: String): String = "$title is the last issue on your servers."
+
+/** The hint under it: turning the page shows the run's review page. */
+const val FINISH_HINT = "Turn the page to finish"
 
 /** Continue directly: the message over the next issue. */
 fun directNotice(title: String, serverName: String): String = "$title was marked as Read on $serverName."
