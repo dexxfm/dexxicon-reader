@@ -44,7 +44,7 @@ class DownloadWorker(
         val format = runCatching { ContentFormat.valueOf(entity.format) }
             .getOrDefault(ContentFormat.UNKNOWN)
         val dir = File(applicationContext.filesDir, "library/${entity.serverId}").apply { mkdirs() }
-        val target = File(dir, "${entity.bookId}.${format.fileExtension}")
+        val target = File(dir, "${downloadFileStem(entity.bookId)}.${format.fileExtension}")
         val partial = File(dir, "${target.name}.part")
 
         try {
