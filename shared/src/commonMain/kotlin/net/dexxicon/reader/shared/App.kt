@@ -145,6 +145,7 @@ import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import net.dexxicon.reader.core.designsystem.component.CoverBadges
 import net.dexxicon.reader.core.designsystem.nav.FloatingPillNavBar
+import net.dexxicon.reader.core.designsystem.nav.LocalFloatingBarsHeight
 import net.dexxicon.reader.core.designsystem.nav.PillNavigationRail
 import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
 import net.dexxicon.reader.core.model.AggregatedBook
@@ -392,6 +393,9 @@ fun App(
     onRateApp: (() -> Unit)? = null,
     /** issue #259 — threads through to [SettingsScreen]'s `onPickSaveFolder`; null on iOS. */
     onPickSaveFolder: (() -> Unit)? = null,
+    /** issue #641 — the platform's own one-off notices (Android: a download the storage limit
+     * blocked), shown here so they clear the mini player like every screen's own messages. */
+    messages: Flow<String> = emptyFlow(),
 ) {
     // Phase 4 Stage E1 (issue #136) — Settings' theme chips need this to actually do
     // something; a control that doesn't visibly change anything is worse than no control.
@@ -563,6 +567,11 @@ fun App(
                 // the raw top/side system-bar insets; the floating group re-adds its own
                 // `navigationBarsPadding()` directly, same as native's did before it too.
                 Box(Modifier.fillMaxSize()) {
+                    // issue #641 — the floating group's height, measured below; screens lift
+                    // their snackbars by it so none is drawn behind the mini player.
+                    val density = LocalDensity.current
+                    var floatingBarsHeight by remember { mutableStateOf(0.dp) }
+                    CompositionLocalProvider(LocalFloatingBarsHeight provides floatingBarsHeight) {
                     Row(
                         Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding)
                             // Issue #343 — on the iPhone Duo content now reaches the display's
@@ -1121,6 +1130,7 @@ fun App(
                         }
                     }
                     }
+                    }
                     // issue #132 — floats over the content above rather than sitting in a
                     // Scaffold `bottomBar` slot that reserves its own layout space; each
                     // screen's own bottom-most content (e.g. Home's grid) adds its own
@@ -1135,7 +1145,9 @@ fun App(
                                     sideColumn.onRight -> Modifier.absolutePadding(right = sideColumn.width)
                                     else -> Modifier.absolutePadding(left = sideColumn.width)
                                 },
-                            ),
+                            )
+                            // Inside navigationBarsPadding(): only the group itself, not the inset.
+                            .onSizeChanged { floatingBarsHeight = with(density) { it.height.toDp() } },
                     ) {
                         nowPlaying?.let { playback ->
                             MiniPlayer(
@@ -1155,6 +1167,14 @@ fun App(
                             )
                         }
                     }
+                    // issue #641 — the platform's notices, above the floating group too.
+                    val appSnackbar = remember { SnackbarHostState() }
+                    LaunchedEffect(messages) { messages.collect { appSnackbar.showSnackbar(it) } }
+                    SnackbarHost(
+                        appSnackbar,
+                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                            .padding(bottom = floatingBarsHeight),
+                    )
                     if (statusBand != null && currentTopLevel != null) {
                         // The same menu, centred across the band, level with the status icons.
                         FloatingPillNavBar(
@@ -1294,7 +1314,10 @@ fun ServersScreen(
     // issue #544 — Turn on's outcome.
     val snackbar = remember { SnackbarHostState() }
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+    Scaffold(
+        // issue #641 — clear of the mini player.
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = LocalFloatingBarsHeight.current)) },
+    ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(
                 Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
