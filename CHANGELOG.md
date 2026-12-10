@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.2.0 — 2026-12-10
+
+- **New: Read aloud** (#611): the EPUB reader reads any book with the device's own voice, highlighting each sentence.
+- **New: WebDAV folders** (#616, #642): read books and play audiobooks from Nextcloud, ownCloud, a NAS or any WebDAV server, browsed by folder. Reading and listening places are kept in a small file beside each book.
+- **New: backups** (#628, #660): back up the app's settings, servers (without passwords) and reading places to a WebDAV server, by hand or daily on Wi-Fi, and restore them on a new device. Google Drive, OneDrive and iCloud are listed but not set up yet.
+- **New: comics across a series** (#612, #635, #636): past the last page of an issue, a short page marks it read and goes on to the next issue, or continue directly; a review page at the end of the run.
+- **New: E-ink** (#613): an E-ink reader theme, an app-wide E-ink look, Instant page turns and Screen refresh.
+- **New: pair books with their audiobooks** (#617): on one server or two, with Listen and a chapter hand-off both ways.
+- **New: header and footer bars in the reader** (#607, #625, #626, #687, #688), by RobinD42: choose what shows at the top and bottom, such as chapter, page, progress and time. By default the footer shows the chapter number, the chapter title, and the page and progress; the page number above the slider is gone, and the EPUB slider shows the chapter name while you drag it (#692).
+- **Changed: fullscreen** (#686): there's no fullscreen button. A tap in the middle of the page hides the controls, the status bar and the bars together; "Always show header/footer" keeps the bars.
+- **Audiobooks made of several files** (#614, #640, #674): cast them, play every file from BookOrbit, and download them from WebDAV and Audiobookshelf for offline listening.
+- **Fixes**: comics count pages the same on iPhone and Android and finish on the last page (#656, #657, #643–#646); messages show above the mini player (#641); a missing cached cover no longer marks a server offline (#659); iPhone picks up another device's newer listening place on every server (#680); downloads of books inside WebDAV folders (#679); cast skips 5 s / 15 s (#637, #658); and smaller fixes (#638, #639, #668–#670).
+
 ## 2.1.1 — 2026-12-08
 
 - **New: a scrub bar in the EPUB reader** (#615), as in the PDF and comic readers: "Page 157 of 313 · Chapter 12" over a slider, with a mark where each chapter starts. Drag and let go to jump; the label shows the page and chapter you'll land on.
