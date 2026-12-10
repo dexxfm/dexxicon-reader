@@ -27,9 +27,11 @@ import net.dexxicon.reader.core.data.sites.SiteListener
 import net.dexxicon.reader.core.data.whatsnext.WhatsNextPage
 import net.dexxicon.reader.core.datastore.EndOfBookSettings
 import net.dexxicon.reader.core.model.BookDetail
+import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.shared.detailForOpening
 import net.dexxicon.reader.shared.di.AppContainer
+import net.dexxicon.reader.shared.seriesstream.placeBeforeFinish
 
 /** issue #583 — where the end of a book is up to. */
 enum class EndStage {
@@ -55,6 +57,15 @@ enum class HardcoverReach {
 class SiteEndCard(val listener: SiteListener, val preview: SiteEndPreview) {
     var on by mutableStateOf(true)
 }
+
+/**
+ * issue #657 — where Undo puts a finished book back: the place it had before the finish. A comic
+ * whose place says the very end goes back to the start of its last page instead, as on the page
+ * between issues (#645): iPhone saved its last page as 100% until #656, and a server can say 100%
+ * too. Other books keep their place as it was.
+ */
+internal fun endPlaceBefore(saved: Double?, format: ContentFormat?, pageCount: Int?): Double? =
+    if (format == ContentFormat.COMIC) placeBeforeFinish(saved, pageCount) else saved
 
 /**
  * issue #583 — the end of a book, comic or audiobook: marks it Read (with Undo), offers the
@@ -151,7 +162,7 @@ class EndOfBookState(
         val markRead = loaded.readingStatus != ReadingStatus.READ && ReadingStatus.READ in server.type.readingStatuses
         if (markRead) {
             statusBefore = loaded.readingStatus
-            percentBefore = container.progressRepository.get(serverId, bookId)?.percent
+            percentBefore = endPlaceBefore(container.progressRepository.get(serverId, bookId)?.percent, loaded.summary.format, loaded.pageCount)
         }
 
         var effective = kind
