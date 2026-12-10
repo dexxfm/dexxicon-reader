@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data.sync.sessions
 
+import net.dexxicon.reader.core.data.pairing.keepsPlaceOnDevice
 import kotlin.math.roundToLong
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -123,6 +124,11 @@ class ReadingSessionOutbox(
                 continue
             }
             if (!server.enabled) continue
+            // issue #617 — a narration, or an audiobook half: its place stays on this device.
+            if (keepsPlaceOnDevice(row.bookId)) {
+                if (row.closed) dao.delete(row.id)
+                continue
+            }
             val target = sessionTargetOf(server.type)
             if (target == null) {
                 dao.delete(row.id)

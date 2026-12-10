@@ -15,6 +15,13 @@ data class ReaderJumpTarget(
     val cfi: String?,
     val progression: Double?,
     val text: String? = null,
+    /** issue #617 — the chapter of this title in the book's contents, before [progression]. */
+    val chapterTitle: String? = null,
+    /**
+     * issue #617 — where the reader lands is the book's new place (picked up from its audiobook),
+     * so it's saved and sent to the server at once rather than held like a highlight's spot.
+     */
+    val keepPlace: Boolean = false,
 )
 
 /**

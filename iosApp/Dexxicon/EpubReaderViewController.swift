@@ -858,6 +858,14 @@ extension EpubReaderViewController {
            let locator = await Self.chapterLocator(index, text: start.text, in: publication) {
             return locator
         }
+        // issue #617 — picked up from the book's audiobook: its chapter in the contents.
+        if let title = start.chapterTitle {
+            let links = Self.flatten(publication.manifest.tableOfContents).map { $0.link }
+            let index = EpubReaderBridgeKt.contentsIndexMatching(titles: links.map { $0.title ?? "" }, wanted: title)
+            if index >= 0, let locator = await publication.locate(links[Int(index)]) {
+                return locator
+            }
+        }
         if let progression = start.progression?.doubleValue {
             return await publication.locate(progression: progression)
         }

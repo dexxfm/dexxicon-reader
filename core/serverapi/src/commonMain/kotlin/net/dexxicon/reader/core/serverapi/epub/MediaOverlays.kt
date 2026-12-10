@@ -57,6 +57,129 @@ object MediaOverlays {
         return NarrationPlaylist(clips, sections, durationSeconds = pkg.duration)
     }
 
+    /**
+     * issue #617 — the chapter names in the book's contents (its EPUB 3 navigation document, else
+     * its NCX), by document path from the root: [playlist]'s `labels` for a book read straight
+     * from its file. Empty when the book has no contents, or they can't be read.
+     */
+    suspend fun contentsLabels(read: suspend (String) -> String?): Map<String, String> = try {
+        val opfPath = read(CONTAINER)?.let(::rootFile)
+        val opf = opfPath?.let { read(it) }
+        if (opfPath == null || opf == null) {
+            emptyMap()
+        } else {
+            val (nav, ncx) = contentsFiles(opf, directoryOf(opfPath))
+            nav?.let { path -> read(path)?.let { navLabels(it, directoryOf(path)) } }?.takeIf { it.isNotEmpty() }
+                ?: ncx?.let { path -> read(path)?.let { ncxLabels(it, directoryOf(path)) } }
+                ?: emptyMap()
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    /** The navigation document's and the NCX's paths, from the package's manifest. */
+    internal fun contentsFiles(opf: String, base: String): Pair<String?, String?> {
+        val reader = xmlStreaming.newReader(opf)
+        var nav: String? = null
+        var ncx: String? = null
+        while (reader.hasNext()) {
+            if (reader.next() != EventType.START_ELEMENT || reader.localName != "item") continue
+            val href = attr(reader, "href") ?: continue
+            val properties = attr(reader, "properties").orEmpty().split(' ')
+            if (nav == null && "nav" in properties) nav = resolve(base, href)
+            if (ncx == null && attr(reader, "media-type") == "application/x-dtbncx+xml") ncx = resolve(base, href)
+        }
+        return nav to ncx
+    }
+
+    /** Each link's text in the navigation document's table of contents, the first per document. */
+    internal fun navLabels(xhtml: String, base: String): Map<String, String> {
+        val reader = xmlStreaming.newReader(xhtml)
+        val labels = mutableMapOf<String, String>()
+        // The table of contents is the nav typed "toc", else the first nav there is.
+        var navDepth = 0
+        var inToc = false
+        var tocSeen = false
+        var href: String? = null
+        val text = StringBuilder()
+        while (reader.hasNext()) {
+            when (reader.next()) {
+                EventType.START_ELEMENT -> when (reader.localName) {
+                    "nav" -> {
+                        navDepth++
+                        if (navDepth == 1 && !tocSeen) {
+                            val type = attr(reader, "type").orEmpty().split(' ')
+                            inToc = "toc" in type || type == listOf("")
+                        }
+                    }
+                    "a" -> if (inToc) {
+                        href = attr(reader, "href")
+                        text.clear()
+                    }
+                }
+                EventType.TEXT, EventType.CDSECT, EventType.ENTITY_REF -> if (href != null) text.append(reader.text)
+                EventType.END_ELEMENT -> when (reader.localName) {
+                    "a" -> href?.let { link ->
+                        val label = text.toString().replace(Regex("\\s+"), " ").trim()
+                        if (label.isNotEmpty() && !link.startsWith("#")) labels.getOrPut(resolve(base, link)) { label }
+                        href = null
+                    }
+                    "nav" -> {
+                        navDepth--
+                        if (navDepth == 0 && inToc) {
+                            inToc = false
+                            tocSeen = true
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        return labels
+    }
+
+    /** Each `navPoint`'s label in an EPUB 2 NCX, the first per document. */
+    internal fun ncxLabels(ncx: String, base: String): Map<String, String> {
+        val reader = xmlStreaming.newReader(ncx)
+        val labels = mutableMapOf<String, String>()
+        // A navPoint's label comes before its content and its children.
+        val pending = ArrayDeque<String?>()
+        var inText = false
+        val text = StringBuilder()
+        while (reader.hasNext()) {
+            when (reader.next()) {
+                EventType.START_ELEMENT -> when (reader.localName) {
+                    "navPoint" -> pending.addLast(null)
+                    "text" -> if (pending.isNotEmpty()) {
+                        inText = true
+                        text.clear()
+                    }
+                    "content" -> {
+                        val label = pending.lastOrNull()
+                        val src = attr(reader, "src")
+                        if (label != null && src != null) labels.getOrPut(resolve(base, src)) { label }
+                    }
+                }
+                EventType.TEXT, EventType.CDSECT -> if (inText) text.append(reader.text)
+                EventType.END_ELEMENT -> when (reader.localName) {
+                    "text" -> if (inText) {
+                        inText = false
+                        val label = text.toString().replace(Regex("\\s+"), " ").trim()
+                        if (pending.isNotEmpty() && pending.last() == null && label.isNotEmpty()) {
+                            pending.removeLast()
+                            pending.addLast(label)
+                        }
+                    }
+                    "navPoint" -> pending.removeLastOrNull()
+                }
+                else -> Unit
+            }
+        }
+        return labels
+    }
+
     /** The package document's path, from `META-INF/container.xml`. */
     internal fun rootFile(container: String): String? {
         val reader = xmlStreaming.newReader(container)

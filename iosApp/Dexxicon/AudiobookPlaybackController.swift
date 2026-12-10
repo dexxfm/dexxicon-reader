@@ -457,6 +457,16 @@ final class AudiobookPlaybackController: NSObject {
         updateNowPlayingInfo()
     }
 
+    /// issue #617 — the loaded book opened again from its paired book: the place carried over.
+    func goToCarriedStart(serverId: String, bookId: String) {
+        progressSync.takeCarriedStartMs(serverId: serverId, bookId: bookId, durationMs: state.durationMs) { [weak self] carriedBoxed in
+            let carried = carriedBoxed.int64Value
+            guard let self, carried >= 0 else { return }
+            self.seek(toMs: carried)
+            if !self.state.isPlaying { self.playPause() }
+        }
+    }
+
     func seek(toMs ms: Int64) {
         guard player != nil else { return }
         // Skipping past the end stops at the end: the position is saved as it stands here.

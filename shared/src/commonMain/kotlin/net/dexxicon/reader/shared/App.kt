@@ -181,6 +181,7 @@ import net.dexxicon.reader.shared.servers.TestState
 import net.dexxicon.reader.shared.servers.rememberLocalNetworkGate
 import net.dexxicon.reader.shared.servers.serverEditLabel
 import net.dexxicon.reader.shared.settings.AudiobookDefaultsScreen
+import net.dexxicon.reader.shared.settings.PairedBooksScreen
 import net.dexxicon.reader.shared.settings.BookDefaultsScreen
 import net.dexxicon.reader.shared.settings.MangaSourceScreen
 import net.dexxicon.reader.shared.settings.WhatsNextSetupScreen
@@ -280,6 +281,7 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private data class EndOfBookRoute(val serverId: String, val bookId: String, val token: Long)
 /** issue #583 — Customize What's next. */
 @Serializable private object WhatsNextSetupRoute
+@Serializable private object PairedBooksRoute
 @Serializable private object MangaSourceRoute
 
 /** issue #266 — one EPUB's highlights. */
@@ -468,6 +470,15 @@ fun App(
                     nav.navigate(BookDetailRoute(book.serverId, book.bookId))
                 }
                 container.requestBookDetail(null)
+            }
+        }
+
+        // issue #617 — "Read the book" in the player: the book opens once the player has closed.
+        LaunchedEffect(nav) {
+            container.openBookRequest.filterNotNull().collect { book ->
+                container.requestOpenBook(null)
+                val detail = container.detailForOpening(book.serverId, book.bookId).detail ?: return@collect
+                container.openReader(detail, book.serverId, book.bookId, onOpenReader)
             }
         }
 
@@ -786,7 +797,11 @@ fun App(
                                 container = container,
                                 onBack = { nav.popBackStack() },
                                 onCustomizeWhatsNext = { nav.navigate(WhatsNextSetupRoute) },
+                                onOpenPairs = { nav.navigate(PairedBooksRoute) },
                             )
+                        }
+                        composable<PairedBooksRoute> {
+                            PairedBooksScreen(container = container, onBack = { nav.popBackStack() })
                         }
                         composable<BookDefaultsRoute> {
                             BookDefaultsScreen(

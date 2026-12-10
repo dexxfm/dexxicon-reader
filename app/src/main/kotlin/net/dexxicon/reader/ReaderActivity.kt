@@ -41,6 +41,7 @@ import net.dexxicon.reader.feature.reader.pdf.navigation.pdfReaderSection
 import net.dexxicon.reader.shared.di.AndroidAppContainer
 import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
 import net.dexxicon.reader.core.data.EndOfBookRules
+import net.dexxicon.reader.shared.player.PairedBookAction
 import net.dexxicon.reader.shared.player.PlayerScreen
 import okhttp3.OkHttpClient
 
@@ -183,6 +184,8 @@ class ReaderActivity : FragmentActivity() {
                                         onPickOutput = playerViewModel::setAudioOutput,
                                     )
                                 },
+                                // issue #617 — the book, for an audiobook paired with one.
+                                bookAction = { PairedBookAction(container, state, close) },
                             )
                         }
                     }

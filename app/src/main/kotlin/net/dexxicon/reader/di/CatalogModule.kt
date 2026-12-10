@@ -1,5 +1,11 @@
 package net.dexxicon.reader.di
 
+import net.dexxicon.reader.core.data.ReadAlongRepository
+import net.dexxicon.reader.core.data.pairing.NarrationAudiobooks
+import net.dexxicon.reader.core.data.pairing.EmbeddedNarration
+import net.dexxicon.reader.core.data.download.DownloadRepository
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
 import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
@@ -107,10 +113,20 @@ object CatalogModule {
         stumpSource: StumpCatalogSource,
         codexSource: CodexCatalogSource,
         storytellerSource: StorytellerCatalogSource,
+        readAlongRepository: ReadAlongRepository,
+        downloadRepository: DownloadRepository,
+        @ApplicationContext context: Context,
     ): CatalogRepository =
         CatalogRepository(
             serverRepository, grimmorySource, bookOrbitSource, komgaSource, kavitaSource,
             audiobookshelfSource, opdsSource, io, calibreSource, stumpSource, codexSource,
             storytellerSource,
+            NarrationAudiobooks(
+                readAlongRepository,
+                EmbeddedNarration(downloadRepository, narrationDirectory(context), io),
+            ),
         )
 }
+
+/** issue #617 — where narration inside a book's EPUB is copied out to play on its own. */
+fun narrationDirectory(context: Context): String = context.cacheDir.resolve("narration").absolutePath

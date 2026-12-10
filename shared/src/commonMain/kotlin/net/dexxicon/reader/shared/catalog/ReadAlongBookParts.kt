@@ -138,7 +138,7 @@ internal fun ReadAlongDownloadSheet(
 }
 
 @Composable
-private fun DownloadChoice(
+internal fun DownloadChoice(
     title: String,
     text: String,
     size: String?,

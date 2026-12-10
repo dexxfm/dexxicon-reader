@@ -287,6 +287,52 @@ class StorytellerCatalogSourceTest {
     }
 
     @Test
+    fun aBookWithItsAudiobookListsTheAudiobookBesideIt() = runTest {
+        // issue #617 — one Storyteller book, its ebook and its audiobook: two entries that pair.
+        val both = book("b7", "Fall", "2026-10-07 10:00:00", audiobook = file(5000, "/books/fall-audio"))
+        val engine = MockEngine { request ->
+            requests += request
+            val body = when (request.url.encodedPath) {
+                "/api/v2/books" -> "[$both]"
+                "/api/v2/books/b7" -> both
+                "/api/v2/books/b7/listen/manifest.json" -> """
+                    {"metadata":{"duration":60.0},"readingOrder":[{"href":"01.mp3","type":"audio/mpeg","duration":60.0,"title":"One"}],"toc":[]}
+                """.trimIndent()
+                else -> return@MockEngine respond("""{"message":"no"}""", HttpStatusCode.NotFound)
+            }
+            respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        val source = StorytellerCatalogSource(
+            StorytellerApi(
+                HttpClient(engine) {
+                    expectSuccess = true
+                    install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; explicitNulls = false }) }
+                },
+            ),
+        )
+        val half = net.dexxicon.reader.core.data.pairing.AudiobookHalf.idOf("b7")
+
+        val list = source.books(server, null, null, BookSort.TITLE, 0, 10).value().books
+        assertThat(list.map { it.id to it.format }).containsExactly("b7" to ContentFormat.EPUB, half to ContentFormat.AUDIOBOOK)
+        // The same cover: it's the same book.
+        assertThat(list.map { it.coverUrl }.distinct()).containsExactly("https://st.test/api/v2/books/b7/cover")
+        val audio = source.books(server, null, null, BookSort.TITLE, 0, 10, formats = setOf(ContentFormat.AUDIOBOOK)).value().books
+        assertThat(audio.map { it.id }).containsExactly(half)
+
+        // The audiobook's details are its own, under its own id, from the book's tracks.
+        val detail = source.detail(server, half).value()
+        assertThat(detail.summary.id).isEqualTo(half)
+        assertThat(detail.summary.format).isEqualTo(ContentFormat.AUDIOBOOK)
+        assertThat(detail.audio!!.tracks).isEmpty()
+        assertThat(detail.acquisitions.single().href).isEqualTo("https://st.test/api/v2/books/b7/listen/01.mp3")
+        assertThat(detail.readAlong).isNull()
+        // The book's own details are unchanged.
+        assertThat(source.detail(server, "b7").value().summary.format).isEqualTo(ContentFormat.EPUB)
+        // A book with no text has no "half": it's an audiobook already.
+        assertThat((source.detail(server, "b3~audiobook") as Outcome.Failure).error).isInstanceOf(DexxiconError.NotFound::class.java)
+    }
+
+    @Test
     fun aBookThatIsGoneIsNotFound() = runTest {
         assertThat((source().detail(server, "gone") as Outcome.Failure).error).isInstanceOf(DexxiconError.NotFound::class.java)
     }

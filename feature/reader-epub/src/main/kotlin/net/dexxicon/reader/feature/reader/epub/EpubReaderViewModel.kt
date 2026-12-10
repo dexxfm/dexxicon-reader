@@ -25,6 +25,7 @@ import net.dexxicon.reader.core.data.BookmarkRepository
 import net.dexxicon.reader.core.data.CatalogRepository
 import net.dexxicon.reader.core.data.HighlightRepository
 import net.dexxicon.reader.core.data.OpeningPositionHold
+import net.dexxicon.reader.core.data.pairing.chapterIndexMatching
 import net.dexxicon.reader.core.data.PendingReaderJump
 import net.dexxicon.reader.core.data.ReaderStart
 import net.dexxicon.reader.core.data.PendingReadAlong
@@ -69,6 +70,7 @@ import net.dexxicon.reader.core.reader.RemoteBookCache
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 
 import net.dexxicon.reader.feature.reader.epub.navigation.EpubReaderRoute
+import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.shared.publication.Publication
@@ -152,7 +154,7 @@ class EpubReaderViewModel @Inject constructor(
     private var captureBookOrbitPosition = false
 
     /** issues #266/#275 — the spot this reader opened at isn't saved until the user moves. */
-    private val positionHold = OpeningPositionHold()
+    private var positionHold = OpeningPositionHold()
 
     val updatePreferences: (suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit) =
         preferencesStore::update
@@ -347,8 +349,10 @@ class EpubReaderViewModel @Inject constructor(
                 // issue #266 — opened from a tapped highlight: go there instead of the saved
                 // position, and skip the "continue from NN% (synced)" offer — the user asked
                 // for this exact spot.
-                val jump = PendingReaderJump.take(route.serverId, route.bookId)
-                    ?.let { opened.value.locate(it.toStart()) }
+                val jumpTarget = PendingReaderJump.take(route.serverId, route.bookId)
+                // issue #617 — picked up from the book's audiobook: the landing spot is the new place.
+                if (jumpTarget?.keepPlace == true) positionHold = OpeningPositionHold(active = false)
+                val jump = jumpTarget?.let { opened.value.locate(it.toStart()) }
                 // issue #275 — else resume: the saved locator, or the row's percent when that's
                 // newer (seeded/synced from the server, or reset) — see [resumeStart].
                 // issue #462 — one request to the book's server, any type: a clean local row
@@ -482,7 +486,17 @@ class EpubReaderViewModel @Inject constructor(
                 }
             }
             ?: start.spineIndex?.let { chapterLocator(it, start.text) }
+            ?: start.chapterTitle?.let { contentsLocator(it) }
             ?: start.progression?.let { locateProgression(it) }
+
+    /** issue #617 — the start of the chapter called [title] in the book's contents, if it has one. */
+    private suspend fun Publication.contentsLocator(title: String): Locator? {
+        val links = tableOfContents.flattenContents()
+        val index = chapterIndexMatching(links.map { it.title.orEmpty() }, title) ?: return null
+        return locatorFromLink(links[index])
+    }
+
+    private fun List<Link>.flattenContents(): List<Link> = flatMap { listOf(it) + it.children.flattenContents() }
 
     /** issue #307 — the last position the reader reported. This ViewModel outlives an
      *  Activity recreation (e.g. a system dark-mode change), so a re-created navigator starts

@@ -45,7 +45,8 @@ struct ComposeView: UIViewControllerRepresentable {
                     url: bookUrl, authHeader: authHeader, isManga: isManga.boolValue,
                     serverId: serverId, bookId: bookId, digestUrl: url
                 )
-                hostVC.present(reader, animated: true)
+                // issue #617 — "Read the book" in the player opens this as the player closes.
+                presentWhenFree(hostVC, reader)
             case .comic:
                 // issue #106/#108/#107/#179: CBZ and CBR both open through
                 // ComicPagerViewController, a dedicated native pager — Readium's own
@@ -160,6 +161,18 @@ struct ComposeView: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 }
 
+/// issue #617 — presents [vc] once whatever [host] shows has finished closing (the player,
+/// when the book is opened from it); at once otherwise.
+private func presentWhenFree(_ host: UIViewController, _ vc: UIViewController, attempts: Int = 20) {
+    if let shown = host.presentedViewController, shown.isBeingDismissed, attempts > 0 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            presentWhenFree(host, vc, attempts: attempts - 1)
+        }
+        return
+    }
+    host.present(vc, animated: true)
+}
+
 /// Starts the real engine (if not already loaded) and presents the shared Compose `PlayerScreen`
 /// (issue #183) — shared between the initial `onOpenReader` hand-off and the mini-player's
 /// "reopen" tap, which re-presents over an already-running engine instead of restarting it.
@@ -167,6 +180,9 @@ private func presentPlayer(from hostVC: UIViewController, book: AudiobookPlaybac
     let controller = AudiobookPlaybackController.shared
     if !controller.isLoaded(serverId: book.serverId, bookId: book.bookId) {
         controller.start(book: book, authHeader: authHeader)
+    } else {
+        // issue #617 — opened again from its paired book: go to the place carried over from it.
+        controller.goToCarriedStart(serverId: book.serverId, bookId: book.bookId)
     }
     let player = MainViewControllerKt.PlayerViewController(onBack: {
         hostVC.dismiss(animated: true)

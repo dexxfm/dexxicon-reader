@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.CatalogRepository
+import net.dexxicon.reader.core.data.PendingAudiobookStart
 import net.dexxicon.reader.core.data.ReadingProgressRepository
+import net.dexxicon.reader.core.data.listeningProgress
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
 import net.dexxicon.reader.core.media.AudiobookPlayer
@@ -62,6 +64,14 @@ class PlayerViewModel @Inject constructor(
 
     private suspend fun load() {
         val key = "${route.serverId}::${route.bookId}"
+        // issue #617 — opened from its paired book, at the place carried over from it.
+        val carried = PendingAudiobookStart.take(route.serverId, route.bookId)
+        if (carried != null && player.isLoaded(key)) {
+            player.seekAndPlay(carried)
+            saveCarried(carried, player.state.value.durationMs)
+            _screen.value = _screen.value.copy(loading = false)
+            return
+        }
         if (player.isLoaded(key)) {
             // issue #216 — this is exactly the scenario the bug lived in: a session already
             // sitting in the background, never re-checked against the server just because
@@ -116,7 +126,7 @@ class PlayerViewModel @Inject constructor(
                 streamUrl = Uri.fromFile(localFile).toString(),
                 durationMs = 0L,
             )
-            player.play(audiobook, audiobookStartMsFromPercent(localMs, progress?.percent))
+            player.play(audiobook, carried ?: audiobookStartMsFromPercent(localMs, progress?.percent))
             _screen.value = PlayerScreenState(loading = false)
             return
         }
@@ -148,6 +158,12 @@ class PlayerViewModel @Inject constructor(
                 digestUrl = acquisition!!.href,
             ),
         )
+        if (carried != null) {
+            player.play(audiobook, carried)
+            saveCarried(carried, durationMs)
+            _screen.value = PlayerScreenState(loading = false)
+            return
+        }
         val localMs = progressRepository.get(route.serverId, route.bookId)
             ?.locator
             ?.let { runCatching { JSONObject(it).optLong("position", 0L) }.getOrDefault(0L) }
@@ -181,6 +197,12 @@ class PlayerViewModel @Inject constructor(
             player.play(audiobook, startMs)
             _screen.value = PlayerScreenState(loading = false)
         }
+    }
+
+    /** issue #617 — the carried-over place is the audiobook's new one: saved, and so sent to the server. */
+    private suspend fun saveCarried(positionMs: Long, durationMs: Long) {
+        // issue #617 — as the player itself saves a place, so the server gets it.
+        progressRepository.save(listeningProgress(route.serverId, route.bookId, positionMs, durationMs, null, null, null, null))
     }
 
     /** issue #216 — for a book that's already loaded (paused) in the background player: no

@@ -107,4 +107,25 @@ class MediaOverlaysTest {
         assertEquals("OEBPS/text/ch 1.xhtml", MediaOverlays.resolve("OEBPS/text", "./ch%201.xhtml#x"))
         assertEquals("a.xhtml", MediaOverlays.resolve("", "a.xhtml"))
     }
+
+    @Test
+    fun theContentsNameEachDocumentFromTheNcxWhenThereIsNoNav() = runTest {
+        // issue #617 — an EPUB 2 book: its NCX names the chapters.
+        val files = mapOf(
+            "META-INF/container.xml" to container,
+            "OEBPS/content.opf" to """<package xmlns="http://www.idpf.org/2007/opf" version="2.0"><manifest>
+  <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+</manifest><spine toc="ncx"/></package>""",
+            "OEBPS/toc.ncx" to """<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap>
+  <navPoint id="p1"><navLabel><text>Part One</text></navLabel><content src="text/part1.xhtml"/>
+    <navPoint id="p1c1"><navLabel><text> The  Lamp </text></navLabel><content src="text/ch1.xhtml#start"/></navPoint>
+  </navPoint>
+  <navPoint id="p2"><navLabel><text>Again</text></navLabel><content src="text/ch1.xhtml#later"/></navPoint>
+</navMap></ncx>""",
+        )
+        val labels = MediaOverlays.contentsLabels { files[it] }
+        assertEquals(mapOf("OEBPS/text/part1.xhtml" to "Part One", "OEBPS/text/ch1.xhtml" to "The Lamp"), labels)
+        // A book with no contents at all names nothing.
+        assertEquals(emptyMap(), MediaOverlays.contentsLabels { null })
+    }
 }

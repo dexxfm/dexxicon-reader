@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader
 
+import net.dexxicon.reader.core.data.pairing.keepsPlaceOnDevice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -8,6 +9,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import net.dexxicon.reader.core.data.PendingAudiobookStart
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.listeningProgress
@@ -64,12 +66,34 @@ class AudiobookProgressSync(
         onResolved: (Long) -> Unit,
     ) {
         scope.launch {
+            // issue #617 — opened from its paired book, at the place carried over from it.
+            PendingAudiobookStart.take(serverId, bookId)?.let { carried ->
+                saveCarried(serverId, bookId, carried, durationMs)
+                withContext(Dispatchers.Main) { onResolved(carried) }
+                return@launch
+            }
             val localMs = localPositionMs(serverId, bookId)
             val resolved = runCatching {
                 withTimeoutOrNull(REMOTE_RESUME_PATIENCE_MS) { remoteResumeMs(serverId, bookId, durationMs, localMs) }
             }.getOrNull() ?: localMs
             withContext(Dispatchers.Main) { onResolved(audiobookStartMs(resolved, durationMs)) }
         }
+    }
+
+    /**
+     * issue #617 — a player already playing this audiobook, opened again from its paired book:
+     * the place carried over from the book, if there is one (then saved, so the server has it).
+     * Calls [onCarried] with -1 when there's none.
+     */
+    fun takeCarriedStartMs(serverId: String, bookId: String, durationMs: Long, onCarried: (Long) -> Unit) {
+        val carried = PendingAudiobookStart.take(serverId, bookId)
+        if (carried != null) scope.launch { saveCarried(serverId, bookId, carried, durationMs) }
+        onCarried(carried ?: -1L)
+    }
+
+    private suspend fun saveCarried(serverId: String, bookId: String, positionMs: Long, durationMs: Long) {
+        // issue #617 — as the player itself saves a place, so the server gets it.
+        progressRepository.save(listeningProgress(serverId, bookId, positionMs, durationMs, null, null, null, null))
     }
 
     /**
@@ -123,7 +147,8 @@ class AudiobookProgressSync(
         durationMs: Long,
         localMs: Long,
     ): Long {
-        if (durationMs <= 0L) return localMs
+        // issue #617 — a book's narration is kept on this device only.
+        if (durationMs <= 0L || keepsPlaceOnDevice(bookId)) return localMs
         val server = serverRepository.get(serverId) ?: return localMs
         val remoteMs = pull(server, bookId, durationMs) ?: return localMs
         return maxOf(localMs, remoteMs)

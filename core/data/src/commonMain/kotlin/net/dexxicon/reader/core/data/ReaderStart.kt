@@ -21,8 +21,11 @@ data class ReaderStart(
     val progression: Double?,
     val text: String? = null,
     val epubCfi: String? = null,
+    /** issue #617 — the chapter of this title in the book's contents; tried before [progression]. */
+    val chapterTitle: String? = null,
 ) {
-    val isEmpty: Boolean get() = locatorJson == null && spineIndex == null && progression == null && epubCfi == null
+    val isEmpty: Boolean
+        get() = locatorJson == null && spineIndex == null && progression == null && epubCfi == null && chapterTitle == null
 
     companion object {
         val BookStart = ReaderStart(null, null, null)
@@ -32,7 +35,10 @@ data class ReaderStart(
 /** issue #274 — a tapped highlight's jump as a [ReaderStart]: a BookOrbit CFI opens its chapter. */
 fun ReaderJumpTarget.toStart(): ReaderStart {
     val spine = cfi?.let(::cfiSpineIndex)
-    return ReaderStart(locatorJson, spine, progression?.takeIf { it > 0.0 }, text?.takeIf { spine != null && it.isNotBlank() })
+    return ReaderStart(
+        locatorJson, spine, progression?.takeIf { it > 0.0 }, text?.takeIf { spine != null && it.isNotBlank() },
+        chapterTitle = chapterTitle?.takeIf { it.isNotBlank() },
+    )
 }
 
 /**

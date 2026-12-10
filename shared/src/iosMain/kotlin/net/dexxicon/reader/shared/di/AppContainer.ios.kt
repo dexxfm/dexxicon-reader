@@ -14,6 +14,7 @@ import net.dexxicon.reader.core.datastore.PlatformStorageContext
 import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.SiteStore
 import net.dexxicon.reader.core.datastore.EndOfBookStore
+import net.dexxicon.reader.core.datastore.PairingStore
 import net.dexxicon.reader.core.datastore.SocialStore
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
@@ -23,6 +24,7 @@ import net.dexxicon.reader.core.network.createHttpClient
 import net.dexxicon.reader.core.security.CredentialStore
 import platform.Foundation.NSBundle
 import platform.Foundation.NSApplicationSupportDirectory
+import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDomainMask
@@ -106,12 +108,20 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
         socialStore = SocialStore(PlatformStorageContext()),
         siteStore = { SiteStore(PlatformStorageContext(), it) },
         endOfBookStore = EndOfBookStore(PlatformStorageContext()),
+        pairingStore = PairingStore(PlatformStorageContext()),
         fontDirectory = requireNotNull(
             (NSFileManager.defaultManager.URLsForDirectory(
                 NSApplicationSupportDirectory,
                 NSUserDomainMask,
             ).firstOrNull() as? NSURL)?.path,
         ) + "/fonts",
+        // issue #617 — narration inside a book's EPUB, copied out to play on its own.
+        narrationDirectory = requireNotNull(
+            (NSFileManager.defaultManager.URLsForDirectory(
+                NSCachesDirectory,
+                NSUserDomainMask,
+            ).firstOrNull() as? NSURL)?.path,
+        ) + "/narration",
         // identifierForVendor resets if every app from this vendor is uninstalled, unlike
         // Android's ANDROID_ID — acceptable here: a fresh kosync device id just looks like a
         // new device to KOReader's server, same as reinstalling on Android would after a
