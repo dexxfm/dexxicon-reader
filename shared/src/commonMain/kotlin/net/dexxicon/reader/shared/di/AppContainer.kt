@@ -150,6 +150,18 @@ import net.dexxicon.reader.core.serverapi.review.KavitaSocialApi
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 import net.dexxicon.reader.core.datastore.SyncStateStore
+import net.dexxicon.reader.core.datastore.BackupStore
+import net.dexxicon.reader.core.data.backup.BackupManager
+import net.dexxicon.reader.core.data.backup.BackupPlatform
+import net.dexxicon.reader.core.data.backup.CredentialSlot
+import net.dexxicon.reader.core.data.backup.NoBackupPlatform
+import net.dexxicon.reader.core.data.backup.RefreshTokenSource
+import net.dexxicon.reader.core.data.backup.RoomBackupLocalData
+import net.dexxicon.reader.core.serverapi.backup.CloudOAuthApi
+import net.dexxicon.reader.core.serverapi.backup.GoogleDriveApi
+import net.dexxicon.reader.core.serverapi.backup.GoogleDriveOAuth
+import net.dexxicon.reader.core.serverapi.backup.OneDriveApi
+import net.dexxicon.reader.core.serverapi.backup.OneDriveOAuth
 import net.dexxicon.reader.core.network.AuthHeaderProvider
 import net.dexxicon.reader.core.network.createHttpClient
 import net.dexxicon.reader.core.security.CredentialStore
@@ -299,6 +311,10 @@ class AppContainer(
     /** issue #259 — Book Detail's "save a copy" button. Null where the platform has no
      *  user-visible place to save a book file (iOS, for now), which hides the button. */
     val bookFileWriter: BookFileWriter? = null,
+    /** issue #628 — how this device backs up (place, schedule, last backup). */
+    backupStore: BackupStore? = null,
+    /** issue #628 — Google through Play services and WorkManager (Android), iCloud and background tasks (iOS). */
+    val backupPlatform: BackupPlatform = NoBackupPlatform,
 ) {
     /** Process-lifetime scope for [AuthHeaderProviderImpl]'s server-list collector — mirrors
      * `:app`'s `@ApplicationScope` (`CoroutineScope(SupervisorJob() + Dispatchers.Default)`)
@@ -801,6 +817,40 @@ class AppContainer(
         now = { currentTimeMillis() },
         friendsOf = { bookId, here -> social.hardcoverFriendsOf(bookId, here) },
     )
+
+    /** issue #628 — token requests for the backup clouds' sign-ins. */
+    val cloudOAuth = CloudOAuthApi(httpClient)
+
+    /**
+     * issue #628 — backups of the app's own data to Google Drive, OneDrive, iCloud or a WebDAV
+     * folder. Null only where no [BackupStore] was given (a debug preview with no app data).
+     */
+    val backupManager: BackupManager? = backupStore?.let { store ->
+        BackupManager(
+            store = store,
+            local = RoomBackupLocalData(
+                database = database,
+                sections = listOf(
+                    appPreferences, readerPreferences, playerPreferences, endOfBookStore,
+                    pairingStore, seriesStreamStore, socialStore,
+                ),
+                removeServer = { serverRepository.delete(it) },
+            ),
+            platform = backupPlatform,
+            appVersion = appVersionName,
+            googleRefresh = RefreshTokenSource(
+                CredentialSlot(credentialStore, "google"), cloudOAuth, GoogleDriveOAuth.TOKEN_URL,
+                { GoogleDriveOAuth.IOS_CLIENT_ID }, null, { currentTimeMillis() },
+            ),
+            oneDriveRefresh = RefreshTokenSource(
+                CredentialSlot(credentialStore, "onedrive"), cloudOAuth, OneDriveOAuth.TOKEN_URL,
+                { OneDriveOAuth.CLIENT_ID }, OneDriveOAuth.SCOPES, { currentTimeMillis() },
+            ),
+            driveApi = GoogleDriveApi(httpClient),
+            oneDriveApi = OneDriveApi(httpClient),
+            now = { currentTimeMillis() },
+        ).also { manager -> scope.launch { runCatching { manager.ensureScheduled() } } }
+    }
 
     val bookActions: BookActions = BookActions(
         catalogRepository = catalogRepository,

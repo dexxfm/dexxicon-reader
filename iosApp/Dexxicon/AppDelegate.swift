@@ -1,4 +1,5 @@
 import CarPlay
+import SharedKit
 import UIKit
 
 /// Only reason this exists (issue #119): SwiftUI's `App` protocol has no scene-configuration
@@ -7,6 +8,17 @@ import UIKit
 /// `iOSApp.swift` via `@UIApplicationDelegateAdaptor` — everything else about app startup
 /// stays exactly as SwiftUI's own lifecycle already handles it.
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// issue #628: the automatic backup's background task has to be registered before launch
+    /// finishes, or iOS refuses it (and the identifier is in Info.plist's
+    /// BGTaskSchedulerPermittedIdentifiers). The task itself lives in Kotlin (IosBackup.kt).
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        IosBackupKt.registerBackupTask()
+        return true
+    }
+
     func application(
         _ application: UIApplication,
         configurationForConnecting connectingSceneSession: UISceneSession,

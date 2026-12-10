@@ -208,6 +208,9 @@ import net.dexxicon.reader.shared.sites.SiteNotFoundScreen
 import net.dexxicon.reader.shared.sites.SiteScreen
 import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.settings.SharingSettingsScreen
+import net.dexxicon.reader.shared.backup.BackupScreen
+import net.dexxicon.reader.shared.backup.RestoreNotice
+import net.dexxicon.reader.shared.backup.backupWebDavForm
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
 import net.dexxicon.reader.shared.stats.AllSessionsScreen
 import net.dexxicon.reader.shared.stats.BookSessionsScreen
@@ -268,6 +271,7 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private object FontsRoute
 @Serializable private object HomeLayoutRoute
 @Serializable private object SharingRoute
+@Serializable private object BackupRoute
 /** issue #568 — Settings › Hardcover, and its Not found list. */
 @Serializable private object HardcoverRoute
 @Serializable private object HardcoverNotFoundRoute
@@ -816,6 +820,7 @@ fun App(
                                 onOpenSharing = { nav.navigate(SharingRoute) },
                                 onOpenHardcover = { nav.navigate(ReadingSitesRoute) },
                                 onShowWelcome = { welcomeAgain = true },
+                                onOpenBackup = { nav.navigate(BackupRoute) },
                                 onReportProblem = onReportProblem,
                                 onRateApp = onRateApp,
                                 onPickSaveFolder = onPickSaveFolder,
@@ -923,6 +928,14 @@ fun App(
                         }
                         composable<SharingRoute> {
                             SharingSettingsScreen(container = container, onBack = { nav.popBackStack() })
+                        }
+                        composable<BackupRoute> {
+                            BackupScreen(
+                                container = container,
+                                onBack = { nav.popBackStack() },
+                                onRestored = { summary -> if (summary.needSignIn > 0) nav.navigate(ManageServersRoute) },
+                                webDavForm = backupWebDavForm(container),
+                            )
                         }
                         composable<HardcoverRoute> {
                             HardcoverSettingsScreen(
@@ -1290,6 +1303,8 @@ fun ServersScreen(
                 else -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 ) {
+                    // issue #628 — after a restore: sign in to each server again.
+                    RestoreNotice(container, list, snackbar, onSignIn = onEditServer)
                     ServersSectionLabel("Libraries")
                     if (list.size > 1) {
                     Text(

@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.di
 
+import net.dexxicon.reader.core.datastore.BackupStore
+import net.dexxicon.reader.shared.backup.IosBackupPlatform
 import coil3.PlatformContext as CoilPlatformContext
 import io.ktor.client.engine.darwin.Darwin
 import io.ktor.http.Url
@@ -132,6 +134,9 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
         koSyncDeviceModel = UIDevice.currentDevice.model,
         appVersionName = (NSBundle.mainBundle.infoDictionary?.get("CFBundleShortVersionString") as? String)
             ?: "unknown",
+        // issue #628 — backups.
+        backupStore = BackupStore(PlatformStorageContext()),
+        backupPlatform = IosBackupPlatform(),
     )
     deferredAuth.delegate = container.authHeaderProvider
     return container

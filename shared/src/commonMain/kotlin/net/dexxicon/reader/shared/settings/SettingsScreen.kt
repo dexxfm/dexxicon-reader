@@ -48,6 +48,9 @@ import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.datastore.TourPrefs
 import net.dexxicon.reader.core.datastore.DEFAULT_SHARE_HASHTAGS
 import net.dexxicon.reader.shared.share.normalizeHashtags
+import net.dexxicon.reader.core.common.currentTimeMillis
+import net.dexxicon.reader.core.data.backup.BackupLocation
+import net.dexxicon.reader.shared.backup.BackupWording
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.CoverTapAction
 import net.dexxicon.reader.core.designsystem.component.ChoiceRow
@@ -133,6 +136,8 @@ fun SettingsScreen(
     onOpenHardcover: () -> Unit = {},
     /** issue #557 — Settings › Help › Show the welcome again. */
     onShowWelcome: () -> Unit = {},
+    /** issue #628 — Settings › Backup. */
+    onOpenBackup: () -> Unit = {},
     onReportProblem: (() -> Unit)? = null,
     /** issue #408 — opens this app's page in the device's store; null hides the row. */
     onRateApp: (() -> Unit)? = null,
@@ -150,6 +155,8 @@ fun SettingsScreen(
     val tour by container.appPreferences.tour.collectAsState(initial = TourPrefs())
     val hashtags by container.appPreferences.shareHashtags.collectAsState(initial = DEFAULT_SHARE_HASHTAGS)
     val hardcoverProfile by container.hardcoverAccount.profile.collectAsState()
+    val backupSettings by (container.backupManager?.settings ?: kotlinx.coroutines.flow.flowOf(null))
+        .collectAsState(initial = null)
 
     Scaffold { padding ->
         PullToRefreshBox(
@@ -384,6 +391,24 @@ fun SettingsScreen(
                 )
             }
         }
+        // issue #628 — backups of the app's own data.
+        val backup: @Composable (Boolean) -> Unit = { first ->
+            val manager = container.backupManager
+            val settings = backupSettings
+            if (manager != null && settings != null) {
+                SettingsSection("Backup", first) {
+                    NavRow(
+                        title = "Backup",
+                        subtitle = BackupWording.settingsRow(
+                            settings,
+                            ios = BackupLocation.ICLOUD in manager.locations,
+                            now = currentTimeMillis(),
+                        ),
+                        onClick = onOpenBackup,
+                    )
+                }
+            }
+        }
         // issue #557 — the tour's switch, and the welcome once more.
         val help: @Composable (Boolean) -> Unit = { first ->
             SettingsSection("Help", first) {
@@ -463,6 +488,7 @@ fun SettingsScreen(
                             downloads(false)
                             coverBadges(false)
                             sharing(false)
+                            backup(false)
                             help(false)
                             feedback(false)
                             about(false)
@@ -479,6 +505,7 @@ fun SettingsScreen(
                         hardcover(false)
                         coverBadges(false)
                         sharing(false)
+                        backup(false)
                         help(false)
                         feedback(false)
                         about(false)

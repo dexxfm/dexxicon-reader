@@ -39,6 +39,9 @@ object AndroidAppContainer {
     @Volatile
     private var instance: AppContainer? = null
 
+    /** issue #628 — the container once the app has made it (BackupWorker runs after that). */
+    fun current(): AppContainer? = instance
+
     fun get(context: Context, database: DexxiconDatabase, okHttpClient: OkHttpClient): AppContainer =
         instance ?: synchronized(this) {
             instance ?: createAppContainer(PlatformContext(context.applicationContext), database, okHttpClient)

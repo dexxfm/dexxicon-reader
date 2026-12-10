@@ -49,7 +49,29 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<!-- issue #628: the automatic backup runs as a background processing task. -->
+		<string>processing</string>
 	</array>
+	<!-- issue #628: the automatic backup's task (registered in AppDelegate, run in IosBackup.kt). -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>net.dexxicon.reader.backup</string>
+	</array>
+	<!-- issue #628: backups to iCloud go in the app's iCloud container, shown in iCloud Drive and
+	     the Files app as "Dexxicon Reader". The container must also be in the entitlements and
+	     enabled on the App ID (iCloud capability, CloudKit off, iCloud Documents on). -->
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.net.dexxicon.reader</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>Dexxicon Reader</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>None</string>
+		</dict>
+	</dict>
 	<!-- issue #119: CarPlay connects as a second, concurrent scene alongside the phone/iPad
 	     UIWindowScene. A previous version of this comment claimed the dynamic
 	     AppDelegate.application(_:configurationForConnecting:options:) routing alone was

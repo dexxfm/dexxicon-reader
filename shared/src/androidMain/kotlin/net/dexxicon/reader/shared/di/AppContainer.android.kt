@@ -2,6 +2,8 @@ package net.dexxicon.reader.shared.di
 
 import android.annotation.SuppressLint
 import android.content.Context
+import net.dexxicon.reader.core.datastore.BackupStore
+import net.dexxicon.reader.shared.backup.AndroidBackupPlatform
 import android.os.Build
 import android.provider.Settings
 import io.ktor.client.engine.okhttp.OkHttp
@@ -111,6 +113,9 @@ fun createAppContainer(
         // issue #617 — the same folder as the app's own (Hilt) catalog uses.
         narrationDirectory = appContext.cacheDir.resolve("narration").absolutePath,
         bookFileWriter = AndroidBookFileWriter(appContext),
+        // issue #628 — backups.
+        backupStore = BackupStore(PlatformStorageContext(appContext)),
+        backupPlatform = AndroidBackupPlatform(appContext),
         appVersionName = runCatching {
             appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
         }.getOrNull() ?: "unknown",

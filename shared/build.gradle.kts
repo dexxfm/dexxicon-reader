@@ -88,6 +88,9 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
             implementation(libs.ktor.client.okhttp)
+            // issue #628 — automatic backups, and Google Drive sign-in through Play services.
+            implementation(libs.androidx.work.runtime.ktx)
+            implementation(libs.play.services.auth)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)

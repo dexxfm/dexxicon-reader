@@ -63,6 +63,14 @@ import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.shared.AddServerScreen
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.servers.ServerKind
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material3.OutlinedButton
+import net.dexxicon.reader.core.data.backup.BackupLocation
+import net.dexxicon.reader.shared.backup.BackupScreen
+import net.dexxicon.reader.shared.backup.BackupWording
+import net.dexxicon.reader.shared.backup.backupWebDavForm
 
 /**
  * issue #557 — the first-open welcome: what the app is, add your first server (with Skip for
@@ -84,6 +92,22 @@ fun OnboardingScreen(
     var kindName by rememberSaveable { mutableStateOf(ServerKind.NATIVE.name) }
     val step = OnboardingStep.valueOf(stepName)
     fun go(to: OnboardingStep) { stepName = to.name }
+    // issue #628 — a new install restoring from a backup instead of adding a server.
+    var restoring by rememberSaveable { mutableStateOf(false) }
+    if (restoring) {
+        BackHandler { restoring = false }
+        BackupScreen(
+            container = container,
+            onBack = { restoring = false },
+            restoreFirst = true,
+            onRestored = {
+                restoring = false
+                go(OnboardingStep.HOME)
+            },
+            webDavForm = backupWebDavForm(container),
+        )
+        return
+    }
 
     val back = step.back
     if (back != null) {
@@ -118,10 +142,16 @@ fun OnboardingScreen(
     ) {
         when (step) {
             OnboardingStep.WELCOME -> WelcomePage()
-            OnboardingStep.ADD -> AddPage { row ->
-                kindName = row.kind.name
-                go(OnboardingStep.FORM)
-            }
+            OnboardingStep.ADD -> AddPage(
+                onPick = { row ->
+                    kindName = row.kind.name
+                    go(OnboardingStep.FORM)
+                },
+                restoreSubtitle = container.backupManager?.let { m ->
+                    BackupWording.restoreFromBackupSubtitle(ios = BackupLocation.ICLOUD in m.locations)
+                },
+                onRestore = { restoring = true },
+            )
             OnboardingStep.HOME, OnboardingStep.LIBRARY, OnboardingStep.STATS -> ExplainerPage(step)
             OnboardingStep.TOUR -> TourQuestion { on ->
                 onTourAnswer(on)
@@ -284,7 +314,7 @@ private fun WelcomePage() {
 }
 
 @Composable
-private fun AddPage(onPick: (KindRow) -> Unit) {
+private fun AddPage(onPick: (KindRow) -> Unit, restoreSubtitle: String?, onRestore: () -> Unit) {
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Heading("Add your first server", 28)
         Text(
@@ -325,6 +355,26 @@ private fun AddPage(onPick: (KindRow) -> Unit) {
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+        }
+        // issue #628 — or bring everything back from a backup.
+        if (restoreSubtitle != null) {
+            OutlinedButton(
+                onClick = onRestore,
+                shape = RoundedCornerShape(30.dp),
+                border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                contentPadding = PaddingValues(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 8.dp),
+            ) {
+                Icon(Icons.Filled.Restore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(
+                        "Restore from backup",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(restoreSubtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

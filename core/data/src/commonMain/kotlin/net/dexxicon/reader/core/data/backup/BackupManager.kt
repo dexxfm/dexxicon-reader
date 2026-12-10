@@ -67,11 +67,17 @@ class BackupManager(
     private val driveApi: GoogleDriveApi,
     private val oneDriveApi: OneDriveApi,
     private val now: () -> Long,
-    /** The WebDAV place for these settings (issue #616's client); null until it's wired in. */
-    private val webDav: suspend (BackupSettings) -> BackupDestination? = { null },
+    /** The WebDAV folder for these settings (issue #616's client); null where WebDAV isn't offered. */
+    private val webDav: (suspend (BackupSettings) -> BackupDestination)? = null,
 ) {
     private val lock = Mutex()
     private val _busy = MutableStateFlow(false)
+    private val _restored = MutableStateFlow<String?>(null)
+
+    /** "Restored 4 servers, 212 reading positions and 96 highlights.", once, for the screen after a restore. */
+    val restoredMessage: StateFlow<String?> = _restored.asStateFlow()
+
+    fun restoredMessageShown() { _restored.value = null }
 
     /** True while a backup or restore is running. */
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
@@ -92,7 +98,7 @@ class BackupManager(
             if (platform.playServicesGoogle != null) GoogleDriveOAuth.isConfiguredAndroid else GoogleDriveOAuth.isConfiguredIos
         BackupLocation.ONEDRIVE -> OneDriveOAuth.isConfigured
         BackupLocation.ICLOUD -> platform.iCloud != null
-        BackupLocation.WEBDAV -> true
+        BackupLocation.WEBDAV -> webDav != null
     }
 
     /** Re-plans the automatic backup; call once at app start. */
@@ -215,6 +221,7 @@ class BackupManager(
         val plan = BackupRestore.plan(local.read(), file, mode)
         local.apply(plan)
         val summary = BackupRestore.summary(plan, file)
+        _restored.value = BackupText.restored(summary)
         if (summary.needSignIn > 0) {
             store.setRestoreNotice(
                 "Your data was restored from ${BackupText.day(file.createdAt, now())}. " +
@@ -252,7 +259,7 @@ class BackupManager(
             BackupLocation.GOOGLE_DRIVE -> GoogleDriveDestination(driveApi, platform.playServicesGoogle ?: googleRefresh)
             BackupLocation.ONEDRIVE -> OneDriveDestination(oneDriveApi, oneDriveRefresh)
             BackupLocation.ICLOUD -> platform.iCloud ?: throw BackupNotReadyException("iCloud isn't available on this device.")
-            BackupLocation.WEBDAV -> webDav(settings) ?: throw BackupNotReadyException("WebDAV backups aren't available in this build.")
+            BackupLocation.WEBDAV -> webDav?.invoke(settings) ?: throw BackupNotReadyException("WebDAV backups aren't available in this build.")
         }
 
     private suspend fun <T> exclusive(block: suspend () -> T): Result<T> = lock.withLock {
