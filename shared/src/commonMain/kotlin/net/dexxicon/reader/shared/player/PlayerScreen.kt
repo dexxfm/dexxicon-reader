@@ -67,13 +67,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import kotlin.math.abs
 import net.dexxicon.reader.core.datastore.PLAYBACK_SPEEDS
@@ -571,10 +574,7 @@ private fun TransportControls(
             Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous chapter")
         }
         FilledTonalIconButton(onClick = onSkipBack, modifier = Modifier.size(56.dp), shape = Pill) {
-            Icon(
-                backSkipIcon(state.skipBackSeconds),
-                contentDescription = "Back ${state.skipBackSeconds} seconds",
-            )
+            SkipIcon(state.skipBackSeconds, forward = false)
         }
         FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(88.dp), shape = Pill) {
             Icon(
@@ -584,13 +584,7 @@ private fun TransportControls(
             )
         }
         FilledTonalIconButton(onClick = onSkipForward, modifier = Modifier.size(56.dp), shape = Pill) {
-            val numbered = forwardSkipIcon(state.skipForwardSeconds)
-            Icon(
-                numbered ?: Icons.Filled.Replay,
-                contentDescription = "Forward ${state.skipForwardSeconds} seconds",
-                // There's no plain "skip forward" arrow, so the rewind one is mirrored.
-                modifier = if (numbered == null) Modifier.graphicsLayer(scaleX = -1f) else Modifier,
-            )
+            SkipIcon(state.skipForwardSeconds, forward = true)
         }
         IconButton(onClick = onNextChapter) {
             Icon(Icons.Filled.SkipNext, contentDescription = "Next chapter")
@@ -599,11 +593,41 @@ private fun TransportControls(
 }
 
 /** The rewind icon for a skip of [seconds]: numbered where there is one. */
-private fun backSkipIcon(seconds: Int): ImageVector = when (seconds) {
+private fun backSkipIcon(seconds: Int): ImageVector? = when (seconds) {
     5 -> Icons.Filled.Replay5
     10 -> Icons.Filled.Replay10
     30 -> Icons.Filled.Replay30
-    else -> Icons.Filled.Replay
+    else -> null
+}
+
+/**
+ * issue #658 — a skip button's icon, always showing its step: the numbered icon where there is
+ * one (5, 10 and 30), else the plain arrow with the number drawn inside it (15 s, the default
+ * rewind and the fast-forward while casting, and any other step from the settings).
+ */
+@Composable
+private fun SkipIcon(seconds: Int, forward: Boolean) {
+    val label = if (forward) "Forward $seconds seconds" else "Back $seconds seconds"
+    val numbered = if (forward) forwardSkipIcon(seconds) else backSkipIcon(seconds)
+    if (numbered != null) {
+        Icon(numbered, contentDescription = label)
+        return
+    }
+    Box(contentAlignment = Alignment.Center) {
+        Icon(
+            Icons.Filled.Replay,
+            contentDescription = label,
+            // There's no plain "skip forward" arrow, so the rewind one is mirrored.
+            modifier = if (forward) Modifier.graphicsLayer(scaleX = -1f) else Modifier,
+        )
+        Text(
+            "$seconds",
+            fontSize = 7.sp,
+            fontWeight = FontWeight.Bold,
+            // The icon already says it; the number is only drawn.
+            modifier = Modifier.padding(top = 3.dp).clearAndSetSemantics {},
+        )
+    }
 }
 
 /** The fast-forward icon numbered [seconds], or null if there isn't one. */

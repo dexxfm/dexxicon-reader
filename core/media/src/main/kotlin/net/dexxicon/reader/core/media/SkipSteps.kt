@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.media
 
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
 
@@ -7,7 +8,8 @@ import androidx.media3.session.CommandButton
  * issue #637 — how far the media session's rewind and fast-forward go: 15 s back and 30 s on
  * the phone, 5 s back and 15 s on while casting (as before #614; owner, 2026-12-10). The
  * notification's, lock screen's and car's buttons are made from the steps of the player the
- * session has, so their icons and names always say what they do.
+ * session has, so their icons and names always say what they do. issue #658 — the app's own
+ * player screen uses the Cast steps too while casting, and shows them.
  */
 internal object SkipSteps {
     const val PHONE_BACK_MS = 15_000L
@@ -54,6 +56,15 @@ internal object SkipSteps {
 
     /** The buttons for [player]'s own steps. */
     fun buttonsFor(player: Player): List<CommandButton> = buttons(player.seekBackIncrement, player.seekForwardIncrement)
+
+    /** issue #658 — the session's player is a Cast device (Cast players report remote playback). */
+    fun isCasting(player: Player): Boolean = player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE
+
+    /** issue #658 — the player screen's rewind step: the Cast step while casting, else [setting]. */
+    fun screenBackSeconds(casting: Boolean, setting: Int): Int = if (casting) (CAST_BACK_MS / 1000).toInt() else setting
+
+    /** issue #658 — the player screen's fast-forward step: the Cast step while casting, else [setting]. */
+    fun screenForwardSeconds(casting: Boolean, setting: Int): Int = if (casting) (CAST_FORWARD_MS / 1000).toInt() else setting
 
     private fun seconds(ms: Long): String {
         val s = ms / 1000
