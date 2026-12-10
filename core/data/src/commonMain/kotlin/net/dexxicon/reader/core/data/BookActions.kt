@@ -162,7 +162,7 @@ class BookActions(
             hardcover?.onStatus(listOf(serverId to bookId), ReadingStatus.READ)
             runCatching { nativeProgressSync.pushStatus(server, bookId, ReadingStatus.READ) }
                 .onFailure { Logger.w("BookActions", "last page read failed: ${it.message}") }
-            FinishedBefore(detail.readingStatus, place)
+            FinishedBefore(detail.readingStatus, place, detail)
         }
 
     /**
@@ -173,30 +173,34 @@ class BookActions(
         lastPageFinishes.take(reviewKey(serverId, bookId))
 
     /**
+     * issue #656 — swiped past a comic's last page: the page between issues or the end-of-book
+     * page follows and takes the mark, so closing the reader doesn't tell the reading sites too.
+     */
+    fun lastPageHandedOver(serverId: String, bookId: String) =
+        lastPageFinishes.handOver(reviewKey(serverId, bookId))
+
+    /**
+     * issue #656 — a comic's reader closed. When it marked the comic Read on the last page and no
+     * end page follows, the reading sites (MyAnimeList, AniList, Metron) hear it now, the way those
+     * pages tell them on leaving; once, and never on top of a page that took the mark.
+     */
+    fun comicReaderClosed(serverId: String, bookId: String) {
+        scope.launch { lastPageFinishes.tellSitesOnClose(serverId, bookId, sites) }
+    }
+
+    /**
      * issue #656 — once, after the update: comics saved as 100% at their last page before both
      * platforms counted pages the same, and not marked Read, go back to the start of their last
-     * page. On this device only. True when every such comic was settled (a server that couldn't
-     * be asked leaves its comics for the next time).
+     * page, and servers that keep a percent are sent the corrected place, as any saved place is
+     * (see [sendsCorrectedComicEnd]). True when every such comic was settled (a server that
+     * couldn't be asked leaves its comics for the next time).
      */
-    suspend fun correctOldComicEnds(): Boolean {
-        var settled = true
-        progressRepository.observeAll().first().values
-            .filter { correctedComicEnd(it.format, it.percent, it.locator, null) != null }
-            .forEach { row ->
-                val server = serverRepository.get(row.serverId) ?: return@forEach
-                // A server with no Read status can't say the comic isn't finished: left alone.
-                if (ReadingStatus.READ !in server.type.readingStatuses) return@forEach
-                val detail = detailOf(row.serverId, row.bookId)
-                if (detail == null) {
-                    settled = false
-                    return@forEach
-                }
-                if (detail.readingStatus == ReadingStatus.READ) return@forEach
-                val place = correctedComicEnd(row.format, row.percent, row.locator, detail.pageCount) ?: return@forEach
-                progressRepository.correctLocalComicPlace(row.serverId, row.bookId, place)
-            }
-        return settled
-    }
+    suspend fun correctOldComicEnds(): Boolean =
+        correctComicEnds(
+            rows = progressRepository.observeAll().first().values,
+            serverOf = { serverRepository.get(it) },
+            detailOf = { serverId, bookId -> detailOf(serverId, bookId) },
+        ) { row, place, lastPage, send -> progressRepository.correctComicPlace(row.serverId, row.bookId, place, lastPage, send) }
 
     /** Queue an offline copy, or remove one — [currentStatus] `null` means not downloaded. */
     fun downloadOrRemove(serverId: String, bookId: String, currentStatus: DownloadStatus?) {

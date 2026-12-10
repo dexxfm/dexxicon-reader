@@ -231,6 +231,17 @@ private fun audiobookLocatorMs(locator: String?): Long? {
  * re-resolves the page against the open publication's reading order, so a stale href
  * from the previous position can't win. Kept valid so `Locator.fromJSON` accepts it.
  */
+/**
+ * issue #656 — [row], a comic, corrected to [percent] at its [lastPage]: the row's time stays, and
+ * [send] marks it to send (it stays as it was otherwise). Pure, so it's unit-tested on its own.
+ */
+internal fun correctedComicRow(row: ReadingProgressEntity, percent: Double, lastPage: Int, send: Boolean): ReadingProgressEntity =
+    row.copy(
+        percent = percent,
+        locator = locatorAtPage(lastPage, percent, ContentFormat.COMIC),
+        dirty = send || row.dirty,
+    )
+
 private fun locatorAtPage(page: Int, percent: Double, format: ContentFormat): String =
     buildJsonObject {
         put("href", "sync")
@@ -440,20 +451,21 @@ class ReadingProgressRepository(
     }
 
     /**
-     * issue #656 — corrects a comic's saved place on this device only: the row isn't marked to
-     * send and keeps its time, so the correction itself sends nothing to the server. The saved
-     * page stays; only its percent (and the locator's) changes.
+     * issue #656 — corrects a comic's saved place to [percent] at its [lastPage], keeping the
+     * row's time (it isn't a new read, so it doesn't jump to the front of Continue reading). With
+     * [send], it goes to the server the way any saved place does: the row is marked to send and
+     * pushed now, and a push that doesn't land is sent again by the next sync. Without, the row
+     * stays as confirmed or unconfirmed as it was.
      */
-    suspend fun correctLocalComicPlace(serverId: String, bookId: String, percent: Double) = withContext(io) {
+    suspend fun correctComicPlace(serverId: String, bookId: String, percent: Double, lastPage: Int, send: Boolean) = withContext(io) {
         saves.withLock {
             val row = dao.find(key(serverId, bookId)) ?: return@withLock
-            val page = row.locator?.let { json ->
-                runCatching {
-                    Json.parseToJsonElement(json).jsonObject["locations"]?.jsonObject?.get("position")
-                        ?.jsonPrimitive?.content?.toDoubleOrNull()?.toInt()
-                }.getOrNull()
+            val corrected = correctedComicRow(row, percent, lastPage, send)
+            dao.upsert(corrected)
+            if (send) {
+                val domain = corrected.toDomain()
+                pushes.submit(corrected.key) { pushToServer(domain) }
             }
-            dao.upsert(row.copy(percent = percent, locator = page?.let { locatorAtPage(it, percent, ContentFormat.COMIC) } ?: row.locator))
         }
     }
 
