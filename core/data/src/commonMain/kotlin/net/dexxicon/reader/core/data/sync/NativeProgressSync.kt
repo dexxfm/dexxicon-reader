@@ -354,12 +354,17 @@ class NativeProgressSync(
         digestUrl: String?,
     ): NativeProgress? {
         if (format == ContentFormat.AUDIOBOOK) {
-            return if (bookOrbitAudiobookManifest(server, bookId) != null) {
+            val manifest = bookOrbitAudiobookManifest(server, bookId)
+            return if (manifest != null) {
                 val dto = api.bookOrbitPlaybackState(
                     server.resolve("/api/v1/audiobooks/$bookId/playback-state"),
                 ).takeIf { it.isSuccessful }?.body() ?: return null
                 val pct = dto.percentage ?: return null
-                NativeProgress(percent = (pct / 100.0).coerceIn(0.0, 1.0), positionMs = dto.positionMs)
+                // issue #640 — the server's place is within one file; the app's is in the whole book.
+                NativeProgress(
+                    percent = (pct / 100.0).coerceIn(0.0, 1.0),
+                    positionMs = dto.positionMs?.let { manifest.bookPositionMs(dto.assetId, it) },
+                )
             } else {
                 // <=2.9 — see NativeProgressApi's doc comment.
                 val dto = api.bookOrbitAudioProgress(
@@ -439,18 +444,15 @@ class NativeProgressSync(
             val current = api.bookOrbitPlaybackState(
                 server.resolve("/api/v1/audiobooks/$bookId/playback-state"),
             ).takeIf { r -> r.isSuccessful }?.body()
-            // issue #212 — must target whichever asset the book is *actually* on, not always
-            // the first one: a reset (mark unread) that hits the wrong asset on a multi-file
-            // audiobook leaves the real current asset's position untouched, so the server's
-            // own aggregate progress never actually changes and the "reset" doesn't stick.
-            val assetId = current?.assetId
-                ?: manifest.assets.minByOrNull { asset -> asset.sequence }?.assetId
-                ?: return
+            // issue #640 — the app's place is in the whole book; the server takes the file that
+            // holds it and the place within that file (which is also what #212 needed: a reset
+            // to 0 lands on the first file, so the server's own progress really goes back).
+            val (assetId, assetMs) = manifest.assetPositionAt(positionMs) ?: return
             val response = api.bookOrbitSavePlaybackState(
                 server.resolve("/api/v1/audiobooks/$bookId/playback-state"),
                 BookOrbitPlaybackStateUpdate(
                     assetId = assetId,
-                    positionMs = positionMs,
+                    positionMs = assetMs,
                     capturedAt = Clock.System.now().toString(),
                     operationId = Uuid.random().toString(),
                     baseRevision = current?.revision ?: 0,

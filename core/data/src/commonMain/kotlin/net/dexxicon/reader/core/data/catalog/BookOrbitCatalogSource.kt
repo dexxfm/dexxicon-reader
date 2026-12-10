@@ -186,12 +186,20 @@ class BookOrbitCatalogSource(
         // stream from a dedicated per-asset route instead, discovered via the manifest. Null
         // on a pre-2.10 server (no manifest at all) — falls through to the old `file`-based
         // acquisition below, which still works there since only 2.10+ 404s it for audio.
-        val audiobookAsset = if (summary.format == ContentFormat.AUDIOBOOK) {
+        val manifest = if (summary.format == ContentFormat.AUDIOBOOK) {
             api.audiobookManifestOrNull(server.resolve("/api/v1/audiobooks/$bookId/manifest"))
-                ?.assets?.minByOrNull { it.sequence }
         } else {
             null
         }
+        val audiobookAsset = manifest?.orderedAssets?.firstOrNull()
+        val metadataChapters = book.audioMetadata?.chapters.orEmpty().mapNotNull { c ->
+            c.title?.let { Chapter(it, c.startMs ?: 0L) }
+        }
+        // issue #640 — every file of a book made of several, not just the first.
+        val multiFile = manifest?.let {
+            bookOrbitMultiFileAudio(server::resolve, bookId, it, book.files, metadataChapters)
+        }
+        val firstAssetFile = audiobookAsset?.fileId?.let { id -> book.files.firstOrNull { it.id == id } }
         BookDetail(
             summary = summary,
             description = book.description?.htmlToPlainText()?.takeIf { it.isNotBlank() },
@@ -205,14 +213,20 @@ class BookOrbitCatalogSource(
             readingStatus = net.dexxicon.reader.core.model.ReadingStatus.fromServer(book.readStatus?.status),
             rating = book.rating,
             review = bookOrbitReview(book.personalNote, book.personalNoteUpdatedAt),
-            fileExtension = fileExtensionOf(file?.format, file?.filename),
-            fileSizeBytes = file?.sizeBytes,
-            audio = book.audioMetadata?.takeIf { summary.format == ContentFormat.AUDIOBOOK }?.let { am ->
+            fileExtension = if (multiFile != null) {
+                multiFile.tracks.first().fileExtension
+            } else {
+                fileExtensionOf(file?.format, file?.filename)
+            },
+            fileSizeBytes = if (multiFile != null) {
+                manifest?.assets?.let { all -> all.mapNotNull { it.sizeBytes }.takeIf { it.size == all.size }?.sum() }
+            } else {
+                file?.sizeBytes
+            },
+            audio = multiFile ?: book.audioMetadata?.takeIf { summary.format == ContentFormat.AUDIOBOOK }?.let { am ->
                 AudiobookInfo(
                     durationMs = (am.durationSeconds ?: file?.durationSeconds ?: 0L) * 1000L,
-                    chapters = am.chapters.mapNotNull { c ->
-                        c.title?.let { Chapter(it, c.startMs ?: 0L) }
-                    },
+                    chapters = metadataChapters,
                 )
             },
             acquisitions = listOfNotNull(
@@ -222,7 +236,7 @@ class BookOrbitCatalogSource(
                         mediaType = summary.format.name,
                         format = summary.format,
                         relation = AcquisitionRelation.ACQUIRE,
-                        sizeBytes = file?.sizeBytes,
+                        sizeBytes = audiobookAsset.sizeBytes ?: (firstAssetFile ?: file)?.sizeBytes,
                     )
                     file != null -> Acquisition(
                         href = server.resolve("/api/v1/books/files/${file.id}/serve"),

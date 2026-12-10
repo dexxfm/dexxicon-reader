@@ -160,7 +160,9 @@ class AudiobookProgressSync(
             if (manifest != null) {
                 val dto = api.bookOrbitPlaybackState(server.resolve("/api/v1/audiobooks/$bookId/playback-state"))
                     .takeIf { it.isSuccessful }?.body()
-                dto?.positionMs ?: dto?.percentage?.let { (it / 100.0).coerceIn(0.0, 1.0) * durationMs }?.toLong()
+                // issue #640 — the server's place is within one file; this is the whole book's.
+                dto?.positionMs?.let { manifest.bookPositionMs(dto.assetId, it) }
+                    ?: dto?.percentage?.let { (it / 100.0).coerceIn(0.0, 1.0) * durationMs }?.toLong()
             } else {
                 // <=2.9 — see NativeProgressApi's doc comment.
                 val dto = api.bookOrbitAudioProgress(server.resolve("/api/v1/books/$bookId/audio-progress"))

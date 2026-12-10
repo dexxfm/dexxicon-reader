@@ -143,4 +143,78 @@ class BookOrbitCatalogSourceTest {
         assertThat(detail.acquisitions.single().href)
             .isEqualTo("https://bookorbit.example.test/api/v1/books/files/999/serve")
     }
+
+    // ---- issue #640: a book made of several files ----
+
+    private val multiFileBookJson = """
+        {"id":42,"title":"A Book","audioMetadata":{"durationSeconds":95,"chapters":[]},
+         "files":[{"id":1,"format":"mp3","role":"primary","filename":"01 Departure.mp3","sizeBytes":100,"durationSeconds":30},
+                  {"id":2,"format":"mp3","filename":"02 Arrival.mp3","sizeBytes":200,"durationSeconds":65}]}
+    """.trimIndent()
+
+    private fun twoAssets(chapters: String = "[]", secondDuration: String = "65000") = """
+        {"revision":"r","totalDurationMs":95000,"chapters":$chapters,"assets":[
+          {"assetId":"aud_2","fileId":2,"sequence":1,"format":"mp3","durationMs":$secondDuration,"sizeBytes":200},
+          {"assetId":"aud_1","fileId":1,"sequence":0,"format":"mp3","durationMs":30000,"sizeBytes":100}]}
+    """.trimIndent()
+
+    private fun detailOf(bookJson: String, manifestJson: String) = runBlocking {
+        (detailSourceFor(bookJson, manifestJson).detail(testServer(), "42") as Outcome.Success).value
+    }
+
+    @Test
+    fun `a book made of several files plays every file in order`() {
+        val detail = detailOf(multiFileBookJson, twoAssets())
+        val audio = detail.audio!!
+
+        assertThat(audio.tracks.map { it.url }).containsExactly(
+            "https://bookorbit.example.test/api/v1/audiobooks/42/assets/aud_1/content",
+            "https://bookorbit.example.test/api/v1/audiobooks/42/assets/aud_2/content",
+        ).inOrder()
+        assertThat(audio.tracks.map { it.startMs }).containsExactly(0L, 30_000L).inOrder()
+        assertThat(audio.tracks.map { it.durationMs }).containsExactly(30_000L, 65_000L).inOrder()
+        assertThat(audio.tracks.first().fileExtension).isEqualTo("mp3")
+        assertThat(audio.durationMs).isEqualTo(95_000L)
+        // With no chapters of its own, each file is a chapter named after it.
+        assertThat(audio.chapters.map { it.title }).containsExactly("01 Departure", "02 Arrival").inOrder()
+        assertThat(audio.chapters.map { it.startMs }).containsExactly(0L, 30_000L).inOrder()
+        // The book's acquisition is its first file; the size is the whole book's.
+        assertThat(detail.acquisitions.single().href).isEqualTo(audio.tracks.first().url)
+        assertThat(detail.fileSizeBytes).isEqualTo(300L)
+    }
+
+    @Test
+    fun `the manifest's chapters run across the whole book`() {
+        val chapters = """[{"title":"Two","startMs":40000},{"title":"One","startMs":0}]"""
+        val audio = detailOf(multiFileBookJson, twoAssets(chapters)).audio!!
+
+        assertThat(audio.chapters.map { it.title }).containsExactly("One", "Two").inOrder()
+        assertThat(audio.chapters.map { it.startMs }).containsExactly(0L, 40_000L).inOrder()
+    }
+
+    @Test
+    fun `a file the manifest could not measure takes its length from the book's file list`() {
+        val audio = detailOf(multiFileBookJson, twoAssets(secondDuration = "null")).audio!!
+        assertThat(audio.tracks.map { it.durationMs }).containsExactly(30_000L, 65_000L).inOrder()
+    }
+
+    @Test
+    fun `a book whose file lengths are unknown keeps playing its first file`() {
+        val noLengths = multiFileBookJson.replace(",\"durationSeconds\":65", "")
+        val detail = detailOf(noLengths, twoAssets(secondDuration = "null"))
+
+        assertThat(detail.audio!!.tracks).isEmpty()
+        assertThat(detail.acquisitions.single().href)
+            .isEqualTo("https://bookorbit.example.test/api/v1/audiobooks/42/assets/aud_1/content")
+    }
+
+    @Test
+    fun `a book with one file is unchanged`() {
+        val one = """{"revision":"r","assets":[{"assetId":"aud_1","fileId":1,"sequence":0,"durationMs":30000}]}"""
+        val detail = detailOf(multiFileBookJson, one)
+
+        assertThat(detail.audio!!.tracks).isEmpty()
+        assertThat(detail.audio!!.durationMs).isEqualTo(95_000L)
+        assertThat(detail.fileSizeBytes).isEqualTo(100L)
+    }
 }
