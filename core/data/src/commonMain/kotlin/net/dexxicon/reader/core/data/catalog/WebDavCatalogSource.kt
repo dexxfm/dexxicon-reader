@@ -369,7 +369,7 @@ class WebDavCatalogSource(
         authors = stored?.authors.orEmpty(),
         series = stored?.series,
         seriesIndex = stored?.seriesIndex,
-        coverUrl = stored?.cover?.let { "file://$it" },
+        coverUrl = stored?.let { detailsStore.coverFile(server.id, it) }?.let { "file://$it" },
         format = f.format,
         shelfId = WebDavLibraries.libraryOf(server, f.path),
     )

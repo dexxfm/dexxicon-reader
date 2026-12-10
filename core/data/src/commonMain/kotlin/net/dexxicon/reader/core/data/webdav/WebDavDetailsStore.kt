@@ -30,7 +30,10 @@ class WebDavDetailsStore(
         val language: String? = null,
         val description: String? = null,
         val publisher: String? = null,
-        /** The cover's absolute path on the device. */
+        /**
+         * The cover's file name in this server's covers folder ([coverFile] gives its path). Not
+         * the whole path: iOS moves the app's folder when the app is updated.
+         */
         val cover: String? = null,
     )
 
@@ -52,7 +55,7 @@ class WebDavDetailsStore(
             runCatching {
                 fs.createDirectories(file.parent!!)
                 fs.write(file) { write(bytes) }
-                file.toString()
+                file.name
             }.getOrNull()
         }
         val info = details?.info
@@ -71,6 +74,13 @@ class WebDavDetailsStore(
             index(serverId)[path] = stored
             dirty += serverId
         }
+    }
+
+    /** Where [stored]'s cover is on the device now, if it's still there. */
+    fun coverFile(serverId: String, stored: Stored): String? {
+        val name = stored.cover?.substringAfterLast('/')?.takeIf { it.isNotEmpty() } ?: return null
+        val file = serverDir(serverId) / "covers" / name
+        return file.toString().takeIf { runCatching { fs.exists(file) }.getOrDefault(false) }
     }
 
     suspend fun flush(serverId: String) = mutex.withLock {
