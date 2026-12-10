@@ -268,15 +268,70 @@ data class BookOrbitMediaOverlayCapability(
 
 /** Only the fields Dexxicon needs from `AudiobookManifest` (server `packages/types`) —
  * `assets` to pick a streaming `assetId`, `revision` since every playback-state write must
- * echo it back as `manifestRevision`. `ignoreUnknownKeys` drops the rest (book/chapters/etc). */
+ * echo it back as `manifestRevision`. `ignoreUnknownKeys` drops the rest (book/etc).
+ *
+ * issue #640 — a book made of several files has one asset per file, in [sequence] order, and
+ * [chapters] on the whole book's timeline. A playback state is an asset plus a place *within
+ * that asset*; [bookPositionMs] and [assetPositionAt] convert between that and the place in the
+ * whole book that the app keeps. */
 @Serializable
 data class BookOrbitAudiobookManifest(
     val revision: String,
     val assets: List<BookOrbitAudiobookAsset> = emptyList(),
-)
+    val chapters: List<BookOrbitManifestChapter> = emptyList(),
+    val totalDurationMs: Long? = null,
+) {
+    /** The assets in play order. */
+    val orderedAssets: List<BookOrbitAudiobookAsset> get() = assets.sortedBy { it.sequence }
+
+    /** Where each asset starts in the whole book; null once an earlier asset's length is unknown. */
+    private fun startsMs(): List<Long?> {
+        var elapsed: Long? = 0L
+        return orderedAssets.map { asset ->
+            val start = elapsed
+            elapsed = if (start != null && asset.durationMs != null) start + asset.durationMs else null
+            start
+        }
+    }
+
+    /** The place in the whole book for [positionMs] into [assetId] (as the server's playback
+     *  state gives it). An unknown asset, or one after an asset of unknown length, is taken as
+     *  the first file, which is all a book with one file has. */
+    fun bookPositionMs(assetId: String?, positionMs: Long): Long {
+        val index = orderedAssets.indexOfFirst { it.assetId == assetId }
+        val start = if (index < 0) 0L else startsMs()[index] ?: 0L
+        return start + positionMs.coerceAtLeast(0L)
+    }
+
+    /** The asset holding [bookMs] and the place within it, for a playback-state write. A place
+     *  past the end stays in the last asset; null when the book has no assets. While the
+     *  lengths are unknown, everything is put in the first asset. */
+    fun assetPositionAt(bookMs: Long): Pair<String, Long>? {
+        val ordered = orderedAssets.ifEmpty { return null }
+        val starts = startsMs()
+        val ms = bookMs.coerceAtLeast(0L)
+        val index = ordered.indices.lastOrNull { i -> starts[i]?.let { it <= ms } == true } ?: 0
+        val offset = ms - (starts[index] ?: 0L)
+        val length = ordered[index].durationMs
+        return ordered[index].assetId to if (length != null && index == ordered.lastIndex) offset.coerceAtMost(length) else offset
+    }
+}
 
 @Serializable
 data class BookOrbitAudiobookAsset(
     val assetId: String,
     val sequence: Int = 0,
+    /** The book file this asset streams (`BookOrbitBook.files[].id`). */
+    val fileId: Long? = null,
+    val format: String? = null,
+    /** Null when the server could not measure the file. */
+    val durationMs: Long? = null,
+    val sizeBytes: Long? = null,
+)
+
+/** A chapter of the whole book; [startMs] is on the book's timeline, not the asset's. */
+@Serializable
+data class BookOrbitManifestChapter(
+    val title: String? = null,
+    val startMs: Long = 0L,
 )
