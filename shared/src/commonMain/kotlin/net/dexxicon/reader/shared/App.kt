@@ -1027,6 +1027,8 @@ fun App(
                                 onOpenSessions = { title -> nav.navigate(BookSessionsRoute(route.serverId, route.bookId, title)) },
                                 onOpenReview = { nav.navigate(ReviewRoute(route.serverId, route.bookId)) },
                                 onWriteReview = { nav.navigate(ReviewEditRoute(route.serverId, route.bookId)) },
+                                onOpenSeriesReview = { nav.navigate(it.route()) },
+                                onWriteSeriesReview = { nav.navigate(it.editRoute()) },
                                 onOpenArc = { id, name -> nav.navigate(SiteListRoute(SiteListRef.CV_ARC, name, id)) },
                             )
                         }

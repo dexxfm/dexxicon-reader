@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import net.dexxicon.reader.core.model.BookReview
+import net.dexxicon.reader.core.model.BookSummary
+import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.network.ApiResponse
 import net.dexxicon.reader.core.serverapi.review.KavitaMyReview
@@ -25,6 +27,17 @@ fun kavitaSeriesReview(mine: KavitaMyReview): SeriesReview = SeriesReview(
     review = mine.review?.takeIf { it.isNotBlank() }?.let { BookReview(it, updatedAt = null) },
     rating = mine.rating.takeIf { mine.hasBeenRated && it > 0f }?.roundToInt()?.coerceIn(1, 5),
 )
+
+/**
+ * issue #639 — the series whose review goes on this book's details: Kavita shows a series of
+ * one book as that book, with no series screen, so the series review is shown with the book.
+ * Such a book has the series' id but no series name or number (it stands for the series).
+ * Null for every other book, and on servers that don't review series.
+ */
+fun loneBookSeriesId(type: ServerType, summary: BookSummary): String? =
+    summary.seriesId?.takeIf {
+        type.hasSeriesReviews && summary.series.isNullOrBlank() && summary.seriesIndex == null && summary.opensGroup == null
+    }
 
 /**
  * issue #553 — your review of a series, on the servers that review series rather than books

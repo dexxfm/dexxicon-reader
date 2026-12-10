@@ -37,6 +37,9 @@ fun BookDetailScreen(
     /** issue #551 — your review of this book, and the editor for a first one. */
     onOpenReview: () -> Unit = {},
     onWriteReview: () -> Unit = {},
+    /** issue #639 — the series review of a Kavita book that is its series' only book, and its editor. */
+    onOpenSeriesReview: (ReviewTarget.Series) -> Unit = {},
+    onWriteSeriesReview: (ReviewTarget.Series) -> Unit = {},
     /** issue #586 — a Comic Vine story arc, from the issue's Comic Vine part. */
     onOpenArc: (id: Int, name: String) -> Unit = { _, _ -> },
 ) {
@@ -55,6 +58,8 @@ fun BookDetailScreen(
         onOpenSessions = onOpenSessions,
         onOpenReview = onOpenReview,
         onWriteReview = onWriteReview,
+        onOpenSeriesReview = onOpenSeriesReview,
+        onWriteSeriesReview = onWriteSeriesReview,
         onShare = { sharing = true },
         siteArea = { detail ->
             net.dexxicon.reader.shared.sites.ReadingSitesBookArea(container, serverId, detail, onOpenArc)
