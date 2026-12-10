@@ -22,7 +22,13 @@ class WebDavAudiobooksTest {
             assertEquals(ContentFormat.AUDIOBOOK, WebDavFormats.formatOf(it), it)
             assertTrue(WebDavAudiobooks.isAudio(it))
         }
-        assertNull(WebDavFormats.formatOf("e.ogg"), "not played on iOS, so not listed")
+        assertEquals(ContentFormat.AUDIOBOOK, WebDavFormats.formatOf("e.ogg"), "Android plays OGG")
+        listOf("e.ogg", "f.OPUS", "g.oga").forEach {
+            assertTrue(WebDavAudiobooks.isAudio(it, playsOgg = true), it)
+            assertTrue(!WebDavAudiobooks.isAudio(it, playsOgg = false), "$it isn't listed on iPhone and iPad")
+        }
+        assertEquals("audio/ogg", WebDavAudiobooks.mediaType("f.opus"))
+        assertNull(WebDavFormats.formatOf("h.wav"))
         assertEquals("audio/mpeg", WebDavFormats.mediaType(ContentFormat.AUDIOBOOK, "a.mp3"))
         assertEquals("audio/mp4", WebDavFormats.mediaType(ContentFormat.AUDIOBOOK, "b.m4b"))
     }
@@ -30,7 +36,7 @@ class WebDavAudiobooksTest {
     @Test
     fun aFolderOfTwoOrMoreAudioFilesIsOneBookInNaturalOrder() {
         val entries = listOf(file("10.mp3"), file("2.mp3"), file("1.mp3"), file("cover.jpg"), file("notes.txt"), file("._1.mp3"), folder("Extras"))
-        assertEquals(listOf("1.mp3", "2.mp3", "10.mp3"), WebDavAudiobooks.bookParts(entries, isLibraryTop = false).map { it.name })
+        assertEquals(listOf("1.mp3", "2.mp3", "10.mp3"), WebDavAudiobooks.bookParts(entries, isLibraryTop = false).map { it.relativePath })
     }
 
     @Test
@@ -41,9 +47,43 @@ class WebDavAudiobooksTest {
         assertTrue(WebDavAudiobooks.bookParts(listOf(file("Book 1.m4b"), file("Book 2.m4b")), isLibraryTop = false).isEmpty(), "M4B files are whole books")
         assertEquals(
             listOf("01.mp3", "02.mp3"),
-            WebDavAudiobooks.bookParts(listOf(file("01.mp3"), file("02.mp3"), file("Bonus.m4b")), isLibraryTop = false).map { it.name },
+            WebDavAudiobooks.bookParts(listOf(file("01.mp3"), file("02.mp3"), file("Bonus.m4b")), isLibraryTop = false).map { it.relativePath },
             "an M4B beside a book's files stays a book of its own",
         )
+    }
+
+    @Test
+    fun discFolderNames() {
+        mapOf("CD1" to 1, "cd 02" to 2, "CD-3" to 3, "Disc 4" to 4, "disc_5" to 5, "Disk 6" to 6, "DISK07" to 7, "Disc 8 - The Return" to 8, "CD 9 (Bonus)" to 9, "Disc.10" to 10)
+            .forEach { (name, n) -> assertEquals(n, WebDavAudiobooks.discNumber(name), name) }
+        listOf("Part 1", "Disc One", "Discography", "CDs", "Extras", "Book 2", "CD1x").forEach { assertNull(WebDavAudiobooks.discNumber(it), it) }
+    }
+
+    @Test
+    fun discFoldersAreJoinedInDiscOrderAfterTheFoldersOwnFiles() {
+        val discs = listOf(
+            "CD10" to listOf(file("1.mp3")),
+            "CD2" to listOf(file("2.mp3"), file("1.mp3"), file("Bonus.m4b")),
+            "CD1" to listOf(file("1.mp3"), file("cover.jpg")),
+            "Extras" to listOf(file("x.mp3")),
+        )
+        val parts = WebDavAudiobooks.bookParts(listOf(file("intro.mp3")), isLibraryTop = false, discs = discs)
+        assertEquals(listOf("intro.mp3", "CD1/1.mp3", "CD2/1.mp3", "CD2/2.mp3", "CD10/1.mp3"), parts.map { it.relativePath })
+        assertEquals(listOf(null, 1, 2, 2, 10), parts.map { it.disc })
+        val single = WebDavAudiobooks.bookParts(emptyList(), isLibraryTop = false, discs = listOf("CD1" to listOf(file("1.mp3")), "CD2" to listOf(file("1.mp3"))))
+        assertEquals(2, single.size, "one file on each of two discs is one book")
+        assertEquals(listOf("CD1"), WebDavAudiobooks.discFolders(listOf(folder("CD1"), folder("Extras"), file("CD2"))).map { it.name })
+    }
+
+    @Test
+    fun albumsAgreeIgnoringCaseSpacingDiscNumbersAndMissingTags() {
+        assertTrue(WebDavAudiobooks.albumsAgree(listOf("Glass Coast (Disc 1)", "glass  coast [CD 2]", "Glass Coast - Disk 3 of 3", null)))
+        assertTrue(WebDavAudiobooks.albumsAgree(listOf(null, null)), "not read yet: the folder rule stands")
+        assertTrue(!WebDavAudiobooks.albumsAgree(listOf("Harbor Songs", "Night Trains")))
+        assertTrue(!WebDavAudiobooks.albumsAgree(listOf("Harbor Songs", null, "Night Trains")))
+        assertEquals("Glass Coast", WebDavAudiobooks.bookAlbum("Glass Coast, CD2"))
+        assertEquals("CD Player Stories", WebDavAudiobooks.bookAlbum("CD Player Stories"))
+        assertNull(WebDavAudiobooks.bookAlbum("  "))
     }
 
     @Test
@@ -63,6 +103,11 @@ class WebDavAudiobooksTest {
         assertEquals(listOf("a.mp3", "b.mp3"), WebDavAudiobooks.playOrder(clash).map { it.fileName }, "same track twice: by name")
         val missing = listOf(Part("u1", "b.mp3", 1, track = 1), Part("u2", "a.mp3", 1))
         assertEquals(listOf("a.mp3", "b.mp3"), WebDavAudiobooks.playOrder(missing).map { it.fileName })
+        // Disc folders: the same file names on each disc, tracks numbered per disc.
+        val folders = listOf(Part("cd2/1", "1.mp3", 1, track = 1, folderDisc = 2), Part("cd1/2", "2.mp3", 1, track = 2, folderDisc = 1), Part("cd1/1", "1.mp3", 1, track = 1, folderDisc = 1))
+        assertEquals(listOf("cd1/1", "cd1/2", "cd2/1"), WebDavAudiobooks.playOrder(folders).map { it.url })
+        val untagged = folders.map { it.copy(track = null) }
+        assertEquals(listOf("cd1/1", "cd1/2", "cd2/1"), WebDavAudiobooks.playOrder(untagged).map { it.url }, "by disc folder, then name")
     }
 
     @Test

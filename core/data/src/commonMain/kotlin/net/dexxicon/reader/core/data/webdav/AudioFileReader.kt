@@ -46,7 +46,10 @@ class AudioFileDetails(
  *  - FLAC: STREAMINFO for the length, the Vorbis comments (with `CHAPTERnnn` chapters) and the
  *    picture block.
  *
- * Without [withCover], a big tag isn't read past its first [HEAD] bytes: the other files of a
+ *  - OGG and Opus (Android only): the Vorbis or Opus headers and comments at the start, and the
+ *    last page's granule position at the end for the length.
+ *
+ * Without [withCover], a tag isn't read past its first [SMALL_HEAD] bytes: the other files of a
  * book made of many only need their length and name, not the same cover again and again.
  */
 object AudioFileReader {
@@ -56,10 +59,13 @@ object AudioFileReader {
             "mp3" -> Mp3.read(reader, size, withCover)
             "m4b", "m4a", "mp4", "aac" -> Mp4.read(reader, size, withCover)
             "flac" -> Flac.read(reader, size, withCover)
+            "ogg", "oga", "opus" -> Ogg.read(reader, size, withCover)
             else -> null
         }
 
     internal const val HEAD = 64 * 1024
+    internal const val SMALL_HEAD = 16 * 1024
+    private fun headFor(withCover: Boolean) = if (withCover) HEAD else SMALL_HEAD
     internal const val MAX_TAG = 8 * 1024 * 1024
     internal const val MAX_MOOV = 24 * 1024 * 1024
 
@@ -67,7 +73,7 @@ object AudioFileReader {
 
     internal object Mp3 {
         suspend fun read(reader: RangeReader, size: Long, withCover: Boolean): AudioFileDetails? {
-            val head = reader.read(0, minOf(size, HEAD.toLong()).toInt())
+            val head = reader.read(0, minOf(size, headFor(withCover).toLong()).toInt())
             if (head.size < 10) return null
             var tag: Id3? = null
             var audioStart = 0L
@@ -302,7 +308,7 @@ object AudioFileReader {
 
     internal object Mp4 {
         suspend fun read(reader: RangeReader, size: Long, withCover: Boolean): AudioFileDetails? {
-            val head = reader.read(0, minOf(size, HEAD.toLong()).toInt())
+            val head = reader.read(0, minOf(size, headFor(withCover).toLong()).toInt())
             val moov = findMoov(reader, head, size) ?: return null
             return parseMoov(moov, withCover, reader)
         }
@@ -564,13 +570,11 @@ object AudioFileReader {
 
     internal object Flac {
         suspend fun read(reader: RangeReader, size: Long, withCover: Boolean): AudioFileDetails? {
-            val head = reader.read(0, minOf(size, HEAD.toLong()).toInt())
+            val head = reader.read(0, minOf(size, headFor(withCover).toLong()).toInt())
             if (head.size < 8 || head.decodeToString(0, 4) != "fLaC") return null
             var pos = 4
             var duration: Long? = null
-            val comments = mutableMapOf<String, String>()
-            val chapterTimes = mutableMapOf<String, Long>()
-            val chapterNames = mutableMapOf<String, String>()
+            val pairs = mutableListOf<Pair<String, String>>()
             var cover: ByteArray? = null
             var coverExt: String? = null
             while (pos + 4 <= size) {
@@ -589,19 +593,28 @@ object AudioFileReader {
                             val samples = ((block[13].toLong() and 0x0F) shl 32) or (int32(block, 14).toLong() and 0xFFFFFFFFL)
                             if (rate > 0 && samples > 0) duration = samples * 1000 / rate
                         }
-                        4 -> vorbisComments(block).forEach { (k, v) ->
-                            val chapter = CHAPTER_KEY.matchEntire(k)
-                            when {
-                                chapter == null -> comments.getOrPut(k) { v }
-                                chapter.groupValues[2] == "NAME" -> chapterNames[chapter.groupValues[1]] = v
-                                chapter.groupValues[2].isEmpty() -> clockMs(v)?.let { chapterTimes[chapter.groupValues[1]] = it }
-                            }
-                        }
+                        4 -> pairs += vorbisComments(block)
                         6 -> picture(block)?.let { (b, e) -> cover = b; coverExt = e }
                     }
                 }
                 pos = start + length
                 if (last) break
+            }
+            return details(duration, pairs, cover, coverExt)
+        }
+
+        /** An audio file's details from its Vorbis comments (FLAC, OGG), with `CHAPTERnnn` chapters. */
+        internal fun details(duration: Long?, pairs: List<Pair<String, String>>, cover: ByteArray?, coverExt: String?): AudioFileDetails {
+            val comments = mutableMapOf<String, String>()
+            val chapterTimes = mutableMapOf<String, Long>()
+            val chapterNames = mutableMapOf<String, String>()
+            pairs.forEach { (k, v) ->
+                val chapter = CHAPTER_KEY.matchEntire(k)
+                when {
+                    chapter == null -> comments.getOrPut(k) { v }
+                    chapter.groupValues[2] == "NAME" -> chapterNames[chapter.groupValues[1]] = v
+                    else -> clockMs(v)?.let { chapterTimes[chapter.groupValues[1]] = it }
+                }
             }
             return AudioFileDetails(
                 durationMs = duration,
@@ -622,7 +635,7 @@ object AudioFileReader {
 
         private val CHAPTER_KEY = Regex("CHAPTER(\\d+)(NAME)?")
 
-        private fun vorbisComments(block: ByteArray): List<Pair<String, String>> {
+        internal fun vorbisComments(block: ByteArray): List<Pair<String, String>> {
             var pos = 0
             fun le32(): Int = if (pos + 4 <= block.size) {
                 ((block[pos].toInt() and 0xFF) or ((block[pos + 1].toInt() and 0xFF) shl 8) or
@@ -663,6 +676,82 @@ object AudioFileReader {
             if (length <= 0 || pos + length > block.size) return null
             return block.copyOfRange(pos, pos + length) to if ("png" in mime) "png" else "jpg"
         }
+    }
+
+    // ---- OGG (Vorbis, Opus) ----
+
+    internal object Ogg {
+        suspend fun read(reader: RangeReader, size: Long, withCover: Boolean): AudioFileDetails? {
+            val head = reader.read(0, minOf(size, headFor(withCover).toLong()).toInt())
+            val packets = packets(head, 2)
+            val id = packets.getOrNull(0) ?: return null
+            val opus = id.size >= 19 && id.decodeToString(0, 8) == "OpusHead"
+            val vorbis = id.size >= 16 && id[0].toInt() == 1 && id.decodeToString(1, 7) == "vorbis"
+            if (!opus && !vorbis) return null
+            val rate = if (opus) 48_000L else le32(id, 12).toLong() and 0xFFFFFFFFL
+            val preSkip = if (opus) le16(id, 10).toLong() else 0L
+            val comment = packets.getOrNull(1)?.let { c ->
+                when {
+                    opus && c.size >= 8 && c.decodeToString(0, 8) == "OpusTags" -> c.copyOfRange(8, c.size)
+                    vorbis && c.size >= 7 && c[0].toInt() == 3 && c.decodeToString(1, 7) == "vorbis" -> c.copyOfRange(7, c.size)
+                    else -> null
+                }
+            }
+            val pairs = comment?.let(Flac::vorbisComments).orEmpty()
+            val tailStart = maxOf(0L, size - TAIL)
+            val tail = if (size <= head.size) head else reader.read(tailStart, (size - tailStart).toInt())
+            val granule = lastGranule(tail)
+            val duration = granule?.takeIf { rate > 0 && it > preSkip }?.let { (it - preSkip) * 1000 / rate }
+            return Flac.details(duration, pairs, null, null)
+        }
+
+        private const val TAIL = 64 * 1024
+
+        /** The first [count] packets of the first pages in [bytes], joined across page boundaries. */
+        private fun packets(bytes: ByteArray, count: Int): List<ByteArray> {
+            val out = mutableListOf<ByteArray>()
+            var current = ByteArray(0)
+            var pos = 0
+            while (pos + 27 <= bytes.size && out.size < count) {
+                if (bytes.decodeToString(pos, pos + 4) != "OggS") return out
+                val segments = bytes[pos + 26].toInt() and 0xFF
+                val table = pos + 27
+                if (table + segments > bytes.size) return out
+                var data = table + segments
+                for (i in 0 until segments) {
+                    val length = bytes[table + i].toInt() and 0xFF
+                    if (data + length > bytes.size) return out
+                    current += bytes.copyOfRange(data, data + length)
+                    data += length
+                    if (length < 255) {
+                        out += current
+                        current = ByteArray(0)
+                        if (out.size >= count) return out
+                    }
+                }
+                pos = data
+            }
+            return out
+        }
+
+        /** The granule position of the last page header in [bytes]. */
+        private fun lastGranule(bytes: ByteArray): Long? {
+            var i = bytes.size - 27
+            while (i >= 0) {
+                if (bytes[i] == 'O'.code.toByte() && bytes[i + 1] == 'g'.code.toByte() && bytes[i + 2] == 'g'.code.toByte() &&
+                    bytes[i + 3] == 'S'.code.toByte() && bytes[i + 4].toInt() == 0
+                ) {
+                    var g = 0L
+                    for (b in 7 downTo 0) g = (g shl 8) or (bytes[i + 6 + b].toLong() and 0xFF)
+                    if (g >= 0) return g
+                }
+                i--
+            }
+            return null
+        }
+
+        private fun le16(b: ByteArray, at: Int) = (b[at].toInt() and 0xFF) or ((b[at + 1].toInt() and 0xFF) shl 8)
+        private fun le32(b: ByteArray, at: Int) = le16(b, at) or (le16(b, at + 2) shl 16)
     }
 
     // ---- Bytes ----

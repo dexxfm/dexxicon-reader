@@ -15,15 +15,15 @@ object WebDavFormats {
         "pdf" to ContentFormat.PDF,
         "cbz" to ContentFormat.COMIC,
         "cbr" to ContentFormat.COMIC,
-        // issue #642 — audiobooks: see [WebDavAudiobooks] for when a folder of them is one book.
-        "mp3" to ContentFormat.AUDIOBOOK,
-        "m4b" to ContentFormat.AUDIOBOOK,
-        "m4a" to ContentFormat.AUDIOBOOK,
-        "flac" to ContentFormat.AUDIOBOOK,
     )
 
-    /** The book format of [fileName], or null when it isn't a book the app reads. */
-    fun formatOf(fileName: String): ContentFormat? = BY_EXTENSION[fileName.substringAfterLast('.', "").lowercase()]
+    /**
+     * The book format of [fileName], or null when it isn't a book the app reads. issue #642 —
+     * audio files are audiobooks (see [WebDavAudiobooks] for when a folder of them is one book).
+     */
+    fun formatOf(fileName: String): ContentFormat? =
+        BY_EXTENSION[fileName.substringAfterLast('.', "").lowercase()]
+            ?: ContentFormat.AUDIOBOOK.takeIf { WebDavAudiobooks.isAudio(fileName) }
 
     fun isBook(fileName: String): Boolean = !isHidden(fileName) && formatOf(fileName) != null
 

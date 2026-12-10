@@ -43,6 +43,11 @@ class WebDavDetailsStore(
         val chapters: List<StoredChapter> = emptyList(),
         val track: Int? = null,
         val disc: Int? = null,
+        /**
+         * issue #642 — read without its cover (off Wi-Fi, to play it): read again for the cover
+         * once details may be read.
+         */
+        val coverSkipped: Boolean = false,
     )
 
     @Serializable
@@ -83,8 +88,9 @@ class WebDavDetailsStore(
      * issue #642 — keeps what an audio file says about itself (null: nothing could be read), its
      * cover saved beside the others. Returns what was kept.
      */
-    suspend fun putAudio(serverId: String, path: String, signature: String, details: AudioFileDetails?): Stored {
+    suspend fun putAudio(serverId: String, path: String, signature: String, details: AudioFileDetails?, coverSkipped: Boolean = false): Stored {
         val stored = audioStored(signature, details, saveCover(serverId, path, signature, details?.cover, details?.coverExtension))
+            .copy(coverSkipped = coverSkipped)
         mutex.withLock {
             index(serverId)[path] = stored
             dirty += serverId

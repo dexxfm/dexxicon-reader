@@ -88,14 +88,17 @@ class WebDavCatalogSource(
     /**
      * A book found in a library: its path under the address, and what the server said. issue #642
      * — a folder that is one audiobook (see [WebDavAudiobooks]) is a book too: [path] and [entry]
-     * are the folder's, [parts] its audio files in name order, [folderCover] a picture beside them.
+     * are the folder's, [parts] its audio files in play order (disc folders joined), [folderCover]
+     * a picture beside them. A part's [disc] is its disc folder's number.
      */
     data class FileBook(
         val path: String,
         val entry: WebDavEntry,
         val format: ContentFormat,
         val parts: List<FileBook> = emptyList(),
-        val folderCover: WebDavEntry? = null,
+        /** A picture beside the files: its path under the address, and what the server said. */
+        val folderCover: Pair<String, WebDavEntry>? = null,
+        val disc: Int? = null,
     ) {
         val isFolderBook: Boolean get() = parts.isNotEmpty()
 
@@ -117,8 +120,12 @@ class WebDavCatalogSource(
         return entries
     }
 
-    /** Every book under [folders], walking their folders a level at a time (Nextcloud refuses `Depth: infinity`). */
-    suspend fun booksUnder(baseUrl: String, folders: List<String>, authorization: String? = null): List<FileBook> = coroutineScope {
+    /**
+     * Every book under [folders], walking their folders a level at a time (Nextcloud refuses
+     * `Depth: infinity`). [serverId], where known, lets the album check (issue #642) use the
+     * details already read; without it (Add server's count) only the folder rule applies.
+     */
+    suspend fun booksUnder(baseUrl: String, folders: List<String>, authorization: String? = null, serverId: String? = null): List<FileBook> = coroutineScope {
         val out = mutableListOf<FileBook>()
         val seen = mutableSetOf<String>()
         val folderEntries = mutableMapOf<String, WebDavEntry>()
@@ -127,15 +134,19 @@ class WebDavCatalogSource(
         val gate = Semaphore(PARALLEL_REQUESTS)
         while (level.isNotEmpty() && depth <= MAX_DEPTH && seen.size < MAX_FOLDERS) {
             level = level.filter { seen.add(it) }
+            val levelDepth = depth
             val listed = level.map { folder ->
-                async { folder to gate.withPermit { runCatching { list(baseUrl, folder, authorization) }.getOrElse { if (depth == 0) throw it else emptyList() } } }
+                async {
+                    val entries = gate.withPermit { runCatching { list(baseUrl, folder, authorization) }.getOrElse { if (levelDepth == 0) throw it else emptyList() } }
+                    // The folders asked for are the libraries' own: never an audiobook of their own.
+                    Triple(folder, entries, booksIn(baseUrl, authorization, serverId, folder, folderEntries[folder].takeIf { levelDepth > 0 }, entries, gate))
+                }
             }.awaitAll()
             val next = mutableListOf<String>()
-            listed.forEach { (folder, entries) ->
-                // The folders asked for are the libraries' own: never an audiobook of their own.
-                out += booksIn(folder, folderEntries[folder].takeIf { depth > 0 }, entries)
+            listed.forEach { (folder, entries, found) ->
+                out += found.books
                 entries.forEach { e ->
-                    if (e.isFolder && !WebDavFormats.isHidden(e.name)) {
+                    if (e.isFolder && !WebDavFormats.isHidden(e.name) && e.name !in found.discFolders) {
                         val path = WebDavPaths.join(folder, e.name)
                         folderEntries[path] = e
                         next += path
@@ -148,28 +159,70 @@ class WebDavCatalogSource(
         out
     }
 
+    /** The books a folder's files make, and the disc folders (by name) that were joined into one. */
+    private class FolderBooks(val books: List<FileBook>, val discFolders: Set<String> = emptySet())
+
     /**
      * The books a folder's own files make: each book file, or by the folder rule (issue #642) the
-     * folder as one audiobook of its files. [folderEntry] is the folder as its parent lists it;
-     * null for a library's own folder, which is never an audiobook itself.
+     * folder as one audiobook of its audio files and its disc folders' — unless the details read
+     * so far show two different albums, when each file is a book of its own. [folderEntry] is the
+     * folder as its parent lists it; null for a library's own folder, never an audiobook itself.
      */
-    private fun booksIn(folder: String, folderEntry: WebDavEntry?, entries: List<WebDavEntry>): List<FileBook> {
-        val parts = if (folderEntry == null) emptyList() else WebDavAudiobooks.bookParts(entries, isLibraryTop = false)
-        val inBook = parts.map { it.name }.toSet()
-        val files = entries.mapNotNull { e ->
-            if (e.isFolder || WebDavFormats.isHidden(e.name) || e.name in inBook) return@mapNotNull null
-            WebDavFormats.formatOf(e.name)?.let { FileBook(WebDavPaths.join(folder, e.name), e, it) }
+    private suspend fun booksIn(
+        baseUrl: String,
+        authorization: String?,
+        serverId: String?,
+        folder: String,
+        folderEntry: WebDavEntry?,
+        entries: List<WebDavEntry>,
+        gate: Semaphore? = null,
+    ): FolderBooks {
+        if (folderEntry != null) {
+            val discs = WebDavAudiobooks.discFolders(entries).map { e ->
+                val path = WebDavPaths.join(folder, e.name)
+                e.name to runCatching {
+                    if (gate != null) gate.withPermit { list(baseUrl, path, authorization) } else list(baseUrl, path, authorization)
+                }.getOrDefault(emptyList())
+            }
+            val parts = WebDavAudiobooks.bookParts(entries, isLibraryTop = false, discs = discs)
+            if (parts.isNotEmpty()) {
+                val book = folderBook(folder, folderEntry, entries, parts, discs)
+                if (serverId == null || albumsAgree(serverId, book.parts)) {
+                    val used = book.parts.map { it.path }.toSet()
+                    val others = filesIn(folder, entries, used) +
+                        discs.flatMap { (name, list) -> filesIn(WebDavPaths.join(folder, name), list, used) }
+                    return FolderBooks(listOf(book) + others, discs.map { it.first }.toSet())
+                }
+            }
         }
-        if (folderEntry == null || parts.isEmpty()) return files
-        return files + folderBook(folder, folderEntry, entries, parts)
+        return FolderBooks(filesIn(folder, entries, emptySet()))
     }
 
-    private fun folderBook(folder: String, folderEntry: WebDavEntry, entries: List<WebDavEntry>, parts: List<WebDavEntry>) = FileBook(
+    /** Each book file directly in [folder], except those in [used]. */
+    private fun filesIn(folder: String, entries: List<WebDavEntry>, used: Set<String>): List<FileBook> = entries.mapNotNull { e ->
+        if (e.isFolder || WebDavFormats.isHidden(e.name)) return@mapNotNull null
+        val path = WebDavPaths.join(folder, e.name)
+        if (path in used) return@mapNotNull null
+        WebDavFormats.formatOf(e.name)?.let { FileBook(path, e, it) }
+    }
+
+    /** issue #642 — rule 3: the albums read so far from [parts] name one book (or aren't known). */
+    private suspend fun albumsAgree(serverId: String, parts: List<FileBook>): Boolean =
+        WebDavAudiobooks.albumsAgree(parts.map { detailsStore.get(serverId, it.path, signatureOf(it.entry))?.album })
+
+    private fun folderBook(
+        folder: String,
+        folderEntry: WebDavEntry,
+        entries: List<WebDavEntry>,
+        parts: List<WebDavAudiobooks.BookFile>,
+        discs: List<Pair<String, List<WebDavEntry>>> = emptyList(),
+    ) = FileBook(
         path = folder,
         entry = folderEntry,
         format = ContentFormat.AUDIOBOOK,
-        parts = parts.map { FileBook(WebDavPaths.join(folder, it.name), it, ContentFormat.AUDIOBOOK) },
-        folderCover = WebDavAudiobooks.coverImage(entries),
+        parts = parts.map { FileBook(WebDavPaths.join(folder, it.relativePath), it.entry, ContentFormat.AUDIOBOOK, disc = it.disc) },
+        folderCover = WebDavAudiobooks.coverImage(entries)?.let { WebDavPaths.join(folder, it.name) to it }
+            ?: discs.firstNotNullOfOrNull { (name, list) -> WebDavAudiobooks.coverImage(list)?.let { WebDavPaths.join(folder, WebDavPaths.join(name, it.name)) to it } },
     )
 
     /** [server]'s libraries: its ticked folders, or the whole address when none are. */
@@ -194,9 +247,9 @@ class WebDavCatalogSource(
         facetHref: String?,
     ): Outcome<BookPage> = attempt {
         val files = when {
-            shelfId == null -> booksUnder(server.baseUrl, libraries(server))
+            shelfId == null -> booksUnder(server.baseUrl, libraries(server), serverId = server.id)
             shelfId.startsWith(FOLDER_PREFIX) -> folderBooks(server, shelfId.removePrefix(FOLDER_PREFIX))
-            else -> booksUnder(server.baseUrl, listOf(shelfId))
+            else -> booksUnder(server.baseUrl, listOf(shelfId), serverId = server.id)
         }
         pageOf(server, files, query, sort, page, pageSize, formats)
     }
@@ -272,17 +325,20 @@ class WebDavCatalogSource(
     // ---- Audiobooks (issue #642) ----
 
     private suspend fun folderBookAt(server: Server, path: String, entry: WebDavEntry): FileBook {
+        if (path in libraries(server)) throw NotThere()
         val entries = list(server.baseUrl, path)
-        val parts = if (path in libraries(server)) emptyList() else WebDavAudiobooks.bookParts(entries, isLibraryTop = false)
-        if (parts.isEmpty()) throw NotThere()
-        return folderBook(path, entry, entries, parts)
+        // Without the album check: the files are read below, and a book split by its albums says so.
+        return booksIn(server.baseUrl, null, null, path, entry, entries).books.firstOrNull { it.path == path && it.isFolderBook }
+            ?: throw NotThere()
     }
 
     /**
      * An audiobook's detail, with what playing needs: each file's length and chapters. Those are
      * read now if they weren't while listing, even off Wi-Fi: the book is about to stream, and
-     * they're a few kilobytes a file. Off Wi-Fi (unless allowed) the cover isn't read, and the
-     * first file isn't kept as read, so its cover is fetched once Wi-Fi allows.
+     * they're a few kilobytes a file. Off Wi-Fi (unless allowed) the cover isn't read: the first
+     * file is marked, so its cover is fetched once Wi-Fi allows. A folder whose files' albums
+     * differ isn't one book (issue #642): it fails before anything plays, so no listening place is
+     * ever saved under the folder, and the list is refreshed to show the files one by one.
      */
     private suspend fun audiobookDetail(server: Server, book: FileBook): BookDetail = coroutineScope {
         val files = book.parts.ifEmpty { listOf(book) }
@@ -291,12 +347,17 @@ class WebDavCatalogSource(
             async {
                 detailsStore.get(server.id, file.path, signatureOf(file.entry))
                     ?: readGate.withPermit {
-                        readAudio(server, file, withCover = allowed && i == 0, folderCover = book.folderCover.takeIf { i == 0 }, keep = allowed || i > 0)
+                        readAudio(server, file, withCover = allowed && i == 0, folderCover = book.folderCover.takeIf { i == 0 }, wantsCover = i == 0)
                     }
             }
         }.awaitAll()
         detailsStore.flush(server.id)
         val several = files.size > 1
+        // issue #642 — the files turned out to name two books: they're listed one by one now.
+        if (several && !WebDavAudiobooks.albumsAgree(stored.map { it?.album })) {
+            _detailsLoaded.tryEmit(server.id)
+            throw SeparateBooks()
+        }
         val parts = files.zip(stored).map { (file, kept) ->
             val length = kept?.durationMs
             if (several && (length == null || length <= 0)) throw Unreadable(file.entry.name)
@@ -308,11 +369,12 @@ class WebDavCatalogSource(
                 chapters = kept?.chapters.orEmpty().map { Chapter(it.title, it.startMs) },
                 track = kept?.track,
                 disc = kept?.disc,
+                folderDisc = file.disc,
             )
         }
         val ordered = if (several) WebDavAudiobooks.playOrder(parts) else parts
         val first = stored.first()
-        val firstFile = files.first { it.entry.name == ordered.first().fileName }
+        val firstFile = files.first { WebDavPaths.url(server.baseUrl, it.path) == ordered.first().url }
         BookDetail(
             summary = summaryOf(server, book, first),
             description = first?.description,
@@ -339,26 +401,27 @@ class WebDavCatalogSource(
 
     /**
      * Reads [file]'s length, tags, chapters and (with [withCover]) cover, or [folderCover] when the
-     * file has none; kept on the device when [keep]. Null when it couldn't be reached.
+     * file has none, and keeps them on the device. Read without its cover, a book's first file is
+     * marked so its cover is read once details may be. Null when it couldn't be reached.
      */
     private suspend fun readAudio(
         server: Server,
         file: FileBook,
         withCover: Boolean,
-        folderCover: WebDavEntry?,
-        keep: Boolean,
+        folderCover: Pair<String, WebDavEntry>?,
+        wantsCover: Boolean = withCover,
     ): WebDavDetailsStore.Stored? {
         val size = file.entry.size ?: return null
         val url = WebDavPaths.url(server.baseUrl, file.path)
         val signature = signatureOf(file.entry)
         return try {
             var details = AudioFileReader.read({ offset, length -> client.readRange(url, offset, length) }, size, file.entry.name, withCover)
-            val picture = folderCover?.takeIf { withCover && details?.cover == null && (it.size ?: Long.MAX_VALUE) <= MAX_FOLDER_COVER }
+            val picture = folderCover?.takeIf { (_, e) -> withCover && details?.cover == null && (e.size ?: Long.MAX_VALUE) <= MAX_FOLDER_COVER }
             if (picture != null) {
-                val bytes = client.readRange(WebDavPaths.url(server.baseUrl, WebDavPaths.join(WebDavPaths.parent(file.path), picture.name)), 0, picture.size!!.toInt())
-                details = (details ?: AudioFileDetails(durationMs = null)).copy(bytes, BookFileReader.imageExtension(picture.name))
+                val bytes = client.readRange(WebDavPaths.url(server.baseUrl, picture.first), 0, picture.second.size!!.toInt())
+                details = (details ?: AudioFileDetails(durationMs = null)).copy(bytes, BookFileReader.imageExtension(picture.second.name))
             }
-            if (keep) detailsStore.putAudio(server.id, file.path, signature, details) else WebDavDetailsStore.audioStored(signature, details)
+            detailsStore.putAudio(server.id, file.path, signature, details, coverSkipped = wantsCover && !withCover)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -399,25 +462,35 @@ class WebDavCatalogSource(
 
     /**
      * What Folders shows inside [path]: its book files, and its folders, except that a folder that
-     * is one audiobook (issue #642) is shown as that book. It stays a folder too when it has
-     * folders of its own to browse.
+     * is one audiobook (issue #642) is shown as that book. It stays a folder too when it holds
+     * more than that book: other books, or folders that aren't its discs. Opened, such a folder
+     * shows its book, not the book's files one by one.
      */
     private suspend fun folderContents(server: Server, path: String): FolderContents = coroutineScope {
         val entries = list(server.baseUrl, path)
+        val tops = libraries(server)
         val gate = Semaphore(PARALLEL_REQUESTS)
         val listed = entries.filter { it.isFolder && !WebDavFormats.isHidden(it.name) }
             .sortedWith(compareBy(NaturalNames) { it.name })
             .map { e ->
-                async { e to gate.withPermit { runCatching { list(server.baseUrl, WebDavPaths.join(path, e.name)) }.getOrNull() } }
+                async {
+                    val child = WebDavPaths.join(path, e.name)
+                    val inside = gate.withPermit { runCatching { list(server.baseUrl, child) }.getOrNull() }
+                    val found = inside?.let { booksIn(server.baseUrl, null, server.id, child, e.takeUnless { child in tops }, it, gate) }
+                    Triple(child, inside, found)
+                }
             }.awaitAll()
-        val tops = libraries(server)
-        val books = booksIn(path, null, entries).toMutableList()
+        val self = if (path in tops) null else runCatching { list(server.baseUrl, WebDavPaths.parent(path)).firstOrNull { it.name == WebDavPaths.name(path) } }.getOrNull()
+        val own = booksIn(server.baseUrl, null, server.id, path, self, entries)
+        val books = own.books.toMutableList()
         val folders = mutableListOf<Pair<String, List<WebDavEntry>?>>()
-        listed.forEach { (e, inside) ->
-            val child = WebDavPaths.join(path, e.name)
-            val parts = if (inside == null || child in tops) emptyList() else WebDavAudiobooks.bookParts(inside, isLibraryTop = false)
-            if (parts.isNotEmpty()) books += folderBook(child, e, inside!!, parts)
-            if (parts.isEmpty() || inside!!.any { it.isFolder && !WebDavFormats.isHidden(it.name) }) folders += child to inside
+        listed.forEach { (child, inside, found) ->
+            if (WebDavPaths.name(child) in own.discFolders) return@forEach
+            val book = found?.books?.firstOrNull { it.path == child && it.isFolderBook }
+            if (book != null) books += book
+            val more = found == null || book == null || found.books.size > 1 ||
+                inside.orEmpty().any { it.isFolder && !WebDavFormats.isHidden(it.name) && it.name !in found.discFolders }
+            if (more) folders += child to inside
         }
         FolderContents(books, folders)
     }
@@ -471,6 +544,8 @@ class WebDavCatalogSource(
         val slice = sorted.drop(page * pageSize).take(pageSize)
         val details = ensureDetails(server, slice)
         val waiting = slice.any { details[it.path] == null && it.hasDetails() } && !mayReadDetails()
+        // issue #642 — a folder whose files turned out to name two albums: listed again, split.
+        if (slice.any { it.isFolderBook && !albumsAgree(server.id, it.parts) }) _detailsLoaded.tryEmit(server.id)
         return BookPage(
             books = slice.map { summaryOf(server, it, details[it.path]) },
             page = page,
@@ -489,9 +564,22 @@ class WebDavCatalogSource(
     private suspend fun storedFor(server: Server, f: FileBook): WebDavDetailsStore.Stored? =
         detailsStore.get(server.id, f.detailsFile.path, signatureOf(f.detailsFile.entry))
 
+    /**
+     * Whether [f] has details still to read: for a folder audiobook any of its files (the album
+     * check needs them all), or its first file's cover when that was skipped off Wi-Fi.
+     */
+    private suspend fun needsRead(server: Server, f: FileBook): Boolean {
+        if (!f.hasDetails()) return false
+        val files = f.parts.ifEmpty { listOf(f) }
+        return files.withIndex().any { (i, file) ->
+            val kept = detailsStore.get(server.id, file.path, signatureOf(file.entry))
+            kept == null || (i == 0 && kept.coverSkipped)
+        }
+    }
+
     /** [f]'s title from its details: a folder audiobook is named by its album, a file by its title. */
     private fun titleOf(f: FileBook, stored: WebDavDetailsStore.Stored?): String? = when {
-        f.isFolderBook -> stored?.album ?: stored?.title?.takeIf { f.parts.size == 1 }
+        f.isFolderBook -> WebDavAudiobooks.bookAlbum(stored?.album)
         f.format == ContentFormat.AUDIOBOOK -> stored?.title ?: stored?.album
         else -> stored?.title
     }
@@ -505,8 +593,9 @@ class WebDavCatalogSource(
      */
     private suspend fun ensureDetails(server: Server, files: List<FileBook>): Map<String, WebDavDetailsStore.Stored?> {
         val known = files.associate { it.path to storedFor(server, it) }
-        val missing = files.filter { known[it.path] == null && it.hasDetails() }
-        if (missing.isEmpty() || !mayReadDetails()) return known
+        if (!mayReadDetails()) return known
+        val missing = files.filter { needsRead(server, it) }
+        if (missing.isEmpty()) return known
         val jobs = inFlightMutex.withLock {
             missing.map { f ->
                 val key = server.id + "|" + f.detailsFile.path
@@ -537,7 +626,13 @@ class WebDavCatalogSource(
 
     private suspend fun readDetails(server: Server, f: FileBook) {
         if (f.format == ContentFormat.AUDIOBOOK) {
-            readAudio(server, f.detailsFile, withCover = true, folderCover = f.folderCover, keep = true)
+            // A folder book's other files are read too, without covers: the album check needs them.
+            f.parts.ifEmpty { listOf(f) }.forEachIndexed { i, file ->
+                val kept = detailsStore.get(server.id, file.path, signatureOf(file.entry))
+                if (kept == null || (i == 0 && kept.coverSkipped)) {
+                    readAudio(server, file, withCover = i == 0, folderCover = f.folderCover.takeIf { i == 0 })
+                }
+            }
             return
         }
         val size = f.entry.size ?: return
@@ -577,6 +672,8 @@ class WebDavCatalogSource(
         throw e
     } catch (e: NotThere) {
         Outcome.Failure(DexxiconError.NotFound("This book is no longer on the server"))
+    } catch (e: SeparateBooks) {
+        Outcome.Failure(DexxiconError.NotFound("These files belong to different books, so they're now listed one by one"))
     } catch (e: Unreadable) {
         Outcome.Failure(DexxiconError.Network("Couldn't read the length of ${e.fileName}. Try again in a moment."))
     } catch (e: ResponseException) {
@@ -595,6 +692,9 @@ class WebDavCatalogSource(
 
     /** issue #642 — an audiobook file whose length couldn't be read, so the book can't be put together. */
     private class Unreadable(val fileName: String) : Exception()
+
+    /** issue #642 — a folder book whose files' albums turned out to differ: it isn't one book. */
+    private class SeparateBooks : Exception()
 
     companion object {
         /** A folder's id in Folders (and the shelf its books page from). */

@@ -20,8 +20,8 @@ a small progress file beside each book you read (see below).
 
 ## What works
 
-- EPUB, PDF, CBZ and CBR files, and audiobooks in MP3, M4B, M4A and FLAC files. Other files
-  are left out.
+- EPUB, PDF, CBZ and CBR files, and audiobooks in MP3, M4B, M4A and FLAC files (and on Android,
+  OGG and Opus files too). Other files are left out.
 - **All books** lists every book in your libraries; **Folders** steps through them folder by
   folder, as on an OPDS catalog. Search finds books by title, author or file name.
 - Title, author, series and cover are read from inside EPUB and CBZ files. This is done on Wi-Fi
@@ -35,9 +35,15 @@ a small progress file beside each book you read (see below).
 ## Audiobooks
 
 - An M4B file is always one audiobook. So is any other audio file on its own.
-- A folder that holds two or more MP3, M4A or FLAC files is one audiobook, its files played one
-  after another in name order (`2` before `10`), or by track number when every file has its
+- A folder that holds two or more audio files (other than M4B) is one audiobook, its files played
+  one after another in name order (`2` before `10`), or by track number when every file has its
   own. M4B files beside them stay books of their own.
+- Disc folders inside it, named like `CD1`, `CD 2`, `Disc 3` or `Disk 04 - Title`, are joined
+  into that one book, in disc order. The book is the folder that holds the disc folders.
+- Once the files' tags are read, files whose album names differ (leaving out a disc number, as in
+  "Title (Disc 2)") are books of their own instead. Until then, the folder is one book. Opening
+  it reads the tags first, so it never plays as one book when the albums differ: it says the files
+  are separate books and lists them one by one from then on.
 - Loose audio files directly in a library's own folder (the one you ticked) are each a book of
   their own, so a folder of single-file audiobooks lists them all.
 - Title, author, narrator, chapters and cover come from the files' tags, on Wi-Fi only (or on
@@ -46,7 +52,8 @@ a small progress file beside each book you read (see below).
   cover when they have none. Each file is one chapter, unless it has chapters of its own.
 - Opening an audiobook reads each file's length (a few kilobytes a file) even on mobile data: the
   player needs it, and you're about to stream the book anyway.
-- An audiobook in one file can be kept offline. One made of several files plays from the server.
+- An audiobook in one file can be kept offline. One made of several files plays from the server
+  (keeping those offline is planned).
 
 ## Reading progress
 
@@ -55,7 +62,7 @@ Choose one in **Reading progress**:
 - **On the WebDAV server** (the default): your place, Read or Unread, and (if ticked) your
   highlights and bookmarks are saved in a small file next to each book, named like
   `.Book title.epub.dexxicon.json` (an audiobook's listening place goes there too; a folder
-  audiobook's file sits beside its folder). The name starts with a dot, so most file managers hide it.
+  audiobook's file sits beside its folder, the one that holds any disc folders). The name starts with a dot, so most file managers hide it.
   Any other device with this app and the same folder picks up where you left off. When two
   devices change the same book, the newer change wins, and highlights from both are kept.
 - **On this device only**: nothing is written to the server.
@@ -64,8 +71,9 @@ Choose one in **Reading progress**:
 ## Limits
 
 - PDF and CBR files have no details read from inside them: they show their file names.
-- OGG and Opus audio files aren't listed: iPhones and iPads can't play them.
-- An audiobook split into disc folders (`CD1`, `CD2`) is listed as one book per disc.
+- OGG and Opus audio files aren't listed on iPhones and iPads: they can't play them.
+- Disc folders named in words (`Disc One`) or as parts (`Part 1`) aren't joined: each is a book
+  of its own.
 - Series, collections and "Continue" shelves from the server aren't available: a file server
   doesn't have them.
 - Listing a very large library the first time can take a while, a folder at a time; it's then

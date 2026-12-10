@@ -7,6 +7,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
+import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.webdav.AudioFixtures
 import net.dexxicon.reader.core.data.webdav.WebDavDetailsStore
@@ -38,11 +39,28 @@ class WebDavAudiobookCatalogTest {
         AudioFixtures.mp3Audio(80_000)
     private val single = AudioFixtures.id3(AudioFixtures.id3Text("TIT2", "Night Ferry")) + AudioFixtures.mp3Audio(16_000)
 
+    // A folder of two files from different albums: one book until their tags are read.
+    private fun tagged(album: String, title: String, track: Int? = null, seconds: Int = 5) = AudioFixtures.id3(
+        *listOfNotNull(AudioFixtures.id3Text("TALB", album), AudioFixtures.id3Text("TIT2", title), track?.let { AudioFixtures.id3Text("TRCK", "$it") }).toTypedArray(),
+    ) + AudioFixtures.mp3Audio(16_000 * seconds)
+    private val gulls = tagged("Harbor Songs", "Gulls")
+    private val rails = tagged("Night Trains", "Rails")
+
+    // A book on two discs, each disc folder numbering its tracks from 1.
+    private val shore = tagged("Glass Coast (Disc 1)", "Shore", track = 1)
+    private val tide = tagged("Glass Coast (Disc 1)", "Tide", track = 2)
+    private val cliff = tagged("Glass Coast (Disc 2)", "Cliff", track = 1, seconds = 2)
+
     private val files = mapOf(
         "/dav/Audio/The%20Long%20Road/01.mp3" to part1,
         "/dav/Audio/The%20Long%20Road/02.mp3" to part2,
         "/dav/Audio/Night%20Ferry.mp3" to single,
         "/dav/Audio/Loose%20Talk.mp3" to single,
+        "/dav/Audio/Mixed/a.mp3" to gulls,
+        "/dav/Audio/Mixed/b.mp3" to rails,
+        "/dav/Audio/Glass%20Coast/CD1/01.mp3" to shore,
+        "/dav/Audio/Glass%20Coast/CD1/02.mp3" to tide,
+        "/dav/Audio/Glass%20Coast/CD2/01.mp3" to cliff,
     )
 
     private fun response(href: String, folder: Boolean, size: Int? = null, etag: String? = null) =
@@ -60,6 +78,27 @@ class WebDavAudiobookCatalogTest {
             response("/dav/Audio/The%20Long%20Road/", true),
             response("/dav/Audio/Night%20Ferry.mp3", false, single.size, "n1"),
             response("/dav/Audio/Loose%20Talk.mp3", false, single.size, "n2"),
+            response("/dav/Audio/Mixed/", true),
+            response("/dav/Audio/Glass%20Coast/", true),
+        ),
+        "/dav/Audio/Mixed" to multistatus(
+            response("/dav/Audio/Mixed/", true),
+            response("/dav/Audio/Mixed/a.mp3", false, gulls.size, "m1"),
+            response("/dav/Audio/Mixed/b.mp3", false, rails.size, "m2"),
+        ),
+        "/dav/Audio/Glass%20Coast" to multistatus(
+            response("/dav/Audio/Glass%20Coast/", true),
+            response("/dav/Audio/Glass%20Coast/CD1/", true),
+            response("/dav/Audio/Glass%20Coast/CD2/", true),
+        ),
+        "/dav/Audio/Glass%20Coast/CD1" to multistatus(
+            response("/dav/Audio/Glass%20Coast/CD1/", true),
+            response("/dav/Audio/Glass%20Coast/CD1/01.mp3", false, shore.size, "g1"),
+            response("/dav/Audio/Glass%20Coast/CD1/02.mp3", false, tide.size, "g2"),
+        ),
+        "/dav/Audio/Glass%20Coast/CD2" to multistatus(
+            response("/dav/Audio/Glass%20Coast/CD2/", true),
+            response("/dav/Audio/Glass%20Coast/CD2/01.mp3", false, cliff.size, "g3"),
         ),
         "/dav/Audio/The%20Long%20Road" to multistatus(
             response("/dav/Audio/The%20Long%20Road/", true),
@@ -97,7 +136,7 @@ class WebDavAudiobookCatalogTest {
         val source = WebDavCatalogSource(client, store, { NetworkStatus.AVAILABLE }, { false }, backgroundScope)
         val page = assertIs<Outcome.Success<BookPage>>(source.books(server, null, null, BookSort.TITLE, 0, 50, null, null)).value
         val byId = page.books.associateBy { it.id }
-        assertEquals(setOf("Audio/The Long Road", "Audio/Night Ferry.mp3", "Audio/Loose Talk.mp3"), byId.keys)
+        assertEquals(setOf("Audio/The Long Road", "Audio/Night Ferry.mp3", "Audio/Loose Talk.mp3", "Audio/Mixed", "Audio/Glass Coast"), byId.keys)
         val folderBook = byId.getValue("Audio/The Long Road")
         assertEquals(ContentFormat.AUDIOBOOK, folderBook.format)
         assertEquals("The Long Road", folderBook.title, "the folder's name until its tags are read")
@@ -114,16 +153,16 @@ class WebDavAudiobookCatalogTest {
         assertEquals("Ada Fenwick", book.authorLine)
         assertEquals(false, book.detailsPending)
         assertEquals("Night Ferry", page.books.first { it.id == "Audio/Night Ferry.mp3" }.title)
-        assertTrue(ranges.none { it.endsWith("02.mp3") }, "only a folder book's first file is read while listing")
+        assertTrue(ranges.any { it.endsWith("Long%20Road/02.mp3") }, "a folder book's other files are read too, for the album check")
     }
 
     @Test
     fun foldersShowsTheAudiobookFolderAsABookNotAFolder() = runTest {
         val source = WebDavCatalogSource(client, store, { NetworkStatus.AVAILABLE }, { false }, backgroundScope)
         val folder = assertIs<Outcome.Success<CatalogFolder>>(source.folder(server, "dir:Audio")).value
-        assertTrue(folder.folders.isEmpty(), "The Long Road has no folders of its own to browse")
+        assertTrue(folder.folders.isEmpty(), "no folders of their own to browse but disc folders")
         assertEquals(
-            setOf("Audio/The Long Road", "Audio/Night Ferry.mp3", "Audio/Loose Talk.mp3"),
+            setOf("Audio/The Long Road", "Audio/Night Ferry.mp3", "Audio/Loose Talk.mp3", "Audio/Mixed", "Audio/Glass Coast"),
             folder.books.books.map { it.id }.toSet(),
         )
     }
@@ -152,5 +191,52 @@ class WebDavAudiobookCatalogTest {
         assertEquals("http://nas.local/dav/Audio/Night%20Ferry.mp3", detail.acquisitions.single().href)
         assertEquals("audio/mpeg", detail.acquisitions.single().mediaType)
         assertEquals("Night Ferry", detail.summary.title)
+    }
+
+    @Test
+    fun discFoldersAreOneBookNamedByItsAlbumWithItsIdTheParentFolder() = runTest {
+        val source = WebDavCatalogSource(client, store, { NetworkStatus.UNMETERED }, { false }, backgroundScope)
+        val page = assertIs<Outcome.Success<BookPage>>(source.books(server, null, null, BookSort.TITLE, 0, 50, null, null)).value
+        val book = page.books.single { it.id.startsWith("Audio/Glass Coast") }
+        assertEquals("Audio/Glass Coast", book.id, "the disc folders aren't books of their own")
+        assertEquals("Glass Coast", book.title, "the album without its disc number")
+        val detail = assertIs<Outcome.Success<BookDetail>>(source.detail(server, "Audio/Glass Coast")).value
+        val audio = detail.audio!!
+        assertEquals(
+            listOf("CD1/01.mp3", "CD1/02.mp3", "CD2/01.mp3").map { "http://nas.local/dav/Audio/Glass%20Coast/$it" },
+            audio.tracks.map { it.url },
+        )
+        assertEquals(listOf(Chapter("Shore", 0), Chapter("Tide", 5_000), Chapter("Cliff", 10_000)), audio.chapters)
+        assertEquals(12_000L, audio.durationMs)
+        assertEquals("Folder" to "Audio/Glass Coast", detail.extraDetails.first())
+    }
+
+    @Test
+    fun filesFromTwoAlbumsAreOneBookUntilReadThenEachTheirOwn() = runTest {
+        // Off Wi-Fi nothing is read: the folder rule alone makes one book.
+        val offWifi = WebDavCatalogSource(client, store, { NetworkStatus.AVAILABLE }, { false }, backgroundScope)
+        val before = assertIs<Outcome.Success<BookPage>>(offWifi.books(server, null, null, BookSort.TITLE, 0, 50, null, null)).value
+        assertTrue(before.books.any { it.id == "Audio/Mixed" })
+        // Opening it reads its files (allowed off Wi-Fi), finds two albums, and won't play it as one.
+        val failure = assertIs<Outcome.Failure>(offWifi.detail(server, "Audio/Mixed"))
+        assertIs<DexxiconError.NotFound>(failure.error)
+        // Listed again, each file is its own book, named by its tags.
+        val after = assertIs<Outcome.Success<BookPage>>(offWifi.books(server, null, null, BookSort.TITLE, 0, 50, null, null)).value
+        val ids = after.books.map { it.id }
+        assertTrue("Audio/Mixed" !in ids)
+        assertTrue("Audio/Mixed/a.mp3" in ids && "Audio/Mixed/b.mp3" in ids)
+        val folder = assertIs<Outcome.Success<CatalogFolder>>(offWifi.folder(server, "dir:Audio")).value
+        assertEquals(listOf("dir:Audio/Mixed"), folder.folders.map { it.url }, "a folder of separate books is browsed as a folder")
+    }
+
+    @Test
+    fun onWifiTheListingReadsEveryFileAndSplitsDifferentAlbums() = runTest {
+        val source = WebDavCatalogSource(client, store, { NetworkStatus.UNMETERED }, { false }, backgroundScope)
+        source.books(server, null, null, BookSort.TITLE, 0, 50, null, null)
+        val again = assertIs<Outcome.Success<BookPage>>(source.books(server, null, null, BookSort.TITLE, 0, 50, null, null)).value
+        val titles = again.books.associate { it.id to it.title }
+        assertEquals("Gulls", titles["Audio/Mixed/a.mp3"])
+        assertEquals("Rails", titles["Audio/Mixed/b.mp3"])
+        assertEquals("The Long Road", titles["Audio/The Long Road"], "files of one album stay one book")
     }
 }

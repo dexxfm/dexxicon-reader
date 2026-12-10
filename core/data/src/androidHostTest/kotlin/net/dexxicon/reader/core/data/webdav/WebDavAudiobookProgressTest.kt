@@ -12,6 +12,8 @@ class WebDavAudiobookProgressTest {
     fun aFolderAudiobooksFileSitsBesideTheFolder() {
         assertEquals("Audio/.The Long Road.dexxicon.json", WebDavProgressFile.pathFor("Audio/The Long Road"))
         assertEquals("Audio/.Night Ferry.m4b.dexxicon.json", WebDavProgressFile.pathFor("Audio/Night Ferry.m4b"))
+        // A book on disc folders (CD1, CD2) is its parent folder: the file sits beside that.
+        assertEquals("Audio/.Glass Coast.dexxicon.json", WebDavProgressFile.pathFor("Audio/Glass Coast"))
     }
 
     @Test

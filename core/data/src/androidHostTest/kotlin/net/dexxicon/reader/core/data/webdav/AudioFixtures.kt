@@ -122,6 +122,46 @@ object AudioFixtures {
         return out.toByteArray()
     }
 
+    // ---- OGG ----
+
+    /** One Ogg page holding whole [packets], ending at [granule]. */
+    fun oggPage(granule: Long, sequence: Int, vararg packets: ByteArray): ByteArray {
+        val lacing = ByteArrayOutputStream()
+        packets.forEach { p ->
+            repeat(p.size / 255) { lacing.write(255) }
+            lacing.write(p.size % 255)
+        }
+        val out = ByteArrayOutputStream()
+        out.write("OggS".toByteArray()); out.write(0); out.write(if (sequence == 0) 2 else 0)
+        out.write(le32((granule and 0xFFFFFFFFL).toInt())); out.write(le32((granule shr 32).toInt()))
+        out.write(le32(4242)); out.write(le32(sequence)); out.write(le32(0))
+        val table = lacing.toByteArray()
+        out.write(table.size); out.write(table)
+        packets.forEach { out.write(it) }
+        return out.toByteArray()
+    }
+
+    private fun comments(vendor: String, comments: List<String>): ByteArray {
+        val vc = ByteArrayOutputStream()
+        vc.write(le32(vendor.length)); vc.write(vendor.toByteArray()); vc.write(le32(comments.size))
+        comments.forEach { vc.write(le32(it.toByteArray().size)); vc.write(it.toByteArray()) }
+        return vc.toByteArray()
+    }
+
+    /** An Ogg Vorbis file of [samples] at [sampleRate], with [audioBytes] of stand-in audio. */
+    fun oggVorbis(sampleRate: Int, samples: Long, comments: List<String>, audioBytes: Int = 1000): ByteArray {
+        val id = byteArrayOf(1) + "vorbis".toByteArray() + le32(0) + byteArrayOf(2) + le32(sampleRate) + ByteArray(12) + byteArrayOf(0xB8.toByte(), 1)
+        val comment = byteArrayOf(3) + "vorbis".toByteArray() + comments("tester", comments) + byteArrayOf(1)
+        return oggPage(0, 0, id) + oggPage(0, 1, comment) + oggPage(samples / 2, 2, ByteArray(audioBytes)) + oggPage(samples, 3, ByteArray(200))
+    }
+
+    /** An Opus file of [ms] milliseconds after a pre-skip of [preSkip] samples. */
+    fun opus(ms: Long, preSkip: Int, comments: List<String>): ByteArray {
+        val id = "OpusHead".toByteArray() + byteArrayOf(1, 2) + byteArrayOf(preSkip.toByte(), (preSkip shr 8).toByte()) + le32(48_000) + byteArrayOf(0, 0, 0)
+        val tags = "OpusTags".toByteArray() + comments("tester", comments)
+        return oggPage(0, 0, id) + oggPage(0, 1, tags) + oggPage(preSkip + ms * 48, 2, ByteArray(500))
+    }
+
     // ---- Bytes ----
 
     fun be16(v: Int) = byteArrayOf((v shr 8).toByte(), v.toByte())

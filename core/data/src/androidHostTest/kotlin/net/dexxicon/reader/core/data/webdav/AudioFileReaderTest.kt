@@ -138,8 +138,36 @@ class AudioFileReaderTest {
     }
 
     @Test
+    fun oggVorbisCommentsChaptersAndLengthFromTheLastPage() = runTest {
+        val bytes = AudioFixtures.oggVorbis(
+            sampleRate = 44_100,
+            samples = 441_000,
+            comments = listOf(
+                "TITLE=Salt Roads", "ALBUM=Salt Roads", "ARTIST=Ada Fenwick", "DESCRIPTION=" + "x".repeat(300),
+                "CHAPTER001=00:00:00.000", "CHAPTER001NAME=Inland", "CHAPTER002=00:00:04.000", "CHAPTER002NAME=Coast",
+            ),
+            audioBytes = 120_000,
+        )
+        val reader = AudioFixtures.Reader(bytes)
+        val details = AudioFileReader.read(reader, bytes.size.toLong(), "salt.ogg", withCover = false)!!
+        assertEquals(10_000L, details.durationMs)
+        assertEquals("Salt Roads", details.album)
+        assertEquals(listOf("Ada Fenwick"), details.authors)
+        assertEquals(listOf(Chapter("Inland", 0), Chapter("Coast", 4_000)), details.chapters)
+        assertTrue(reader.bytesRead < bytes.size, "the middle isn't read")
+    }
+
+    @Test
+    fun opusLengthLeavesOutThePreSkip() = runTest {
+        val details = read(AudioFixtures.opus(ms = 3_000, preSkip = 312, comments = listOf("TITLE=Tin Bell", "TRACKNUMBER=2/9")), "bell.opus")
+        assertEquals(3_000L, details.durationMs)
+        assertEquals("Tin Bell", details.title)
+        assertEquals(2, details.trackNumber)
+    }
+
+    @Test
     fun unknownAndBrokenFilesReadAsNothingOrLengthOnly() = runTest {
-        assertNull(AudioFileReader.read(AudioFixtures.Reader(ByteArray(10)), 10, "a.ogg", withCover = true))
+        assertNull(AudioFileReader.read(AudioFixtures.Reader(ByteArray(10)), 10, "a.wav", withCover = true))
         val junk = ByteArray(2000) { 0x41 }
         val details = AudioFileReader.read(AudioFixtures.Reader(junk), junk.size.toLong(), "junk.mp3", withCover = true)!!
         assertNull(details.durationMs)

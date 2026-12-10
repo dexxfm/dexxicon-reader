@@ -4,21 +4,30 @@ import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.model.AudiobookInfo
 import net.dexxicon.reader.core.model.Chapter
 import net.dexxicon.reader.core.serverapi.webdav.WebDavEntry
+import net.dexxicon.reader.core.serverapi.webdav.WebDavPaths
+
+/** issue #642 — whether this platform's player plays OGG and Opus files (Android yes, iOS no). */
+internal expect val platformPlaysOgg: Boolean
 
 /**
  * issue #642 — audiobooks in a WebDAV folder: which audio files make one book, and how a book's
  * files play end to end.
  *
  * **The folder rule.** A folder is one audiobook, its files played in order, when:
- *  - it isn't a library's own top folder (the folder ticked under Libraries, or the whole address
- *    when none is ticked) — loose audio files there are each a book of their own; and
- *  - it holds two or more audio files directly that aren't M4B.
+ *  1. it isn't a library's own top folder (the folder ticked under Libraries, or the whole
+ *     address when none is ticked) — loose audio files there are each a book of their own;
+ *  2. it holds two or more audio files that aren't M4B, directly or in its disc folders
+ *     ([discNumber]: `CD1`, `Disc 2`, `Disk 03 - Title`…), which are joined in disc order; and
+ *  3. the files' album tags agree ([albumsAgree]): once their details have been read, files with
+ *     two different album names are each a book of their own. A file without an album tag, or
+ *     whose details haven't been read yet, doesn't count against it.
  *
  * Otherwise each audio file is a book of its own. An M4B file is always a whole book, even beside
- * others. Folders inside an audiobook's folder are looked at on their own, by the same rule.
+ * others. Folders inside an audiobook's folder that aren't disc folders are looked at on their
+ * own, by the same rule.
  *
- * The files play in natural name order (`2` before `10`), unless every one has a track number
- * in its tags and no two share one (disc, then track).
+ * The files play in disc folder order, then natural name order (`2` before `10`), unless every
+ * one has a track number in its tags and no two share one (disc, then track).
  */
 object WebDavAudiobooks {
 
@@ -29,24 +38,72 @@ object WebDavAudiobooks {
         "flac" to "audio/flac",
     )
 
-    fun isAudio(fileName: String): Boolean = extension(fileName) in MEDIA_TYPES
+    /** issue #642 — listed only where the player plays them: Android, not iPhone or iPad. */
+    private val OGG_TYPES = mapOf(
+        "ogg" to "audio/ogg",
+        "oga" to "audio/ogg",
+        "opus" to "audio/ogg",
+    )
+
+    fun isAudio(fileName: String, playsOgg: Boolean = platformPlaysOgg): Boolean =
+        extension(fileName).let { it in MEDIA_TYPES || (playsOgg && it in OGG_TYPES) }
 
     /** M4B files are whole books: never grouped with others. */
     fun isWholeBook(fileName: String): Boolean = extension(fileName) == "m4b"
 
-    fun mediaType(fileName: String): String = MEDIA_TYPES[extension(fileName)] ?: "application/octet-stream"
+    fun mediaType(fileName: String): String = extension(fileName).let { MEDIA_TYPES[it] ?: OGG_TYPES[it] } ?: "application/octet-stream"
 
     fun extension(fileName: String): String = fileName.substringAfterLast('.', "").lowercase()
 
+    private val DISC = Regex("""^(?:cd|disc|disk)[\s._-]*(\d{1,3})(?:[\s._,(\[-].*)?$""", RegexOption.IGNORE_CASE)
+
     /**
-     * The files of the audiobook a folder holding [entries] is, in name order; empty when the
-     * folder isn't one (see the rule above). [isLibraryTop]: the folder is a library's own.
+     * A disc folder's number: `CD1`, `CD 01`, `cd-2`, `Disc 3`, `Disk_4`, `Disc 5 - The Return`.
+     * Null for any other name (`Part 1`, `Disc One`, `Discography`).
      */
-    fun bookParts(entries: List<WebDavEntry>, isLibraryTop: Boolean): List<WebDavEntry> {
+    fun discNumber(folderName: String): Int? = DISC.matchEntire(folderName.trim())?.groupValues?.get(1)?.toIntOrNull()
+
+    /** One audio file of a folder book: its path under the book's folder, and its disc folder's number. */
+    data class BookFile(val relativePath: String, val entry: WebDavEntry, val disc: Int? = null)
+
+    /**
+     * The files of the audiobook a folder holding [entries] is (rules 1 and 2 above), in disc and
+     * name order; empty when it isn't one. [discs] are its disc folders' names and contents.
+     * [isLibraryTop]: the folder is a library's own. Rule 3 needs the files' tags: see [albumsAgree].
+     */
+    fun bookParts(
+        entries: List<WebDavEntry>,
+        isLibraryTop: Boolean,
+        discs: List<Pair<String, List<WebDavEntry>>> = emptyList(),
+        playsOgg: Boolean = platformPlaysOgg,
+    ): List<BookFile> {
         if (isLibraryTop) return emptyList()
-        val parts = entries.filter { !it.isFolder && !WebDavFormats.isHidden(it.name) && isAudio(it.name) && !isWholeBook(it.name) }
-        return if (parts.size >= 2) parts.sortedWith(compareBy(NaturalOrder) { it.name }) else emptyList()
+        fun audio(list: List<WebDavEntry>) = list.filter {
+            !it.isFolder && !WebDavFormats.isHidden(it.name) && isAudio(it.name, playsOgg) && !isWholeBook(it.name)
+        }.sortedWith(compareBy(NaturalOrder) { it.name })
+        val own = audio(entries).map { BookFile(it.name, it) }
+        val fromDiscs = discs.mapNotNull { (name, list) -> discNumber(name)?.let { Triple(it, name, list) } }
+            .sortedWith(compareBy<Triple<Int, String, List<WebDavEntry>>> { it.first }.thenBy(NaturalOrder) { it.second })
+            .flatMap { (disc, name, list) -> audio(list).map { BookFile(WebDavPaths.join(name, it.name), it, disc) } }
+        val parts = own + fromDiscs
+        return if (parts.size >= 2) parts else emptyList()
     }
+
+    /** A folder's disc folders, as [entries] lists them. */
+    fun discFolders(entries: List<WebDavEntry>): List<WebDavEntry> =
+        entries.filter { it.isFolder && !WebDavFormats.isHidden(it.name) && discNumber(it.name) != null }
+
+    private val DISC_SUFFIX = Regex("""[\s,:;_-]*[(\[]?\s*(?:cd|disc|disk)\s*\d+\s*(?:of\s*\d+)?\s*[)\]]?\s*$""", RegexOption.IGNORE_CASE)
+
+    /** An album name without a trailing disc number: "Night Ferry (Disc 2)" is "Night Ferry". */
+    fun bookAlbum(album: String?): String? = album?.replace(DISC_SUFFIX, "")?.trim()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * Rule 3: the files' [albums] (null: no tag, or not read yet) name at most one book, ignoring
+     * case, spacing and disc numbers.
+     */
+    fun albumsAgree(albums: List<String?>): Boolean =
+        albums.mapNotNull { bookAlbum(it)?.lowercase()?.replace(Regex("\\s+"), " ") }.toSet().size <= 1
 
     /** A folder's own cover picture: `cover`, `folder` or `front`, else its only picture. */
     fun coverImage(entries: List<WebDavEntry>): WebDavEntry? {
@@ -65,14 +122,19 @@ object WebDavAudiobooks {
         val chapters: List<Chapter> = emptyList(),
         val track: Int? = null,
         val disc: Int? = null,
+        /** The number of the disc folder it's in, if any. */
+        val folderDisc: Int? = null,
     )
 
-    /** [parts] in the order they play: by disc and track when every file has its own, else by name. */
+    /**
+     * [parts] in the order they play: by disc and track when every file has its own, else by disc
+     * folder and name.
+     */
     fun playOrder(parts: List<Part>): List<Part> {
-        val byName = parts.sortedWith(compareBy(NaturalOrder) { it.fileName })
-        val numbered = parts.all { it.track != null } &&
-            parts.map { (it.disc ?: 1) to it.track }.toSet().size == parts.size
-        return if (numbered) byName.sortedWith(compareBy<Part> { it.disc ?: 1 }.thenBy { it.track }) else byName
+        val byName = parts.sortedWith(compareBy<Part> { it.folderDisc ?: 0 }.thenBy(NaturalOrder) { it.fileName })
+        val key = { p: Part -> (p.disc ?: p.folderDisc ?: 1) to p.track }
+        val numbered = parts.all { it.track != null } && parts.map(key).toSet().size == parts.size
+        return if (numbered) byName.sortedWith(compareBy<Part> { key(it).first }.thenBy { it.track }) else byName
     }
 
     /**
