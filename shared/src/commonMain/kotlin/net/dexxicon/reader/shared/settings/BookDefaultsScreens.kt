@@ -183,6 +183,8 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeW
 
         // issue #583
         WhenYouFinishSection(container, audiobooks = false, onCustomize = onCustomizeWhatsNext)
+        // issue #612
+        SeriesStreamSettingsSection(container)
         HorizontalDivider(Modifier.padding(vertical = 20.dp))
         SettingsSubsectionTitle("EPUB")
         // issue #261 — hierarchical: the page first, then the text on it.

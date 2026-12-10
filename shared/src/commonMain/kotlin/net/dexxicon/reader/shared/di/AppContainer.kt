@@ -130,6 +130,7 @@ import net.dexxicon.reader.core.serverapi.metron.MetronApi
 import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.EndOfBookSettings
 import net.dexxicon.reader.core.datastore.EndOfBookStore
+import net.dexxicon.reader.core.datastore.SeriesStreamStore
 import net.dexxicon.reader.core.datastore.PairingSettings
 import net.dexxicon.reader.core.datastore.PairingStore
 import net.dexxicon.reader.core.data.pairing.AudiobookPairs
@@ -166,6 +167,7 @@ import net.dexxicon.reader.core.serverapi.progress.NativeProgressApi
 import net.dexxicon.reader.core.serverapi.user.NativeUserApi
 import net.dexxicon.reader.shared.servers.ServerCheck
 import net.dexxicon.reader.shared.endofbook.EndOfBookSessions
+import net.dexxicon.reader.shared.seriesstream.SeriesStream
 import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
 import net.dexxicon.reader.shared.player.NowPlaying
 import net.dexxicon.reader.shared.player.AudiobookRef
@@ -283,6 +285,8 @@ class AppContainer(
     val endOfBookStore: EndOfBookStore,
     /** issue #617 — books and their audiobooks. */
     val pairingStore: PairingStore,
+    /** issue #612 — reading on into the next issue of a comic or manga series. */
+    val seriesStreamStore: SeriesStreamStore,
     fontDirectory: String,
     /** issue #617 — where narration inside a book's EPUB is copied out to play on its own. */
     narrationDirectory: String,
@@ -784,6 +788,9 @@ class AppContainer(
     /** issue #617 — Settings › Audiobooks › Books and their audiobooks. */
     val pairingSettings: StateFlow<PairingSettings> =
         pairingStore.settings.stateIn(scope, SharingStarted.Eagerly, PairingSettings())
+
+    /** issue #612 — the run of issues read straight on, and the pages between them. */
+    val seriesStream: SeriesStream by lazy { SeriesStream(this) }
 
     val hardcoverInfo = HardcoverInfo(
         api = hardcoverApi,

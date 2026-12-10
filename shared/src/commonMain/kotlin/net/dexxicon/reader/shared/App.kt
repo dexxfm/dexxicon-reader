@@ -186,6 +186,9 @@ import net.dexxicon.reader.shared.settings.BookDefaultsScreen
 import net.dexxicon.reader.shared.settings.MangaSourceScreen
 import net.dexxicon.reader.shared.settings.WhatsNextSetupScreen
 import net.dexxicon.reader.shared.endofbook.EndOfBookScreen
+import net.dexxicon.reader.shared.seriesstream.BetweenExit
+import net.dexxicon.reader.shared.seriesstream.SeriesBetweenScreen
+import net.dexxicon.reader.shared.seriesstream.SeriesRunReviewScreen
 import net.dexxicon.reader.shared.settings.FontsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
 import net.dexxicon.reader.shared.hardcover.BookOrbitQuestion
@@ -279,6 +282,12 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private data class BookDetailRoute(val serverId: String, val bookId: String)
 /** issue #583 — the end of a book (review page, then What's next); [token] tells one finish from the next. */
 @Serializable private data class EndOfBookRoute(val serverId: String, val bookId: String, val token: Long)
+
+/** issue #612 — the page between two issues of a series. */
+@Serializable private data class SeriesBetweenRoute(val serverId: String, val bookId: String, val token: Long)
+
+/** issue #612 — the full review page when a run of issues stops. */
+@Serializable private data class SeriesRunRoute(val token: Long)
 /** issue #583 — Customize What's next. */
 @Serializable private object WhatsNextSetupRoute
 @Serializable private object PairedBooksRoute
@@ -479,6 +488,26 @@ fun App(
                 container.requestOpenBook(null)
                 val detail = container.detailForOpening(book.serverId, book.bookId).detail ?: return@collect
                 container.openReader(detail, book.serverId, book.bookId, onOpenReader)
+            }
+        }
+
+        // issue #612 — a comic's reader went past the last page with the series stream on.
+        LaunchedEffect(nav) {
+            container.seriesStream.betweenRequest.filterNotNull().collect { ref ->
+                nav.navigate(SeriesBetweenRoute(ref.serverId, ref.bookId, currentTimeMillis())) {
+                    popUpTo<SeriesBetweenRoute> { inclusive = true }
+                }
+                container.seriesStream.betweenShown()
+            }
+        }
+
+        // issue #612 — a run of issues stopped: its full review page.
+        LaunchedEffect(nav) {
+            container.seriesStream.runReviewRequest.filterNotNull().collect { token ->
+                nav.navigate(SeriesRunRoute(token)) {
+                    popUpTo<SeriesRunRoute> { inclusive = true }
+                }
+                container.seriesStream.runReviewShown()
             }
         }
 
@@ -856,6 +885,35 @@ fun App(
                                     }
                                 },
                             )
+                        }
+                        composable<SeriesBetweenRoute> { entry ->
+                            val route = entry.toRoute<SeriesBetweenRoute>()
+                            val stream = container.seriesStream
+                            val state = remember(route.token) { stream.between(route.token, route.serverId, route.bookId) }
+                            SeriesBetweenScreen(state) { exit ->
+                                stream.closeBetween(route.token)
+                                if (nav.currentBackStackEntry?.id == entry.id) nav.popBackStack()
+                                when (exit) {
+                                    BetweenExit.EndOfBook -> container.bookFinished(route.serverId, route.bookId)
+                                    BetweenExit.Stopped -> stream.releaseReview()
+                                    is BetweenExit.Open -> appScope.launch {
+                                        container.openReader(exit.detail, exit.serverId, exit.bookId, onOpenReader)
+                                    }
+                                }
+                            }
+                        }
+                        composable<SeriesRunRoute> { entry ->
+                            val route = entry.toRoute<SeriesRunRoute>()
+                            val stream = container.seriesStream
+                            val state = remember(route.token) { stream.runReview(route.token) }
+                            if (state == null) {
+                                LaunchedEffect(Unit) { nav.popBackStack() }
+                            } else {
+                                SeriesRunReviewScreen(state) {
+                                    stream.closeRunReview(route.token)
+                                    if (nav.currentBackStackEntry?.id == entry.id) nav.popBackStack()
+                                }
+                            }
                         }
                         composable<FontsRoute> {
                             FontsScreen(container = container, onBack = { nav.popBackStack() })
