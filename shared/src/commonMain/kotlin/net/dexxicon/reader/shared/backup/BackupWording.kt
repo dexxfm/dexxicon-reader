@@ -72,6 +72,10 @@ object BackupWording {
 
     fun keepLabel(keep: Int) = if (keep <= 0) "All" else keep.toString()
 
+    /** issue #669 — "Each backup is about 7 KB.", from the last backup; null before the first. */
+    fun sizeNote(settings: BackupSettings): String? =
+        settings.lastBackupBytes?.let { "Each backup is about ${BackupText.size(it)}." }
+
     /** "Last backup: today at 09:12 (184 KB). 5 backups stored." */
     fun lastBackup(settings: BackupSettings, now: Long): String {
         val at = settings.lastBackupAt
