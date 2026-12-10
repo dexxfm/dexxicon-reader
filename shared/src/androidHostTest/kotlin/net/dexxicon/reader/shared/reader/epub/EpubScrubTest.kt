@@ -1,7 +1,5 @@
 package net.dexxicon.reader.shared.reader.epub
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -17,7 +15,7 @@ class EpubScrubTest {
     }
 
     @Test
-    fun `label reads like the PDF and comic readers`() {
+    fun `the slider's spoken page reads like the PDF and comic readers`() {
         assertThat(EpubScrub.label(12, 240)).isEqualTo("Page 12 of 240")
         // A reflowed last page can report a position past the count's last page; keep it in range.
         assertThat(EpubScrub.label(241, 240)).isEqualTo("Page 240 of 240")
@@ -40,14 +38,6 @@ class EpubScrubTest {
         assertThat(EpubScrub.positionOf("""{"href":"a","locations":{"progression":0.4}}""")).isNull()
         assertThat(EpubScrub.positionOf("not json")).isNull()
         assertThat(EpubScrub.positionOf(null)).isNull()
-    }
-
-    @Test
-    fun `the label is light on a dark page and dark on a light one`() {
-        assertThat(EpubScrub.textOn(Color.Black).luminance()).isGreaterThan(0.5f)
-        assertThat(EpubScrub.textOn(Color(0xFF1E1E1E)).luminance()).isGreaterThan(0.5f)
-        assertThat(EpubScrub.textOn(Color.White).luminance()).isLessThan(0.5f)
-        assertThat(EpubScrub.textOn(Color(0xFFF4ECD8)).luminance()).isLessThan(0.5f) // sepia
     }
 
     // A small invented book: a cover, two chapters (the second with a section inside it), an

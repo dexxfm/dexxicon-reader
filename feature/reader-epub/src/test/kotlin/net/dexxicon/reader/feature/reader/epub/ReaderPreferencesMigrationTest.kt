@@ -45,10 +45,10 @@ class ReaderPreferencesMigrationTest {
     @Test
     fun `bar selections persist in selection order and can be moved or removed`() = runBlocking {
         val store = ReaderPreferencesStore(storageContext())
-        assertThat(store.preferences.first().barItems).isEmpty()
 
         store.update {
-            it.withBarItem(ReaderBarItem.BOOK_TITLE, ReaderBarLocation.TOP_LEFT)
+            it.copy(barItems = emptyList())
+                .withBarItem(ReaderBarItem.BOOK_TITLE, ReaderBarLocation.TOP_LEFT)
                 .withBarItem(ReaderBarItem.AUTHOR_NAMES, ReaderBarLocation.TOP_LEFT)
                 .withBarItem(ReaderBarItem.BOOK_PAGE, ReaderBarLocation.BOTTOM_RIGHT)
         }
@@ -83,7 +83,7 @@ class ReaderPreferencesMigrationTest {
             produceFile = { readerPreferencesFilePath(context).toPath() },
         )
         dataStore.edit {
-            it[stringPreferencesKey("bar_items")] =
+            it[stringPreferencesKey("reader_bar_items")] =
                 "BOOK_TITLE:TOP_LEFT;UNKNOWN:TOP_RIGHT;BOOK_TITLE:BOTTOM_LEFT;BOOK_PAGE:OFF"
             it[stringPreferencesKey("theme")] = "DARK"
         }
@@ -105,6 +105,55 @@ class ReaderPreferencesMigrationTest {
         assertThat(store.preferences.first().alwaysShowBars).isTrue()
         store.update { it.copy(alwaysShowBars = false) }
         assertThat(store.preferences.first().alwaysShowBars).isFalse()
+    }
+
+    @Test
+    fun `issue 687 - nothing saved shows the default footer and no header`() = runBlocking {
+        val store = ReaderPreferencesStore(storageContext())
+        assertThat(store.preferences.first().barItems).containsExactly(
+            ReaderBarSelection(ReaderBarItem.CHAPTER_NUMBER, ReaderBarLocation.BOTTOM_LEFT),
+            ReaderBarSelection(ReaderBarItem.CHAPTER_TITLE, ReaderBarLocation.BOTTOM_CENTER),
+            ReaderBarSelection(ReaderBarItem.BOOK_PAGE, ReaderBarLocation.BOTTOM_RIGHT),
+            ReaderBarSelection(ReaderBarItem.BOOK_PROGRESS, ReaderBarLocation.BOTTOM_RIGHT),
+        ).inOrder()
+        assertThat(ReaderDisplayPreferences().barItems).isEqualTo(ReaderDisplayPreferences.DEFAULT_BAR_ITEMS)
+    }
+
+    @Test
+    fun `issue 687 - saving other settings keeps following the default bars`() = runBlocking {
+        val store = ReaderPreferencesStore(storageContext())
+        store.update { it.copy(theme = ReaderTheme.SEPIA) }
+        assertThat(store.preferences.first().barItems).isEqualTo(ReaderDisplayPreferences.DEFAULT_BAR_ITEMS)
+        // The defaults aren't written down, so a later change of defaults reaches this reader too.
+        assertThat(store.exportForBackup()).doesNotContainKey("reader_bar_items")
+    }
+
+    @Test
+    fun `issue 687 - all bars off stays off`() = runBlocking {
+        val store = ReaderPreferencesStore(storageContext())
+        store.update { prefs ->
+            ReaderDisplayPreferences.DEFAULT_BAR_ITEMS.fold(prefs) { p, s -> p.withBarItem(s.item, ReaderBarLocation.OFF) }
+        }
+        assertThat(store.preferences.first().barItems).isEmpty()
+        store.update { it.copy(theme = ReaderTheme.DARK) }
+        assertThat(store.preferences.first().barItems).isEmpty()
+    }
+
+    @Test
+    fun `issue 687 - bars saved by an unreleased build give way to the defaults`() = runBlocking {
+        val context = storageContext()
+        val job = SupervisorJob()
+        val dataStore = PreferenceDataStoreFactory.createWithPath(
+            scope = CoroutineScope(job + Dispatchers.IO),
+            produceFile = { readerPreferencesFilePath(context).toPath() },
+        )
+        // Builds before #687 wrote "" with every save, whether or not the bars were touched.
+        dataStore.edit { it[stringPreferencesKey("bar_items")] = "" }
+        job.cancelAndJoin()
+        val store = ReaderPreferencesStore(context)
+        assertThat(store.preferences.first().barItems).isEqualTo(ReaderDisplayPreferences.DEFAULT_BAR_ITEMS)
+        store.update { it.copy(theme = ReaderTheme.DARK) }
+        assertThat(store.exportForBackup()).doesNotContainKey("bar_items")
     }
 
     @Test

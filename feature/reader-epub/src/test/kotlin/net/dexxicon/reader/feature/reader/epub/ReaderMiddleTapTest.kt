@@ -157,7 +157,8 @@ class ReaderMiddleTapTest {
             composeView = LocalView.current
             MaterialTheme {
                 Box(Modifier.fillMaxSize().testTag("root")) {
-                    Reader(reader, ReaderDisplayPreferences(), chromeVisible) {
+                    // issue #687 — the footer shows by default; this is about cutouts, so no bars.
+                    Reader(reader, ReaderDisplayPreferences(barItems = emptyList()), chromeVisible) {
                         Box(Modifier.fillMaxSize().testTag("viewport"))
                     }
                 }

@@ -4,6 +4,7 @@ import kotlinx.datetime.LocalDateTime
 import net.dexxicon.reader.core.datastore.ReaderBarItem
 import net.dexxicon.reader.core.datastore.ReaderBarLocation
 import net.dexxicon.reader.core.datastore.ReaderBarSelection
+import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.shared.reader.epub.EpubVisibleChapter
 import net.dexxicon.reader.shared.reader.epub.epubChapterPositionStarts
 import net.dexxicon.reader.shared.reader.epub.keptFor
@@ -34,6 +35,26 @@ class ReaderBarValuesTest {
         )
         assertEquals("A book | One, Two | Ch: 2 / 8 | 26%", readerBarText(selections, top, values, midnight))
         assertEquals("", readerBarText(selections, ReaderBarLocation.BOTTOM_LEFT, values, midnight))
+    }
+
+    @Test
+    fun `issue 687 - the default footer reads chapter number, chapter title, then page and progress`() {
+        val defaults = ReaderDisplayPreferences().barItems
+        val values = ReaderBarValues(
+            chapterNumber = 3,
+            chapterTitle = "The Lighthouse",
+            bookPage = 157,
+            bookPages = 313,
+            bookProgress = 0.5,
+        )
+        fun at(location: ReaderBarLocation) = readerBarText(defaults, location, values, midnight)
+        assertEquals("3", at(ReaderBarLocation.BOTTOM_LEFT))
+        assertEquals("The Lighthouse", at(ReaderBarLocation.BOTTOM_CENTER))
+        assertEquals("Page: 157 / 313 | 50%", at(ReaderBarLocation.BOTTOM_RIGHT))
+        // No header.
+        listOf(ReaderBarLocation.TOP_LEFT, ReaderBarLocation.TOP_CENTER, ReaderBarLocation.TOP_RIGHT).forEach {
+            assertEquals("", at(it))
+        }
     }
 
     @Test
