@@ -185,7 +185,14 @@ class AudiobookProgressSync(
             // A finished book starts again from the top (issue #352).
             saved?.takeUnless { it.isFinished }?.currentTime?.let { (it * 1000).toLong() }
         }
-        else -> null
+        // issue #680 — every other server with built-in sync (WebDAV, Stump, Codex, Storyteller,
+        // ...), asked the way Android's player asks it.
+        else -> progressRepository.nativeAudiobookPositionMs(
+            serverId = server.id,
+            bookId = bookId,
+            digestUrl = progressRepository.get(server.id, bookId)?.digestUrl,
+            durationMs = durationMs,
+        )
     }
 }
 
