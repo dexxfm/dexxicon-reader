@@ -3,23 +3,10 @@ package net.dexxicon.reader.core.data
 import com.google.common.truth.Truth.assertThat
 import net.dexxicon.reader.core.data.media.audioTypeOfFile
 import net.dexxicon.reader.core.data.media.audioTypeOfHeader
-import net.dexxicon.reader.core.data.media.castBlockFor
 import net.dexxicon.reader.core.data.media.castMimeType
-import net.dexxicon.reader.core.media.CastBlock
 import org.junit.Test
 
 class CastSourceTest {
-    @Test
-    fun `a single file can be cast`() {
-        assertThat(castBlockFor(fileCount = 0)).isNull()
-        assertThat(castBlockFor(fileCount = 1)).isNull()
-    }
-
-    @Test
-    fun `a book of several files can't be cast`() {
-        assertThat(castBlockFor(fileCount = 31)).isEqualTo(CastBlock.SEVERAL_FILES)
-    }
-
     @Test
     fun `the server's type comes first`() {
         assertThat(castMimeType("audio/mpeg", "m4b")).isEqualTo("audio/mpeg")

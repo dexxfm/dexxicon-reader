@@ -164,6 +164,22 @@ class RelayServerTest {
     }
 
     @Test
+    fun `the files of one book are each served at their own address, with ranges`() {
+        // issue #614 — a book of several files is cast as a queue, one relay address per file.
+        val files = (1..3).map { n -> ByteArray(10_000 * n) { (it % 7 + n).toByte() } }
+        val urls = files.mapIndexed { i, bytes -> publish(source(bytes), type = "audio/mpeg", key = "file$i") }
+
+        assertThat(urls.toSet()).hasSize(3)
+        val second = fetch(urls[1], range = "bytes=5000-5999")
+        assertThat(second.status).isEqualTo(206)
+        assertThat(second.body).isEqualTo(files[1].copyOfRange(5000, 6000))
+        assertThat(second.header("Content-Range")).isEqualTo("bytes 5000-5999/20000")
+        val third = fetch(urls[2], range = "bytes=29000-")
+        assertThat(third.body).isEqualTo(files[2].copyOfRange(29_000, 30_000))
+        assertThat(fetch(urls[0]).body).isEqualTo(files[0])
+    }
+
+    @Test
     fun `nothing can be written`() {
         val reply = fetch(publish(), method = "DELETE")
 

@@ -1,11 +1,5 @@
 package net.dexxicon.reader.core.data.media
 
-import net.dexxicon.reader.core.media.CastBlock
-
-/** What stops this book being cast, or null if nothing does (issue #432). */
-internal fun castBlockFor(fileCount: Int): CastBlock? =
-    if (fileCount > 1) CastBlock.SEVERAL_FILES else null
-
 /**
  * The type to give a Cast receiver, from the server's media type or else the file's extension.
  * Grimmory only calls an audiobook "AUDIOBOOK", which says nothing about the file.
