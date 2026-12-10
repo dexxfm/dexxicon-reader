@@ -38,6 +38,18 @@ sealed interface BetweenExit {
 }
 
 /**
+ * issue #645 — where Undo puts a finished issue back: the place it had before the finish. A place
+ * saved as the very end (iOS saves its last page as 100%, and the finish itself saves 100% too)
+ * goes back to the start of the last page instead, as a page reader counts it ((n-1)/n): where
+ * Android already has it. Null when there's nothing to put back.
+ */
+internal fun placeBeforeFinish(saved: Double?, pageCount: Int?): Double? {
+    if (saved == null || saved < 1.0) return saved
+    val pages = pageCount?.takeIf { it > 0 } ?: return null
+    return (pages - 1).toDouble() / pages
+}
+
+/**
  * issue #612 — the short page between two issues (board 1): Marked as Read with Undo, stars,
  * the reading sites' update, and the next issue, which a page turn opens. With "Continue
  * directly" it opens at once instead, unless a question has to be asked first.
@@ -200,7 +212,7 @@ class SeriesBetweenState(
         val server = container.serverRepository.get(ref.serverId) ?: return
         if (book.readingStatus == ReadingStatus.READ || ReadingStatus.READ !in server.type.readingStatuses) return
         statusBefore = book.readingStatus
-        percentBefore = container.progressRepository.get(ref.serverId, ref.bookId)?.percent
+        percentBefore = placeBeforeFinish(container.progressRepository.get(ref.serverId, ref.bookId)?.percent, book.pageCount)
         // The reading sites hear once the next issue opens or the run stops (their switches decide).
         container.bookActions.markFinished(ref.serverId, ref.bookId, true, toSites = false)
         markedRead = true
