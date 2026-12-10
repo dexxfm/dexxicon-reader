@@ -46,6 +46,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.media.relay.CastRelay
+import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.network.DexxiconHttpClient
 import net.dexxicon.reader.core.network.LocalNetworkAccess
 import okhttp3.OkHttpClient
@@ -82,6 +83,9 @@ class PlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibrarySession? = null
     private var exoPlayer: ExoPlayer? = null
     private var castPlayer: CastPlayer? = null
+
+    /** issue #614 — [castPlayer] as the session has it: a book of several files is one item. */
+    private var castOnSession: CastBookPlayer? = null
     private var castContext: CastContext? = null
     private var castRelay: CastRelay? = null
     private var castHandover: Job? = null
@@ -245,8 +249,10 @@ class PlaybackService : MediaLibraryService() {
             .getOrNull()
             ?.addOnSuccessListener(mainExecutor) { castContext ->
                 this.castContext = castContext
-                val cast = CastPlayer(castContext, DefaultMediaItemConverter())
+                // The notification's rewind and fast-forward say 15 and 30 seconds, as on the phone.
+                val cast = CastPlayer(castContext, DefaultMediaItemConverter(), 15_000L, 30_000L)
                 castPlayer = cast
+                castOnSession = CastBookPlayer(cast)
                 cast.setSessionAvailabilityListener(object : SessionAvailabilityListener {
                     override fun onCastSessionAvailable() {
                         android.util.Log.i("PlaybackService", "onCastSessionAvailable")
@@ -286,7 +292,8 @@ class PlaybackService : MediaLibraryService() {
         if (toCast && readAloudHost.player.value != null) return
         val session = mediaSession ?: return
         val exo = exoPlayer ?: return
-        val cast = castPlayer ?: return
+        val castSession = castPlayer ?: return
+        val cast = castOnSession ?: return
         if (!toCast) {
             handOver(exo, toCast = false, resolved = null)
             castRelay?.stop()
@@ -301,7 +308,7 @@ class PlaybackService : MediaLibraryService() {
             val mediaId = session.player.currentMediaItem?.mediaId
             val playable = mediaId?.let { lookUpForCast { contentSource.resolve(it) } }
             // A session that ended meanwhile leaves nothing to cast to.
-            if (!cast.isCastSessionAvailable) return@launch
+            if (!castSession.isCastSessionAvailable) return@launch
             val refusal = when {
                 mediaId == null -> null
                 playable == null -> CastBlock.UNAVAILABLE
@@ -368,7 +375,13 @@ class PlaybackService : MediaLibraryService() {
                             },
                         )
                         .setIsPlayable(true)
-                        .apply { setExtras(Bundle().putChapters(playable.chapters).putTracks(playable.tracks)) }
+                        .apply {
+                            setExtras(
+                                Bundle().putChapters(playable.chapters)
+                                    .putTracks(stream.tracks)
+                                    .putTrackTypes(stream.trackTypes),
+                            )
+                        }
                         .build(),
                 )
                 .build()
@@ -456,10 +469,12 @@ class PlaybackService : MediaLibraryService() {
         mediaSession?.release()
         // A session doesn't release its player; release both (one may be the active one).
         exoPlayer?.release()
-        castPlayer?.release()
+        // Releases the Cast player it wraps.
+        castOnSession?.release()
         mediaSession = null
         exoPlayer = null
         castPlayer = null
+        castOnSession = null
         // The receiver reads the book from this service, so its session can't outlive it.
         if (wasRelaying) castContext?.sessionManager?.endCurrentSession(true)
         castRelay?.stop()
@@ -808,23 +823,49 @@ private class AutoLibraryCallback(
         content.resolve(item.mediaId)?.let { playableItem(it, casting) }
             ?: item.passedThrough(casting)
 
-    private fun MediaSession.isCasting(): Boolean = player is CastPlayer
+    private fun MediaSession.isCasting(): Boolean = player is CastBookPlayer
 
     /** An item that couldn't be looked up, kept if it says what to play. */
     private fun MediaItem.passedThrough(casting: Boolean): MediaItem? {
         val local = localConfiguration ?: return null
         if (!casting) return this
         val type = local.mimeType ?: FALLBACK_CAST_MIME_TYPE
-        // Another app can name any address in an item, so only a web one is served from here,
-        // and a book of several files isn't cast at all.
+        // Another app can name any address in an item, so only a web one is served from here.
+        val tracks = mediaMetadata.extras.getTracks()
+        if (tracks.size > 1) return passedThroughFiles(tracks, type)
         val served = when {
-            mediaMetadata.extras.getTracks().isNotEmpty() -> Relayed.No(CastBlock.SEVERAL_FILES)
-            local.uri.scheme?.lowercase() !in WEB_SCHEMES -> Relayed.No(CastBlock.UNAVAILABLE)
+            !isWeb(local.uri.toString()) -> Relayed.No(CastBlock.UNAVAILABLE)
             else -> relay(local.uri.toString(), type)
         }
         return when (served) {
             is Relayed.At -> buildUpon().setUri(served.url).setMimeType(type).build()
             is Relayed.No -> {
+                leaveCast(served.why)
+                buildUpon().setMimeType(type).build()
+            }
+        }
+    }
+
+    private fun isWeb(uri: String): Boolean = Uri.parse(uri).scheme?.lowercase() in WEB_SCHEMES
+
+    /** issue #614 — a book of several files that couldn't be looked up, each file served from here. */
+    private fun MediaItem.passedThroughFiles(tracks: List<AudioTrack>, type: String): MediaItem {
+        val types = mediaMetadata.extras.getTrackTypes().takeIf { it.size == tracks.size } ?: tracks.map { type }
+        val served = if (tracks.all { isWeb(it.url) }) {
+            relayFiles(tracks, types, relay)
+        } else {
+            RelayedFiles.No(CastBlock.UNAVAILABLE)
+        }
+        return when (served) {
+            is RelayedFiles.At -> {
+                val extras = Bundle(mediaMetadata.extras ?: Bundle.EMPTY).putTracks(served.tracks).putTrackTypes(types)
+                buildUpon()
+                    .setUri(served.tracks.first().url)
+                    .setMimeType(types.first())
+                    .setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build())
+                    .build()
+            }
+            is RelayedFiles.No -> {
                 leaveCast(served.why)
                 buildUpon().setMimeType(type).build()
             }
@@ -904,7 +945,7 @@ private class AutoLibraryCallback(
                         if (art != null) setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                         // Fallback for any surface that fetches the URI itself.
                         setArtworkUri(castArt ?: p.artworkUri?.let(browseArtworkUri))
-                        setExtras(Bundle().putChapters(p.chapters).putTracks(p.tracks))
+                        setExtras(Bundle().putChapters(p.chapters).putTracks(stream.tracks).putTrackTypes(stream.trackTypes))
                     }
                     .build(),
             )

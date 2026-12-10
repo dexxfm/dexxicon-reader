@@ -30,4 +30,6 @@ dependencies {
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)
     testImplementation(libs.truth)
+    // issue #614 — CastBookPlayerTest runs the Cast player's stand-in on a main looper.
+    testImplementation(libs.robolectric)
 }

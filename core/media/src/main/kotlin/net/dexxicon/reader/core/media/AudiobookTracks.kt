@@ -31,6 +31,25 @@ fun Bundle?.getTracks(): List<AudioTrack> {
     }
 }
 
+/** issue #614 — each file's type for a Cast receiver, alongside [putTracks]. */
+internal fun Bundle.putTrackTypes(types: List<String>): Bundle = apply {
+    if (types.size < 2) return@apply
+    putStringArray(KEY_TRACK_TYPES, types.toTypedArray())
+}
+
+/** The inverse of [putTrackTypes]; empty where none were put. */
+internal fun Bundle?.getTrackTypes(): List<String> = this?.getStringArray(KEY_TRACK_TYPES)?.toList().orEmpty()
+
+/**
+ * issue #614 — a copy without the files' addresses or types. While casting they are the relay's,
+ * which aren't to be shown to whoever else reads the session's item.
+ */
+internal fun Bundle.withoutTracks(): Bundle = Bundle(this).apply {
+    remove(KEY_TRACK_URLS)
+    remove(KEY_TRACK_DURATIONS_MS)
+    remove(KEY_TRACK_TYPES)
+}
+
 /** Builds [base]'s source for an ordinary item, and the joined files for a multi-file book. */
 @OptIn(UnstableApi::class)
 internal class AudiobookMediaSourceFactory(
@@ -52,3 +71,4 @@ internal class AudiobookMediaSourceFactory(
 
 private const val KEY_TRACK_URLS = "dexxicon.track_urls"
 private const val KEY_TRACK_DURATIONS_MS = "dexxicon.track_durations_ms"
+private const val KEY_TRACK_TYPES = "dexxicon.track_types"

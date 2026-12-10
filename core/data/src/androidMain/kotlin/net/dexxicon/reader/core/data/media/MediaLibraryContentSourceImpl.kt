@@ -226,6 +226,7 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             localMs = localMs,
         )
 
+        val tracks = if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty()
         return PlayableAudiobook(
             mediaId = mediaId,
             uri = uri,
@@ -234,10 +235,11 @@ class MediaLibraryContentSourceImpl @Inject constructor(
             artworkUri = detail.summary.coverUrl,
             startPositionMs = audiobookStartMs(startMs, durationMs),
             durationMs = durationMs,
-            castBlock = castBlockFor(detail.audio?.tracks.orEmpty().size),
             mimeType = castMimeType(acquisition.mediaType, detail.fileExtension),
             chapters = detail.audio?.chapters ?: emptyList(),
-            tracks = if (localFile != null) emptyList() else detail.audio?.tracks.orEmpty(),
+            tracks = tracks,
+            // issue #614 — a Cast receiver plays each file with its own type.
+            trackMimeTypes = tracks.map { castMimeType(null, it.fileExtension) },
         )
     }
 

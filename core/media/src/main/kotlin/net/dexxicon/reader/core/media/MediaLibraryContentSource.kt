@@ -78,12 +78,15 @@ data class PlayableAudiobook(
     val artworkUri: String?,
     val startPositionMs: Long,
     val durationMs: Long,
-    /** Why the book itself can't be cast, or null if it can (issue #432). */
-    val castBlock: CastBlock? = null,
     /** MIME type for the Cast receiver; null where it isn't known. */
     val mimeType: String? = null,
     /** issue #352 — the files of a multi-file book ([uri] is the first); empty otherwise. */
     val tracks: List<AudioTrack> = emptyList(),
+    /**
+     * issue #614 — each of [tracks]' types for the Cast receiver, in the same order; an entry
+     * that's null or missing takes [mimeType].
+     */
+    val trackMimeTypes: List<String?> = emptyList(),
     /** Empty when the book has no chapter markers, or they couldn't be fetched (offline). */
     val chapters: List<Chapter> = emptyList(),
 )
