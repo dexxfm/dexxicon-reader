@@ -28,6 +28,7 @@ import net.dexxicon.reader.core.data.sync.sessions.SessionBook
 import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
 import net.dexxicon.reader.core.data.sync.sessions.pageFraction
 import net.dexxicon.reader.core.data.resumePage
+import net.dexxicon.reader.core.data.series.PendingFirstPage
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.model.ContentFormat
 import kotlinx.coroutines.flow.SharingStarted
@@ -219,8 +220,10 @@ class ComicReaderViewModel @Inject constructor(
                 publication = opened.value
                 positions = runCatching { opened.value.positions() }.getOrDefault(emptyList())
                 val local = locatorStore.initialLocator(route.serverId, route.bookId)
+                // issue #636 — the series stream continued into this issue: page 1, wherever it was left.
+                val fromStart = PendingFirstPage.take(route.serverId, route.bookId)
                 // If the server (web reader / another device) is further along, open there.
-                val remote = runCatching {
+                val remote = if (fromStart) null else runCatching {
                     progressRepository.nativeRemoteAhead(
                         route.serverId, route.bookId, ContentFormat.COMIC, remoteHref,
                         local?.locations?.totalProgression,
@@ -230,8 +233,11 @@ class ComicReaderViewModel @Inject constructor(
                 // page-only locator (from a cross-device sync) has no usable href otherwise.
                 // issue #521 — the saved page only while it agrees with the row's percent:
                 // marked unread, the row is 0% beside its last page, and opens at the first.
-                val targetPage = remote?.page
-                    ?: progressRepository.get(route.serverId, route.bookId).resumePage(opened.value.readingOrder.size)
+                val targetPage = PendingFirstPage.openingPage(
+                    continued = fromStart,
+                    resumed = remote?.page
+                        ?: progressRepository.get(route.serverId, route.bookId).resumePage(opened.value.readingOrder.size),
+                )
                 val resumeLocator = targetPage
                     ?.let { pg -> opened.value.readingOrder.getOrNull(pg - 1)?.let(opened.value::locatorFromLink) }
                 _state.value = ComicReaderState.Ready(
