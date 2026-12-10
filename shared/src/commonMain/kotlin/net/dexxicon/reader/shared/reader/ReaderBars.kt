@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -175,31 +178,72 @@ internal fun ReaderBars(
         }
     }
     val color = foreground.copy(alpha = foreground.alpha * 0.7f)
+    // In fullscreen the bars stay at the screen's edges, over any cutout, so what's between them
+    // (the toolbar included) must not pad for that inset again.
     val insets = if (fullscreen || (!top && !bottom)) {
         WindowInsets(0, 0, 0, 0)
     } else {
         WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
     }
+    val consumed = when {
+        !fullscreen -> null
+        top && bottom -> WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
+        top -> WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+        bottom -> WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+        else -> null
+    }
+    val corners = rememberScreenCorners()
+    val density = LocalDensity.current
+    // How far each line's text sits from the screen's own edge, for the corners' curve.
+    val topEdge = if (fullscreen) 0.dp else with(density) { WindowInsets.safeDrawing.getTop(density).toDp() }
+    val bottomEdge = if (fullscreen) 0.dp else with(density) { WindowInsets.safeDrawing.getBottom(density).toDp() }
     Column(Modifier.fillMaxSize().background(background).windowInsetsPadding(insets)) {
         if (top) {
-            ReaderBarLine(TOP_LOCATIONS.map { readerBarText(selections, it, values, now) }, color, fontFamily, fontSize)
+            ReaderBarLine(
+                TOP_LOCATIONS.map { readerBarText(selections, it, values, now) },
+                color, fontFamily, fontSize,
+                startInset = cornerInset(corners.topLeft, topEdge + BAR_LINE_PADDING),
+                endInset = cornerInset(corners.topRight, topEdge + BAR_LINE_PADDING),
+            )
             HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+        Box(
+            Modifier.weight(1f).fillMaxWidth()
+                .then(if (consumed != null) Modifier.consumeWindowInsets(consumed) else Modifier),
+        ) { content() }
         if (bottom) {
             HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
-            ReaderBarLine(BOTTOM_LOCATIONS.map { readerBarText(selections, it, values, now) }, color, fontFamily, fontSize)
+            ReaderBarLine(
+                BOTTOM_LOCATIONS.map { readerBarText(selections, it, values, now) },
+                color, fontFamily, fontSize,
+                startInset = cornerInset(corners.bottomLeft, bottomEdge + BAR_LINE_PADDING),
+                endInset = cornerInset(corners.bottomRight, bottomEdge + BAR_LINE_PADDING),
+            )
         }
     }
 }
+
+private val BAR_LINE_PADDING = 4.dp
 
 private val TOP_LOCATIONS = listOf(ReaderBarLocation.TOP_LEFT, ReaderBarLocation.TOP_CENTER, ReaderBarLocation.TOP_RIGHT)
 private val BOTTOM_LOCATIONS = listOf(ReaderBarLocation.BOTTOM_LEFT, ReaderBarLocation.BOTTOM_CENTER, ReaderBarLocation.BOTTOM_RIGHT)
 
 @Composable
-private fun ReaderBarLine(texts: List<String>, color: Color, fontFamily: FontFamily?, fontSize: TextUnit) {
+private fun ReaderBarLine(
+    texts: List<String>,
+    color: Color,
+    fontFamily: FontFamily?,
+    fontSize: TextUnit,
+    startInset: Dp,
+    endInset: Dp,
+) {
     Layout(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(
+            start = maxOf(8.dp, startInset + 4.dp),
+            end = maxOf(8.dp, endInset + 4.dp),
+            top = BAR_LINE_PADDING,
+            bottom = BAR_LINE_PADDING,
+        ),
         content = {
             texts.forEachIndexed { index, text ->
                 Text(
