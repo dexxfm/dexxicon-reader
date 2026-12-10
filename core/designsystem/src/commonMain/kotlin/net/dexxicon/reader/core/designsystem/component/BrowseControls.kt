@@ -1,6 +1,8 @@
 package net.dexxicon.reader.core.designsystem.component
 
+import net.dexxicon.reader.core.designsystem.theme.LocalEink
 import net.dexxicon.reader.core.designsystem.theme.Pill
+import net.dexxicon.reader.core.designsystem.theme.einkControlBorder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyRow
@@ -44,7 +46,8 @@ fun ContentFilterChips(
                 onClick = { onSelect(filter) },
                 label = { Text(filter.label) },
                 shape = Pill,
-                border = null,
+                // issue #638 — outlined in black under E-ink, the chosen one filled black.
+                border = einkControlBorder(LocalEink.current, filled = selected == filter),
                 colors = pillChipColors(),
             )
         }

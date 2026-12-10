@@ -197,6 +197,17 @@ fun einkShadow(elevation: Dp): Dp = if (LocalEink.current) 0.dp else elevation
 fun Modifier.einkOutline(shape: Shape): Modifier =
     if (LocalEink.current) border(EinkOutlineWidth, Color.Black, shape) else this
 
+/**
+ * issue #638 — the ground of a control that sits on the page in a light grey (a search field, a
+ * filter chip): white under E-ink, where [einkControlBorder] outlines it in black instead.
+ */
+fun controlContainer(scheme: ColorScheme, eink: Boolean): Color =
+    if (eink) scheme.surface else scheme.surfaceContainerHigh
+
+/** issue #638 — the black outline of such a control under E-ink, unless it's [filled] black already. */
+fun einkControlBorder(eink: Boolean, filled: Boolean = false): BorderStroke? =
+    if (eink && !filled) BorderStroke(EinkOutlineWidth, Color.Black) else null
+
 /** issue #613 — a black border for a Surface that would otherwise cast a shadow, under E-ink only. */
 @Composable
 fun einkBorder(): BorderStroke? = if (LocalEink.current) BorderStroke(EinkOutlineWidth, Color.Black) else null

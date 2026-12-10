@@ -16,9 +16,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
+import net.dexxicon.reader.core.designsystem.theme.LocalEink
 import net.dexxicon.reader.core.designsystem.theme.Pill
+import net.dexxicon.reader.core.designsystem.theme.controlContainer
+import net.dexxicon.reader.core.designsystem.theme.einkControlBorder
 
-/** The search field at the top of a Library view (issue #405). */
+/**
+ * The search field at the top of a Library view (issue #405). Under E-ink (issue #638) it is
+ * white with a black outline, as in the mockup.
+ */
 @Composable
 internal fun LibrarySearchField(
     query: String,
@@ -26,6 +33,8 @@ internal fun LibrarySearchField(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val eink = LocalEink.current
+    val ground = controlContainer(MaterialTheme.colorScheme, eink)
     TextField(
         value = query,
         onValueChange = onQueryChange,
@@ -36,10 +45,14 @@ internal fun LibrarySearchField(
         colors = TextFieldDefaults.colors(
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedContainerColor = ground,
+            unfocusedContainerColor = ground,
         ),
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp).then(modifier),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp)
+            .then(einkControlBorder(eink)?.let { Modifier.border(it, Pill) } ?: Modifier)
+            .then(modifier),
     )
 }
 
