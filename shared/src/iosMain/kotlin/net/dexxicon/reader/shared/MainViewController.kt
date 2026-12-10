@@ -64,6 +64,8 @@ import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.reader.AudiobookProgressSync
 import net.dexxicon.reader.shared.reader.comic.ComicProgressBridge
 import net.dexxicon.reader.shared.reader.comic.ComicReader
+import net.dexxicon.reader.core.data.series.IssueRef
+import net.dexxicon.reader.core.data.series.SeriesStreamRules
 import net.dexxicon.reader.shared.reader.epub.EpubProgressBridge
 import net.dexxicon.reader.shared.reader.readalong.readAlongSession
 import net.dexxicon.reader.shared.reader.readaloud.readAloudSession
@@ -855,10 +857,30 @@ fun ComicReaderViewController(
     val scope = rememberCoroutineScope()
     var saveJob by remember { mutableStateOf<Job?>(null) }
     // issue #583 — the last page is saved at once: the reader closes before the usual second's wait.
-    val endOfBook = rememberEndOfBook(serverId, bookId, onBack) {
-        saveJob?.cancel()
-        appContainer.comicProgressBridge.save(serverId = serverId, bookId = bookId, page = pageCount, percent = 1.0)
+    // issue #612 — and the series goes on into its next issue, when that's on.
+    val stream = appContainer.seriesStream
+    val streamSettings by stream.settings.collectAsState()
+    val endSettings by appContainer.endOfBookSettings.collectAsState()
+    val back by rememberUpdatedState(onBack)
+    val finishComic = remember(serverId, bookId) {
+        {
+            saveJob?.cancel()
+            appContainer.comicProgressBridge.save(serverId = serverId, bookId = bookId, page = pageCount, percent = 1.0)
+            stream.comicFinished(serverId, bookId)
+            back()
+        }
     }
+    val endOfBook = finishComic.takeIf {
+        SeriesStreamRules.handlesEnd(streamSettings) || EndOfBookRules.offered(endSettings, audiobook = false)
+    }
+    // Closed before the last page: a run of issues stops here.
+    val close = remember(serverId, bookId) {
+        {
+            stream.readerClosed(serverId, bookId)
+            back()
+        }
+    }
+    val notice by stream.notice.collectAsState()
 
     // issue #460 — the toolbar in the app's theme, as on Android.
     AppThemed(reader = true) {
@@ -885,11 +907,14 @@ fun ComicReaderViewController(
                     )
                 }
             },
-            onBack = onBack,
+            onBack = close,
             fullscreen = fullscreen,
             onToggleFullscreen = toggleFullscreen,
             pageBackground = if (fullscreen) Color.Black else null,
             onFinished = endOfBook,
+            notice = notice?.takeIf { it.over == IssueRef(serverId, bookId) }?.text,
+            onNoticeUndo = stream::undoNotice,
+            onNoticeDone = stream::noticeDone,
         )
     }
 }

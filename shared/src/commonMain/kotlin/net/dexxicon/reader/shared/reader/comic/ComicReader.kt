@@ -2,7 +2,17 @@ package net.dexxicon.reader.shared.reader.comic
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +58,10 @@ fun ComicReader(
     pageBackground: Color? = null,
     /** issue #583 — set when the end of the book is offered: a page after the last goes on to it. */
     onFinished: (() -> Unit)? = null,
+    /** issue #612 — Continue directly: "Saga #12 was marked as Read on Tidebank.", with Undo. */
+    notice: String? = null,
+    onNoticeUndo: () -> Unit = {},
+    onNoticeDone: () -> Unit = {},
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val widthDp = maxWidth.value
     val scope = rememberCoroutineScope()
@@ -95,4 +109,20 @@ fun ComicReader(
             )
         },
     )
+    if (notice != null) {
+        val done by rememberUpdatedState(onNoticeDone)
+        LaunchedEffect(notice) {
+            delay(NOTICE_MILLIS)
+            done()
+        }
+        Snackbar(
+            action = { TextButton(onClick = onNoticeUndo) { Text("Undo", fontWeight = FontWeight.Bold) } },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 12.dp, end = 12.dp, bottom = if (chromeVisible) 104.dp else 24.dp),
+        ) { Text(notice) }
+    }
 }
+
+/** issue #612 — how long Continue directly's message (and its Undo) stays. */
+private const val NOTICE_MILLIS = 8_000L

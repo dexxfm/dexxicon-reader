@@ -16,6 +16,7 @@ import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.SiteStore
 import net.dexxicon.reader.core.datastore.EndOfBookStore
 import net.dexxicon.reader.core.datastore.PairingStore
+import net.dexxicon.reader.core.datastore.SeriesStreamStore
 import net.dexxicon.reader.core.datastore.SocialStore
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
@@ -105,6 +106,7 @@ fun createAppContainer(
         siteStore = { SiteStore(PlatformStorageContext(appContext), it) },
         endOfBookStore = EndOfBookStore(PlatformStorageContext(appContext)),
         pairingStore = PairingStore(PlatformStorageContext(appContext)),
+        seriesStreamStore = SeriesStreamStore(PlatformStorageContext(appContext)),
         fontDirectory = appContext.filesDir.resolve("fonts").absolutePath,
         // issue #617 — the same folder as the app's own (Hilt) catalog uses.
         narrationDirectory = appContext.cacheDir.resolve("narration").absolutePath,

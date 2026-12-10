@@ -41,6 +41,7 @@ import net.dexxicon.reader.feature.reader.pdf.navigation.pdfReaderSection
 import net.dexxicon.reader.shared.di.AndroidAppContainer
 import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
 import net.dexxicon.reader.core.data.EndOfBookRules
+import net.dexxicon.reader.core.data.series.SeriesStreamRules
 import net.dexxicon.reader.shared.player.PairedBookAction
 import net.dexxicon.reader.shared.player.PlayerScreen
 import okhttp3.OkHttpClient
@@ -93,6 +94,17 @@ class ReaderActivity : FragmentActivity() {
         super.onStop()
     }
 
+    /** issue #612 — a comic closed before its last page stops a run of issues there. */
+    override fun onDestroy() {
+        if (isFinishing && openedFormat == ContentFormat.COMIC) {
+            AndroidAppContainer.get(applicationContext, database, okHttpClient).seriesStream
+                .readerClosed(intent.getStringExtra(EXTRA_SERVER_ID).orEmpty(), intent.getStringExtra(EXTRA_BOOK_ID).orEmpty())
+        }
+        super.onDestroy()
+    }
+
+    private var openedFormat: ContentFormat? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // issue #307 — must be in place before super.onCreate restores fragments.
         supportFragmentManager.fragmentFactory = DiscardReadiumNavigatorsFactory
@@ -103,6 +115,7 @@ class ReaderActivity : FragmentActivity() {
         val bookId = intent.getStringExtra(EXTRA_BOOK_ID).orEmpty()
         val format = intent.getStringExtra(EXTRA_FORMAT)?.let { runCatching { ContentFormat.valueOf(it) }.getOrNull() }
             ?: ContentFormat.EPUB
+        openedFormat = format
 
         setContent {
             val prefs by remember { appPreferences.preferences }.collectAsState(initial = AppPreferences())
@@ -129,6 +142,18 @@ class ReaderActivity : FragmentActivity() {
                 } else {
                     null
                 }
+                // issue #612 — a comic goes on into the next issue of its series when that's on.
+                val stream = app.seriesStream
+                val streamSettings by stream.settings.collectAsState()
+                val onComicFinished: (() -> Unit)? =
+                    if (SeriesStreamRules.handlesEnd(streamSettings) || EndOfBookRules.offered(endSettings, audiobook = false)) {
+                        {
+                            stream.comicFinished(serverId, bookId)
+                            finish()
+                        }
+                    } else {
+                        null
+                    }
                 NavHost(
                     navController = navController,
                     startDestination = format.startRoute(serverId, bookId),
@@ -137,7 +162,14 @@ class ReaderActivity : FragmentActivity() {
                     // route `format` picked above — there's nothing else to pop back to, so
                     // each section's own onBack falls through to finishing this Activity.
                     epubReaderSection(navController, onExit = ::finish, onFinished = onFinished)
-                    comicReaderSection(navController, onExit = ::finish, onFinished = onFinished)
+                    comicReaderSection(
+                        navController,
+                        onExit = ::finish,
+                        onFinished = onComicFinished,
+                        notices = stream.notice,
+                        onNoticeUndo = stream::undoNotice,
+                        onNoticeDone = stream::noticeDone,
+                    )
                     pdfReaderSection(navController, onExit = ::finish, onFinished = onFinished)
                     // issue #183: renders the shared PlayerScreen instead of feature/player's
                     // own (now superseded) Compose UI. PlayerViewModel is still injected purely

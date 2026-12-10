@@ -2,7 +2,12 @@ package net.dexxicon.reader.feature.reader.comic.navigation
 
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
+import androidx.compose.runtime.collectAsState
 import androidx.navigation.compose.composable
+import androidx.navigation.toRoute
+import kotlinx.coroutines.flow.StateFlow
+import net.dexxicon.reader.core.data.series.IssueRef
+import net.dexxicon.reader.shared.seriesstream.StreamNotice
 import kotlinx.serialization.Serializable
 import net.dexxicon.reader.feature.reader.comic.ComicReaderScreen
 
@@ -20,8 +25,24 @@ fun NavController.navigateToComicReader(serverId: String, bookId: String) =
  * (Android's own dispatcher falls through to finishing the Activity when the NavHost has
  * nothing to pop), but the in-screen back arrow did nothing at all.
  */
-fun NavGraphBuilder.comicReaderSection(navController: NavController, onExit: () -> Unit, onFinished: (() -> Unit)? = null) {
-    composable<ComicReaderRoute> {
-        ComicReaderScreen(onBack = { if (!navController.popBackStack()) onExit() }, onFinished = onFinished)
+fun NavGraphBuilder.comicReaderSection(
+    navController: NavController,
+    onExit: () -> Unit,
+    onFinished: (() -> Unit)? = null,
+    /** issue #612 — Continue directly's message, and what Undo and its going away do. */
+    notices: StateFlow<StreamNotice?>? = null,
+    onNoticeUndo: () -> Unit = {},
+    onNoticeDone: () -> Unit = {},
+) {
+    composable<ComicReaderRoute> { entry ->
+        val route = entry.toRoute<ComicReaderRoute>()
+        val notice = notices?.collectAsState()?.value?.takeIf { it.over == IssueRef(route.serverId, route.bookId) }
+        ComicReaderScreen(
+            onBack = { if (!navController.popBackStack()) onExit() },
+            onFinished = onFinished,
+            notice = notice?.text,
+            onNoticeUndo = onNoticeUndo,
+            onNoticeDone = onNoticeDone,
+        )
     }
 }
