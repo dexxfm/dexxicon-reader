@@ -22,7 +22,14 @@ import net.dexxicon.reader.core.serverapi.browse.CodexApi
 import net.dexxicon.reader.core.data.catalog.StorytellerCatalogSource
 import net.dexxicon.reader.core.serverapi.browse.StorytellerApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
+import net.dexxicon.reader.core.data.catalog.WebDavCatalogSource
+import net.dexxicon.reader.core.data.webdav.WebDavAnnotationSync
+import net.dexxicon.reader.core.data.webdav.WebDavDetailsStore
+import net.dexxicon.reader.core.data.webdav.WebDavProgressStore
+import net.dexxicon.reader.core.network.NetworkStatus
+import net.dexxicon.reader.core.serverapi.webdav.WebDavClient
 import coil3.ImageLoader
+
 import coil3.PlatformContext as CoilPlatformContext
 import coil3.annotation.ExperimentalCoilApi
 import coil3.network.ktor3.KtorNetworkFetcherFactory
@@ -290,6 +297,10 @@ class AppContainer(
     fontDirectory: String,
     /** issue #617 — where narration inside a book's EPUB is copied out to play on its own. */
     narrationDirectory: String,
+    /** issue #616 — where details read from WebDAV books (and their covers) are kept. */
+    webDavDirectory: String,
+    /** issue #616 — the network right now: WebDAV book details are read on Wi-Fi. */
+    networkStatus: () -> NetworkStatus,
     /** Phase 4 Stage E1 (issue #136) — Settings' About row. Resolved once per platform, same
      * "plain value, no expect/actual needed" shape as [koSyncRawDeviceId]/[koSyncDeviceModel]:
      * Android reads it via `PackageManager` (the same call
@@ -399,9 +410,24 @@ class AppContainer(
         loadFeed = { url -> opdsClient.feed(url) },
         signedInAs = serverRepository::signedInAs,
         savedPassword = credentialStore::getPassword,
+        listWebDav = { webDavSource.list(it.baseUrl, "", fresh = true) },
     )
 
-    private val nativeProgressSync = NativeProgressSync(nativeProgressApi, bookOrbitBrowseApi, syncStateStore, io, stumpApi, codexApi, storytellerApi)
+    /** issue #616 — WebDAV folders: one client, one progress-file store, one catalog source. */
+    private val webDavClient = WebDavClient(httpClient)
+    private val webDavProgressStore = WebDavProgressStore(webDavClient)
+    private val webDavAnnotations = WebDavAnnotationSync(webDavProgressStore, database.highlightDao(), database.bookmarkDao())
+    val webDavSource: WebDavCatalogSource = WebDavCatalogSource(
+        client = webDavClient,
+        detailsStore = WebDavDetailsStore(webDavDirectory),
+        networkStatus = networkStatus,
+        readOnMobileData = { appPreferences.preferences.first().bookDetailsOnMobileData },
+        background = scope,
+    )
+
+    private val nativeProgressSync = NativeProgressSync(
+        nativeProgressApi, bookOrbitBrowseApi, syncStateStore, io, stumpApi, codexApi, storytellerApi, webDavProgressStore,
+    )
     private val librarySeeder = LibrarySeeder(
         grimmoryBrowseApi, bookOrbitBrowseApi, komgaBrowseApi, kavitaSource, io, audiobookshelfSource,
         onCoverShapes = { appPreferences.addCoverShapes(it) },
@@ -444,12 +470,14 @@ class AppContainer(
         api = BookmarkApi(httpClient),
         serverRepository = serverRepository,
         io = io,
+        webDav = webDavAnnotations,
     )
     val highlightRepository: HighlightRepository = HighlightRepository(
         dao = database.highlightDao(),
         api = AnnotationApi(httpClient),
         serverRepository = serverRepository,
         io = io,
+        webDav = webDavAnnotations,
     )
 
     /** issue #495 — BookOrbit narration for read-along EPUBs. */
@@ -485,6 +513,7 @@ class AppContainer(
         codexSource = codexSource,
         storytellerSource = storytellerSource,
         narration = narrationAudiobooks,
+        webDavSource = webDavSource,
     )
     private val bookOrbitStatsApi = BookOrbitStatsApi(httpClient)
 

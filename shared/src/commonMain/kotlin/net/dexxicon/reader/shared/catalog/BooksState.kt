@@ -62,8 +62,16 @@ class BooksState(
             .map { it != null && !it.type.supportsNativeApi }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
 
-    /** issue #543 — an OPDS catalog, which can be browsed by its own folders. */
-    var isOpds: Boolean by mutableStateOf(false)
+    /** issue #543 — an OPDS catalog, which can be browsed by its own folders; or (issue #616) a WebDAV folder. */
+    var hasFolders: Boolean by mutableStateOf(false)
+        private set
+
+    /** issue #616 — a WebDAV server: its search box says "Search this library". */
+    var isWebDav: Boolean by mutableStateOf(false)
+        private set
+
+    /** issue #616 — some books show their file names until the device is on Wi-Fi. */
+    var detailsWaitForWifi: Boolean by mutableStateOf(false)
         private set
 
     /** issue #543 — browsing this catalog's folders rather than one list; remembered per server. */
@@ -152,19 +160,49 @@ class BooksState(
                 coverTapAction = it
             }
         }
+        scope.launch {
+            container.serverRepository.server(serverId).map { it?.type == ServerType.WEBDAV }.distinctUntilChanged().collect {
+                isWebDav = it
+            }
+        }
+        scope.launch {
+            container.webDavSource.detailsLoaded.collect { if (it == serverId) quietReload() }
+        }
         // The first load waits for both, so a catalog left in folder view opens there directly.
         scope.launch {
             combine(
-                container.serverRepository.server(serverId).map { it?.type == ServerType.GENERIC },
+                container.serverRepository.server(serverId).map { it?.type == ServerType.GENERIC || it?.type == ServerType.WEBDAV },
                 container.appPreferences.preferences.map { serverId in it.folderViewServers },
             ) { opds, folders -> opds to (opds && folders) }
                 .distinctUntilChanged()
                 .collect { (opds, folders) ->
-                    isOpds = opds
+                    hasFolders = opds
                     if (folders != folderView) trail = FolderTrail()
                     folderView = folders
                     refresh()
                 }
+        }
+    }
+
+    /**
+     * issue #616 — a WebDAV book's details arrived in the background: the books shown are
+     * fetched again and swapped in place, without the loading spinner or a jump to the top.
+     */
+    private fun quietReload() {
+        if (loading || loadingMore) return
+        val token = requestToken
+        scope.launch {
+            if (inFolders) {
+                val result = container.catalogRepository.folder(serverId, trail.current.url)
+                if (token != requestToken || result !is Outcome.Success) return@launch
+                books = result.value.books.books + books.drop(result.value.books.books.size)
+                detailsWaitForWifi = result.value.books.detailsWaitForWifi
+            } else {
+                val result = container.catalogRepository.books(serverId, null, activeQuery, sort, page = 0, formats = formats)
+                if (token != requestToken || result !is Outcome.Success) return@launch
+                books = result.value.books + books.drop(result.value.books.size)
+                detailsWaitForWifi = result.value.detailsWaitForWifi
+            }
         }
     }
 
@@ -286,6 +324,7 @@ class BooksState(
                 is Outcome.Success -> {
                     books = result.value.books
                     hasMore = result.value.hasMore
+                    detailsWaitForWifi = result.value.detailsWaitForWifi
                 }
                 is Outcome.Failure -> {
                     books = emptyList()
@@ -308,6 +347,8 @@ class BooksState(
                     folderUrl = result.value.url
                     books = result.value.books.books
                     hasMore = result.value.books.hasMore
+                    detailsWaitForWifi = result.value.books.detailsWaitForWifi
+
                 }
                 is Outcome.Failure -> {
                     folders = emptyList()

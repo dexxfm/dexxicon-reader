@@ -110,6 +110,10 @@ fun createAppContainer(
         fontDirectory = appContext.filesDir.resolve("fonts").absolutePath,
         // issue #617 — the same folder as the app's own (Hilt) catalog uses.
         narrationDirectory = appContext.cacheDir.resolve("narration").absolutePath,
+        // issue #616 — kept with the app's files: details are read once per book, not per launch.
+        webDavDirectory = appContext.filesDir.resolve("webdav").absolutePath,
+        networkStatus = net.dexxicon.reader.core.network.ConnectivityMonitor(appContext)::currentStatus,
+
         bookFileWriter = AndroidBookFileWriter(appContext),
         appVersionName = runCatching {
             appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName

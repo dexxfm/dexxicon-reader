@@ -1,5 +1,11 @@
 package net.dexxicon.reader.core.data.sync
 
+import net.dexxicon.reader.core.data.webdav.WebDavProgressFile
+import net.dexxicon.reader.core.data.webdav.WebDavProgressStore
+import net.dexxicon.reader.core.data.webdav.toNativeProgress
+import net.dexxicon.reader.core.data.webdav.webDavPosition
+import net.dexxicon.reader.core.data.webdav.webDavStatus
+
 import net.dexxicon.reader.core.serverapi.progress.AbsProgressUpdate
 import net.dexxicon.reader.core.network.ApiResponse
 import net.dexxicon.reader.core.serverapi.progress.KavitaProgressUpdate
@@ -94,6 +100,8 @@ class NativeProgressSync(
     private val codex: CodexApi? = null,
     /** issue #354 */
     private val storyteller: StorytellerApi? = null,
+    /** issue #616 — a WebDAV book's progress file. */
+    private val webDav: WebDavProgressStore? = null,
 ) {
     /** Grimmory `bookFileId` per "serverId::bookId::format" — avoids re-fetching on every
      * push. A plain map guarded by [Mutex] rather than `ConcurrentHashMap` (JVM-only, not
@@ -193,6 +201,14 @@ class NativeProgressSync(
                     storytellerApi().setStatus(server.resolve(StorytellerApi.statusPath(book)), uuid)
                     return@runCatching
                 }
+                // issue #616 — read or unread, in the book's progress file.
+                ServerType.WEBDAV -> {
+                    if (!server.progressFile) return@runCatching
+                    val value = webDavStatus(status) ?: return@runCatching
+                    val now = Clock.System.now().toEpochMilliseconds()
+                    webDavStore().update(server, bookId, WebDavProgressFile(book = bookFileName(bookId), status = WebDavProgressFile.Status(value, now)))
+                    return@runCatching
+                }
                 // issue #511 — Codex's finished flag; unread also takes it back to the first page.
                 ServerType.CODEX -> {
                     codexStatusBookmark(status)?.let { codexApi().writeBookmark(server, bookId, it) }
@@ -280,6 +296,7 @@ class NativeProgressSync(
                 ServerType.STUMP -> pullStump(server, bookId, format)
                 ServerType.CODEX -> codexApi().reader(server.resolve("/api/v4/reader/comics/$bookId"))?.toNativeProgress(format)
                 ServerType.STORYTELLER -> pullStoryteller(server, bookId, format)
+                ServerType.WEBDAV -> webDavStore().read(server, bookId)?.toNativeProgress(format)
                 else -> null
             }
         }.onSuccess { syncStateStore.markSynced(server.id) }
@@ -310,6 +327,14 @@ class NativeProgressSync(
                 ServerType.STUMP -> pushStump(server, bookId, format, percent, position)
                 ServerType.CODEX -> pushCodex(server, bookId, format, percent, position)
                 ServerType.STORYTELLER -> pushStoryteller(server, bookId, format, percent, positionMs, position)
+                ServerType.WEBDAV -> {
+                    val now = Clock.System.now().toEpochMilliseconds()
+                    webDavStore().update(
+                        server,
+                        bookId,
+                        WebDavProgressFile(book = bookFileName(bookId), position = webDavPosition(format, percent, positionMs, position, now)),
+                    )
+                }
                 else -> {}
             }
         }.onSuccess {
@@ -565,6 +590,12 @@ class NativeProgressSync(
         val body = codexBookmark(percent, position, pageCount) ?: error("no page to send for $format $bookId")
         api.writeBookmark(server, bookId, body)
     }
+
+    // ---- WebDAV (issue #616) ----
+
+    private fun webDavStore(): WebDavProgressStore = webDav ?: error("WebDAV isn't available")
+
+    private fun bookFileName(bookId: String): String = bookId.substringAfterLast('/')
 
     // ---- Storyteller (issue #354) ----
 
@@ -1011,5 +1042,7 @@ fun hasOwnProgressSync(server: Server): Boolean =
         server.type == ServerType.KOMGA || server.type == ServerType.KAVITA ||
         server.type == ServerType.AUDIOBOOKSHELF || server.type == ServerType.STUMP ||
         server.type == ServerType.CODEX || server.type == ServerType.STORYTELLER ||
+        // issue #616 — a WebDAV folder, in progress files beside its books unless turned off.
+        (server.type == ServerType.WEBDAV && server.progressFile) ||
         // issue #329 — Calibre keeps positions only for a signed-in account.
         (server.type == ServerType.CALIBRE && server.username.isNotBlank())

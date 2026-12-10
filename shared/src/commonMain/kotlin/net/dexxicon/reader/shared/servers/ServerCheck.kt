@@ -1,6 +1,8 @@
 package net.dexxicon.reader.shared.servers
 
 import kotlinx.coroutines.CancellationException
+import net.dexxicon.reader.core.data.webdav.WebDavConnection
+
 import net.dexxicon.reader.core.model.AuthMode
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerProbeResult
@@ -21,6 +23,8 @@ class ServerCheck(
     private val loadFeed: suspend (url: String) -> Unit,
     private val signedInAs: suspend (Server) -> String?,
     private val savedPassword: suspend (serverId: String) -> String?,
+    /** issue #616 — a WebDAV folder: its top folder must list, with its saved sign-in. */
+    private val listWebDav: suspend (Server) -> Unit = {},
 ) {
     sealed interface Result {
         /** It answered; [server] is the one to save turned on (its type/address may be updated). */
@@ -33,6 +37,10 @@ class ServerCheck(
             server.authMode == AuthMode.OIDC ->
                 if (signedInAs(server) != null) Result.Connected(server)
                 else Result.Failed(SSO_FAILED)
+            server.type == ServerType.WEBDAV -> {
+                listWebDav(server)
+                Result.Connected(server)
+            }
             server.type == ServerType.GENERIC -> {
                 loadFeed(server.baseUrl)
                 Result.Connected(server)
@@ -54,7 +62,8 @@ class ServerCheck(
         throw e
     } catch (e: Exception) {
         Result.Failed(
-            if (server.type == ServerType.GENERIC) opdsFailure(e, hasLogin = server.username.isNotBlank())
+            if (server.type == ServerType.WEBDAV) WebDavConnection.failure(e)
+            else if (server.type == ServerType.GENERIC) opdsFailure(e, hasLogin = server.username.isNotBlank())
             else "Couldn't reach the server" + (e.message?.let { " ($it)" } ?: ""),
         )
     }

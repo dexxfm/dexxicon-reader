@@ -1,5 +1,7 @@
 package net.dexxicon.reader.core.data
 
+import net.dexxicon.reader.core.data.webdav.WebDavAnnotationSync
+
 import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +44,8 @@ class BookmarkRepository(
     private val api: BookmarkApi,
     private val serverRepository: ServerRepository,
     private val io: CoroutineDispatcher,
+    /** issue #616 — a WebDAV book's bookmarks live in its progress file. */
+    private val webDav: WebDavAnnotationSync? = null,
 ) {
     fun observe(serverId: String, bookId: String): Flow<List<Bookmark>> =
         dao.observeForBook(serverId, bookId).map { list -> list.map { it.toDomain() } }
@@ -95,6 +99,10 @@ class BookmarkRepository(
     /** Push local changes, then pull the server's bookmarks for [bookId] and merge them in. */
     suspend fun syncFromServer(serverId: String, bookId: String) = withContext(io) {
         val server = serverRepository.get(serverId) ?: return@withContext
+        if (webDav?.applies(server) == true) {
+            runCatching { webDav!!.sync(server, bookId) }
+            return@withContext
+        }
         // issue #291 — an OPDS catalog has no bookmarks API; its bookmarks stay on the device.
         if (!server.type.syncsAnnotations) return@withContext
         push(serverId)
@@ -135,6 +143,10 @@ class BookmarkRepository(
 
     private suspend fun push(serverId: String) {
         val server = serverRepository.get(serverId) ?: return
+        if (webDav?.applies(server) == true) {
+            runCatching { webDav!!.syncPending(server) }
+            return
+        }
         if (!server.type.syncsAnnotations) return // issue #291 — OPDS: nowhere to push to
         dao.pending().filter { it.serverId == serverId }.forEach { e ->
             val remoteId = e.remoteId

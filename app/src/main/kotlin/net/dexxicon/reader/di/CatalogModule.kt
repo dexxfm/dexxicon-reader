@@ -1,6 +1,15 @@
 package net.dexxicon.reader.di
 
 import net.dexxicon.reader.core.data.ReadAlongRepository
+import net.dexxicon.reader.core.common.di.ApplicationScope
+import net.dexxicon.reader.core.data.catalog.WebDavCatalogSource
+import net.dexxicon.reader.core.data.webdav.WebDavDetailsStore
+import net.dexxicon.reader.core.datastore.AppPreferencesStore
+import net.dexxicon.reader.core.network.ConnectivityMonitor
+import net.dexxicon.reader.core.serverapi.webdav.WebDavClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+
 import net.dexxicon.reader.core.data.pairing.NarrationAudiobooks
 import net.dexxicon.reader.core.data.pairing.EmbeddedNarration
 import net.dexxicon.reader.core.data.download.DownloadRepository
@@ -98,6 +107,23 @@ object CatalogModule {
     @Singleton
     fun provideOpdsCatalogSource(client: OpdsClient): OpdsCatalogSource = OpdsCatalogSource(client)
 
+    /** issue #616 — the same details folder as the shared container's, so each book is read once. */
+    @Provides
+    @Singleton
+    fun provideWebDavCatalogSource(
+        client: WebDavClient,
+        connectivity: ConnectivityMonitor,
+        preferences: AppPreferencesStore,
+        @ApplicationScope scope: CoroutineScope,
+        @ApplicationContext context: Context,
+    ): WebDavCatalogSource = WebDavCatalogSource(
+        client = client,
+        detailsStore = WebDavDetailsStore(context.filesDir.resolve("webdav").absolutePath),
+        networkStatus = connectivity::currentStatus,
+        readOnMobileData = { preferences.preferences.first().bookDetailsOnMobileData },
+        background = scope,
+    )
+
     @Provides
     @Singleton
     fun provideCatalogRepository(
@@ -116,6 +142,7 @@ object CatalogModule {
         readAlongRepository: ReadAlongRepository,
         downloadRepository: DownloadRepository,
         @ApplicationContext context: Context,
+        webDavSource: WebDavCatalogSource,
     ): CatalogRepository =
         CatalogRepository(
             serverRepository, grimmorySource, bookOrbitSource, komgaSource, kavitaSource,
@@ -125,6 +152,7 @@ object CatalogModule {
                 readAlongRepository,
                 EmbeddedNarration(downloadRepository, narrationDirectory(context), io),
             ),
+            webDavSource,
         )
 }
 

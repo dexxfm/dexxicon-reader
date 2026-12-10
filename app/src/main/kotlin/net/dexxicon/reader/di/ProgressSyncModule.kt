@@ -77,7 +77,9 @@ object ProgressSyncModule {
         codex: CodexApi,
         storyteller: StorytellerApi,
         @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
-    ): NativeProgressSync = NativeProgressSync(api, bookOrbitBrowseApi, syncStateStore, io, stump, codex, storyteller)
+        webDav: net.dexxicon.reader.core.data.webdav.WebDavProgressStore,
+    ): NativeProgressSync = NativeProgressSync(api, bookOrbitBrowseApi, syncStateStore, io, stump, codex, storyteller, webDav)
+
 
     @Provides
     @Singleton

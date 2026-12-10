@@ -1,6 +1,10 @@
 package net.dexxicon.reader.shared.servers
 
 import net.dexxicon.reader.core.data.sync.hasOwnProgressSync
+import net.dexxicon.reader.core.data.catalog.WebDavCatalogSource
+import net.dexxicon.reader.core.data.webdav.WebDavConnection
+import net.dexxicon.reader.core.data.webdav.WebDavLibraries
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -62,6 +66,8 @@ class AddServerState(
     private val scope: CoroutineScope,
     private val editingId: String? = null,
     private val reauth: Boolean = false,
+    /** issue #616 — tests WebDAV addresses and lists their folders for Libraries. */
+    private val webDav: WebDavCatalogSource? = null,
 ) {
     /** issue #291 — what's being added: a BookOrbit/Grimmory server, a custom OPDS catalog, or
      *  one of the built-in OPDS catalogs. */
@@ -93,6 +99,23 @@ class AddServerState(
     var enabled by mutableStateOf(true)
         private set
 
+    /** issue #616 — a WebDAV server's libraries: the folders ticked in the Libraries sheet. */
+    var libraryPaths: List<String> by mutableStateOf(emptyList())
+        private set
+
+    /** issue #616 — reading progress in a file beside each book (else on the device, or KOReader sync). */
+    var progressFile by mutableStateOf(true)
+        private set
+
+    /** issue #616 — that file also carries highlights and bookmarks. */
+    var progressAnnotations by mutableStateOf(true)
+        private set
+
+    /** issue #616 — the Libraries sheet's folders, while it's open. */
+    val libraryPicker: WebDavLibraryPicker? = webDav?.let { source ->
+        WebDavLibraryPicker(scope) { path -> source.pickerFolders(webDavAddress(), path, webDavAuthorization()) }
+    }
+
     private var pendingPkce: Pkce? = null
 
     /** Set once the edit target loads; null while loading and for a plain "add" form. */
@@ -112,6 +135,9 @@ class AddServerState(
                     username = server.username
                     syncServerId = server.syncServerId
                     enabled = server.enabled
+                    libraryPaths = server.libraryPaths
+                    progressFile = server.progressFile
+                    progressAnnotations = server.progressAnnotations
                     if (reauth) discoverSso()
                 }
             }
@@ -123,6 +149,9 @@ class AddServerState(
      * Editing doesn't — the user may not be touching the URL/credentials at all. */
     val canTest: Boolean
         get() = enabled && testState != TestState.Testing && when (kind) {
+            // issue #616 — editing keeps the saved password when the field is left blank.
+            ServerKind.WEBDAV ->
+                baseUrl.isNotBlank() && username.isNotBlank() && (password.isNotBlank() || isEditing)
             ServerKind.NATIVE, ServerKind.KAVITA, ServerKind.KOMGA, ServerKind.AUDIOBOOKSHELF, ServerKind.STUMP,
             ServerKind.CODEX, ServerKind.STORYTELLER ->
                 baseUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
@@ -168,6 +197,68 @@ class AddServerState(
     /** issue #542 — Reading sync's picker. */
     fun onSyncServerChange(id: String?) { syncServerId = id }
 
+    /**
+     * issue #616 — the Reading progress sheet: on the WebDAV server ([progressFile]), on this
+     * device only, or a KOReader sync server ([syncServerId]). Exactly one of them.
+     */
+    fun onProgressChoice(file: Boolean, syncServer: String?) {
+        progressFile = file
+        syncServerId = if (file) null else syncServer
+    }
+
+    fun onProgressAnnotationsChange(value: Boolean) { progressAnnotations = value }
+
+    /** issue #616 — the Libraries sheet's Done: its ticked folders become the libraries. */
+    fun onLibrariesChosen(paths: List<String>) {
+        libraryPaths = WebDavLibraries.normalize(paths)
+        countWebDavBooks()
+    }
+
+    /** issue #616 — the Libraries field can open once the address and sign-in are known to work. */
+    val canChooseLibraries: Boolean
+        get() = kind == ServerKind.WEBDAV && (testState is TestState.Success || (isEditing && testState !is TestState.Failure))
+
+    /** The address the Libraries sheet lists: the tested one, else what's typed. */
+    private fun webDavAddress(): String =
+        (testState as? TestState.Success)?.baseUrl ?: loadedServer?.baseUrl?.takeIf { baseUrl.isBlank() } ?: untestedUrl(baseUrl, isCatalog = false)
+
+    /** Typed credentials, sent while adding; once saved (editing), the app's own sign-in is used. */
+    private fun webDavAuthorization(): String? =
+        password.takeIf { it.isNotBlank() }?.let { WebDavConnection.basicAuthorization(username.trim(), it) }
+
+    /** "Connection successful. 2 libraries, 532 books." — counted once libraries are chosen. */
+    private fun countWebDavBooks() {
+        val source = webDav ?: return
+        val success = testState as? TestState.Success ?: return
+        val libraries = libraryPaths
+        if (libraries.isEmpty()) {
+            testState = success.copy(detail = WEBDAV_CONNECTED)
+            return
+        }
+        scope.launch {
+            val count = runCatching { source.booksUnder(success.baseUrl, libraries, webDavAuthorization()).size }.getOrNull()
+            val now = testState as? TestState.Success ?: return@launch
+            if (libraryPaths != libraries) return@launch
+            testState = now.copy(detail = webDavConnectedLine(libraries.size, count))
+        }
+    }
+
+    private suspend fun testWebDav(): TestState {
+        val source = webDav ?: return TestState.Failure("WebDAV isn't available")
+        return when (
+            val result = WebDavConnection.test(baseUrl, webDavAuthorization()) { url, auth -> source.list(url, "", auth, fresh = true) }
+        ) {
+            is WebDavConnection.Result.Connected -> {
+                baseUrl = result.url
+                if (displayName.isBlank()) displayName = prettyHost(result.url)
+                TestState.Success(ServerType.WEBDAV, WEBDAV_CONNECTED, result.url).also { countAfterTest = true }
+            }
+            is WebDavConnection.Result.Failed -> TestState.Failure(result.message)
+        }
+    }
+
+    private var countAfterTest = false
+
     /** issue #542 — keeps positions through its own API, so a sync server is an "also". */
     val hasOwnSync: Boolean
         get() {
@@ -179,6 +270,13 @@ class AddServerState(
     fun test() {
         if (!canTest) return
         testState = TestState.Testing
+        if (kind == ServerKind.WEBDAV) {
+            scope.launch {
+                testState = notTaken(testWebDav())
+                if (countAfterTest) { countAfterTest = false; countWebDavBooks() }
+            }
+            return
+        }
         if (kind.isOpds) {
             scope.launch { testState = notTaken(testOpds()) }
             return
@@ -265,6 +363,10 @@ class AddServerState(
                     username = username.trim(),
                     // issue #542 — sync servers replace the per-catalog KOReader account.
                     syncServerId = syncServerId,
+                    // issue #616 — a WebDAV server's libraries and where its progress is kept.
+                    libraryPaths = libraryPaths,
+                    progressFile = progressFile,
+                    progressAnnotations = progressAnnotations,
                     enabled = enabled,
                     // issue #544 — a failed test is kept to show on the turned-off row.
                     lastError = if (success != null) null else failure?.message ?: base?.lastError,
@@ -412,6 +514,17 @@ class AddServerState(
         url.substringAfter("://").substringBefore('/').substringBefore(':')
 }
 
+/** issue #616 — the test's line once the address and sign-in work. */
+internal const val WEBDAV_CONNECTED = "Connection successful."
+
+/** "Connection successful. 2 libraries, 532 books." (the count left out when it couldn't be made). */
+internal fun webDavConnectedLine(libraries: Int, books: Int?): String = buildString {
+    append("Connection successful. ")
+    append(if (libraries == 1) "1 library" else "$libraries libraries")
+    books?.let { append(if (it == 1) ", 1 book" else ", $it books") }
+    append(".")
+}
+
 private const val LOCAL_NETWORK_REFUSED =
     "This server is on your local network. Allow Nearby devices for Dexxicon Reader in the " +
         "phone's settings, then try again."
@@ -441,6 +554,8 @@ enum class ServerKind(
     val presetUrl: String? = null,
     val presetName: String? = null,
     val blurb: String? = null,
+    /** issue #616 — a second line under the label in the Server type menu. */
+    val subtitle: String? = null,
 ) {
     // issue #347 — one entry per family whose features differ: BookOrbit and Grimmory share
     // theirs (statuses, ratings, synced highlights); Kavita and Komga each have their own.
@@ -464,6 +579,8 @@ enum class ServerKind(
         "OPDS catalog",
         blurb = "Any OPDS 2.0 or 1.2 catalog: its feed URL (or just the site, to look for it there), plus a username and password if it needs one.",
     ),
+    // issue #616 — books read straight from a folder of files.
+    WEBDAV("WebDAV folder", subtitle = "Nextcloud, ownCloud or a network drive"),
     GUTENBERG(
         "Project Gutenberg",
         presetUrl = "https://www.gutenberg.org/ebooks.opds/",
@@ -497,6 +614,7 @@ enum class ServerKind(
         CODEX -> ServerType.CODEX
         STORYTELLER -> ServerType.STORYTELLER
         CALIBRE -> ServerType.CALIBRE
+        WEBDAV -> ServerType.WEBDAV
         OPDS, GUTENBERG, OPEN_LIBRARY -> ServerType.GENERIC
     }
 
@@ -515,6 +633,7 @@ enum class ServerKind(
             ServerType.STUMP -> STUMP
             ServerType.CODEX -> CODEX
             ServerType.STORYTELLER -> STORYTELLER
+            ServerType.WEBDAV -> WEBDAV
             ServerType.GENERIC -> null
         }
 
@@ -543,6 +662,8 @@ internal fun authModeFor(type: ServerType, previous: AuthMode): AuthMode = when 
     ServerType.KOMGA -> AuthMode.BASIC
     // issue #329 — Calibre's requests answer its sign-in challenge.
     ServerType.CALIBRE -> AuthMode.DIGEST
+    // issue #616 — a WebDAV server signs every request with HTTP Basic.
+    ServerType.WEBDAV -> AuthMode.BASIC
     // Keep an existing server's auth mode — editing a field shouldn't silently downgrade an SSO
     // server to password auth; a server that turned out not to be Komga/Calibre drops theirs.
     else -> if (previous == AuthMode.BASIC || previous == AuthMode.DIGEST) AuthMode.NATIVE else previous

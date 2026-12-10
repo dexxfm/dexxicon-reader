@@ -124,6 +124,15 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
                 NSUserDomainMask,
             ).firstOrNull() as? NSURL)?.path,
         ) + "/narration",
+        // issue #616 — kept with the app's files: details are read once per book, not per launch.
+        webDavDirectory = requireNotNull(
+            (NSFileManager.defaultManager.URLsForDirectory(
+                NSApplicationSupportDirectory,
+                NSUserDomainMask,
+            ).firstOrNull() as? NSURL)?.path,
+        ) + "/webdav",
+        networkStatus = net.dexxicon.reader.core.network.ConnectivityMonitor()::currentStatus,
+
         // identifierForVendor resets if every app from this vendor is uninstalled, unlike
         // Android's ANDROID_ID — acceptable here: a fresh kosync device id just looks like a
         // new device to KOReader's server, same as reinstalling on Android would after a

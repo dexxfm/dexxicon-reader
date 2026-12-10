@@ -55,6 +55,20 @@ object ServerApiModule {
     @Singleton
     fun provideStumpApi(client: HttpClient): StumpApi = StumpApi(client)
 
+    /** issue #616 */
+    @Provides
+    @Singleton
+    fun provideWebDavClient(client: HttpClient): net.dexxicon.reader.core.serverapi.webdav.WebDavClient =
+        net.dexxicon.reader.core.serverapi.webdav.WebDavClient(client)
+
+    /** issue #616 */
+    @Provides
+    @Singleton
+    fun provideWebDavProgressStore(
+        client: net.dexxicon.reader.core.serverapi.webdav.WebDavClient,
+    ): net.dexxicon.reader.core.data.webdav.WebDavProgressStore = net.dexxicon.reader.core.data.webdav.WebDavProgressStore(client)
+
+
     /** issue #511 */
     @Provides
     @Singleton

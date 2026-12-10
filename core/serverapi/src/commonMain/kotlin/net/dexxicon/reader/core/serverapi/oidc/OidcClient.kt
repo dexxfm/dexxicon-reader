@@ -60,6 +60,7 @@ class OidcClient(
         ServerType.STUMP -> Outcome.Failure(DexxiconError.Unsupported("Stump signs in with a username and password"))
         ServerType.CODEX -> Outcome.Failure(DexxiconError.Unsupported("Codex signs in with a username and password"))
         ServerType.STORYTELLER -> Outcome.Failure(DexxiconError.Unsupported("Storyteller signs in with a username and password"))
+        ServerType.WEBDAV -> Outcome.Failure(DexxiconError.Unsupported("A WebDAV folder signs in with a username and password"))
         ServerType.AUDIOBOOKSHELF ->
             runCatching { audiobookshelfHandshake(server, codeChallenge) }.getOrElse { it.toFailure() }
         ServerType.GENERIC -> {

@@ -31,6 +31,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.ui.semantics.liveRegion
+
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -169,7 +172,15 @@ private fun BooksBody(
         OutlinedTextField(
             value = state.queryDraft,
             onValueChange = { state.queryDraft = it },
-            label = { Text(if (state.folderView) "Search the whole catalog" else "Search") },
+            label = {
+                Text(
+                    when {
+                        state.isWebDav -> "Search this library"
+                        state.folderView -> "Search the whole catalog"
+                        else -> "Search"
+                    },
+                )
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { state.search() }),
@@ -214,11 +225,14 @@ private fun BooksBody(
                     label = { Text("Sort: ${state.sort.name.lowercase()}") },
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (state.isOpds) FolderViewToggle(on = false, onToggle = state::toggleFolderView)
+                    if (state.hasFolders) FolderViewToggle(on = false, onToggle = state::toggleFolderView)
                     ViewModeToggle(state.viewMode, state::toggleViewMode)
                 }
             }
         }
+        // issue #616 — a WebDAV server off Wi-Fi: books show their file names for now.
+        if (state.detailsWaitForWifi && !state.loading) DetailsOnWifiNotice()
+
     }
 
     BooksGrid(
@@ -369,6 +383,30 @@ private fun FolderBreadcrumbs(trail: FolderTrail, serverName: String, onJump: (I
             } else {
                 TextButton(onClick = { onJump(index) }) { Text(title, maxLines = 1) }
             }
+        }
+    }
+}
+
+/** issue #616 — the WebDAV browse notice: off Wi-Fi, books show their file names for now. */
+@Composable
+private fun DetailsOnWifiNotice() {
+    androidx.compose.material3.Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+            Icon(
+                androidx.compose.material.icons.Icons.Outlined.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Book details are loaded on Wi-Fi. Until then, some books show their file names.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+            )
         }
     }
 }

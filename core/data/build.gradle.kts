@@ -76,6 +76,8 @@ kotlin {
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)
+            // issue #616 — the WebDAV tests use kotlin.test's asserts.
+            implementation(kotlin("test"))
             implementation(libs.truth)
             implementation(libs.turbine)
             implementation(libs.kotlinx.coroutines.test)

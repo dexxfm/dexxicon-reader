@@ -1057,6 +1057,8 @@ private fun DetailsSection(detail: BookDetail) {
     // lines between rows, instead of bare label/value pairs floating on the page.
     val rows = listOfNotNull(
         "Format" to formatLabel(detail),
+    ) + detail.extraDetails + listOfNotNull(
+
         s.series?.let {
             "Series" to buildString {
                 append(it)

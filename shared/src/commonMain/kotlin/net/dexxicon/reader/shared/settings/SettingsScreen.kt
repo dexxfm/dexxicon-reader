@@ -263,6 +263,15 @@ fun SettingsScreen(
                 ) {
                     Switch(checked = prefs.downloadsWifiOnly, onCheckedChange = state::setDownloadsWifiOnly)
                 }
+                // issue #616 — WebDAV books' details are read from inside the files: Wi-Fi only unless this is on.
+                SettingRow(
+                    title = "Read book details on mobile data",
+                    subtitle = "For WebDAV servers. When this is off, titles, authors and covers are read only on Wi-Fi, " +
+                        "and books show their file names until then.",
+                ) {
+                    Switch(checked = prefs.bookDetailsOnMobileData, onCheckedChange = state::setBookDetailsOnMobileData)
+                }
+
                 SettingGroup(
                     "Storage limit",
                     buildString {

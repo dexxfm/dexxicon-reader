@@ -1,6 +1,12 @@
 package net.dexxicon.reader.shared
 
 import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.shared.servers.LibrariesField
+import net.dexxicon.reader.shared.servers.LibrariesSheet
+import net.dexxicon.reader.shared.servers.WebDavProgressRow
+import net.dexxicon.reader.shared.servers.WebDavProgressSheet
+import net.dexxicon.reader.shared.servers.webDavProgressSummary
+
 import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.core.designsystem.theme.LocalEink
 import androidx.compose.animation.EnterTransition
@@ -1646,8 +1652,13 @@ fun AddServerScreen(
             scope,
             editingId = editingId,
             reauth = reauth,
+            webDav = container.webDavSource,
         ).also { state -> initialKind?.let(state::onKindChange) }
     }
+    // issue #616 — a WebDAV server's Libraries and Reading progress sheets.
+    var showLibraries by remember { mutableStateOf(false) }
+    var showWebDavProgress by remember { mutableStateOf(false) }
+    val isWebDav = state.kind == ServerKind.WEBDAV
     // issue #542 — Reading sync's picker, and Add sync server over the form (so its edits stay).
     var showSyncPicker by remember { mutableStateOf(false) }
     var showAddSync by remember { mutableStateOf(false) }
@@ -1717,11 +1728,32 @@ fun AddServerScreen(
                 if (typesAddress) OutlinedTextField(
                     value = state.baseUrl,
                     onValueChange = state::onBaseUrlChange,
-                    label = { Text(if (state.kind == ServerKind.OPDS) "Catalog URL" else "Server URL") },
-                    placeholder = { Text(if (state.kind == ServerKind.OPDS) "example.com/opds" else "books.example.com") },
+                    label = {
+                        Text(
+                            when (state.kind) {
+                                ServerKind.OPDS -> "Catalog URL"
+                                ServerKind.WEBDAV -> "WebDAV address"
+                                else -> "Server URL"
+                            },
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            when (state.kind) {
+                                ServerKind.OPDS -> "example.com/opds"
+                                ServerKind.WEBDAV -> "cloud.example.org/remote.php/dav/files/reader"
+                                else -> "books.example.com"
+                            },
+                        )
+                    },
                     // issue #267 — say what a scheme-less address does, so http:// vs
                     // https:// isn't a guess.
-                    supportingText = { Text("Without http:// or https://, HTTPS is tried first, then HTTP.") },
+                    supportingText = {
+                        Text(
+                            if (isWebDav) "Enter the WebDAV address shown in your file server's settings."
+                            else "Without http:// or https://, HTTPS is tried first, then HTTP.",
+                        )
+                    },
                     singleLine = true,
                     // issue #273 — iOS autocorrect turned "localhost" into "local host"; a URL
                     // keyboard with no autocorrect/capitalisation, same as the fields below.
@@ -1760,6 +1792,12 @@ fun AddServerScreen(
                     label = { Text(if (state.isEditing) "Password (leave blank to keep current)" else "Password$credentialsOptional") },
                     singleLine = true,
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    // issue #616 — Nextcloud and ownCloud take an app password when two-step sign-in is on.
+                    supportingText = if (isWebDav) {
+                        { Text("If two-step verification is turned on for this account, use an app password.") }
+                    } else {
+                        null
+                    },
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,
                         autoCorrectEnabled = false,
@@ -1775,6 +1813,12 @@ fun AddServerScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                // issue #616 — the folders that become this server's libraries.
+                if (isWebDav) LibrariesField(state.libraryPaths, enabled = state.canChooseLibraries) {
+                    state.libraryPicker?.open(state.libraryPaths)
+                    showLibraries = true
+                }
 
                 val testState = state.testState
                 when (testState) {
@@ -1803,10 +1847,18 @@ fun AddServerScreen(
                 ) { Text("Test connection") }
 
                 // issue #542 — where this library's reading progress is shared.
-                ReadingSyncRow(
-                    summary = readingSyncSummary(state.hasOwnSync, syncs.firstOrNull { it.id == state.syncServerId }),
-                    onClick = { showSyncPicker = true },
-                )
+                if (isWebDav) {
+                    // issue #616 — on the server, on this device, or KOReader sync.
+                    WebDavProgressRow(
+                        summary = webDavProgressSummary(state.progressFile, syncs.firstOrNull { it.id == state.syncServerId }),
+                        onClick = { showWebDavProgress = true },
+                    )
+                } else {
+                    ReadingSyncRow(
+                        summary = readingSyncSummary(state.hasOwnSync, syncs.firstOrNull { it.id == state.syncServerId }),
+                        onClick = { showSyncPicker = true },
+                    )
+                }
 
                 // Phase 4 Stage G (issue #144) — always shown, matching native's form exactly:
                 // SSO is one more optional action on the same form, not a different screen for
@@ -1864,6 +1916,33 @@ fun AddServerScreen(
             )
         }
     }
+    val picker = state.libraryPicker
+    if (showLibraries && picker != null) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showLibraries = false }) {
+            LibrariesSheet(
+                picker = picker,
+                hostLabel = state.baseUrl.substringAfter("://").substringBefore('/'),
+                onDone = { paths ->
+                    state.onLibrariesChosen(paths)
+                    showLibraries = false
+                },
+            )
+        }
+    }
+    if (showWebDavProgress) {
+        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showWebDavProgress = false }) {
+            WebDavProgressSheet(
+                file = state.progressFile,
+                syncServerId = state.syncServerId,
+                annotations = state.progressAnnotations,
+                syncs = syncs,
+                onChoice = state::onProgressChoice,
+                onAnnotationsChange = state::onProgressAnnotationsChange,
+                onAddSyncServer = { showWebDavProgress = false; showAddSync = true },
+                onDone = { showWebDavProgress = false },
+            )
+        }
+    }
     if (showAddSync) {
         Dialog(onDismissRequest = { showAddSync = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             AddSyncServerScreen(
@@ -1871,7 +1950,7 @@ fun AddServerScreen(
                 editingId = null,
                 onBack = { showAddSync = false },
                 onSaved = { saved ->
-                    state.onSyncServerChange(saved.id)
+                    if (isWebDav) state.onProgressChoice(false, saved.id) else state.onSyncServerChange(saved.id)
                     showAddSync = false
                 },
             )
@@ -1899,7 +1978,18 @@ private fun ServerKindDropdown(selected: ServerKind, onSelect: (ServerKind) -> U
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             ServerKind.entries.forEach { kind ->
                 DropdownMenuItem(
-                    text = { Text(kind.label) },
+                    text = {
+                        // issue #616 — a second line where the label alone isn't enough.
+                        val subtitle = kind.subtitle
+                        if (subtitle == null) {
+                            Text(kind.label)
+                        } else {
+                            Column {
+                                Text(kind.label)
+                                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    },
                     onClick = {
                         onSelect(kind)
                         expanded = false

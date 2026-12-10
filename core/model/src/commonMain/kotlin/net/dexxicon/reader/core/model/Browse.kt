@@ -35,6 +35,11 @@ data class BookPage(
     /** False when the source can't apply [BookSort] (OPDS: a catalog sorts only through its own
      *  facets, if at all), so screens offer the catalog's sort instead of the app's. */
     val appSortApplies: Boolean = true,
+    /**
+     * issue #616 — some books on this page still show their file names: their details are read
+     * from the files on Wi-Fi only, and the device isn't on Wi-Fi.
+     */
+    val detailsWaitForWifi: Boolean = false,
 )
 
 /**
@@ -193,6 +198,11 @@ data class BookDetail(
     val readAlong: ReadAlongInfo? = null,
     /** issue #551 — your own review of this book, on a server that keeps one. */
     val review: BookReview? = null,
+    /**
+     * issue #616 — more label/value rows for the Details card, where the server says something
+     * the fields above don't (a WebDAV book's file and when it changed).
+     */
+    val extraDetails: List<Pair<String, String>> = emptyList(),
 ) {
     val narratorLine: String get() = narrators.joinToString(", ")
 
