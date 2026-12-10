@@ -84,7 +84,10 @@ class TourLogicTest {
 
     @Test
     fun theShortKindListOpensTheFormWithAKindPicked() {
-        assertEquals(7, onboardingKinds.size)
+        assertEquals(8, onboardingKinds.size)
+        // issue #668 — WebDAV folders are offered and named on the welcome.
+        assertEquals(ServerKind.WEBDAV, onboardingKinds[onboardingKinds.size - 2].kind)
+        assertTrue("WebDAV folders" in welcomeServers)
         assertEquals(ServerKind.NATIVE, onboardingKinds.first().kind)
         assertEquals(ServerKind.OPDS, onboardingKinds.last().kind)
         assertEquals(onboardingKinds.size, onboardingKinds.map { it.kind }.distinct().size)

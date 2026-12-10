@@ -274,8 +274,10 @@ private fun Heading(text: String, size: Int) {
     )
 }
 
-private val welcomeServers = listOf(
-    "BookOrbit", "Grimmory", "Kavita", "Komga", "Calibre", "Audiobookshelf", "Stump", "Codex", "Storyteller", "OPDS catalogs",
+/** The servers the welcome names. issue #668 — WebDAV folders too. */
+internal val welcomeServers = listOf(
+    "BookOrbit", "Grimmory", "Kavita", "Komga", "Calibre", "Audiobookshelf", "Stump", "Codex", "Storyteller",
+    "OPDS catalogs", "WebDAV folders",
 )
 
 @OptIn(ExperimentalLayoutApi::class)

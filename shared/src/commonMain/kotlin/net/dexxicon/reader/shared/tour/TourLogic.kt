@@ -99,5 +99,7 @@ val onboardingKinds: List<KindRow> = listOf(
     KindRow("C", "Calibre", "The Calibre content server", ServerKind.CALIBRE),
     KindRow("A", "Audiobookshelf", "Audiobooks and podcasts", ServerKind.AUDIOBOOKSHELF),
     KindRow("S", "Stump, Codex or Storyteller", "Comics, books and read-along", ServerKind.STUMP),
+    // issue #668 — WebDAV folders (#616) for books kept on Nextcloud, ownCloud or a NAS.
+    KindRow("W", "WebDAV folder", "Nextcloud, ownCloud or a network drive (NAS)", ServerKind.WEBDAV),
     KindRow("O", "OPDS catalog", "Calibre-Web, Gutenberg and more", ServerKind.OPDS),
 )
