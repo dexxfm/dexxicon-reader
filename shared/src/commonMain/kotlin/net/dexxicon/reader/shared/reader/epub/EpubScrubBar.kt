@@ -6,25 +6,36 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import net.dexxicon.reader.core.designsystem.theme.Pill
+import net.dexxicon.reader.core.designsystem.theme.einkBorder
+import net.dexxicon.reader.core.designsystem.theme.einkShadow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -72,6 +83,16 @@ object EpubScrub {
     /** The chapter [position] is in: the last one starting at or before it. */
     fun chapterAt(marks: List<EpubChapterMark>, position: Int): EpubChapterMark? = marks.lastOrNull { it.position <= position }
 
+    /**
+     * issue #692 — the chapter name shown over the slider while it's dragged: the chapter the
+     * [dragged] page is in, on one line. Null when nothing is being dragged, the page comes before
+     * the first contents entry, or that chapter has no title.
+     */
+    fun dragLabel(marks: List<EpubChapterMark>, dragged: Int?): String? =
+        dragged?.let { chapterAt(marks, it) }?.title?.replace(WHITESPACE, " ")?.trim()?.takeIf { it.isNotEmpty() }
+
+    private val WHITESPACE = Regex("\\s+")
+
     /** Where the track's chapter marks go: top-level chapters, not the very start of the book. */
     fun tickFractions(marks: List<EpubChapterMark>, count: Int): List<Float> =
         marks.filter { it.depth == 0 && it.position > 1 }.map { fraction(it.position, count) }
@@ -85,7 +106,7 @@ object EpubScrub {
 }
 
 /**
- * Dragging only moves the thumb; the book jumps when the thumb is let go, since every jump can
+ * Dragging only moves the thumb (and names the chapter it's over); the book jumps when the thumb is let go, since every jump can
  * load another chapter. The thumb stays where it was dropped until the reader reports the new page.
  */
 @Composable
@@ -102,6 +123,7 @@ internal fun EpubScrubBar(
     val shownPosition = dragged ?: sent ?: position
     val pageLabel = EpubScrub.label(shownPosition, count)
     val chapter = EpubScrub.chapterAt(chapters, shownPosition)?.title?.takeIf { it.isNotBlank() }
+    val dragLabel = EpubScrub.dragLabel(chapters, dragged)
     val ticks = remember(chapters, count) { EpubScrub.tickFractions(chapters, count) }
     val activeDot = MaterialTheme.colorScheme.onPrimary
     val inactiveDot = MaterialTheme.colorScheme.onSurfaceVariant
@@ -114,6 +136,33 @@ internal fun EpubScrubBar(
     ) {
         // issue #687 — no "Page X of Y" row above the slider: the footer bar shows the page and
         // chapter. Screen readers still hear both from the slider.
+        // issue #692 — while the thumb is dragged, the chapter it would land in, in a pill over the
+        // page just above the slider. It takes no height of its own, so the bar (and the page laid
+        // out above it) doesn't change size. It comes and goes without animating, as on e-ink.
+        if (dragLabel != null) {
+            Box(
+                Modifier.fillMaxWidth().height(0.dp).wrapContentHeight(Alignment.Bottom, unbounded = true),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Surface(
+                    shape = Pill,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shadowElevation = einkShadow(6.dp),
+                    border = einkBorder(),
+                    // The slider already tells screen readers the chapter.
+                    modifier = Modifier.widthIn(max = 480.dp).clearAndSetSemantics {},
+                ) {
+                    Text(
+                        dragLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
         // The plain Slider, as the PDF and comic readers use: shared compiles against Compose
         // Multiplatform's Material3, Android runs the BOM's newer one, and the custom-track overload
         // isn't the same method in both (NoSuchMethodError). The marks are drawn over it instead.

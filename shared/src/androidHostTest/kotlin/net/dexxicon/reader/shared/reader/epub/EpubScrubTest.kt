@@ -84,6 +84,56 @@ class EpubScrubTest {
     }
 
     @Test
+    fun `while dragging, the label names the chapter the thumb would land in`() {
+        val marks = EpubScrub.chapterMarks(toc, tocHrefs, positionHrefs)
+        assertThat(EpubScrub.dragLabel(marks, 1)).isEqualTo("Cover")
+        assertThat(EpubScrub.dragLabel(marks, 7)).isEqualTo("Two")
+        // A section has its own file here, so it names itself rather than its chapter.
+        assertThat(EpubScrub.dragLabel(marks, 10)).isEqualTo("Two, part b")
+        assertThat(EpubScrub.dragLabel(marks, 11)).isEqualTo("Afterword")
+    }
+
+    @Test
+    fun `no label when not dragging`() {
+        val marks = EpubScrub.chapterMarks(toc, tocHrefs, positionHrefs)
+        assertThat(EpubScrub.dragLabel(marks, null)).isNull()
+    }
+
+    @Test
+    fun `no label before the first contents entry or without contents`() {
+        val marks = listOf(EpubChapterMark("One", 3))
+        assertThat(EpubScrub.dragLabel(marks, 2)).isNull()
+        assertThat(EpubScrub.dragLabel(emptyList(), 5)).isNull()
+    }
+
+    @Test
+    fun `no label when the chapter has no title`() {
+        val marks = listOf(EpubChapterMark("One", 1), EpubChapterMark("  ", 4), EpubChapterMark("", 6))
+        assertThat(EpubScrub.dragLabel(marks, 5)).isNull()
+        assertThat(EpubScrub.dragLabel(marks, 7)).isNull()
+        assertThat(EpubScrub.dragLabel(marks, 2)).isEqualTo("One")
+    }
+
+    @Test
+    fun `a title on several lines is shown on one`() {
+        val marks = listOf(EpubChapterMark("  Chapter 4\n\tThe   Long Road  ", 1))
+        assertThat(EpubScrub.dragLabel(marks, 1)).isEqualTo("Chapter 4 The Long Road")
+    }
+
+    @Test
+    fun `entries sharing a file are named by the first while dragging`() {
+        // "Chapter 1" starts at an anchor inside Part I's file: pages can't place it more finely.
+        val sameFile = listOf(TocEntry(0, "Part I", "0"), TocEntry(1, "Chapter 1", "1"), TocEntry(0, "Part II", "2"))
+        val marks = EpubScrub.chapterMarks(
+            sameFile,
+            listOf("p1.xhtml", "p1.xhtml#c1", "p2.xhtml"),
+            List(4) { "p1.xhtml" } + List(2) { "p2.xhtml" },
+        )
+        assertThat(EpubScrub.dragLabel(marks, 3)).isEqualTo("Part I")
+        assertThat(EpubScrub.dragLabel(marks, 5)).isEqualTo("Part II")
+    }
+
+    @Test
     fun `the track marks top-level chapters after the first page`() {
         val marks = EpubScrub.chapterMarks(toc, tocHrefs, positionHrefs)
         // 11 pages: page 2 is a tenth of the way, page 6 half, page 11 the end; the section isn't marked.
