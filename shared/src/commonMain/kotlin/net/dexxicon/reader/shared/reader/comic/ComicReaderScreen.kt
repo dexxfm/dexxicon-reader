@@ -33,8 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -73,7 +71,7 @@ import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
 import net.dexxicon.reader.core.designsystem.component.ToolPill
-import net.dexxicon.reader.shared.reader.ReaderFullscreenButton
+import net.dexxicon.reader.shared.reader.ReaderChrome
 
 /**
  * Phase 4 of the shared-reader-chrome redesign (issue #183) — the comic reader's chrome,
@@ -97,8 +95,6 @@ fun ComicReaderScreen(
     state: ComicReaderUiState,
     onBack: () -> Unit,
     chromeVisible: Boolean = true,
-    fullscreen: Boolean = false,
-    onToggleFullscreen: (() -> Unit)? = null,
     preferences: ReaderDisplayPreferences = ReaderDisplayPreferences(),
     pageBackground: Color? = null,
     /** Whether the native embed is *actually* showing two pages side by side right now —
@@ -137,8 +133,6 @@ fun ComicReaderScreen(
             state = state,
             onBack = onBack,
             chromeVisible = chromeVisible,
-            fullscreen = fullscreen,
-            onToggleFullscreen = onToggleFullscreen,
             preferences = preferences,
             pageBackground = pageBackground,
             isDoubleSpread = isDoubleSpread,
@@ -164,8 +158,6 @@ private fun ReaderContent(
     state: ComicReaderUiState.Ready,
     onBack: () -> Unit,
     chromeVisible: Boolean,
-    fullscreen: Boolean,
-    onToggleFullscreen: (() -> Unit)?,
     preferences: ReaderDisplayPreferences,
     pageBackground: Color?,
     isDoubleSpread: Boolean,
@@ -193,11 +185,12 @@ private fun ReaderContent(
         background = barBackground,
         foreground = preferences.paintedColors?.let { Color(it.text) }
             ?: if (barBackground.luminance() < 0.5f) Color(0xFFE6E7EA) else Color(0xFF1B1C1F),
-        fullscreen = fullscreen,
+        visible = ReaderChrome.barsVisible(chromeVisible, preferences.alwaysShowBars),
     ) {
     Scaffold(
         containerColor = surface,
-        contentWindowInsets = if (fullscreen) {
+        // issue #686 — while a middle tap has hidden the status bar, the page runs to the bottom edge.
+        contentWindowInsets = if (ReaderChrome.systemBarsHidden(chromeVisible)) {
             WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
         } else {
             ScaffoldDefaults.contentWindowInsets
@@ -215,9 +208,6 @@ private fun ReaderContent(
                     navigationIcon = { BackPill(onBack) },
                     actions = {
                         ToolPill {
-                            if (onToggleFullscreen != null) {
-                                ReaderFullscreenButton(fullscreen, onToggleFullscreen)
-                            }
                             IconButton(onClick = { showSettings = true }) {
                                 Icon(Icons.Filled.Tune, contentDescription = "Reading settings")
                             }
@@ -272,14 +262,6 @@ private fun ReaderContent(
         SideColumnControls(sideControls) {
             SideColumnButton("chevron.left", Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
             SideColumnGap()
-            if (onToggleFullscreen != null) {
-                SideColumnButton(
-                    symbol = if (fullscreen) "arrow.down.right.and.arrow.up.left" else "arrow.up.left.and.arrow.down.right",
-                    fallback = if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                    contentDescription = if (fullscreen) "Exit fullscreen" else "Enter fullscreen",
-                    onClick = onToggleFullscreen,
-                )
-            }
             SideColumnButton("slider.horizontal.3", Icons.Filled.Tune, "Reading settings", { showSettings = true })
         }
     }

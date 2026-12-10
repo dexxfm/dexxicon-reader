@@ -68,8 +68,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TextFields
@@ -155,7 +153,7 @@ import net.dexxicon.reader.core.model.HighlightColor
 import net.dexxicon.reader.core.model.HighlightStyle
 import net.dexxicon.reader.shared.reader.proportionalScaleLabel
 import net.dexxicon.reader.shared.reader.ReaderProportionalScaleControl
-import net.dexxicon.reader.shared.reader.ReaderFullscreenButton
+import net.dexxicon.reader.shared.reader.ReaderChrome
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongOverlay
 import net.dexxicon.reader.shared.reader.readaloud.Listen
@@ -197,8 +195,6 @@ fun EpubReaderScreen(
     currentBookmark: Bookmark? = null,
     chromeVisible: Boolean = true,
     pageBackground: Color = Color.White,
-    fullscreen: Boolean = false,
-    onToggleFullscreen: (() -> Unit)? = null,
     /** The highlight (if any) whose editor sheet is open — hoisted rather than owned
      * internally so a native decoration-tap listener (only it hears about a tap on a
      * rendered highlight) can open the editor too, the same way [chromeVisible] is hoisted
@@ -269,8 +265,6 @@ fun EpubReaderScreen(
             currentBookmark = currentBookmark,
             chromeVisible = chromeVisible,
             pageBackground = pageBackground,
-            fullscreen = fullscreen,
-            onToggleFullscreen = onToggleFullscreen,
             activeHighlightId = activeHighlightId,
             onActiveHighlightChange = onActiveHighlightChange,
             onBack = onBack,
@@ -370,8 +364,6 @@ private fun ReaderContent(
     currentBookmark: Bookmark?,
     chromeVisible: Boolean,
     pageBackground: Color,
-    fullscreen: Boolean,
-    onToggleFullscreen: (() -> Unit)?,
     activeHighlightId: String?,
     onActiveHighlightChange: (String?) -> Unit,
     onBack: () -> Unit,
@@ -449,7 +441,7 @@ private fun ReaderContent(
                 pageBackground == Color.Black -> Color(0xFFFEFEFE)
                 else -> Color(0xFF121212)
             },
-        fullscreen = fullscreen,
+        visible = ReaderChrome.barsVisible(chromeVisible, preferences.alwaysShowBars),
         fontFamily = barFontFamily ?: when (preferences.fontFamily) {
             ReaderFontFamily.SERIF -> FontFamily.Serif
             ReaderFontFamily.SANS_SERIF -> FontFamily.SansSerif
@@ -461,7 +453,8 @@ private fun ReaderContent(
     ) {
     Scaffold(
         containerColor = pageBackground,
-        contentWindowInsets = if (fullscreen) {
+        // issue #686 — while a middle tap has hidden the status bar, the page runs to the bottom edge.
+        contentWindowInsets = if (ReaderChrome.systemBarsHidden(chromeVisible)) {
             WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
         } else {
             ScaffoldDefaults.contentWindowInsets
@@ -469,7 +462,9 @@ private fun ReaderContent(
         topBar = {
             if (chromeVisible && sideColumn == null) {
                 BoxWithConstraints {
-                    val actionModifier = if (onToggleFullscreen != null && maxWidth < 360.dp) {
+                    // Six tools (Listen among them) need the narrow screen's smaller buttons.
+                    val sixTools = listenAction != ListenAction.NONE
+                    val actionModifier = if (sixTools && maxWidth < 360.dp) {
                         Modifier.size(40.dp)
                     } else {
                         Modifier
@@ -481,13 +476,10 @@ private fun ReaderContent(
                         navigationIcon = {
                             // issue #488 — round, with the arrow alone, when six tools leave no
                             // room for the word.
-                            BackPill(onBack, compact = onToggleFullscreen != null && maxWidth < 400.dp)
+                            BackPill(onBack, compact = sixTools && maxWidth < 400.dp)
                         },
                         actions = {
                             ToolPill {
-                                if (onToggleFullscreen != null) {
-                                    ReaderFullscreenButton(fullscreen, onToggleFullscreen, actionModifier)
-                                }
                                 IconButton(onClick = toggleBookmark, modifier = actionModifier) {
                                     Icon(
                                         if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
@@ -634,14 +626,6 @@ private fun ReaderContent(
         SideColumnControls(sideColumn) {
             SideColumnButton("chevron.left", Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
             SideColumnGap()
-            if (onToggleFullscreen != null) {
-                SideColumnButton(
-                    symbol = if (fullscreen) "arrow.down.right.and.arrow.up.left" else "arrow.up.left.and.arrow.down.right",
-                    fallback = if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                    contentDescription = if (fullscreen) "Exit fullscreen" else "Enter fullscreen",
-                    onClick = onToggleFullscreen,
-                )
-            }
             SideColumnButton(
                 symbol = if (currentBookmark != null) "bookmark.fill" else "bookmark",
                 fallback = if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,

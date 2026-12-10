@@ -13,8 +13,9 @@ is used when you have one.
 
 ## In every reader
 
-- Tap the middle of the page to show or hide the toolbar.
-- The fullscreen button hides the system bars until you leave the reader.
+- Tap the middle of the page to hide the toolbar, the status bar and the header and footer bars.
+  Tap it again to bring them back. Turn on **Always show header/footer** (in the header and footer
+  bar settings) to keep the bars on screen while everything else hides.
 - Turn pages by swiping. **Page-turn swipe** sets how far you have to drag.
 - **Header and footer bars** in display settings or **Settings › Book Defaults › Books › General**
   lets you place book details, progress and the time at the left, centre or right of either bar.

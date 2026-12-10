@@ -1,0 +1,329 @@
+package net.dexxicon.reader.feature.reader.epub
+
+import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.common.truth.Truth.assertThat
+import net.dexxicon.reader.core.datastore.EpubMarginPreset
+import net.dexxicon.reader.core.datastore.ReaderBarItem
+import net.dexxicon.reader.core.datastore.ReaderBarLocation
+import net.dexxicon.reader.core.datastore.ReaderBarSelection
+import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
+import net.dexxicon.reader.core.designsystem.theme.ReaderSystemBars
+import net.dexxicon.reader.shared.reader.ReaderBarValues
+import net.dexxicon.reader.shared.reader.comic.ComicReaderScreen
+import net.dexxicon.reader.shared.reader.comic.ComicReaderUiState
+import net.dexxicon.reader.shared.reader.epub.EpubReaderScreen
+import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
+import net.dexxicon.reader.shared.reader.pdf.PdfReaderScreen
+import net.dexxicon.reader.shared.reader.pdf.PdfReaderUiState
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * issue #686 — a tap in the middle of the page hides the controls, the system bars and the
+ * header and footer (unless "Always show header/footer" is on); there's no fullscreen button.
+ * Formerly ReaderFullscreenTest (#362).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w320dp-h800dp")
+class ReaderMiddleTapTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    /** Reader [index] (0 EPUB, 1 PDF, 2 comic) on page 3 of 12, with [content] as its page. */
+    @Composable
+    private fun Reader(
+        index: Int,
+        preferences: ReaderDisplayPreferences,
+        chromeVisible: Boolean,
+        content: @Composable () -> Unit = {},
+    ) {
+        val values = ReaderBarValues(bookPage = 3, bookPages = 12)
+        when (index) {
+            0 -> EpubReaderScreen(
+                state = EpubReaderUiState.Ready("Book", emptyList()),
+                onBack = {},
+                preferences = preferences.copy(
+                    epubMarginPreset = EpubMarginPreset.CUSTOM,
+                    epubMarginTop = 0,
+                    epubMarginBottom = 0,
+                    epubMarginLeft = 0,
+                    epubMarginRight = 0,
+                ),
+                chromeVisible = chromeVisible,
+                barValues = values,
+                readerContent = { content() },
+            )
+            1 -> PdfReaderScreen(
+                state = PdfReaderUiState.Ready("Book", emptyList(), 12),
+                onBack = {},
+                preferences = preferences,
+                currentPage = 3,
+                chromeVisible = chromeVisible,
+                readerContent = content,
+            )
+            else -> ComicReaderScreen(
+                state = ComicReaderUiState.Ready("Book", 12),
+                onBack = {},
+                preferences = preferences,
+                currentPage = 3,
+                chromeVisible = chromeVisible,
+                readerContent = content,
+            )
+        }
+    }
+
+    /** The settings button, one of each reader's controls. */
+    private fun settings(index: Int) = if (index == 2) "Reading settings" else "Display settings"
+
+    private fun bars(location: ReaderBarLocation) =
+        ReaderDisplayPreferences(barItems = listOf(ReaderBarSelection(ReaderBarItem.BOOK_PAGE, location)))
+
+    @Test
+    fun `no reader has a fullscreen button`() {
+        var reader by mutableIntStateOf(0)
+        compose.setContent { MaterialTheme { Reader(reader, ReaderDisplayPreferences(), chromeVisible = true) } }
+        repeat(3) { index ->
+            compose.runOnIdle { reader = index }
+            compose.onNodeWithContentDescription(settings(index)).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Enter fullscreen").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Exit fullscreen").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `the bars hide with the controls unless always shown`() {
+        var reader by mutableIntStateOf(0)
+        var chromeVisible by mutableStateOf(true)
+        var alwaysShow by mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme {
+                Reader(reader, bars(ReaderBarLocation.BOTTOM_RIGHT).copy(alwaysShowBars = alwaysShow), chromeVisible)
+            }
+        }
+        repeat(3) { index ->
+            for (always in listOf(false, true)) {
+                compose.runOnIdle {
+                    reader = index
+                    alwaysShow = always
+                    chromeVisible = true
+                }
+                compose.onNodeWithText("Page: 3 / 12").assertIsDisplayed()
+                compose.onNodeWithContentDescription(settings(index)).assertIsDisplayed()
+
+                compose.runOnIdle { chromeVisible = false }
+                compose.onNodeWithContentDescription(settings(index)).assertDoesNotExist()
+                if (always) {
+                    compose.onNodeWithText("Page: 3 / 12").assertIsDisplayed()
+                } else {
+                    compose.onNodeWithText("Page: 3 / 12").assertDoesNotExist()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `reader viewport stays outside cutouts with and without controls`() {
+        var reader by mutableIntStateOf(0)
+        var chromeVisible by mutableStateOf(false)
+        lateinit var composeView: View
+        compose.setContent {
+            composeView = LocalView.current
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().testTag("root")) {
+                    // issue #687 — the footer shows by default; this is about cutouts, so no bars.
+                    Reader(reader, ReaderDisplayPreferences(barItems = emptyList()), chromeVisible) {
+                        Box(Modifier.fillMaxSize().testTag("viewport"))
+                    }
+                }
+            }
+        }
+
+        val cutout = Insets.of(20, 50, 30, 40)
+        compose.runOnIdle {
+            ViewCompat.dispatchApplyWindowInsets(
+                composeView,
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), cutout)
+                    .build(),
+            )
+        }
+        repeat(3) { index ->
+            for (visible in listOf(false, true)) {
+                compose.runOnIdle {
+                    reader = index
+                    chromeVisible = visible
+                }
+                val root = compose.onNodeWithTag("root").fetchSemanticsNode().boundsInRoot
+                val viewport = compose.onNodeWithTag("viewport").fetchSemanticsNode().boundsInRoot
+                assertThat(viewport.left).isWithin(0.5f).of(root.left + cutout.left)
+                assertThat(viewport.top).isAtLeast(root.top + cutout.top)
+                assertThat(viewport.right).isWithin(0.5f).of(root.right - cutout.right)
+                assertThat(viewport.bottom).isAtMost(root.bottom - cutout.bottom)
+                if (!visible) {
+                    assertThat(viewport.top).isWithin(0.5f).of(root.top + cutout.top)
+                    assertThat(viewport.bottom).isWithin(0.5f).of(root.bottom - cutout.bottom)
+                }
+            }
+        }
+        compose.runOnIdle {
+            reader = 0
+            chromeVisible = false
+            ViewCompat.dispatchApplyWindowInsets(composeView, WindowInsetsCompat.Builder().build())
+        }
+        val root = compose.onNodeWithTag("root").fetchSemanticsNode().boundsInRoot
+        val viewport = compose.onNodeWithTag("viewport").fetchSemanticsNode().boundsInRoot
+        assertThat(viewport).isEqualTo(root)
+    }
+
+    @Test
+    fun `an always-shown header sits clear of the cutout with no gap under it`() {
+        // A hidden status bar leaves the cutout (an iPhone's Dynamic Island keeps its safe area
+        // the same way). The header used to sit under it, and the page a cutout's height below.
+        var reader by mutableIntStateOf(0)
+        lateinit var composeView: View
+        compose.setContent {
+            composeView = LocalView.current
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().testTag("root")) {
+                    Reader(reader, bars(ReaderBarLocation.TOP_LEFT).copy(alwaysShowBars = true), chromeVisible = false) {
+                        Box(Modifier.fillMaxSize().testTag("viewport"))
+                    }
+                }
+            }
+        }
+        compose.runOnIdle {
+            ViewCompat.dispatchApplyWindowInsets(
+                composeView,
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(0, 50, 0, 0))
+                    .build(),
+            )
+        }
+        repeat(3) { index ->
+            compose.runOnIdle { reader = index }
+            val root = compose.onNodeWithTag("root").fetchSemanticsNode().boundsInRoot
+            val header = compose.onNodeWithText("Page: 3 / 12").fetchSemanticsNode().boundsInRoot
+            val viewport = compose.onNodeWithTag("viewport").fetchSemanticsNode().boundsInRoot
+            assertThat(header.top).isAtLeast(root.top + 50)
+            // Below the header: its 4dp padding and the hairline divider, nothing more.
+            assertThat(viewport.top).isAtLeast(header.bottom)
+            assertThat(viewport.top).isAtMost(header.bottom + 6)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `cutout area follows epub page background changes`() {
+        var background by mutableStateOf(Color(0xFF123456))
+        lateinit var composeView: View
+        compose.setContent {
+            composeView = LocalView.current
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().testTag("root")) {
+                    EpubReaderScreen(
+                        state = EpubReaderUiState.Ready("Book", emptyList()),
+                        onBack = {},
+                        chromeVisible = false,
+                        pageBackground = background,
+                    )
+                }
+            }
+        }
+        compose.runOnIdle {
+            ViewCompat.dispatchApplyWindowInsets(
+                composeView,
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(20, 50, 0, 0))
+                    .build(),
+            )
+        }
+
+        assertThat(compose.onNodeWithTag("root").captureToImage().toPixelMap()[5, 5])
+            .isEqualTo(Color(0xFF123456))
+        compose.runOnIdle { background = Color(0xFF654321) }
+        assertThat(compose.onNodeWithTag("root").captureToImage().toPixelMap()[5, 5])
+            .isEqualTo(Color(0xFF654321))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `comic cutout area matches native page background override`() {
+        lateinit var composeView: View
+        compose.setContent {
+            composeView = LocalView.current
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().testTag("root")) {
+                    ComicReaderScreen(
+                        state = ComicReaderUiState.Ready("Book", 1),
+                        onBack = {},
+                        chromeVisible = false,
+                        pageBackground = Color.Black,
+                        readerContent = { Box(Modifier.fillMaxSize().background(Color.Black)) },
+                    )
+                }
+            }
+        }
+        compose.runOnIdle {
+            ViewCompat.dispatchApplyWindowInsets(
+                composeView,
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(20, 50, 0, 0))
+                    .build(),
+            )
+        }
+
+        val pixels = compose.onNodeWithTag("root").captureToImage().toPixelMap()
+        assertThat(pixels[5, 5]).isEqualTo(Color.Black)
+        assertThat(pixels[5, 5]).isEqualTo(pixels[30, 60])
+    }
+
+    @Suppress("DEPRECATION")
+    @Config(sdk = [29])
+    @Test
+    fun `system bars hide with the controls and come back on leaving the reader`() {
+        var mounted by mutableStateOf(true)
+        var hidden by mutableStateOf(false)
+        lateinit var decor: View
+        compose.setContent {
+            decor = LocalView.current.rootView
+            if (mounted) ReaderSystemBars(hidden)
+        }
+
+        val bars = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+        compose.runOnIdle { assertThat(decor.systemUiVisibility and bars).isEqualTo(0) }
+        compose.runOnIdle { hidden = true }
+        compose.runOnIdle { assertThat(decor.systemUiVisibility and bars).isEqualTo(bars) }
+        compose.runOnIdle { hidden = false }
+        compose.runOnIdle { assertThat(decor.systemUiVisibility and bars).isEqualTo(0) }
+        compose.runOnIdle { hidden = true }
+        compose.runOnIdle { mounted = false }
+        compose.runOnIdle { assertThat(decor.systemUiVisibility and bars).isEqualTo(0) }
+    }
+}

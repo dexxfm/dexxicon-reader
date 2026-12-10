@@ -96,6 +96,18 @@ class ReaderPreferencesMigrationTest {
     }
 
     @Test
+    fun `issue 686 - always show header and footer is off until turned on, and is kept`() = runBlocking {
+        val store = ReaderPreferencesStore(storageContext())
+        assertThat(store.preferences.first().alwaysShowBars).isFalse()
+        store.update { it.copy(alwaysShowBars = true) }
+        assertThat(store.preferences.first().alwaysShowBars).isTrue()
+        store.update { it.copy(theme = ReaderTheme.DARK) }
+        assertThat(store.preferences.first().alwaysShowBars).isTrue()
+        store.update { it.copy(alwaysShowBars = false) }
+        assertThat(store.preferences.first().alwaysShowBars).isFalse()
+    }
+
+    @Test
     fun `issue 687 - nothing saved shows the default footer and no header`() = runBlocking {
         val store = ReaderPreferencesStore(storageContext())
         assertThat(store.preferences.first().barItems).containsExactly(
