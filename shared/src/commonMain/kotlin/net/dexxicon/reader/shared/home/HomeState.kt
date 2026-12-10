@@ -137,7 +137,10 @@ class HomeState(
             container.progressRepository.observeAll(),
             onDeck,
             refreshing,
-            lastReport,
+            // issue #670 — a server removed or turned off since the last pass isn't named as failing.
+            combine(lastReport, container.serverRepository.servers) { report, servers ->
+                report?.forServers(servers.mapTo(HashSet()) { it.id })
+            },
         ) { downloads, progressByKey, onDeckItems, isRefreshing, report ->
             val inProgress = progressByKey.values
                 // issue #251 — "Remove from Continue" hides a book until it's read further.
