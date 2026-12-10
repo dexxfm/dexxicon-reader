@@ -14,6 +14,10 @@ import kotlinx.io.IOException
  * that starts at [cooldownMillis] and doubles while the host keeps failing, up to
  * [maxCooldownMillis]. Any answer from the host clears it, and so does [clear] (pull to refresh).
  *
+ * issue #659 — a request that only asks the phone's own cache ([isCacheOnly]: Coil asks for a
+ * cover that way while the phone is offline) never reaches the host, so neither its miss
+ * (OkHttp answers it with 504 itself) nor its hit says anything about the host.
+ *
  * Hosts are `scheme://host:port` ([endpointOf]): issue #563 — an address typed without a scheme
  * is tried over HTTPS and then HTTP on the same port, and the HTTPS attempt's TLS failure mustn't
  * turn the HTTP one away before it's sent.
@@ -67,12 +71,25 @@ class HostHealth(
     private fun key(host: String) = host.lowercase()
 
     companion object {
-        const val DEFAULT_COOLDOWN_MILLIS = 20_000L
-        const val MAX_COOLDOWN_MILLIS = 120_000L
+        /**
+         * issue #659 — the first wait matches the 10 s connection timeout, so a server that isn't
+         * answering costs at most one timeout per wait, and the longest wait (10, 20, then 30 s)
+         * is twice the 15 s a combined list waits for one server. A server that comes back is
+         * asked again within 30 s at most; it used to be up to 2 minutes.
+         */
+        const val DEFAULT_COOLDOWN_MILLIS = 10_000L
+        const val MAX_COOLDOWN_MILLIS = 30_000L
         private const val MAX_DOUBLINGS = 10
 
         /** One for the whole app, so every client (API, covers, reader) shares what it learns. */
         val shared = HostHealth()
+
+        /**
+         * issue #659 — a request whose `Cache-Control` says `only-if-cached` is answered from the
+         * phone's cache or not at all: it never goes to the host.
+         */
+        fun isCacheOnly(cacheControl: String?): Boolean =
+            cacheControl?.split(',')?.any { it.trim().equals("only-if-cached", ignoreCase = true) } == true
 
         /** A proxy answering for a server that's down behind it. */
         fun isGatewayFailure(status: Int): Boolean = status == 502 || status == 503 || status == 504

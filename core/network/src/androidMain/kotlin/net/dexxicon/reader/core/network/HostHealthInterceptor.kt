@@ -13,6 +13,9 @@ import okhttp3.Response
 class HostHealthInterceptor(private val health: HostHealth = HostHealth.shared) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val url = chain.request().url
+        // issue #659 — a cache-only request (Coil's covers while the phone is offline) never
+        // goes to the host: OkHttp answers it from its cache, or with its own 504 on a miss.
+        if (HostHealth.isCacheOnly(chain.request().header("Cache-Control"))) return chain.proceed(chain.request())
         val host = HostHealth.endpointOf(url.scheme, url.host, url.port)
         health.refusal(host)?.let { throw it }
         val response = try {
@@ -24,7 +27,12 @@ class HostHealthInterceptor(private val health: HostHealth = HostHealth.shared) 
             }
             throw e
         }
-        if (HostHealth.isGatewayFailure(response.code)) health.markDown(host, "HTTP ${response.code}") else health.markUp(host)
+        when {
+            // Answered from the cache without asking the host: says nothing about it.
+            response.networkResponse == null -> Unit
+            HostHealth.isGatewayFailure(response.code) -> health.markDown(host, "HTTP ${response.code}")
+            else -> health.markUp(host)
+        }
         return response
     }
 }
