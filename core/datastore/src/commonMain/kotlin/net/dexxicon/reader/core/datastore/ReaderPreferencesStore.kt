@@ -314,8 +314,18 @@ enum class ReaderScrollMode(val scrolling: Boolean) {
  * Readium, which has no iOS build here), but the *preferences* have no Android dependency of
  * their own, so `:shared`'s Book Defaults screens can now read/write them directly.
  */
-class ReaderPreferencesStore(context: PlatformStorageContext) {
+class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSection {
     private val dataStore: DataStore<Preferences> = dataStoreFor(readerPreferencesFilePath(context))
+
+    /** issue #628 — this file's part of a backup. */
+    override val backupName: String = "reader"
+
+    private fun deviceOnly(name: String): Boolean = false
+
+    override suspend fun exportForBackup(): Map<String, PrefValue> = dataStore.exportPrefs(::deviceOnly)
+
+    override suspend fun importFromBackup(values: Map<String, PrefValue>, replace: Boolean) =
+        dataStore.importPrefs(values, replace, ::deviceOnly)
 
     private object Keys {
         val FONT_SCALE = doublePreferencesKey("font_scale")

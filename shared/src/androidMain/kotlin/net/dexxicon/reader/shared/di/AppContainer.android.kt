@@ -2,6 +2,8 @@ package net.dexxicon.reader.shared.di
 
 import android.annotation.SuppressLint
 import android.content.Context
+import net.dexxicon.reader.core.datastore.BackupStore
+import net.dexxicon.reader.shared.backup.AndroidBackupPlatform
 import android.os.Build
 import android.provider.Settings
 import io.ktor.client.engine.okhttp.OkHttp
@@ -115,6 +117,9 @@ fun createAppContainer(
         networkStatus = net.dexxicon.reader.core.network.ConnectivityMonitor(appContext)::currentStatus,
 
         bookFileWriter = AndroidBookFileWriter(appContext),
+        // issue #628 — backups.
+        backupStore = BackupStore(PlatformStorageContext(appContext)),
+        backupPlatform = AndroidBackupPlatform(appContext),
         appVersionName = runCatching {
             appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
         }.getOrNull() ?: "unknown",

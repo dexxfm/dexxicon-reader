@@ -9,6 +9,14 @@ import net.dexxicon.reader.core.database.entity.HighlightEntity
 @Dao
 interface HighlightDao {
 
+    /** issue #628 — every highlight still kept, for a backup. */
+    @Query("SELECT * FROM highlights WHERE deleted = 0")
+    suspend fun allKept(): List<HighlightEntity>
+
+    /** issue #628 — Replace on restore. */
+    @Query("DELETE FROM highlights")
+    suspend fun deleteAll()
+
     @Query("SELECT * FROM highlights WHERE serverId = :serverId AND bookId = :bookId AND deleted = 0 ORDER BY progression")
     fun observeForBook(serverId: String, bookId: String): Flow<List<HighlightEntity>>
 

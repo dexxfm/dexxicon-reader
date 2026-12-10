@@ -68,8 +68,18 @@ data class SeriesStreamSettings(
 )
 
 /** issue #612 — the comic and manga series settings, in a file of their own. */
-class SeriesStreamStore(context: PlatformStorageContext) {
+class SeriesStreamStore(context: PlatformStorageContext) : BackupPrefsSection {
     private val dataStore: DataStore<Preferences> = dataStoreFor(seriesStreamFilePath(context))
+
+    /** issue #628 — this file's part of a backup. */
+    override val backupName: String = "series_stream"
+
+    private fun deviceOnly(name: String): Boolean = false
+
+    override suspend fun exportForBackup(): Map<String, PrefValue> = dataStore.exportPrefs(::deviceOnly)
+
+    override suspend fun importFromBackup(values: Map<String, PrefValue>, replace: Boolean) =
+        dataStore.importPrefs(values, replace, ::deviceOnly)
 
     val settings: Flow<SeriesStreamSettings> = dataStore.data.map { p ->
         SeriesStreamSettings(

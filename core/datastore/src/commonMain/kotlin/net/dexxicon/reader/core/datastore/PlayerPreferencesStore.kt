@@ -83,8 +83,18 @@ class PlayerPreferencesStore(
     context: PlatformStorageContext,
     /** The rewind on resume until one is chosen: iOS has always rewound 5s (issue #425). */
     private val defaultSmartRewindSeconds: Int = 0,
-) {
+) : BackupPrefsSection {
     private val dataStore: DataStore<Preferences> = dataStoreFor(playerPreferencesFilePath(context))
+
+    /** issue #628 — this file's part of a backup. */
+    override val backupName: String = "player"
+
+    private fun deviceOnly(name: String): Boolean = name == "read_aloud_voices"
+
+    override suspend fun exportForBackup(): Map<String, PrefValue> = dataStore.exportPrefs(::deviceOnly)
+
+    override suspend fun importFromBackup(values: Map<String, PrefValue>, replace: Boolean) =
+        dataStore.importPrefs(values, replace, ::deviceOnly)
 
     private object Keys {
         val SKIP_SILENCE = booleanPreferencesKey("skip_silence")

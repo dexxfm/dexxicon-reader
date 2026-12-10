@@ -9,6 +9,14 @@ import net.dexxicon.reader.core.database.entity.BookmarkEntity
 @Dao
 interface BookmarkDao {
 
+    /** issue #628 — every bookmark still kept, for a backup. */
+    @Query("SELECT * FROM bookmarks WHERE deleted = 0")
+    suspend fun allKept(): List<BookmarkEntity>
+
+    /** issue #628 — Replace on restore. */
+    @Query("DELETE FROM bookmarks")
+    suspend fun deleteAll()
+
     @Query("SELECT * FROM bookmarks WHERE serverId = :serverId AND bookId = :bookId AND deleted = 0 ORDER BY progression, createdAt")
     fun observeForBook(serverId: String, bookId: String): Flow<List<BookmarkEntity>>
 
