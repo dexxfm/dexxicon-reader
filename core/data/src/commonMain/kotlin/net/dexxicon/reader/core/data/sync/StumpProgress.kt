@@ -11,6 +11,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.serverapi.browse.StumpMedia
 
@@ -55,7 +56,7 @@ internal fun StumpMedia.toNativeProgress(format: ContentFormat): NativeProgress?
     val page = progress.page ?: return null
     val pageCount = pages.takeIf { it > 0 } ?: return null
     return NativeProgress(
-        percent = (page.toDouble() / pageCount).coerceIn(0.0, 1.0),
+        percent = pagePercent(page, pageCount),
         page = page.takeIf { it > 0 && (format == ContentFormat.PDF || format == ContentFormat.COMIC) },
         updatedAtMillis = updatedAt,
     )

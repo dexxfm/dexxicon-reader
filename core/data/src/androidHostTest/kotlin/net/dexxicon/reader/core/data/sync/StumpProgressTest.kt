@@ -24,10 +24,11 @@ class StumpProgressTest {
 
         val progress = reading.toNativeProgress(ContentFormat.COMIC)!!
 
-        assertThat(progress.percent).isEqualTo(0.25)
+        // issue #656 — at the start of page 6, as the app saves it: 5/24.
+        assertThat(progress.percent).isEqualTo(5.0 / 24)
         assertThat(progress.page).isEqualTo(6)
         assertThat(progress.updatedAtMillis).isEqualTo(1_796_378_400_123L)
-        assertThat(reading.percentRead()).isEqualTo(0.25)
+        assertThat(reading.percentRead()).isEqualTo(5.0 / 24)
     }
 
     @Test

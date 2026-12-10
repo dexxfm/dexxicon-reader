@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.core.model.Server
@@ -26,7 +27,7 @@ internal fun CodexReaderBook.toNativeProgress(format: ContentFormat): NativeProg
     val pageCount = maxPage?.plus(1)?.takeIf { it > 0 } ?: return null
     val shown = (page + 1).coerceAtMost(pageCount)
     return NativeProgress(
-        percent = (shown.toDouble() / pageCount).coerceIn(0.0, 1.0),
+        percent = pagePercent(shown, pageCount),
         page = shown.takeIf { format == ContentFormat.PDF || format == ContentFormat.COMIC },
     )
 }

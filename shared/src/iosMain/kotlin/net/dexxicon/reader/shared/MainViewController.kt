@@ -866,6 +866,7 @@ fun ComicReaderViewController(
     var saveJob by remember { mutableStateOf<Job?>(null) }
     // issue #583 — the last page is saved at once: the reader closes before the usual second's wait.
     // issue #612 — and the series goes on into its next issue, when that's on.
+    // issue #656 — saved as the start of the last page, as Android does: marking it Read saves 100%.
     val stream = appContainer.seriesStream
     val streamSettings by stream.settings.collectAsState()
     val endSettings by appContainer.endOfBookSettings.collectAsState()
@@ -873,7 +874,7 @@ fun ComicReaderViewController(
     val finishComic = remember(serverId, bookId) {
         {
             saveJob?.cancel()
-            appContainer.comicProgressBridge.save(serverId = serverId, bookId = bookId, page = pageCount, percent = 1.0)
+            appContainer.comicProgressBridge.save(serverId = serverId, bookId = bookId, page = pageCount, pageCount = pageCount)
             stream.comicFinished(serverId, bookId)
             back()
         }
@@ -911,7 +912,7 @@ fun ComicReaderViewController(
                         serverId = serverId,
                         bookId = bookId,
                         page = page,
-                        percent = page.toDouble() / pageCount.coerceAtLeast(1),
+                        pageCount = pageCount,
                     )
                 }
             },

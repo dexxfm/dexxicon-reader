@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data.sync
 
+import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.data.webdav.WebDavProgressFile
 import net.dexxicon.reader.core.data.webdav.WebDavProgressStore
 import net.dexxicon.reader.core.data.webdav.toNativeProgress
@@ -524,7 +525,8 @@ class NativeProgressSync(
         }
         val pages = book.media.pagesCount.takeIf { it > 0 } ?: return null
         return NativeProgress(
-            percent = (progress.page.toDouble() / pages).coerceIn(0.0, 1.0),
+            // issue #656 — Komga's page is the one on screen: its place is the start of it.
+            percent = pagePercent(progress.page, pages),
             page = progress.page.takeIf { it > 0 && (format == ContentFormat.PDF || format == ContentFormat.COMIC) },
             updatedAtMillis = updatedAt,
         )

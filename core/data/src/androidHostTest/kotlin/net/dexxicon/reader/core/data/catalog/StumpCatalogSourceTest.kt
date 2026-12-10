@@ -284,7 +284,8 @@ class StumpCatalogSourceTest {
 
         assertThat(rows.map { it.first.id }).containsExactly("m1", "m2").inOrder()
         assertThat(rows[0].second).isEqualTo(0.042)
-        assertThat(rows[1].second).isEqualTo(0.5)
+        // issue #656 — page 12 of 24, at the start of it.
+        assertThat(rows[1].second).isEqualTo(11.0 / 24)
     }
 
     @Test

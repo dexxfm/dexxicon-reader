@@ -13,11 +13,13 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import net.dexxicon.reader.core.data.OpeningPageHolds
 import net.dexxicon.reader.core.data.ReadingProgressRepository
+import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.data.resumePage
 import net.dexxicon.reader.core.data.series.PendingFirstPage
 import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
 import net.dexxicon.reader.core.data.sync.sessions.SessionBook
 import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
+import net.dexxicon.reader.core.data.sync.sessions.pageFraction
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadingProgress
 
@@ -65,9 +67,12 @@ class ComicProgressBridge(
     }
 
     /** Saves the current position — fire-and-forget, same debounced-caller contract as
-     *  [net.dexxicon.reader.shared.reader.pdf.PdfProgressBridge.save]. */
-    fun save(serverId: String, bookId: String, page: Int, percent: Double) {
-        readingSessions?.pageTurned(serverId, bookId, SessionPoint(percent, page.toString()))
+     *  [net.dexxicon.reader.shared.reader.pdf.PdfProgressBridge.save]. issue #656 — page n of
+     *  [pageCount] is saved at the start of that page, (n-1)/N, as on Android ([pagePercent]); the
+     *  reading session counts it as read through, as Android's does ([pageFraction]). */
+    fun save(serverId: String, bookId: String, page: Int, pageCount: Int) {
+        val percent = pagePercent(page, pageCount)
+        readingSessions?.pageTurned(serverId, bookId, SessionPoint(pageFraction(page, pageCount), page.toString()))
         if (!holds.shouldSave(serverId, bookId, page.toDouble())) return
         scope.launch {
             progressRepository.save(

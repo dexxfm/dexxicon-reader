@@ -41,7 +41,8 @@ class CodexProgressTest {
         val progress = reader(page = 2, finished = false).toNativeProgress(ContentFormat.COMIC)!!
 
         assertThat(progress.page).isEqualTo(3)
-        assertThat(progress.percent).isEqualTo(0.5)
+        // issue #656 — at the start of page 3, as the app saves it: 2/6.
+        assertThat(progress.percent).isEqualTo(2.0 / 6)
         assertThat(reader(page = 2, finished = false).toNativeProgress(ContentFormat.PDF)!!.page).isEqualTo(3)
     }
 
