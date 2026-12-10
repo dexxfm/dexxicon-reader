@@ -1413,7 +1413,7 @@ private fun EmptyServersState(modifier: Modifier, onAddServer: () -> Unit) {
     ) {
         Text("No servers yet", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Add your BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf, Calibre, Stump, Codex or Storyteller library to start browsing and reading.",
+            "Add your BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf, Calibre, Stump, Codex or Storyteller library, or a WebDAV folder, to start browsing and reading.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1989,6 +1989,21 @@ private fun ServerKindDropdown(selected: ServerKind, onSelect: (ServerKind) -> U
                                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
+                    },
+                    // issue #616 — the newest type is marked NEW, as in the mockup.
+                    trailingIcon = if (kind == ServerKind.WEBDAV) {
+                        {
+                            androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.small) {
+                                Text(
+                                    "NEW",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        null
                     },
                     onClick = {
                         onSelect(kind)
