@@ -820,6 +820,14 @@ fun PdfReaderViewController(
 fun comicProgressBridge(): ComicProgressBridge = appContainer.comicProgressBridge
 
 /**
+ * issue #643 — a reader has finished closing (Swift calls this once its dismissal is done): the
+ * page between issues may now ask its question, which never showed while the reader covered it.
+ */
+fun readerDismissed() {
+    appContainer.seriesStream.readerGone()
+}
+
+/**
  * issue #349 — a comic read page by page from the server (a Kavita chapter made of several
  * files): its image URL with `{pageNumber}` (0-based) to fill in, or null for a normal file.
  * Plain values rather than the model class, so Swift needs no exported type for it.

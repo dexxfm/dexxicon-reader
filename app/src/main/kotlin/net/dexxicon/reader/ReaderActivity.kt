@@ -94,6 +94,14 @@ class ReaderActivity : FragmentActivity() {
         super.onStop()
     }
 
+    /** issue #643 — the reader is going: a question on the page between issues may show. */
+    override fun onPause() {
+        super.onPause()
+        if (isFinishing && openedFormat == ContentFormat.COMIC) {
+            AndroidAppContainer.get(applicationContext, database, okHttpClient).seriesStream.readerGone()
+        }
+    }
+
     /** issue #612 — a comic closed before its last page stops a run of issues there. */
     override fun onDestroy() {
         if (isFinishing && openedFormat == ContentFormat.COMIC) {

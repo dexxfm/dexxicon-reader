@@ -45,6 +45,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -84,7 +86,9 @@ fun SeriesBetweenScreen(state: SeriesBetweenState, onExit: (BetweenExit) -> Unit
             }
         }
     }
-    state.question?.let { QuestionDialog(state, it) }
+    // issue #643 — a dialog put up while the reader still covers the app never shows (iOS).
+    val readerClosing by state.readerClosing.collectAsState()
+    if (!readerClosing) state.question?.let { QuestionDialog(state, it) }
 }
 
 @Composable

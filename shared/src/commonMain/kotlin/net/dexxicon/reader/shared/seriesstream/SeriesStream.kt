@@ -67,7 +67,16 @@ class SeriesStream(internal val container: AppContainer) {
         }
         val ref = IssueRef(serverId, bookId)
         tracker.finished(ref)
+        readerClosing.finished()
         _betweenRequest.value = ref
+    }
+
+    /** issue #643 — the finished comic's reader is still closing: the page between issues asks nothing yet. */
+    internal val readerClosing = ReaderClosing(scope)
+
+    /** issue #643 — a reader has closed (and the app shows again): questions may show. */
+    fun readerGone() {
+        readerClosing.gone()
     }
 
     fun betweenShown() {
