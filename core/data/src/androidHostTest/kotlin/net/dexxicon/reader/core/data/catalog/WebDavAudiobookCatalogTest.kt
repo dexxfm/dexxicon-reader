@@ -6,7 +6,9 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.webdav.AudioFixtures
@@ -195,7 +197,7 @@ class WebDavAudiobookCatalogTest {
     @Test
     fun onWifiTheFirstFilesTagsNameTheBook() = runTest {
         val source = WebDavCatalogSource(client, store, { NetworkStatus.UNMETERED }, { false }, backgroundScope)
-        val page = assertIs<Outcome.Success<BookPage>>(source.books(server, null, null, BookSort.TITLE, 0, 50, null, null)).value
+        val page = assertIs<Outcome.Success<BookPage>>(onRealClock { source.books(server, null, null, BookSort.TITLE, 0, 50, null, null) }).value
         val book = page.books.first { it.id == "Audio/The Long Road" }
         assertEquals("The Long Road", book.title)
         assertEquals("Ada Fenwick", book.authorLine)
@@ -244,7 +246,7 @@ class WebDavAudiobookCatalogTest {
     @Test
     fun discFoldersAreOneBookNamedByItsAlbumWithItsIdTheParentFolder() = runTest {
         val source = WebDavCatalogSource(client, store, { NetworkStatus.UNMETERED }, { false }, backgroundScope)
-        val page = assertIs<Outcome.Success<BookPage>>(source.books(server, null, null, BookSort.TITLE, 0, 50, null, null)).value
+        val page = assertIs<Outcome.Success<BookPage>>(onRealClock { source.books(server, null, null, BookSort.TITLE, 0, 50, null, null) }).value
         val book = page.books.single { it.id.startsWith("Audio/Glass Coast") }
         assertEquals("Audio/Glass Coast", book.id, "the disc folders aren't books of their own")
         assertEquals("Glass Coast", book.title, "the album without its disc number")
@@ -280,8 +282,8 @@ class WebDavAudiobookCatalogTest {
     @Test
     fun onWifiTheListingReadsEveryFileAndSplitsDifferentAlbums() = runTest {
         val source = WebDavCatalogSource(client, store, { NetworkStatus.UNMETERED }, { false }, backgroundScope)
-        source.books(server, null, null, BookSort.TITLE, 0, 50, null, null)
-        val again = assertIs<Outcome.Success<BookPage>>(source.books(server, null, null, BookSort.TITLE, 0, 50, null, null)).value
+        onRealClock { source.books(server, null, null, BookSort.TITLE, 0, 50, null, null) }
+        val again = assertIs<Outcome.Success<BookPage>>(onRealClock { source.books(server, null, null, BookSort.TITLE, 0, 50, null, null) }).value
         val titles = again.books.associate { it.id to it.title }
         assertEquals("Gulls", titles["Audio/Mixed/a.mp3"])
         assertEquals("Rails", titles["Audio/Mixed/b.mp3"])
@@ -291,9 +293,9 @@ class WebDavAudiobookCatalogTest {
     @Test
     fun partFoldersOfOneAlbumAreOneBookAndPartsWithTheirOwnAlbumsSplit() = runTest {
         val source = WebDavCatalogSource(client, store, { NetworkStatus.UNMETERED }, { false }, backgroundScope)
-        val first = assertIs<Outcome.Success<BookPage>>(source.books(series, null, null, BookSort.TITLE, 0, 50, null, null)).value
+        val first = assertIs<Outcome.Success<BookPage>>(onRealClock { source.books(series, null, null, BookSort.TITLE, 0, 50, null, null) }).value
         assertEquals(setOf("Series/Saga", "Series/Ferry"), first.books.map { it.id }.toSet(), "the folder rule alone, before the tags")
-        val again = assertIs<Outcome.Success<BookPage>>(source.books(series, null, null, BookSort.TITLE, 0, 50, null, null)).value
+        val again = assertIs<Outcome.Success<BookPage>>(onRealClock { source.books(series, null, null, BookSort.TITLE, 0, 50, null, null) }).value
         val titles = again.books.associate { it.id to it.title }
         assertEquals(
             mapOf("Series/Saga/Part 1" to "Saga Part 1: Dawn", "Series/Saga/Part 2" to "Saga Part 2: Dusk", "Series/Ferry" to "Ferry"),
@@ -303,4 +305,11 @@ class WebDavAudiobookCatalogTest {
         val ferry = assertIs<Outcome.Success<BookDetail>>(source.detail(series, "Series/Ferry")).value.audio!!
         assertEquals(listOf(Chapter("Outbound", 0), Chapter("Homebound", 5_000)), ferry.chapters)
     }
+
+    /**
+     * issue #676 — runs a Wi-Fi listing on the real clock. The mock engine answers on real IO
+     * threads, while runTest's clock is virtual: idle while waiting for them, it jumped past the
+     * listing's 6 s details wait, so the page sometimes came back before the tags were read.
+     */
+    private suspend fun <T> onRealClock(block: suspend () -> T): T = withContext(Dispatchers.Default) { block() }
 }
