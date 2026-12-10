@@ -425,6 +425,8 @@ private fun ReaderContent(
     var showHighlights by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
     var resumeDismissed by remember { mutableStateOf(false) }
+    // issue #692 — the slider's chapter label has the space above the slider while it's dragged.
+    var scrubbing by remember { mutableStateOf(false) }
     // Issue #343 — on the iPhone Duo the toolbar stands in the side column instead.
     // Issue #355 — held upright, the Duo puts them in the status band across the top instead.
     val sideColumn = sideControls()
@@ -535,7 +537,7 @@ private fun ReaderContent(
         bottomBar = {
             // issue #615 — as at the bottom of the PDF and comic readers.
             if (chromeVisible && !narrating && position != null && EpubScrub.shown(position, positionCount)) {
-                EpubScrubBar(position, positionCount, chapters, onGoToPosition)
+                EpubScrubBar(position, positionCount, chapters, onGoToPosition, onDraggingChange = { scrubbing = it })
             }
         },
     ) { padding ->
@@ -598,7 +600,11 @@ private fun ReaderContent(
 
             SyncNotice(state.syncNotice, Modifier.align(Alignment.BottomCenter))
             // issue #583 — not over the narration bar, which has its own place at the bottom.
-            EndOfBookPill(onEndOfBook?.takeIf { readAlong == null && !readingAloud }, Modifier.align(Alignment.BottomCenter))
+            // issue #692 — nor under the slider's chapter label while the slider is dragged.
+            EndOfBookPill(
+                onEndOfBook?.takeIf { readAlong == null && !readingAloud && !scrubbing },
+                Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
     // issue #607 — between the bars, so the narration bar sits above the footer, not on it.

@@ -18,6 +18,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -106,8 +107,9 @@ object EpubScrub {
 }
 
 /**
- * Dragging only moves the thumb (and names the chapter it's over); the book jumps when the thumb is let go, since every jump can
- * load another chapter. The thumb stays where it was dropped until the reader reports the new page.
+ * Dragging only moves the thumb (and names the chapter it's over); the book jumps when the thumb
+ * is let go, since every jump can load another chapter. The thumb stays where it was dropped until
+ * the reader reports the new page. [onDraggingChange] hears when a drag starts and ends.
  */
 @Composable
 internal fun EpubScrubBar(
@@ -116,10 +118,15 @@ internal fun EpubScrubBar(
     chapters: List<EpubChapterMark>,
     onGoToPosition: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onDraggingChange: (Boolean) -> Unit = {},
 ) {
     var dragged by remember { mutableStateOf<Int?>(null) }
     var sent by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(position) { sent = null }
+    val dragging = dragged != null
+    LaunchedEffect(dragging) { onDraggingChange(dragging) }
+    // A bar put away mid-drag (the controls hidden) doesn't leave the drag on.
+    DisposableEffect(Unit) { onDispose { onDraggingChange(false) } }
     val shownPosition = dragged ?: sent ?: position
     val pageLabel = EpubScrub.label(shownPosition, count)
     val chapter = EpubScrub.chapterAt(chapters, shownPosition)?.title?.takeIf { it.isNotBlank() }
