@@ -393,7 +393,8 @@ private fun AutoSheet(manager: BackupManager, settings: BackupSettings, onDone: 
                 Checkbox(checked = settings.wifiOnly, onCheckedChange = null)
                 Column {
                     Text("Use Wi-Fi only", style = MaterialTheme.typography.bodyLarge)
-                    Muted("Each backup is about 200 KB.")
+                    // issue #669 — the last backup's real size, not a fixed figure; nothing before the first.
+                    BackupWording.sizeNote(settings)?.let { Muted(it) }
                 }
             }
             HorizontalDivider(Modifier.padding(top = 4.dp, bottom = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
