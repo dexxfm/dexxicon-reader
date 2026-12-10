@@ -94,6 +94,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.nav.LocalFloatingBarsHeight
 import net.dexxicon.reader.shared.share.ShareButton
 import net.dexxicon.reader.core.designsystem.theme.CoverShapeMedium
 import net.dexxicon.reader.core.designsystem.theme.Pill
@@ -196,7 +197,10 @@ fun BookDetailContent(
         Box(modifier) {
             Scaffold(
                 modifier = Modifier.fillMaxSize().tintSystemBars(),
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                // issue #641 — lifted clear of the mini player, which floats over this screen.
+                snackbarHost = {
+                    SnackbarHost(snackbarHostState, Modifier.padding(bottom = LocalFloatingBarsHeight.current))
+                },
             ) { padding ->
                 when {
                     state.loading -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {

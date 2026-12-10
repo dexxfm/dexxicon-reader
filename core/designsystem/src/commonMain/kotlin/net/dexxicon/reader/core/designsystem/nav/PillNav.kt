@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -47,6 +48,14 @@ import net.dexxicon.reader.core.designsystem.theme.einkShadow
  * the pill reads better than content stopping flush against it.
  */
 val FloatingNavClearance = 100.dp
+
+/**
+ * issue #641 — how tall the group floating at the bottom of the screen (the mini player, and the
+ * menu pill under it on a top-level screen) stands above the system's bottom inset; zero when
+ * neither shows. The shell measures it; a screen lifts its snackbars by it, so a message isn't
+ * drawn behind the mini player.
+ */
+val LocalFloatingBarsHeight = compositionLocalOf { 0.dp }
 
 /**
  * Extra clearance below the pill, on top of the system's own bottom inset

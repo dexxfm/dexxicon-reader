@@ -23,8 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,7 +67,6 @@ fun DexxiconApp(
     val signInPrompts by shellViewModel.signInPrompts.collectAsStateWithLifecycle()
     val pendingCrash by shellViewModel.pendingCrash.collectAsStateWithLifecycle()
 
-    val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -104,9 +101,6 @@ fun DexxiconApp(
         )
     }
 
-    LaunchedEffect(Unit) {
-        shellViewModel.messages.collect { snackbarHostState.showSnackbar(it) }
-    }
     // issue #613 — on a known e-ink device, E-ink turns itself on the first time the app opens.
     LaunchedEffect(Unit) {
         applyEinkDeviceDefault(
@@ -117,7 +111,7 @@ fun DexxiconApp(
     }
 
     // :shared's own App() wraps its content in DexxiconTheme internally, but the overlay
-    // pieces below (crash sheet, sign-in banner, snackbar) render as its siblings, not inside
+    // pieces below (crash sheet, sign-in banner) render as its siblings, not inside
     // it — without applying the same theme out here too, they'd fall back to Compose's
     // default MaterialTheme instead of matching the app's actual light/dark/system choice.
     val theme by container.appPreferences.preferences.collectAsState(initial = AppPreferences())
@@ -143,6 +137,8 @@ fun DexxiconApp(
                 },
                 onPickSaveFolder = { saveFolderPicker.launch(null) },
                 onRateApp = { openPlayListing(context) },
+                // issue #641 — shown by the shell, above the mini player and the menu.
+                messages = shellViewModel.messages,
             )
 
             Column(Modifier.fillMaxWidth()) {
@@ -153,8 +149,6 @@ fun DexxiconApp(
                     )
                 }
             }
-
-            SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
 
             // issue #430 — servers already saved on the local network need Android 17's permission.
             val servers by container.serverRepository.servers.collectAsState(initial = emptyList())

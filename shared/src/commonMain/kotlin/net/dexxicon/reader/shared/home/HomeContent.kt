@@ -58,6 +58,7 @@ import net.dexxicon.reader.core.designsystem.component.EdgeFadeRow
 import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
+import net.dexxicon.reader.core.designsystem.nav.LocalFloatingBarsHeight
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.Download
@@ -164,8 +165,12 @@ fun HomeContent(
     Scaffold(
         modifier = modifier,
         snackbarHost = {
-            // Lifted clear of the floating nav, which overlays the bottom of the screen.
-            SnackbarHost(snackbarHostState, Modifier.padding(bottom = FloatingNavClearance))
+            // Lifted clear of the floating nav, which overlays the bottom of the screen, and of
+            // the mini player above it when that shows too (issue #641).
+            SnackbarHost(
+                snackbarHostState,
+                Modifier.padding(bottom = maxOf(FloatingNavClearance, LocalFloatingBarsHeight.current)),
+            )
         },
         topBar = {
             // issue #450 — no "Home" title: the menu pill already names the screen. The sync
