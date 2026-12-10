@@ -151,7 +151,7 @@ class IosDownloadRepository(
             .getOrDefault(ContentFormat.UNKNOWN)
         val dir = booksDir(entity.serverId)
         fs.createDirectories(dir)
-        val target = dir / "${entity.bookId}.${format.fileExtension}"
+        val target = dir / "${downloadFileStem(entity.bookId)}.${format.fileExtension}"
         val partial = dir / "${target.name}.part"
 
         try {
