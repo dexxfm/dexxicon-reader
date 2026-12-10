@@ -1,5 +1,7 @@
 package net.dexxicon.reader.core.data
 
+import net.dexxicon.reader.core.data.catalog.WebDavCatalogSource
+
 import net.dexxicon.reader.core.data.pairing.NarrationAudio
 import net.dexxicon.reader.core.data.pairing.NarrationAudiobooks
 import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
@@ -68,6 +70,8 @@ class CatalogRepository(
     private val storytellerSource: StorytellerCatalogSource,
     /** issue #617 — a read-along book's narration, as an audiobook of its own. */
     private val narration: NarrationAudiobooks? = null,
+    /** issue #616 */
+    private val webDavSource: WebDavCatalogSource? = null,
 ) {
     /** The configured server ids — Browse re-queries whenever this changes (add / remove). */
     val serverIds: Flow<Set<String>> =
@@ -83,6 +87,7 @@ class CatalogRepository(
         ServerType.STUMP -> stumpSource
         ServerType.CODEX -> codexSource
         ServerType.STORYTELLER -> storytellerSource
+        ServerType.WEBDAV -> webDavSource ?: opdsSource
         else -> opdsSource
     }
 

@@ -212,7 +212,7 @@ internal fun ReadingSyncSheet(
 }
 
 @Composable
-private fun SyncChoice(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+internal fun SyncChoice(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

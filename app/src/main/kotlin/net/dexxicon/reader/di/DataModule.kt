@@ -130,7 +130,8 @@ abstract class DataModule {
             api: BookmarkApi,
             serverRepository: ServerRepository,
             @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
-        ): BookmarkRepository = BookmarkRepository(dao, api, serverRepository, io)
+            webDav: net.dexxicon.reader.core.data.webdav.WebDavAnnotationSync,
+        ): BookmarkRepository = BookmarkRepository(dao, api, serverRepository, io, webDav)
 
         @Provides
         @Singleton
@@ -139,7 +140,19 @@ abstract class DataModule {
             api: AnnotationApi,
             serverRepository: ServerRepository,
             @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
-        ): HighlightRepository = HighlightRepository(dao, api, serverRepository, io)
+            webDav: net.dexxicon.reader.core.data.webdav.WebDavAnnotationSync,
+        ): HighlightRepository = HighlightRepository(dao, api, serverRepository, io, webDav)
+
+        /** issue #616 — a WebDAV book's highlights and bookmarks, in its progress file. */
+        @Provides
+        @Singleton
+        fun provideWebDavAnnotationSync(
+            store: net.dexxicon.reader.core.data.webdav.WebDavProgressStore,
+            highlights: HighlightDao,
+            bookmarks: BookmarkDao,
+        ): net.dexxicon.reader.core.data.webdav.WebDavAnnotationSync =
+            net.dexxicon.reader.core.data.webdav.WebDavAnnotationSync(store, highlights, bookmarks)
+
 
         /** issue #495 */
         @Provides

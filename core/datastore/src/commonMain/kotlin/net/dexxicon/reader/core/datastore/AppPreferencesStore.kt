@@ -52,6 +52,11 @@ const val DEFAULT_DOWNLOAD_LIMIT_BYTES: Long = 10L * 1024 * 1024 * 1024
 data class AppPreferences(
     val theme: AppTheme = AppTheme.SYSTEM,
     val downloadsWifiOnly: Boolean = false,
+    /**
+     * issue #616 — a WebDAV server's book details (title, author, cover) are read from inside the
+     * files on Wi-Fi only, unless this is on.
+     */
+    val bookDetailsOnMobileData: Boolean = false,
     /** Cap on total downloaded-media size; null = no limit. */
     val downloadLimitBytes: Long? = DEFAULT_DOWNLOAD_LIMIT_BYTES,
     /** The layout new lists start with, chosen in Settings. */
@@ -143,6 +148,7 @@ class AppPreferencesStore(context: PlatformStorageContext) {
         val REVIEW_ASKED_AT = longPreferencesKey("review_asked_at")
         val THEME = stringPreferencesKey("theme")
         val WIFI_ONLY = booleanPreferencesKey("downloads_wifi_only")
+        val DETAILS_ON_MOBILE_DATA = booleanPreferencesKey("book_details_on_mobile_data")
         val DOWNLOAD_LIMIT = longPreferencesKey("download_limit_bytes")
         val BOOK_VIEW_DEFAULT = stringPreferencesKey("book_view")
         val BROWSE_VIEW = stringPreferencesKey("book_view_browse")
@@ -258,6 +264,7 @@ class AppPreferencesStore(context: PlatformStorageContext) {
             theme = p[Keys.THEME]?.let { runCatching { AppTheme.valueOf(it) }.getOrNull() }
                 ?: AppTheme.SYSTEM,
             downloadsWifiOnly = p[Keys.WIFI_ONLY] ?: false,
+            bookDetailsOnMobileData = p[Keys.DETAILS_ON_MOBILE_DATA] ?: false,
             // Absent = default cap; a stored value <= 0 = "no limit".
             downloadLimitBytes = if (p.contains(Keys.DOWNLOAD_LIMIT)) {
                 p[Keys.DOWNLOAD_LIMIT]?.takeIf { it > 0L }
@@ -303,6 +310,12 @@ class AppPreferencesStore(context: PlatformStorageContext) {
     suspend fun setDownloadsWifiOnly(enabled: Boolean) {
         dataStore.edit { it[Keys.WIFI_ONLY] = enabled }
     }
+
+    /** issue #616 */
+    suspend fun setBookDetailsOnMobileData(enabled: Boolean) {
+        dataStore.edit { it[Keys.DETAILS_ON_MOBILE_DATA] = enabled }
+    }
+
 
     /** [bytes] null or <= 0 removes the cap. */
     suspend fun setDownloadLimit(bytes: Long?) {

@@ -1,5 +1,7 @@
 package net.dexxicon.reader.core.data
 
+import net.dexxicon.reader.core.data.webdav.WebDavAnnotationSync
+
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -47,6 +49,8 @@ class HighlightRepository(
     private val api: AnnotationApi,
     private val serverRepository: ServerRepository,
     private val io: CoroutineDispatcher,
+    /** issue #616 — a WebDAV book's highlights live in its progress file. */
+    private val webDav: WebDavAnnotationSync? = null,
 ) {
     private val mutationMutex = Mutex()
     private val bookOrbitSyncMutex = Mutex()
@@ -179,6 +183,10 @@ class HighlightRepository(
     /** Pull server annotations for a book and merge them in. */
     suspend fun syncFromServer(serverId: String, bookId: String) = withContext(io) {
         val server = serverRepository.get(serverId) ?: return@withContext
+        if (webDav?.applies(server) == true) {
+            pullLogged(server) { webDav!!.sync(server, bookId) }
+            return@withContext
+        }
         // issue #291 — an OPDS catalog has no annotations API; its highlights stay on the device.
         if (!server.type.syncsAnnotations) return@withContext
         if (server.type == ServerType.BOOKORBIT) {
@@ -205,6 +213,10 @@ class HighlightRepository(
 
     private suspend fun push(serverId: String) {
         val server = serverRepository.get(serverId) ?: return
+        if (webDav?.applies(server) == true) {
+            pullLogged(server) { webDav!!.syncPending(server) }
+            return
+        }
         if (server.type == ServerType.BOOKORBIT) {
             bookOrbitSyncMutex.withLock { bookOrbitPush.push(server) }
             return

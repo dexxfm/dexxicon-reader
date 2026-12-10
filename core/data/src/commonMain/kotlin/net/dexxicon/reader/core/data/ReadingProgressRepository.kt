@@ -827,8 +827,11 @@ class ReadingProgressRepository(
     private fun positionOf(progress: ReadingProgress, server: Server): String? =
         if (progress.format == ContentFormat.EPUB && server.type == ServerType.BOOKORBIT) {
             progress.epubCfi
-        } else if (progress.format == ContentFormat.EPUB && server.type == ServerType.STORYTELLER) {
-            // issue #354 — Storyteller stores the reader's own Readium locator.
+        } else if (progress.format == ContentFormat.EPUB &&
+            (server.type == ServerType.STORYTELLER || server.type == ServerType.WEBDAV)
+        ) {
+            // issue #354 — Storyteller stores the reader's own Readium locator; issue #616 — so
+            // does a WebDAV book's progress file.
             progress.locator
         } else {
             pageOf(progress)

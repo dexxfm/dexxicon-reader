@@ -49,6 +49,8 @@ class ServerRepository(
     private val highlightDao: HighlightDao,
     private val readingProgressDao: ReadingProgressDao,
     private val downloadRepository: DownloadRepository,
+    /** issue #616 — what else a removed server leaves on the device (a WebDAV server's book details and covers). */
+    private val onDeleted: suspend (serverId: String) -> Unit = {},
 ) {
     /**
      * Every saved server, turned off or not — for the Servers screen and for what must outlive a
@@ -150,6 +152,7 @@ class ServerRepository(
         highlightDao.deleteForServer(id)
         readingProgressDao.deleteForServer(id)
         downloadRepository.removeAllForServer(id)
+        runCatching { onDeleted(id) }
     }
 
     /**

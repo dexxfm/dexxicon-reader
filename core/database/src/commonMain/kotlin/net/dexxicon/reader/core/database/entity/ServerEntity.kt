@@ -31,6 +31,12 @@ data class ServerEntity(
     val lastTestedAt: Long? = null,
     /** issue #542 — the sync server this library uses. */
     val syncServerId: String? = null,
+    /** issue #616 — a WebDAV server's library folders, one path per line. */
+    val libraryPaths: String? = null,
+    /** issue #616 — reading progress kept in a file beside each book on the WebDAV server. */
+    @ColumnInfo(defaultValue = "1") val progressFile: Boolean = true,
+    /** issue #616 — that file also carries highlights and bookmarks. */
+    @ColumnInfo(defaultValue = "1") val progressAnnotations: Boolean = true,
 ) {
     fun toDomain(): Server = Server(
         id = id,
@@ -54,6 +60,9 @@ data class ServerEntity(
         lastError = lastError,
         lastTestedAt = lastTestedAt,
         syncServerId = syncServerId,
+        libraryPaths = libraryPaths.orEmpty().split('\n').filter { it.isNotBlank() },
+        progressFile = progressFile,
+        progressAnnotations = progressAnnotations,
     )
 
     companion object {
@@ -76,6 +85,9 @@ data class ServerEntity(
             lastError = server.lastError,
             lastTestedAt = server.lastTestedAt,
             syncServerId = server.syncServerId,
+            libraryPaths = server.libraryPaths.takeIf { it.isNotEmpty() }?.joinToString("\n"),
+            progressFile = server.progressFile,
+            progressAnnotations = server.progressAnnotations,
         )
     }
 }

@@ -42,6 +42,18 @@ data class Server(
      * Komga, …) also sends its progress there, so KOReader on other devices stays in step.
      */
     val syncServerId: String? = null,
+    /**
+     * issue #616 — a WebDAV server's libraries: the folders the user ticked, as paths under
+     * [baseUrl] ("Books", "Media/Comics"), each shown as a library of its own.
+     */
+    val libraryPaths: List<String> = emptyList(),
+    /**
+     * issue #616 — a WebDAV server keeps reading progress in a small file beside each book (true,
+     * the default), or not: then it stays on the device, or goes to [syncServerId] if one is set.
+     */
+    val progressFile: Boolean = true,
+    /** issue #616 — the progress file also carries the book's highlights and bookmarks. */
+    val progressAnnotations: Boolean = true,
 ) {
     /** Base URL with any trailing slash removed. */
     val normalizedBaseUrl: String get() = baseUrl.trimEnd('/')
@@ -69,6 +81,8 @@ data class Server(
             ServerType.CODEX -> "$normalizedBaseUrl/koreader"
             // issue #354 — Storyteller has no KOReader sync; it keeps Readium positions of its own.
             ServerType.STORYTELLER -> "$normalizedBaseUrl/koreader"
+            // issue #616 — a WebDAV folder has no KOReader sync; a sync server is picked instead.
+            ServerType.WEBDAV -> "$normalizedBaseUrl/koreader"
             ServerType.GENERIC -> defaultKoSyncUrlForCatalog(baseUrl)
         }
 
@@ -83,6 +97,8 @@ data class Server(
      */
     fun webBookUrl(bookId: String): String? = when {
         !type.supportsNativeApi || bookId.isBlank() -> null
+        // issue #616 — a WebDAV folder is files, with no web app of its own.
+        type == ServerType.WEBDAV -> null
         // Kavita's reader routes need the library and series ids as well as the chapter's.
         type == ServerType.KAVITA -> null
         // issue #352 — Audiobookshelf serves its web app under `/audiobookshelf` by default.
@@ -175,7 +191,14 @@ enum class ServerType {
      * issue #354 — Storyteller, a read-along server, through its own REST API (`/api/v2`) with a
      * bearer token from a password sign-in.
      */
-    STORYTELLER;
+    STORYTELLER,
+
+    /**
+     * issue #616 — a WebDAV folder (Nextcloud, ownCloud, a network drive): books are files, read
+     * with HTTP Basic sign-in ([AuthMode.BASIC]). Never written to, except the small progress
+     * file beside a book.
+     */
+    WEBDAV;
 
     val supportsNativeApi: Boolean get() = this != GENERIC
 
@@ -202,12 +225,13 @@ enum class ServerType {
      * read and unread (part-way is just progress), and so do Kavita and Audiobookshelf; a
      * catalog keeps none, and neither does Calibre (issue #329). Stump (issue #353) can also
      * finish a book as "did not finish". Codex (issue #511) keeps a finished flag and a page.
-     * Storyteller (issue #354) keeps "To read", "Reading" and "Read".
+     * Storyteller (issue #354) keeps "To read", "Reading" and "Read". A WebDAV folder (issue
+     * #616) keeps read or unread in its progress files.
      */
     val readingStatuses: List<ReadingStatus>
         get() = when (this) {
             GENERIC, CALIBRE -> emptyList()
-            KOMGA, KAVITA, AUDIOBOOKSHELF, CODEX -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ)
+            KOMGA, KAVITA, AUDIOBOOKSHELF, CODEX, WEBDAV -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ)
             STUMP -> listOf(ReadingStatus.UNREAD, ReadingStatus.READ, ReadingStatus.ABANDONED)
             STORYTELLER -> listOf(ReadingStatus.UNREAD, ReadingStatus.READING, ReadingStatus.READ)
             BOOKORBIT, GRIMMORY -> ReadingStatus.entries

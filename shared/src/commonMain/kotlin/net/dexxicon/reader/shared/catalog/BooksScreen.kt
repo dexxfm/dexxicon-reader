@@ -31,6 +31,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.ui.semantics.liveRegion
+
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -169,7 +172,15 @@ private fun BooksBody(
         OutlinedTextField(
             value = state.queryDraft,
             onValueChange = { state.queryDraft = it },
-            label = { Text(if (state.folderView) "Search the whole catalog" else "Search") },
+            label = {
+                Text(
+                    when {
+                        state.isWebDav -> "Search this library"
+                        state.folderView -> "Search the whole catalog"
+                        else -> "Search"
+                    },
+                )
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { state.search() }),
@@ -214,11 +225,14 @@ private fun BooksBody(
                     label = { Text("Sort: ${state.sort.name.lowercase()}") },
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (state.isOpds) FolderViewToggle(on = false, onToggle = state::toggleFolderView)
+                    if (state.hasFolders) FolderViewToggle(on = false, onToggle = state::toggleFolderView)
                     ViewModeToggle(state.viewMode, state::toggleViewMode)
                 }
             }
         }
+        // issue #616 — a WebDAV server off Wi-Fi: books show their file names for now.
+        if (state.detailsWaitForWifi && !state.loading) DetailsOnWifiNotice()
+
     }
 
     BooksGrid(
@@ -373,6 +387,30 @@ private fun FolderBreadcrumbs(trail: FolderTrail, serverName: String, onJump: (I
     }
 }
 
+/** issue #616 — the WebDAV browse notice: off Wi-Fi, books show their file names for now. */
+@Composable
+private fun DetailsOnWifiNotice() {
+    androidx.compose.material3.Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+            Icon(
+                androidx.compose.material.icons.Icons.Outlined.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Book details are loaded on Wi-Fi. Until then, some books show their file names.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+            )
+        }
+    }
+}
+
 private fun LazyGridScope.loadMoreItem(state: BooksState) {
     if (!state.hasMore) return
     item(span = { GridItemSpan(maxLineSpan) }) { LoadMoreRow(state) }
@@ -414,8 +452,9 @@ private fun BookRow(
     val pct = progress?.let { (it * 100).toInt() }
     val series = seriesPositionText(book.series, book.seriesIndex)
         ?.takeIf { LocalCoverBadges.current.showSeriesNumber }
+    val authorLine = cardAuthorLine(book.authorLine, book.detailsPending)
     val subtitle = buildString {
-        if (book.authorLine.isNotBlank()) append(book.authorLine)
+        if (authorLine.isNotBlank()) append(authorLine)
         // issue #257 — list rows' covers are too small for the "#3" badge; say it here instead.
         if (series != null) append(if (isEmpty()) "" else " · ").append(series)
         append(if (isEmpty()) "" else " · ")
@@ -435,7 +474,7 @@ private fun BookRow(
                 .fillMaxWidth()
                 .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
                 .semantics(mergeDescendants = true) {
-                    contentDescription = "${book.title}, ${book.authorLine}, $subtitle"
+                    contentDescription = "${book.title}, $authorLine, $subtitle"
                 },
         )
         BooksMenu(menuOpen, { menuOpen = false }, actions)
@@ -456,9 +495,10 @@ private fun BookGridCard(
     val pct = progress?.let { (it * 100).toInt() }
     val series = seriesPositionText(book.series, book.seriesIndex)
         ?.takeIf { LocalCoverBadges.current.showSeriesNumber }
+    val authorLine = cardAuthorLine(book.authorLine, book.detailsPending)
     val label = buildString {
         append(book.title)
-        if (book.authorLine.isNotBlank()) append(", ${book.authorLine}")
+        if (authorLine.isNotBlank()) append(", $authorLine")
         if (series != null) append(", $series")
         if (pct != null) append(", $pct% read")
         if (downloaded) append(", downloaded")
@@ -486,9 +526,9 @@ private fun BookGridCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            if (book.authorLine.isNotBlank()) {
+            if (authorLine.isNotBlank()) {
                 Text(
-                    book.authorLine,
+                    authorLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

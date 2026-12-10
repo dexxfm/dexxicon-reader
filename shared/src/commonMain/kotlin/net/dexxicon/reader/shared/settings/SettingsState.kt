@@ -120,6 +120,12 @@ class SettingsState(
         scope.launch { container.appPreferences.setDownloadsWifiOnly(enabled) }
     }
 
+    /** issue #616 */
+    fun setBookDetailsOnMobileData(enabled: Boolean) {
+        scope.launch { container.appPreferences.setBookDetailsOnMobileData(enabled) }
+    }
+
+
     /** [bytes] null = no limit. */
     fun setDownloadLimit(bytes: Long?) {
         scope.launch { container.appPreferences.setDownloadLimit(bytes) }

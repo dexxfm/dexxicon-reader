@@ -263,6 +263,15 @@ fun SettingsScreen(
                 ) {
                     Switch(checked = prefs.downloadsWifiOnly, onCheckedChange = state::setDownloadsWifiOnly)
                 }
+                // issue #616 — WebDAV books' details are read from inside the files: Wi-Fi only unless this is on.
+                SettingRow(
+                    title = "Read book details on mobile data",
+                    subtitle = "For WebDAV servers. When this is off, titles, authors and covers are read only on Wi-Fi, " +
+                        "and books show their file names until then.",
+                ) {
+                    Switch(checked = prefs.bookDetailsOnMobileData, onCheckedChange = state::setBookDetailsOnMobileData)
+                }
+
                 SettingGroup(
                     "Storage limit",
                     buildString {
@@ -312,7 +321,7 @@ fun SettingsScreen(
             SettingsSection("Reading Sync", first) {
                 SettingDescription(
                     "Reading & listening position syncs with BookOrbit, Grimmory, Komga, Kavita, Audiobookshelf, Calibre, Stump, Codex and " +
-                        "Storyteller through their own library API (same as the web reader). Any library can also share it " +
+                        "Storyteller through their own library API (same as the web reader), and with WebDAV folders through a small file beside each book. Any library can also share it " +
                         "with KOReader through a sync server.",
                 )
                 // issue #534 — reading sessions, reported to BookOrbit and Grimmory.
