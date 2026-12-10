@@ -3,7 +3,6 @@ package net.dexxicon.reader.shared.reader.epub
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,12 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
@@ -39,9 +34,10 @@ import kotlinx.serialization.json.jsonPrimitive
 data class EpubChapterMark(val title: String, val position: Int, val depth: Int = 0)
 
 /**
- * issue #615 — the EPUB reader's scrub bar: "Page X of Y" over a slider, as at the bottom of the
- * PDF and comic readers, with the chapter you're in (or dragging to) and a mark where each
- * top-level chapter starts. Pages are Readium positions, the same "Page" the bookmarks list shows.
+ * issue #615 — the EPUB reader's scrub bar: a slider, as at the bottom of the PDF and comic
+ * readers, with a mark where each top-level chapter starts. Pages are Readium positions, the same
+ * "Page" the bookmarks list shows. issue #687 — the page and chapter text above the slider went
+ * (the footer bar shows them); [label] is what screen readers hear.
  */
 object EpubScrub {
     /** Whether there is anything to scrub through. */
@@ -80,9 +76,6 @@ object EpubScrub {
     fun tickFractions(marks: List<EpubChapterMark>, count: Int): List<Float> =
         marks.filter { it.depth == 0 && it.position > 1 }.map { fraction(it.position, count) }
 
-    /** Text that reads on the page colour the bar sits on (the reader's theme, not the app's). */
-    fun textOn(page: Color): Color = if (page.luminance() < 0.5f) Color(0xE6FFFFFF) else Color(0xDE000000)
-
     /** Readium's 1-based `locations.position` from a serialised locator, if it has one. */
     fun positionOf(locatorJson: String?): Int? = locatorJson?.let { json ->
         runCatching {
@@ -92,7 +85,7 @@ object EpubScrub {
 }
 
 /**
- * Dragging only moves the label; the book jumps when the thumb is let go, since every jump can
+ * Dragging only moves the thumb; the book jumps when the thumb is let go, since every jump can
  * load another chapter. The thumb stays where it was dropped until the reader reports the new page.
  */
 @Composable
@@ -100,7 +93,6 @@ internal fun EpubScrubBar(
     position: Int,
     count: Int,
     chapters: List<EpubChapterMark>,
-    pageBackground: Color,
     onGoToPosition: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -111,7 +103,6 @@ internal fun EpubScrubBar(
     val pageLabel = EpubScrub.label(shownPosition, count)
     val chapter = EpubScrub.chapterAt(chapters, shownPosition)?.title?.takeIf { it.isNotBlank() }
     val ticks = remember(chapters, count) { EpubScrub.tickFractions(chapters, count) }
-    val textColor = EpubScrub.textOn(pageBackground)
     val activeDot = MaterialTheme.colorScheme.onPrimary
     val inactiveDot = MaterialTheme.colorScheme.onSurfaceVariant
     // issue #306 — clear of the navigation bar and, in landscape, the camera cutout.
@@ -121,19 +112,8 @@ internal fun EpubScrubBar(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Row {
-            Text(pageLabel, style = MaterialTheme.typography.labelMedium, color = textColor)
-            if (chapter != null) {
-                Text(
-                    " · $chapter",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = textColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+        // issue #687 — no "Page X of Y" row above the slider: the footer bar shows the page and
+        // chapter. Screen readers still hear both from the slider.
         // The plain Slider, as the PDF and comic readers use: shared compiles against Compose
         // Multiplatform's Material3, Android runs the BOM's newer one, and the custom-track overload
         // isn't the same method in both (NoSuchMethodError). The marks are drawn over it instead.

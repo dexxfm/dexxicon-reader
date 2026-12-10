@@ -18,8 +18,11 @@ is used when you have one.
 - Turn pages by swiping. **Page-turn swipe** sets how far you have to drag.
 - **Header and footer bars** in display settings or **Settings › Book Defaults › Books › General**
   lets you place book details, progress and the time at the left, centre or right of either bar.
-  Both locations change the same settings. All items are off by default. Items sharing a location
-  appear in the order selected; a bar with no selected items takes no space.
+  Both locations change the same settings. By default there is no header, and the footer shows
+  the chapter number on the left, the chapter title in the middle, and the page and book progress
+  on the right. Items sharing a location appear in the order selected; a bar with no selected
+  items takes no space.
+- The page slider at the bottom has no page number above it; the footer shows the page.
 - Chapter information uses the book's contents when available. EPUB page numbers use Readium
   positions. Chapter boundaries use the start of each contents entry's resource, as in Readium's
   web timeline; chapter page counts and progress are omitted when boundaries are unavailable.

@@ -543,7 +543,7 @@ private fun ReaderContent(
         bottomBar = {
             // issue #615 — as at the bottom of the PDF and comic readers.
             if (chromeVisible && !narrating && position != null && EpubScrub.shown(position, positionCount)) {
-                EpubScrubBar(position, positionCount, chapters, pageBackground, onGoToPosition)
+                EpubScrubBar(position, positionCount, chapters, onGoToPosition)
             }
         },
     ) { padding ->

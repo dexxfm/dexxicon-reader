@@ -241,7 +241,8 @@ private fun ReaderContent(
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    Text(pageLabel, style = MaterialTheme.typography.labelMedium)
+                    // issue #687 — no page-number text: the footer bar shows the page. The
+                    // slider still says it for screen readers.
                     Slider(
                         value = currentPage.coerceIn(1, state.pageCount).toFloat(),
                         onValueChange = { v -> onGoToPage(v.toInt().coerceIn(1, state.pageCount)) },

@@ -135,10 +135,12 @@ class ReaderFullscreenTest {
                     val content: @androidx.compose.runtime.Composable () -> Unit = {
                         Box(Modifier.fillMaxSize().testTag("viewport"))
                     }
+                    // issue #687 — the footer shows by default; this is about cutouts, so no bars.
+                    val noBars = ReaderDisplayPreferences(barItems = emptyList())
                     when (reader) {
                         0 -> EpubReaderScreen(
                             state = EpubReaderUiState.Ready("Book", emptyList()),
-                            preferences = ReaderDisplayPreferences(
+                            preferences = noBars.copy(
                                 epubMarginPreset = net.dexxicon.reader.core.datastore.EpubMarginPreset.CUSTOM,
                                 epubMarginTop = 0,
                                 epubMarginBottom = 0,
@@ -153,6 +155,7 @@ class ReaderFullscreenTest {
                         1 -> PdfReaderScreen(
                             state = PdfReaderUiState.Ready("Book", emptyList(), 2),
                             onBack = {},
+                            preferences = noBars,
                             fullscreen = fullscreen,
                             chromeVisible = chromeVisible,
                             readerContent = content,
@@ -160,6 +163,7 @@ class ReaderFullscreenTest {
                         else -> ComicReaderScreen(
                             state = ComicReaderUiState.Ready("Book", 2),
                             onBack = {},
+                            preferences = noBars,
                             fullscreen = fullscreen,
                             chromeVisible = chromeVisible,
                             readerContent = content,
