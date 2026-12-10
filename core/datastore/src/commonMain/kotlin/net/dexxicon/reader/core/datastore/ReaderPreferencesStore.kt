@@ -78,7 +78,11 @@ data class ReaderDisplayPreferences(
      */
     val themeBeforeEink: ReaderTheme? = null,
     val pageTurnBeforeEink: ReaderPageTurn? = null,
-    val barItems: List<ReaderBarSelection> = emptyList(),
+    /**
+     * issue #607 — what the header and footer bars show, in selection order. issue #687 — a
+     * reader who never changed them gets [DEFAULT_BAR_ITEMS]; an empty list means all off.
+     */
+    val barItems: List<ReaderBarSelection> = DEFAULT_BAR_ITEMS,
 ) {
     /** issue #613 — whether page turns should skip the slide. */
     val turnsInstantly: Boolean get() = pageTurn == ReaderPageTurn.INSTANT
@@ -195,6 +199,18 @@ data class ReaderDisplayPreferences(
         /** issue #613 — pure white and pure black: the most contrast an e-ink panel has. */
         const val EINK_BACKGROUND = 0xFFFFFFFF.toInt()
         const val EINK_TEXT = 0xFF000000.toInt()
+
+        /**
+         * issue #687 — the bars a reader starts with: no header, and a footer with the chapter
+         * number on the left, the chapter title in the middle, and the book page then the book
+         * progress on the right.
+         */
+        val DEFAULT_BAR_ITEMS: List<ReaderBarSelection> = listOf(
+            ReaderBarSelection(ReaderBarItem.CHAPTER_NUMBER, ReaderBarLocation.BOTTOM_LEFT),
+            ReaderBarSelection(ReaderBarItem.CHAPTER_TITLE, ReaderBarLocation.BOTTOM_CENTER),
+            ReaderBarSelection(ReaderBarItem.BOOK_PAGE, ReaderBarLocation.BOTTOM_RIGHT),
+            ReaderBarSelection(ReaderBarItem.BOOK_PROGRESS, ReaderBarLocation.BOTTOM_RIGHT),
+        )
     }
 }
 
@@ -380,7 +396,13 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         val SCREEN_REFRESH = stringPreferencesKey("screen_refresh")
         val THEME_BEFORE_EINK = stringPreferencesKey("theme_before_eink")
         val PAGE_TURN_BEFORE_EINK = stringPreferencesKey("page_turn_before_eink")
-        val BAR_ITEMS = stringPreferencesKey("bar_items")
+        /**
+         * issue #687 — absent means the defaults, "" means all off. Builds before #687 wrote
+         * `bar_items` ("" for all off) with every save, so it can't tell "never set" from "all
+         * off"; it was never released, so it's dropped rather than read.
+         */
+        val BAR_ITEMS = stringPreferencesKey("reader_bar_items")
+        val UNRELEASED_BAR_ITEMS = stringPreferencesKey("bar_items")
     }
 
     val preferences: Flow<ReaderDisplayPreferences> = dataStore.data.map { it.toPrefs() }
@@ -429,7 +451,14 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
                 ?: prefs.remove(Keys.THEME_BEFORE_EINK)
             next.pageTurnBeforeEink?.let { prefs[Keys.PAGE_TURN_BEFORE_EINK] = it.name }
                 ?: prefs.remove(Keys.PAGE_TURN_BEFORE_EINK)
-            prefs[Keys.BAR_ITEMS] = next.barItems.joinToString(";") { "${it.item.name}:${it.location.name}" }
+            // issue #687 — the defaults aren't written, so a reader who never changed the bars
+            // keeps following them.
+            if (next.barItems == ReaderDisplayPreferences.DEFAULT_BAR_ITEMS) {
+                prefs.remove(Keys.BAR_ITEMS)
+            } else {
+                prefs[Keys.BAR_ITEMS] = next.barItems.joinToString(";") { "${it.item.name}:${it.location.name}" }
+            }
+            prefs.remove(Keys.UNRELEASED_BAR_ITEMS)
         }
     }
 
@@ -493,7 +522,8 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
 }
 
 private fun decodeBarItems(encoded: String?): List<ReaderBarSelection> {
-    if (encoded.isNullOrEmpty()) return emptyList()
+    if (encoded == null) return ReaderDisplayPreferences.DEFAULT_BAR_ITEMS
+    if (encoded.isEmpty()) return emptyList()
     val result = mutableListOf<ReaderBarSelection>()
     for (entry in encoded.split(';')) {
         val parts = entry.split(':')
