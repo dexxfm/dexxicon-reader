@@ -30,7 +30,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import net.dexxicon.reader.core.designsystem.theme.LocalEink
 import net.dexxicon.reader.core.designsystem.theme.Pill
+import net.dexxicon.reader.core.designsystem.theme.controlContainer
+import net.dexxicon.reader.core.designsystem.theme.einkControlBorder
 
 /**
  * issue #405 — a compact pill that opens a menu: what is chosen, and a way to change it, in the
@@ -49,12 +52,15 @@ fun MenuPill(
 ) {
     var open by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
+    // issue #638 — under E-ink, white with a black outline; a highlighted one is filled black.
+    val eink = LocalEink.current
     Box(modifier) {
         Surface(
             onClick = { open = true },
             shape = Pill,
-            color = if (highlighted) scheme.onSurface else scheme.surfaceContainerHigh,
+            color = if (highlighted) scheme.onSurface else controlContainer(scheme, eink),
             contentColor = if (highlighted) scheme.surface else scheme.onSurface,
+            border = einkControlBorder(eink, filled = highlighted),
             modifier = Modifier.semantics {
                 role = Role.DropdownList
                 contentDescription = description
