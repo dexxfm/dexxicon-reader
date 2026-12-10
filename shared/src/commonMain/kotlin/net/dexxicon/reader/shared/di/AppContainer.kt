@@ -825,6 +825,9 @@ class AppContainer(
      * issue #628 — backups of the app's own data to Google Drive, OneDrive, iCloud or a WebDAV
      * folder. Null only where no [BackupStore] was given (a debug preview with no app data).
      */
+    /** issue #628 — WebDAV backups (the password in the credential store, never in a backup). */
+    val webDavBackups = net.dexxicon.reader.core.data.backup.WebDavBackups(httpClient, CredentialSlot(credentialStore, "webdav"))
+
     val backupManager: BackupManager? = backupStore?.let { store ->
         BackupManager(
             store = store,
@@ -849,6 +852,8 @@ class AppContainer(
             driveApi = GoogleDriveApi(httpClient),
             oneDriveApi = OneDriveApi(httpClient),
             now = { currentTimeMillis() },
+            webDav = { webDavBackups.destination(it) },
+            webDavForget = { webDavBackups.forget() },
         ).also { manager -> scope.launch { runCatching { manager.ensureScheduled() } } }
     }
 

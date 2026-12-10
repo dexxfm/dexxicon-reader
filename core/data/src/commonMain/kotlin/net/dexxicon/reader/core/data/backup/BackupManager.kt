@@ -69,6 +69,8 @@ class BackupManager(
     private val now: () -> Long,
     /** The WebDAV folder for these settings (issue #616's client); null where WebDAV isn't offered. */
     private val webDav: (suspend (BackupSettings) -> BackupDestination)? = null,
+    /** Forgets the WebDAV password when backups stop. */
+    private val webDavForget: suspend () -> Unit = {},
 ) {
     private val lock = Mutex()
     private val _busy = MutableStateFlow(false)
@@ -147,6 +149,7 @@ class BackupManager(
     suspend fun disconnect() {
         googleRefresh.forget()
         oneDriveRefresh.forget()
+        webDavForget()
         store.clearLocation()
         platform.schedule(store.current())
     }
@@ -277,6 +280,13 @@ object BackupErrors {
     fun describe(e: Throwable): String = when (e) {
         is CloudAuthException, is BackupNotReadyException, is BackupFormatException -> e.message ?: "Backup failed."
         is net.dexxicon.reader.core.serverapi.backup.CloudApiException -> e.message ?: "Backup failed."
+        is io.ktor.client.plugins.ResponseException -> when (e.response.status.value) {
+            401, 403 -> "The server didn't accept the user name or password."
+            404 -> "That folder wasn't found on the server."
+            405, 501 -> "That address isn't a WebDAV folder."
+            507 -> "The server is out of space."
+            else -> "The server answered with an error (${e.response.status.value})."
+        }
         else -> "Backup failed. Check your connection and try again."
     }
 }
