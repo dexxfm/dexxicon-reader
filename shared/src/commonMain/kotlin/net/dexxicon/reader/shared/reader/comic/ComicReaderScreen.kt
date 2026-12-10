@@ -5,6 +5,9 @@ import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.ReaderChoice
+import net.dexxicon.reader.shared.reader.ReaderBars
+import net.dexxicon.reader.shared.reader.ReaderBarSettings
+import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import net.dexxicon.reader.shared.sideControls
@@ -113,6 +116,7 @@ fun ComicReaderScreen(
      *  Defaults `true` (permissive) so callers that don't care about this gating don't have to. */
     canUseDoubleSpread: Boolean = true,
     currentPage: Int = 1,
+    barValues: ReaderBarValues = ReaderBarValues(),
     /** The last page on screen — [currentPage] itself unless a two-page spread is showing. */
     lastVisiblePage: Int = currentPage,
     onGoToPage: (Int) -> Unit = {},
@@ -140,6 +144,12 @@ fun ComicReaderScreen(
             isDoubleSpread = isDoubleSpread,
             canUseDoubleSpread = canUseDoubleSpread,
             currentPage = currentPage,
+            barValues = barValues.copy(
+                bookTitle = barValues.bookTitle.ifBlank { state.title },
+                bookPage = currentPage.takeIf { state.pageCount > 0 },
+                bookPages = state.pageCount.takeIf { it > 0 },
+                bookProgress = currentPage.toDouble().div(state.pageCount).takeIf { state.pageCount > 0 },
+            ),
             lastVisiblePage = lastVisiblePage,
             onGoToPage = onGoToPage,
             onUpdatePreferences = onUpdatePreferences,
@@ -161,6 +171,7 @@ private fun ReaderContent(
     isDoubleSpread: Boolean,
     canUseDoubleSpread: Boolean,
     currentPage: Int,
+    barValues: ReaderBarValues,
     lastVisiblePage: Int,
     onGoToPage: (Int) -> Unit,
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
@@ -171,10 +182,19 @@ private fun ReaderContent(
     // issue #308 — the app's theme, not the phone's.
     val darkTheme = LocalDarkTheme.current
     val surface = pageBackground ?: preferences.theme.comicSurfaceColor(darkTheme, preferences)
+    val barBackground = preferences.theme.comicSurfaceColor(darkTheme, preferences)
     // Issue #355 — on the iPhone Duo the toolbar stands in the side column or the status band.
     val sideControls = sideControls()
 
     Box(Modifier.fillMaxSize()) {
+    ReaderBars(
+        preferences = preferences,
+        values = barValues,
+        background = barBackground,
+        foreground = preferences.paintedColors?.let { Color(it.text) }
+            ?: if (barBackground.luminance() < 0.5f) Color(0xFFE6E7EA) else Color(0xFF1B1C1F),
+        fullscreen = fullscreen,
+    ) {
     Scaffold(
         containerColor = surface,
         contentWindowInsets = if (fullscreen) {
@@ -245,6 +265,7 @@ private fun ReaderContent(
             // issue #613 — E-ink's "Screen refresh" flash.
             ScreenRefreshFlash(currentPage, preferences)
         }
+    }
     }
     if (chromeVisible && sideControls != null) {
         SideColumnControls(sideControls) {
@@ -407,6 +428,7 @@ private fun ComicSettings(
                 onCheckedChange = { enabled -> onChange { it.copy(comicSmartZoom = enabled) } },
             )
         }
+        ReaderBarSettings(preferences, onChange)
     }
 }
 

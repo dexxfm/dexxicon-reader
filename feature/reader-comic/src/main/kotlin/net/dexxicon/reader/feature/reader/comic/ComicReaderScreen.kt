@@ -9,6 +9,7 @@ import net.dexxicon.reader.core.designsystem.theme.rememberReaderFullscreen
 import net.dexxicon.reader.shared.reader.comic.ComicReader
 import net.dexxicon.reader.shared.reader.comic.ComicReaderScreen as SharedComicReaderScreen
 import net.dexxicon.reader.shared.reader.comic.ComicReaderUiState
+import net.dexxicon.reader.shared.reader.ReaderBarValues
 
 /**
  * The Android comic reader. Since issue #464 the pages themselves are drawn by the shared
@@ -45,6 +46,7 @@ fun ComicReaderScreen(
                 initialPage = initialPage,
                 loadPage = viewModel::pageBytes,
                 preferences = preferences,
+                barValues = ReaderBarValues(bookTitle = s.title, bookSeries = s.series, authors = s.authors),
                 onUpdatePreferences = { transform -> viewModel.updatePreferences(transform) },
                 onPageChanged = viewModel::onPageChanged,
                 onBack = onBack,

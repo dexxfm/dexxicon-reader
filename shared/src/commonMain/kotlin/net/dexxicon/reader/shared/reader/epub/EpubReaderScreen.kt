@@ -9,6 +9,9 @@ import net.dexxicon.reader.core.designsystem.theme.einkShadow
 import net.dexxicon.reader.shared.reader.EndOfBookPill
 
 import net.dexxicon.reader.shared.reader.ReaderChoice
+import net.dexxicon.reader.shared.reader.ReaderBars
+import net.dexxicon.reader.shared.reader.ReaderBarSettings
+import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import net.dexxicon.reader.shared.reader.TocList
@@ -124,6 +127,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -230,6 +234,8 @@ fun EpubReaderScreen(
     /** issue #495 — the narration bar takes its colour from the cover, like the mini player. */
     coverUrl: String? = null,
     bookTitle: String = "",
+    barValues: ReaderBarValues = ReaderBarValues(),
+    barFontFamily: FontFamily? = null,
     /** issue #583 — on the last page, the way on to the end of the book; null when it isn't offered. */
     onEndOfBook: (() -> Unit)? = null,
     /** issue #583 — the reader is on the book's last page. */
@@ -291,6 +297,8 @@ fun EpubReaderScreen(
             onPendingListenHandled = onPendingListenHandled,
             coverUrl = coverUrl,
             bookTitle = bookTitle.ifBlank { state.title },
+            barValues = barValues.copy(bookTitle = barValues.bookTitle.ifBlank { state.title }),
+            barFontFamily = barFontFamily,
             onEndOfBook = onEndOfBook?.takeIf { atEnd },
             position = position,
             positionCount = positionCount,
@@ -390,6 +398,8 @@ private fun ReaderContent(
     onPendingListenHandled: () -> Unit,
     coverUrl: String?,
     bookTitle: String,
+    barValues: ReaderBarValues,
+    barFontFamily: FontFamily?,
     onEndOfBook: (() -> Unit)?,
     position: Int?,
     positionCount: Int,
@@ -429,6 +439,26 @@ private fun ReaderContent(
     val toggleBookmark = { currentBookmark?.let { onDeleteBookmark(it.id) } ?: onAddBookmark() }
 
     Box(Modifier.fillMaxSize()) {
+    ReaderBars(
+        preferences = preferences,
+        values = barValues,
+        background = pageBackground,
+        foreground = preferences.paintedColors?.let { Color(it.text) }
+            ?: when {
+                preferences.theme == ReaderTheme.GREY -> Color(0xFF17181A)
+                pageBackground == Color.Black -> Color(0xFFFEFEFE)
+                else -> Color(0xFF121212)
+            },
+        fullscreen = fullscreen,
+        fontFamily = barFontFamily ?: when (preferences.fontFamily) {
+            ReaderFontFamily.SERIF -> FontFamily.Serif
+            ReaderFontFamily.SANS_SERIF -> FontFamily.SansSerif
+            ReaderFontFamily.CURSIVE -> FontFamily.Cursive
+            ReaderFontFamily.MONOSPACE -> FontFamily.Monospace
+            else -> null
+        },
+        fontSize = (12 * preferences.fontScale).sp,
+    ) {
     Scaffold(
         containerColor = pageBackground,
         contentWindowInsets = if (fullscreen) {
@@ -579,6 +609,26 @@ private fun ReaderContent(
             EndOfBookPill(onEndOfBook?.takeIf { readAlong == null && !readingAloud }, Modifier.align(Alignment.BottomCenter))
         }
     }
+    // issue #607 — between the bars, so the narration bar sits above the footer, not on it.
+    if (readAloud != null) {
+        ReadAloudOverlay(
+            controller = readAloud,
+            chromeVisible = chromeVisible,
+            coverUrl = coverUrl,
+            bookTitle = bookTitle,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+    if (readAlong != null) {
+        ReadAlongOverlay(
+            controller = readAlong,
+            chromeVisible = chromeVisible,
+            coverUrl = coverUrl,
+            bookTitle = bookTitle,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+    }
     // Issue #343 — the toolbar as round buttons in the side column: Back, then the actions.
     if (chromeVisible && sideColumn != null) {
         SideColumnControls(sideColumn) {
@@ -619,24 +669,6 @@ private fun ReaderContent(
             }
             SideColumnButton("textformat.size", Icons.Filled.TextFields, "Display settings", { showSettings = true })
         }
-    }
-    if (readAloud != null) {
-        ReadAloudOverlay(
-            controller = readAloud,
-            chromeVisible = chromeVisible,
-            coverUrl = coverUrl,
-            bookTitle = bookTitle,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
-    }
-    if (readAlong != null) {
-        ReadAlongOverlay(
-            controller = readAlong,
-            chromeVisible = chromeVisible,
-            coverUrl = coverUrl,
-            bookTitle = bookTitle,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
     }
     }
 
@@ -1088,6 +1120,7 @@ private fun DisplaySettings(
                     onCheckedChange = { on -> onChange { it.copy(tapNavigation = on) } },
                 )
             }
+            ReaderBarSettings(preferences, onChange)
         }
 
         // issue #485 — a rule between the sections, as between Settings' own.

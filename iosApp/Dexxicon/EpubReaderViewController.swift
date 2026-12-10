@@ -61,11 +61,15 @@ final class EpubReaderViewController: UIViewController {
     private var flatToc: [(depth: Int, link: Link)] = []
     private var remoteResumeLocator: Locator?
     private var currentLocator: Locator?
+    private var currentLocatorJson: String?
     private var tocEntries: [TocEntry] = []
     private var remoteResumePercentValue: Double?
     /// issue #462: "Jumping from A% to B% due to position sync." — the shared chrome shows it.
     private var syncNoticeValue: String?
     private var saveTask: Task<Void, Never>?
+    private var chapterBarTask: Task<Void, Never>?
+    private var chapterPositionsTask: Task<Void, Never>?
+    private var chapterBarsEnabled = false
     private var captureBookOrbitPosition = false
     private var positionPackage: (path: String, xml: String)?
     private var positionChapter: (href: String, xml: String)?
@@ -120,6 +124,8 @@ final class EpubReaderViewController: UIViewController {
         super.viewDidDisappear(animated)
         // issue #495 — narration stops with the reader.
         if isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true {
+            chapterBarTask?.cancel()
+            chapterPositionsTask?.cancel()
             ReadAlongBridgeKt.readAlongClose()
             readAlongPlayer = nil
             ReadAloudBridgeKt.readAloudCloseReader()
@@ -335,14 +341,25 @@ final class EpubReaderViewController: UIViewController {
         defer {
             // issue #583 — the chrome needs the position count to know the last page.
             if let publication {
-                Task {
+                chapterPositionsTask = Task {
                     if case let .success(positions) = await publication.positions() {
+                        guard !Task.isCancelled else { return }
                         MainViewControllerKt.epubReaderSetPositionCount(count: Int32(positions.count))
                         // issue #615 — the scrub bar's chapter names and marks.
                         MainViewControllerKt.epubReaderSetChapterHrefs(
                             tocHrefs: self.flatToc.map { $0.link.href },
                             positionHrefs: positions.map { $0.href.string }
                         )
+                        var placed = Set<String>()
+                        let starts = self.flatToc.map { entry -> String in
+                            let href = entry.link.href.components(separatedBy: "#").first ?? entry.link.href
+                            guard placed.insert(href).inserted,
+                                  let position = positions.first(where: { $0.href.string == href })?.locations.position else {
+                                return ""
+                            }
+                            return String(position)
+                        }
+                        MainViewControllerKt.epubReaderSetChapterStarts(starts: starts.joined(separator: ","))
                     }
                 }
             }
@@ -386,10 +403,11 @@ final class EpubReaderViewController: UIViewController {
     /// Pushes the current screen/locator state — called once right after the navigator is
     /// ready, and again from `locationDidChange` on every position change.
     private func pushState() {
+        currentLocatorJson = try? currentLocator?.jsonString()
         MainViewControllerKt.updateEpubReaderState(
             state: EpubReaderNativeState(
                 screenState: EpubReaderUiStateReady(
-                    title: "",
+                    title: publication?.metadata.title ?? "",
                     toc: tocEntries,
                     currentTocRef: currentTocRef(),
                     remoteResumePercent: remoteResumePercentValue.map { KotlinDouble(double: $0) },
@@ -398,7 +416,7 @@ final class EpubReaderViewController: UIViewController {
                     isReflowable: publication?.metadata.layout != .fixed,
                     isVerticalText: verticalText
                 ),
-                currentLocatorJson: try? currentLocator?.jsonString()
+                currentLocatorJson: currentLocatorJson
             )
         )
     }
@@ -415,6 +433,30 @@ final class EpubReaderViewController: UIViewController {
             return String(match.offset)
         }
         return matches.first.map { String($0.offset) }
+    }
+
+    private func updateChapterBar() {
+        chapterBarTask?.cancel()
+        guard chapterBarsEnabled, publication?.metadata.layout != .fixed,
+              let navigator, let locator = currentLocator,
+              let locatorJson = currentLocatorJson,
+              let script = MainViewControllerKt.epubReaderChapterBarScript(
+                  tocHrefs: flatToc.map { $0.link.href }, currentHref: locator.href.string
+              ) else { return }
+        // The last answer stays up until this one arrives, so a page turn doesn't blank the
+        // chapter values; the shared side drops it when the reader moves to another resource.
+        chapterBarTask = Task { @MainActor in
+            let result = await navigator.evaluateJavaScript(script)
+            guard !Task.isCancelled, self.currentLocator == locator else { return }
+            switch result {
+            case let .success(value):
+                let index = (value as? NSNumber)?.int32Value ?? -1
+                MainViewControllerKt.epubReaderSetFragmentChapter(locatorJson: locatorJson, index: index)
+            case let .failure(error):
+                NSLog("[EpubReader] Could not resolve the visible chapter: \(error)")
+                MainViewControllerKt.epubReaderSetFragmentChapter(locatorJson: locatorJson, index: -1)
+            }
+        }
     }
 
     private func goToBookmark(_ bookmark: ModelBookmark) {
@@ -460,6 +502,7 @@ final class EpubReaderViewController: UIViewController {
     /// The Swift-side equivalent of Android's `EpubPreferencesMapping.kt` — Readium Swift's
     /// own `EPUBPreferences` isn't a KMP type, so this mapping can't live in `:shared`.
     private func submitPreferences(_ prefs: DatastoreReaderDisplayPreferences, geometry: EpubMarginGeometry) {
+        chapterBarsEnabled = MainViewControllerKt.epubReaderNeedsChapterBar(preferences: prefs)
         // issue #183: Kotlin enums bridge to Swift as a KotlinEnum-conforming class hierarchy,
         // not a true Swift enum — `switch`'s exhaustiveness/`@unknown default` checking doesn't
         // apply the same way, so this compares against the bridged static cases with `==`
@@ -563,6 +606,7 @@ final class EpubReaderViewController: UIViewController {
         }
         turnsInstantly = prefs.turnsInstantly
         navigator?.submitPreferences(epubPrefs)
+        updateChapterBar()
     }
 
     private func handleMarginTap(_ direction: String) {
@@ -921,6 +965,7 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
     func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
         currentLocator = locator
         pushState()
+        updateChapterBar()
 
         // issue #278: a newly displayed resource gets the highlights re-applied (see
         // `applyDecorations` for the Readium race this works around).

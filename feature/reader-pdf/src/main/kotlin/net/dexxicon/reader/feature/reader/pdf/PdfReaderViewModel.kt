@@ -48,6 +48,8 @@ sealed interface PdfReaderState {
         val initialLocator: Locator?,
         val title: String,
         val pageCount: Int,
+        val authors: List<String> = emptyList(),
+        val series: String? = null,
     ) : PdfReaderState
 }
 
@@ -124,7 +126,8 @@ class PdfReaderViewModel @Inject constructor(
         // DownloadRepository.localFile returns a plain path (issue #126 — java.io.File isn't
         // portable), so this Android-only caller wraps it back into a File itself.
         val localFile = downloadRepository.localFile(route.serverId, route.bookId)?.let(::File)
-        val downloadTitle = downloadRepository.get(route.serverId, route.bookId)?.title
+        val download = downloadRepository.get(route.serverId, route.bookId)
+        val downloadTitle = download?.title
         val detail = (catalogRepository.detail(route.serverId, route.bookId) as? Outcome.Success)?.value
 
         if (localFile == null && detail == null) {
@@ -190,6 +193,8 @@ class PdfReaderViewModel @Inject constructor(
                     initialLocator = resumeLocator,
                     title = detail?.summary?.title ?: downloadTitle ?: "",
                     pageCount = pageCount,
+                    authors = detail?.summary?.authors ?: download?.authors.orEmpty(),
+                    series = detail?.summary?.series ?: download?.series,
                 )
                 // issue #534 — the reading session starts with the book on screen.
                 readingSessions.bookOpened(

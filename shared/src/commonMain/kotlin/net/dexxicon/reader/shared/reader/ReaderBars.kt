@@ -1,0 +1,247 @@
+package net.dexxicon.reader.shared.reader
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
+import kotlinx.coroutines.delay
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import net.dexxicon.reader.core.datastore.ReaderBarItem
+import net.dexxicon.reader.core.datastore.ReaderBarLocation
+import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
+import kotlin.time.Clock
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReaderBarSettings(
+    preferences: ReaderDisplayPreferences,
+    onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(top = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClickLabel = "Edit header and footer bars") { open = true }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Header and footer bars",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+    if (open) {
+        ModalBottomSheet(onDismissRequest = { open = false }) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).navigationBarsPadding(),
+            ) {
+                Text("Header and footer bars", style = MaterialTheme.typography.titleLarge)
+                ReaderBarItem.entries.forEach { item ->
+                    var expanded by remember { mutableStateOf(false) }
+                    val location = preferences.barItems.firstOrNull { it.item == item }?.location ?: ReaderBarLocation.OFF
+                    ExposedDropdownMenuBox(
+                        expanded = expanded,
+                        onExpandedChange = { expanded = it },
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = location.label,
+                            onValueChange = {},
+                            readOnly = true,
+                            singleLine = true,
+                            label = { Text(item.label) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                        )
+                        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            ReaderBarLocation.entries.forEach { choice ->
+                                DropdownMenuItem(
+                                    text = { Text(choice.label) },
+                                    onClick = {
+                                        expanded = false
+                                        onChange { it.withBarItem(item, choice) }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val ReaderBarLocation.label: String
+    get() = when (this) {
+        ReaderBarLocation.OFF -> "Off"
+        ReaderBarLocation.TOP_LEFT -> "Top left"
+        ReaderBarLocation.TOP_CENTER -> "Top center"
+        ReaderBarLocation.TOP_RIGHT -> "Top right"
+        ReaderBarLocation.BOTTOM_LEFT -> "Bottom left"
+        ReaderBarLocation.BOTTOM_CENTER -> "Bottom center"
+        ReaderBarLocation.BOTTOM_RIGHT -> "Bottom right"
+    }
+
+private val ReaderBarItem.label: String
+    get() = when (this) {
+        ReaderBarItem.BOOK_TITLE -> "Book title"
+        ReaderBarItem.BOOK_SERIES -> "Book series"
+        ReaderBarItem.CHAPTER_TITLE -> "Chapter title"
+        ReaderBarItem.CHAPTER_NUMBER -> "Chapter number"
+        ReaderBarItem.AUTHOR_NAMES -> "Author names"
+        ReaderBarItem.CHAPTER_PAGE -> "Chapter page (x/y)"
+        ReaderBarItem.BOOK_PAGE -> "Book page (x/y)"
+        ReaderBarItem.CHAPTER_PROGRESS -> "Chapter progress (%)"
+        ReaderBarItem.BOOK_PROGRESS -> "Book progress (%)"
+        ReaderBarItem.TIME_12_HOUR -> "Current time (12hr)"
+        ReaderBarItem.TIME_24_HOUR -> "Current time (24hr)"
+    }
+
+@Composable
+internal fun ReaderBars(
+    preferences: ReaderDisplayPreferences,
+    values: ReaderBarValues,
+    background: Color,
+    foreground: Color,
+    fullscreen: Boolean,
+    fontFamily: FontFamily? = null,
+    fontSize: TextUnit = 12.sp,
+    /** The page between the bars; bottom-aligned overlays here sit above the footer. */
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val selections = preferences.barItems
+    val top = selections.any { it.location in TOP_LOCATIONS }
+    val bottom = selections.any { it.location in BOTTOM_LOCATIONS }
+    var now by remember { mutableStateOf(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())) }
+    val showTime = selections.any { it.item == ReaderBarItem.TIME_12_HOUR || it.item == ReaderBarItem.TIME_24_HOUR }
+    LaunchedEffect(showTime) {
+        while (showTime) {
+            now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+            delay(10_000)
+        }
+    }
+    val color = foreground.copy(alpha = foreground.alpha * 0.7f)
+    val insets = if (fullscreen || (!top && !bottom)) {
+        WindowInsets(0, 0, 0, 0)
+    } else {
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
+    }
+    Column(Modifier.fillMaxSize().background(background).windowInsetsPadding(insets)) {
+        if (top) {
+            ReaderBarLine(TOP_LOCATIONS.map { readerBarText(selections, it, values, now) }, color, fontFamily, fontSize)
+            HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+        if (bottom) {
+            HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
+            ReaderBarLine(BOTTOM_LOCATIONS.map { readerBarText(selections, it, values, now) }, color, fontFamily, fontSize)
+        }
+    }
+}
+
+private val TOP_LOCATIONS = listOf(ReaderBarLocation.TOP_LEFT, ReaderBarLocation.TOP_CENTER, ReaderBarLocation.TOP_RIGHT)
+private val BOTTOM_LOCATIONS = listOf(ReaderBarLocation.BOTTOM_LEFT, ReaderBarLocation.BOTTOM_CENTER, ReaderBarLocation.BOTTOM_RIGHT)
+
+@Composable
+private fun ReaderBarLine(texts: List<String>, color: Color, fontFamily: FontFamily?, fontSize: TextUnit) {
+    Layout(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        content = {
+            texts.forEachIndexed { index, text ->
+                Text(
+                    text = text,
+                    color = color,
+                    fontSize = fontSize,
+                    fontFamily = fontFamily,
+                    textAlign = listOf(TextAlign.Left, TextAlign.Center, TextAlign.Right)[index],
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val widths = allocateBarWidths(measurables.map { it.maxIntrinsicWidth(constraints.maxHeight) }, constraints.maxWidth)
+        val children = measurables.mapIndexed { i, measurable ->
+            measurable.measure(Constraints(maxWidth = widths[i], maxHeight = constraints.maxHeight))
+        }
+        val height = children.maxOf { it.height }.coerceAtLeast(constraints.minHeight)
+        val center = ((constraints.maxWidth - children[1].width) / 2)
+            .coerceIn(children[0].width, constraints.maxWidth - children[2].width - children[1].width)
+        layout(constraints.maxWidth, height) {
+            children[0].place(0, 0)
+            children[1].place(center, 0)
+            children[2].place(constraints.maxWidth - children[2].width, 0)
+        }
+    }
+}
+
+internal fun allocateBarWidths(desired: List<Int>, available: Int): List<Int> {
+    require(desired.size == 3 && available >= 0 && desired.all { it >= 0 })
+    val result = MutableList(3) { 0 }
+    var remaining = available
+    val pending = desired.indices.toMutableList()
+    while (pending.isNotEmpty()) {
+        val share = remaining / pending.size
+        val smallest = pending.minBy { desired[it] }
+        val width = minOf(desired[smallest], share)
+        result[smallest] = width
+        remaining -= width
+        pending.remove(smallest)
+    }
+    return result
+}

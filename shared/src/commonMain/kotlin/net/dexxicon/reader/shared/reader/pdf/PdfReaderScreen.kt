@@ -7,6 +7,9 @@ import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.EndOfBookPill
 
 import net.dexxicon.reader.shared.reader.ReaderChoice
+import net.dexxicon.reader.shared.reader.ReaderBars
+import net.dexxicon.reader.shared.reader.ReaderBarSettings
+import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import net.dexxicon.reader.shared.reader.TocList
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -105,6 +108,7 @@ fun PdfReaderScreen(
     bookmarks: List<Bookmark> = emptyList(),
     currentBookmark: Bookmark? = null,
     currentPage: Int = 1,
+    barValues: ReaderBarValues = ReaderBarValues(),
     chromeVisible: Boolean = true,
     fullscreen: Boolean = false,
     onToggleFullscreen: (() -> Unit)? = null,
@@ -135,6 +139,12 @@ fun PdfReaderScreen(
             bookmarks = bookmarks,
             currentBookmark = currentBookmark,
             currentPage = currentPage,
+            barValues = barValues.copy(
+                bookTitle = barValues.bookTitle.ifBlank { state.title },
+                bookPage = currentPage.takeIf { state.pageCount > 0 },
+                bookPages = state.pageCount.takeIf { it > 0 },
+                bookProgress = currentPage.toDouble().div(state.pageCount).takeIf { state.pageCount > 0 },
+            ),
             chromeVisible = chromeVisible,
             fullscreen = fullscreen,
             onToggleFullscreen = onToggleFullscreen,
@@ -159,6 +169,7 @@ private fun ReaderContent(
     bookmarks: List<Bookmark>,
     currentBookmark: Bookmark?,
     currentPage: Int,
+    barValues: ReaderBarValues,
     chromeVisible: Boolean,
     fullscreen: Boolean,
     onToggleFullscreen: (() -> Unit)?,
@@ -183,6 +194,14 @@ private fun ReaderContent(
     val toggleBookmark = { currentBookmark?.let { onDeleteBookmark(it.id) } ?: onAddBookmark() }
 
     Box(Modifier.fillMaxSize()) {
+    ReaderBars(
+        preferences = preferences,
+        values = barValues,
+        background = surface,
+        foreground = preferences.paintedColors?.let { Color(it.text) }
+            ?: if (surface.luminance() < 0.5f) Color(0xFFE6E7EA) else Color(0xFF1B1C1F),
+        fullscreen = fullscreen,
+    ) {
     Scaffold(
         containerColor = surface,
         contentWindowInsets = if (fullscreen) {
@@ -261,6 +280,7 @@ private fun ReaderContent(
             // issue #613 — E-ink's "Screen refresh" flash.
             ScreenRefreshFlash(currentPage, preferences)
         }
+    }
     }
     if (chromeVisible && sideControls != null) {
         SideColumnControls(sideControls) {
@@ -414,6 +434,7 @@ private fun PdfDisplaySettings(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 16.dp),
         )
+        ReaderBarSettings(preferences, onChange)
     }
 }
 
