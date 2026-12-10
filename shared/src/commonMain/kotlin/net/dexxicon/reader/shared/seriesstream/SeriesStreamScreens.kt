@@ -80,7 +80,11 @@ fun SeriesBetweenScreen(state: SeriesBetweenState, onExit: (BetweenExit) -> Unit
     Scaffold { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             if (state.loading || state.exit != null) {
-                Box(Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                    // issue #644 — a slow server can be left too, as Back does.
+                    if (state.exit == null) CloseButton(state, Modifier.padding(start = 20.dp, top = 16.dp))
+                    Box(Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                }
             } else {
                 BetweenPage(state)
             }
@@ -117,14 +121,18 @@ private fun BetweenPage(state: SeriesBetweenState) {
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                finishedLine(state.title).uppercase(),
-                style = MaterialTheme.typography.labelLarge,
-                letterSpacing = 0.8.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp).semantics { heading() },
-            )
+            // issue #644 — Close does what Back does: the run stops here (its review page follows).
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CloseButton(state)
+                Text(
+                    finishedLine(state.title).uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    letterSpacing = 0.8.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+            }
             if (state.markedRead) ReadPill(state)
             if (state.ratingOn) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -185,6 +193,12 @@ private fun BetweenPage(state: SeriesBetweenState) {
             if (!state.rightToLeft) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.onSurfaceVariant)
         }
     }
+}
+
+/** issue #644 — the run review page's Close (board 4), on the page between issues: leaves it as Back does. */
+@Composable
+private fun CloseButton(state: SeriesBetweenState, modifier: Modifier = Modifier) {
+    FilledTonalIconButton(onClick = state::leave, modifier = modifier) { Icon(Icons.Filled.Close, contentDescription = "Close") }
 }
 
 @Composable

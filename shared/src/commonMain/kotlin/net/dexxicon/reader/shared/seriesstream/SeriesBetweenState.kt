@@ -37,6 +37,18 @@ sealed interface BetweenExit {
     data class Open(val serverId: String, val bookId: String, val detail: BookDetail) : BetweenExit
 }
 
+/** issue #644 — what leaving the page between issues (Close, or system Back) does. */
+internal enum class Leave {
+    /** Nothing shown or marked yet: as if the stream weren't there. */
+    QUIETLY,
+
+    /** The run stops after this issue, and its review page follows when the settings have one. */
+    STOP_RUN,
+}
+
+internal fun leaveStep(loading: Boolean, markedRead: Boolean): Leave =
+    if (loading && !markedRead) Leave.QUIETLY else Leave.STOP_RUN
+
 /**
  * issue #645 — where Undo puts a finished issue back: the place it had before the finish. A place
  * saved as the very end (iOS saves its last page as 100%, and the finish itself saves 100% too)
@@ -300,16 +312,16 @@ class SeriesBetweenState(
         finish(BetweenExit.Open(step.next.copy.serverId, step.next.copy.bookId, book))
     }
 
-    /** The page is left without going on: the run stops after this issue. */
+    /** The page is left without going on (Close, or system Back): the run stops after this issue. */
     fun leave() {
         if (exit != null) return
-        if (loading && !markedRead) {
-            // Nothing shown or marked yet: as if the stream weren't there.
-            stream.tracker.end()
-            finish(BetweenExit.Stopped)
-            return
+        when (leaveStep(loading, markedRead)) {
+            Leave.QUIETLY -> {
+                stream.tracker.end()
+                finish(BetweenExit.Stopped)
+            }
+            Leave.STOP_RUN -> stopHere()
         }
-        stopHere()
     }
 
     private fun stopHere() {
