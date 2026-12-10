@@ -9,6 +9,10 @@ import net.dexxicon.reader.core.database.entity.ReadingProgressEntity
 @Dao
 interface ReadingProgressDao {
 
+    /** issue #628 — Replace on restore. */
+    @Query("DELETE FROM reading_progress")
+    suspend fun deleteAll()
+
     @Query("SELECT * FROM reading_progress WHERE key = :key")
     suspend fun find(key: String): ReadingProgressEntity?
 

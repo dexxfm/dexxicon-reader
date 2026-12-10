@@ -18,8 +18,18 @@ import okio.Path.Companion.toPath
  *
  * Keys are "serverId::readerId"; values the reader's name.
  */
-class SocialStore(context: PlatformStorageContext) {
+class SocialStore(context: PlatformStorageContext) : BackupPrefsSection {
     private val dataStore: DataStore<Preferences> = dataStoreFor(socialFilePath(context))
+
+    /** issue #628 — this file's part of a backup. */
+    override val backupName: String = "social"
+
+    private fun deviceOnly(name: String): Boolean = false
+
+    override suspend fun exportForBackup(): Map<String, PrefValue> = dataStore.exportPrefs(::deviceOnly)
+
+    override suspend fun importFromBackup(values: Map<String, PrefValue>, replace: Boolean) =
+        dataStore.importPrefs(values, replace, ::deviceOnly)
 
     /** "serverId::readerId" → name, for the readers you follow. */
     val following: Flow<Map<String, String>> = prefixed(FOLLOW)

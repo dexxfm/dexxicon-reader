@@ -85,8 +85,18 @@ data class EndOfBookSettings(
  * issue #583 — the end-of-book switches (Settings › Books and Settings › Audiobooks, kept
  * apart) and the What's next setup, in a file of their own.
  */
-class EndOfBookStore(context: PlatformStorageContext) {
+class EndOfBookStore(context: PlatformStorageContext) : BackupPrefsSection {
     private val dataStore: DataStore<Preferences> = dataStoreFor(endOfBookFilePath(context))
+
+    /** issue #628 — this file's part of a backup. */
+    override val backupName: String = "end_of_book"
+
+    private fun deviceOnly(name: String): Boolean = false
+
+    override suspend fun exportForBackup(): Map<String, PrefValue> = dataStore.exportPrefs(::deviceOnly)
+
+    override suspend fun importFromBackup(values: Map<String, PrefValue>, replace: Boolean) =
+        dataStore.importPrefs(values, replace, ::deviceOnly)
 
     val settings: Flow<EndOfBookSettings> = dataStore.data.map { p ->
         val order = p[ORDER]?.split(',')?.mapNotNull(WhatsNextShelf::fromKey).orEmpty()

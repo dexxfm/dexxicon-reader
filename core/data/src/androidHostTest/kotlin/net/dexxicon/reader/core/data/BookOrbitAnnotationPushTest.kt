@@ -547,4 +547,6 @@ internal class FakeHighlightDao(vararg initial: HighlightEntity) : HighlightDao 
     override suspend fun hardDelete(id: String) { rows.remove(id) }
     override suspend fun deleteForServer(serverId: String) { rows.entries.removeAll { it.value.serverId == serverId } }
     override suspend fun deleteOrphaned() = Unit
+    override suspend fun allKept(): List<HighlightEntity> = rows.values.filter { !it.deleted }
+    override suspend fun deleteAll() { rows.clear() }
 }

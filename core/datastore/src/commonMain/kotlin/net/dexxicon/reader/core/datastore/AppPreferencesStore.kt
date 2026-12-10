@@ -107,8 +107,18 @@ data class AppPreferences(
  * user preferences (theme, download limits, view mode), and getting the path wrong would
  * silently reset them all to defaults on upgrade.
  */
-class AppPreferencesStore(context: PlatformStorageContext) {
+class AppPreferencesStore(context: PlatformStorageContext) : BackupPrefsSection {
     private val dataStore: DataStore<Preferences> = dataStoreFor(appPreferencesFilePath(context))
+
+    /** issue #628 — this file's part of a backup. */
+    override val backupName: String = "app"
+
+    private fun deviceOnly(name: String): Boolean = name.startsWith("review_") || name.startsWith("save_copies_folder_") || name == "eink_device_checked" || name == "cover_shapes"
+
+    override suspend fun exportForBackup(): Map<String, PrefValue> = dataStore.exportPrefs(::deviceOnly)
+
+    override suspend fun importFromBackup(values: Map<String, PrefValue>, replace: Boolean) =
+        dataStore.importPrefs(values, replace, ::deviceOnly)
 
     /**
      * issue #408 — counts [bookKey] towards the rating request: how many different books have

@@ -97,8 +97,18 @@ data class KnownPair(
 )
 
 /** issue #617 — the pairing settings and the pairs made by hand, in a file of their own. */
-class PairingStore(context: PlatformStorageContext) {
+class PairingStore(context: PlatformStorageContext) : BackupPrefsSection {
     private val dataStore: DataStore<Preferences> = dataStoreFor(pairingFilePath(context))
+
+    /** issue #628 — this file's part of a backup. */
+    override val backupName: String = "pairing"
+
+    private fun deviceOnly(name: String): Boolean = false
+
+    override suspend fun exportForBackup(): Map<String, PrefValue> = dataStore.exportPrefs(::deviceOnly)
+
+    override suspend fun importFromBackup(values: Map<String, PrefValue>, replace: Boolean) =
+        dataStore.importPrefs(values, replace, ::deviceOnly)
 
     val settings: Flow<PairingSettings> = dataStore.data.map { p ->
         PairingSettings(
