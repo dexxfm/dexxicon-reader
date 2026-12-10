@@ -402,6 +402,8 @@ class AppContainer(
         highlightDao = database.highlightDao(),
         readingProgressDao = database.readingProgressDao(),
         downloadRepository = downloadRepository,
+        // issue #616 — read when a server is removed, long after the container is built.
+        onDeleted = { webDavSource.forget(it) },
     )
 
     /** issue #544 — Turn on's connection test of a saved, turned-off server. */

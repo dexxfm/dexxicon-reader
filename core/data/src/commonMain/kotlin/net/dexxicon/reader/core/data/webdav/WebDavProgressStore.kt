@@ -39,7 +39,14 @@ class WebDavProgressStore(private val client: WebDavClient) {
 
     private suspend fun writeMerged(url: String, ours: WebDavProgressFile): WebDavProgressFile {
         val current = client.readFile(url)
-        val merged = WebDavProgressFile.merge(ours, current?.bytes?.let(WebDavProgressFile::decode), currentTimeMillis())
+        val theirs = current?.bytes?.let(WebDavProgressFile::decode)
+        val merged = WebDavProgressFile.merge(WebDavProgressFile.settle(ours, theirs), theirs, currentTimeMillis())
+        // Nothing new (the reader saves the same place again as it closes): leave the file alone.
+        if (theirs != null && merged == theirs) return merged
+        // Nothing to keep yet (a book opened with no highlights): don't leave an empty file beside it.
+        if (theirs == null && merged.position == null && merged.status == null &&
+            merged.highlights.isEmpty() && merged.bookmarks.isEmpty()
+        ) return merged
         client.writeFile(url, merged.encode(), ifMatch = current?.etag, ifNoneMatch = current == null)
         return merged
     }

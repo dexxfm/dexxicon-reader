@@ -146,8 +146,11 @@ object ServerAuthModule {
         highlightDao: HighlightDao,
         readingProgressDao: ReadingProgressDao,
         downloadRepository: DownloadRepository,
+        // issue #616 — Lazy: the WebDAV source needs the HTTP client, which signs in through servers.
+        webDavSource: dagger.Lazy<net.dexxicon.reader.core.data.catalog.WebDavCatalogSource>,
     ): ServerRepository = ServerRepository(
         serverDao, credentialStore, tokenManager, nativeUserApi, io,
         bookmarkDao, highlightDao, readingProgressDao, downloadRepository,
+        onDeleted = { webDavSource.get().forget(it) },
     )
 }

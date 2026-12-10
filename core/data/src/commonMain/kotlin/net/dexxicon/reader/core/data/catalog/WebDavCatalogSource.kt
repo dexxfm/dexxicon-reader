@@ -84,6 +84,9 @@ class WebDavCatalogSource(
     /** A book file found in a library: its path under the address, and what the server said. */
     data class FileBook(val path: String, val entry: WebDavEntry, val format: ContentFormat)
 
+    /** issue #616 — a removed server's book details and covers are deleted from the device. */
+    suspend fun forget(serverId: String) = detailsStore.clear(serverId)
+
     // ---- Listing ----
 
     /** One folder's contents ([path] under [baseUrl]), from the cache when fresh. */

@@ -117,6 +117,24 @@ data class WebDavProgressFile(
             ).prune(now)
         }
 
+        /**
+         * [ours], with a place or status that only differs from [theirs] by its time taken as
+         * theirs: saving the same place again isn't a change worth writing.
+         */
+        fun settle(ours: WebDavProgressFile, theirs: WebDavProgressFile?): WebDavProgressFile {
+            if (theirs == null) return ours
+            // Only while theirs is the one that counts: a status newer than the place overrides
+            // it (and the other way round), so re-saving the older of the two is a real change.
+            val position = theirs.position?.takeIf { t ->
+                ours.position?.let { it.copy(updatedAt = t.updatedAt) == t } == true &&
+                    (theirs.status == null || t.updatedAt >= theirs.status.updatedAt)
+            }
+            val status = theirs.status?.takeIf { t ->
+                ours.status?.value == t.value && (theirs.position == null || t.updatedAt >= theirs.position.updatedAt)
+            }
+            return ours.copy(position = position ?: ours.position, status = status ?: ours.status)
+        }
+
         private fun <T> newer(a: T?, b: T?, time: (T) -> Long): T? = when {
             a == null -> b
             b == null -> a
