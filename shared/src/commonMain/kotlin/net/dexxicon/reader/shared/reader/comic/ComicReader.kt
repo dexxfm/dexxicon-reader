@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import net.dexxicon.reader.core.data.reachesLastPage
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
 
@@ -60,6 +61,11 @@ fun ComicReader(
     pageBackground: Color? = null,
     /** issue #583 — set when the end of the book is offered: a page after the last goes on to it. */
     onFinished: (() -> Unit)? = null,
+    /**
+     * issue #656 — the last page shows after the reader moved there: the comic is finished. Gets
+     * the spread's leading page, in place of [onPageChanged] (the platform saves it as finished).
+     */
+    onLastPage: ((Int) -> Unit)? = null,
     /** issue #612 — Continue directly: "Saga #12 was marked as Read on Tidebank.", with Undo. */
     notice: String? = null,
     onNoticeUndo: () -> Unit = {},
@@ -72,6 +78,9 @@ fun ComicReader(
     var currentPage by remember { mutableIntStateOf(initialPage.coerceIn(1, maxOf(pageCount, 1))) }
     var lastVisiblePage by remember { mutableIntStateOf(currentPage) }
     var jumpRequest by remember { mutableStateOf<Int?>(null) }
+    // issue #656 — the spread it opened at, and whether the reader has moved off it since.
+    var openedAt by remember { mutableStateOf<Int?>(null) }
+    var moved by remember { mutableStateOf(false) }
     val twoPage = comicTwoPage(preferences.pageLayout, widthDp)
 
     ComicReaderScreen(
@@ -104,7 +113,9 @@ fun ComicReader(
                 onSpreadChanged = { spread ->
                     currentPage = spread.first
                     lastVisiblePage = spread.pages.max()
-                    onPageChanged(spread.first)
+                    if (openedAt == null) openedAt = spread.first else if (spread.first != openedAt) moved = true
+                    val finish = onLastPage
+                    if (finish != null && reachesLastPage(lastVisiblePage, pageCount, moved)) finish(spread.first) else onPageChanged(spread.first)
                 },
                 onToggleChrome = { chromeVisible = !chromeVisible },
                 onEnd = onFinished,

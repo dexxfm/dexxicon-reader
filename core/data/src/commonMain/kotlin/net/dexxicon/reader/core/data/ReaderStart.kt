@@ -78,9 +78,23 @@ fun ReadingProgress?.resumePage(pageCount: Int? = null): Int? {
     return page?.let { if (count != null) it.coerceIn(1, count) else it.coerceAtLeast(1) }
 }
 
-/** The page [progression] (0–1) falls on: a page reader puts page n of N at (n-1)/N. */
+/**
+ * The page [progression] (0–1) falls on: a page reader puts page n of N at (n-1)/N. issue #656 —
+ * a hair of slack, as (1/49)*49 comes out just under 1 and would land a page early.
+ */
 private fun pageAt(progression: Double, pageCount: Int?): Int? =
-    pageCount?.let { (progression.coerceIn(0.0, 1.0) * it).toInt() + 1 }
+    pageCount?.let { (progression.coerceIn(0.0, 1.0) * it + PAGE_SLACK).toInt() + 1 }
+
+private const val PAGE_SLACK = 1e-9
+
+/**
+ * issue #656 — the saved place of 1-based [page] of [pageCount], the other way from [pageAt]: the
+ * start of that page, (n-1)/N, as Readium (Android's comic reader) and Codex's own reader count
+ * it. So page 1 is 0 and the last page is short of 100%; only finishing the book saves 100%.
+ * Every comic place, on either platform and from any server's page, goes through this.
+ */
+fun pagePercent(page: Int, pageCount: Int): Double =
+    if (pageCount <= 0) 0.0 else ((page - 1).toDouble() / pageCount).coerceIn(0.0, 1.0)
 
 /** Same threshold [ReadingProgressRepository]'s sync uses to call two percentages different. */
 private const val RESUME_AGREEMENT = 0.005

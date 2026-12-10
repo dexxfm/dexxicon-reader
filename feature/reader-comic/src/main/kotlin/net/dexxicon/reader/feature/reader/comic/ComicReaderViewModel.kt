@@ -27,6 +27,7 @@ import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
 import net.dexxicon.reader.core.data.sync.sessions.SessionBook
 import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
 import net.dexxicon.reader.core.data.sync.sessions.pageFraction
+import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.data.resumePage
 import net.dexxicon.reader.core.data.series.PendingFirstPage
 import net.dexxicon.reader.core.data.download.DownloadRepository
@@ -312,10 +313,25 @@ class ComicReaderViewModel @Inject constructor(
         val locator = positions.getOrNull(page - 1)
             ?: pub.readingOrder.getOrNull(page - 1)?.let(pub::locatorFromLink)?.copyWithLocations(
                 position = page,
-                totalProgression = (page - 1).toDouble() / pub.readingOrder.size.coerceAtLeast(1),
+                totalProgression = pagePercent(page, pub.readingOrder.size),
             )
             ?: return
         locatorUpdates.tryEmit(locator)
+    }
+
+    /**
+     * issue #656 — the last page reached after moving there: saved at once as the end of the
+     * comic, at [page] (the leading page of its spread), so it reopens there. The app marks it
+     * Read. Sent through the debounced save too, so an earlier page waiting there can't follow it.
+     */
+    fun onLastPage(page: Int) {
+        lastPage = page
+        val pub = publication ?: return
+        readingSessions.pageTurned(route.serverId, route.bookId, SessionPoint(pageFraction(page, pub.readingOrder.size), page.toString()))
+        val base = positions.getOrNull(page - 1) ?: pub.readingOrder.getOrNull(page - 1)?.let(pub::locatorFromLink) ?: return
+        val locator = base.copyWithLocations(position = page, totalProgression = 1.0)
+        locatorUpdates.tryEmit(locator)
+        viewModelScope.launch { locatorStore.save(route.serverId, route.bookId, locator) }
     }
 
     override fun onCleared() {

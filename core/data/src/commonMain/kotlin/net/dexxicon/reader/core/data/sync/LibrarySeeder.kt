@@ -7,6 +7,7 @@ import net.dexxicon.reader.core.data.catalog.CodexCatalogSource
 import net.dexxicon.reader.core.data.catalog.StorytellerCatalogSource
 import kotlinx.serialization.json.buildJsonObject
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
+import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -113,7 +114,7 @@ class LibrarySeeder(
                 serverId = server.id,
                 bookId = book.id,
                 percent = book.readProgress?.let { p ->
-                    if (p.completed) 1.0 else if (pages > 0) (p.page.toDouble() / pages).coerceIn(0.0, 1.0) else null
+                    if (p.completed) 1.0 else if (pages > 0) pagePercent(p.page, pages) else null
                 },
                 title = book.title,
                 author = book.metadata.authors.let { a ->

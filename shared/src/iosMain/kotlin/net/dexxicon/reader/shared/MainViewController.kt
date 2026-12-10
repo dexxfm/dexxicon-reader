@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.runtime.rememberUpdatedState
 import net.dexxicon.reader.core.data.EndOfBookRules
+import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.model.Bookmark
@@ -866,6 +867,7 @@ fun ComicReaderViewController(
     var saveJob by remember { mutableStateOf<Job?>(null) }
     // issue #583 — the last page is saved at once: the reader closes before the usual second's wait.
     // issue #612 — and the series goes on into its next issue, when that's on.
+    // issue #656 — reaching the last page finishes the comic (saved as the end, marked Read), as on Android.
     val stream = appContainer.seriesStream
     val streamSettings by stream.settings.collectAsState()
     val endSettings by appContainer.endOfBookSettings.collectAsState()
@@ -873,7 +875,7 @@ fun ComicReaderViewController(
     val finishComic = remember(serverId, bookId) {
         {
             saveJob?.cancel()
-            appContainer.comicProgressBridge.save(serverId = serverId, bookId = bookId, page = pageCount, percent = 1.0)
+            appContainer.comicProgressBridge.save(serverId = serverId, bookId = bookId, page = pageCount, pageCount = pageCount, finished = true)
             stream.comicFinished(serverId, bookId)
             back()
         }
@@ -911,9 +913,14 @@ fun ComicReaderViewController(
                         serverId = serverId,
                         bookId = bookId,
                         page = page,
-                        percent = page.toDouble() / pageCount.coerceAtLeast(1),
+                        pageCount = pageCount,
                     )
                 }
+            },
+            onLastPage = { page ->
+                saveJob?.cancel()
+                appContainer.comicProgressBridge.save(serverId = serverId, bookId = bookId, page = page, pageCount = pageCount, finished = true)
+                appContainer.bookActions.finishAtLastPage(serverId, bookId, pagePercent(pageCount, pageCount))
             },
             onBack = close,
             fullscreen = fullscreen,

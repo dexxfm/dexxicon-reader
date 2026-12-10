@@ -297,7 +297,8 @@ class CodexCatalogSourceTest {
         assertThat(request.param("filters")).isEqualTo("{}")
         val row = rows.single()
         assertThat(row.book.id).isEqualTo("2")
-        assertThat(row.percent).isEqualTo(0.5)
+        // issue #656 — Codex page 2 is the app's page 3 of 6, at the start of it.
+        assertThat(row.percent).isEqualTo(2.0 / 6)
         assertThat(row.fileUrl).isEqualTo("https://codex.test/api/v4/comics/2/download/2.cbz")
     }
 

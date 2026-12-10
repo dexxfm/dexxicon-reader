@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -142,6 +143,59 @@ class BookActions(
                 .onFailure { Logger.w("BookActions", "undo finished failed: ${it.message}") }
             if (percent != null) pushProgress(serverId, bookId, percent)
         }
+    }
+
+    private val lastPageFinishes = LastPageFinishes(scope)
+
+    /**
+     * issue #656 — reaching a comic's last page marks it Read, on both platforms. The reader
+     * saves the place itself (the last page, as finished); this sends the status, held back from
+     * the reading sites as the end pages do. [place] is where Undo puts it back: the start of the
+     * last page. Nothing when the server keeps no status or the comic is Read already.
+     */
+    fun finishAtLastPage(serverId: String, bookId: String, place: Double) =
+        lastPageFinishes.start(reviewKey(serverId, bookId)) {
+            val server = serverRepository.get(serverId) ?: return@start null
+            if (ReadingStatus.READ !in server.type.readingStatuses) return@start null
+            val detail = detailOf(serverId, bookId) ?: return@start null
+            if (detail.readingStatus == ReadingStatus.READ) return@start null
+            hardcover?.onStatus(listOf(serverId to bookId), ReadingStatus.READ)
+            runCatching { nativeProgressSync.pushStatus(server, bookId, ReadingStatus.READ) }
+                .onFailure { Logger.w("BookActions", "last page read failed: ${it.message}") }
+            FinishedBefore(detail.readingStatus, place)
+        }
+
+    /**
+     * issue #656 — the mark [finishAtLastPage] made, once: the page between issues and the
+     * end-of-book page show it as theirs (Marked as Read, with Undo) instead of marking again.
+     */
+    suspend fun takeLastPageFinish(serverId: String, bookId: String): FinishedBefore? =
+        lastPageFinishes.take(reviewKey(serverId, bookId))
+
+    /**
+     * issue #656 — once, after the update: comics saved as 100% at their last page before both
+     * platforms counted pages the same, and not marked Read, go back to the start of their last
+     * page. On this device only. True when every such comic was settled (a server that couldn't
+     * be asked leaves its comics for the next time).
+     */
+    suspend fun correctOldComicEnds(): Boolean {
+        var settled = true
+        progressRepository.observeAll().first().values
+            .filter { correctedComicEnd(it.format, it.percent, it.locator, null) != null }
+            .forEach { row ->
+                val server = serverRepository.get(row.serverId) ?: return@forEach
+                // A server with no Read status can't say the comic isn't finished: left alone.
+                if (ReadingStatus.READ !in server.type.readingStatuses) return@forEach
+                val detail = detailOf(row.serverId, row.bookId)
+                if (detail == null) {
+                    settled = false
+                    return@forEach
+                }
+                if (detail.readingStatus == ReadingStatus.READ) return@forEach
+                val place = correctedComicEnd(row.format, row.percent, row.locator, detail.pageCount) ?: return@forEach
+                progressRepository.correctLocalComicPlace(row.serverId, row.bookId, place)
+            }
+        return settled
     }
 
     /** Queue an offline copy, or remove one — [currentStatus] `null` means not downloaded. */

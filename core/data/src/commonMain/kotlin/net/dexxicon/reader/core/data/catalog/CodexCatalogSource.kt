@@ -5,6 +5,7 @@ import kotlinx.io.IOException
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.htmlToPlainText
+import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
 import net.dexxicon.reader.core.model.BookDetail
@@ -400,10 +401,10 @@ class CodexCatalogSource(
             else -> ReadingStatus.UNREAD
         }
 
-        /** How far through a comic at 0-based [page] of [pageCount] is, counting that page as read. */
+        /** How far through a comic at 0-based [page] of [pageCount] is: the start of that page (issue #656). */
         fun percentRead(page: Int?, pageCount: Int): Double? {
             if (page == null || pageCount <= 0) return null
-            return ((page + 1).toDouble() / pageCount).coerceIn(0.0, 1.0)
+            return pagePercent(page + 1, pageCount)
         }
 
         private fun Int.pad() = toString().padStart(2, '0')

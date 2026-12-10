@@ -29,6 +29,8 @@ fun NavGraphBuilder.comicReaderSection(
     navController: NavController,
     onExit: () -> Unit,
     onFinished: (() -> Unit)? = null,
+    /** issue #656 — the last page reached: the comic of that many pages is finished (marked Read). */
+    onLastPage: ((pageCount: Int) -> Unit)? = null,
     /** issue #612 — Continue directly's message, and what Undo and its going away do. */
     notices: StateFlow<StreamNotice?>? = null,
     onNoticeUndo: () -> Unit = {},
@@ -40,6 +42,7 @@ fun NavGraphBuilder.comicReaderSection(
         ComicReaderScreen(
             onBack = { if (!navController.popBackStack()) onExit() },
             onFinished = onFinished,
+            onLastPage = onLastPage,
             notice = notice?.text,
             onNoticeUndo = onNoticeUndo,
             onNoticeDone = onNoticeDone,

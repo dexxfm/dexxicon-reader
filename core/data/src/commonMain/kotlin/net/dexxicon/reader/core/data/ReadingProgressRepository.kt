@@ -439,6 +439,24 @@ class ReadingProgressRepository(
         dao.upsert(row.copy(hiddenAtPercent = row.percent ?: 0.0))
     }
 
+    /**
+     * issue #656 — corrects a comic's saved place on this device only: the row isn't marked to
+     * send and keeps its time, so the correction itself sends nothing to the server. The saved
+     * page stays; only its percent (and the locator's) changes.
+     */
+    suspend fun correctLocalComicPlace(serverId: String, bookId: String, percent: Double) = withContext(io) {
+        saves.withLock {
+            val row = dao.find(key(serverId, bookId)) ?: return@withLock
+            val page = row.locator?.let { json ->
+                runCatching {
+                    Json.parseToJsonElement(json).jsonObject["locations"]?.jsonObject?.get("position")
+                        ?.jsonPrimitive?.content?.toDoubleOrNull()?.toInt()
+                }.getOrNull()
+            }
+            dao.upsert(row.copy(percent = percent, locator = page?.let { locatorAtPage(it, percent, ContentFormat.COMIC) } ?: row.locator))
+        }
+    }
+
     /** Undo for [hideFromContinue]. */
     suspend fun unhideFromContinue(serverId: String, bookId: String) = withContext(io) {
         val row = dao.find(key(serverId, bookId)) ?: return@withContext

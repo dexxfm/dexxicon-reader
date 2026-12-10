@@ -12,6 +12,7 @@ import kotlinx.serialization.json.putJsonObject
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.htmlToPlainText
+import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
 import net.dexxicon.reader.core.model.BookDetail
@@ -340,7 +341,7 @@ class StumpCatalogSource(
             val percent = if (formatOf(extension) == ContentFormat.EPUB) {
                 progress.locator?.locations?.totalProgression ?: progress.percentageCompleted
             } else {
-                progress.page?.let { page -> if (pages > 0) page.toDouble() / pages else null }
+                progress.page?.let { page -> if (pages > 0) pagePercent(page, pages) else null }
                     ?: progress.percentageCompleted
             }
             return percent?.coerceIn(0.0, 1.0)

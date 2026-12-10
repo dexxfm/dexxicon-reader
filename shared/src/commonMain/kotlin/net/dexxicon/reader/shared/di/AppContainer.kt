@@ -1243,6 +1243,12 @@ class AppContainer(
         scope.launch { serverRepository.sweepOrphanedData() }
         // issue #542 — pre-1.8.0 per-catalog KOReader accounts become sync servers, once.
         scope.launch { runCatching { syncServerRepository.adoptLegacyAccounts() } }
+        // issue #656 — once: comics saved as 100% at their last page, and not Read, go back to its start.
+        scope.launch {
+            runCatching {
+                if (!appPreferences.comicEndsCorrected() && bookActions.correctOldComicEnds()) appPreferences.setComicEndsCorrected()
+            }
+        }
         hardcoverSync.start()
         malSync.start()
         aniListSync.start()
