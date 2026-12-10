@@ -60,6 +60,8 @@ class SeriesStream(internal val container: AppContainer) {
 
     /** A comic's reader went past the last page, and closes next. */
     fun comicFinished(serverId: String, bookId: String) {
+        // issue #656 — the page that follows takes the reader's last-page mark (and tells the sites).
+        container.bookActions.lastPageHandedOver(serverId, bookId)
         flushSites()
         if (!SeriesStreamRules.handlesEnd(settings.value)) {
             container.bookFinished(serverId, bookId)
@@ -85,6 +87,8 @@ class SeriesStream(internal val container: AppContainer) {
 
     /** A comic's reader closed: the run stops when it was reading an issue the run opened. */
     fun readerClosed(serverId: String, bookId: String) {
+        // issue #656 — closed on the last page with no page to follow: the reading sites hear it here.
+        container.bookActions.comicReaderClosed(serverId, bookId)
         val stopped = tracker.readerClosed(IssueRef(serverId, bookId)) ?: return
         flushSites()
         _notice.value = null
