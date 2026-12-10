@@ -17,8 +17,13 @@ object WebDavFormats {
         "cbr" to ContentFormat.COMIC,
     )
 
-    /** The book format of [fileName], or null when it isn't a book the app reads. */
-    fun formatOf(fileName: String): ContentFormat? = BY_EXTENSION[fileName.substringAfterLast('.', "").lowercase()]
+    /**
+     * The book format of [fileName], or null when it isn't a book the app reads. issue #642 —
+     * audio files are audiobooks (see [WebDavAudiobooks] for when a folder of them is one book).
+     */
+    fun formatOf(fileName: String): ContentFormat? =
+        BY_EXTENSION[fileName.substringAfterLast('.', "").lowercase()]
+            ?: ContentFormat.AUDIOBOOK.takeIf { WebDavAudiobooks.isAudio(fileName) }
 
     fun isBook(fileName: String): Boolean = !isHidden(fileName) && formatOf(fileName) != null
 
@@ -29,6 +34,7 @@ object WebDavFormats {
         ContentFormat.EPUB -> "application/epub+zip"
         ContentFormat.PDF -> "application/pdf"
         ContentFormat.COMIC -> if (fileName.endsWith(".cbr", true)) "application/vnd.comicbook-rar" else "application/vnd.comicbook+zip"
+        ContentFormat.AUDIOBOOK -> WebDavAudiobooks.mediaType(fileName)
         else -> "application/octet-stream"
     }
 

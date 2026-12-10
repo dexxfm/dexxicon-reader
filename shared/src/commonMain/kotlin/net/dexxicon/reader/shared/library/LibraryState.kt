@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -206,6 +207,14 @@ class LibraryState(
                 .debounce(350)
                 .collect { reload() }
         }
+        // issue #642 — a WebDAV server's book details read in the background, or a folder found to
+        // hold separate audiobooks, show here without pulling to refresh.
+        scope.launch {
+            container.webDavSource.detailsLoaded
+                .filter { id -> _uiState.value.books.any { book -> book.copies.any { it.serverId == id } } }
+                .debounce(1_000)
+                .collect { quietReload() }
+        }
         // A server added (or removed) in Settings must show up here without a manual refresh.
         scope.launch {
             container.catalogRepository.serverIds
@@ -330,6 +339,20 @@ class LibraryState(
         fetchPage(replace = true)
     }
 
+    /** The first page fetched again behind the list, which stays up; nothing changes if it fails. */
+    private fun quietReload() {
+        val state = _uiState.value
+        if (state.scope is LibraryScope.Home || state.loading || state.loadingMore || state.refreshing || state.books.isEmpty()) return
+        scope.launch {
+            val fresh = (fetch(state, page = 0) as? Outcome.Success)?.value?.books ?: return@launch
+            _uiState.update { now ->
+                val same = now.scope == state.scope && now.query == state.query && now.sort == state.sort &&
+                    now.filter == state.filter && now.facetHref == state.facetHref
+                if (!same || now.loading || now.refreshing) now else now.copy(books = (fresh + now.books.drop(fresh.size)).distinctBy { it.key })
+            }
+        }
+    }
+
     fun loadMore() {
         val state = _uiState.value
         if (state.loading || state.loadingMore || state.endReached ||
@@ -341,13 +364,13 @@ class LibraryState(
         fetchPage(replace = false)
     }
 
-    private suspend fun fetch(state: LibraryUiState): Outcome<AggregatedBookPage> {
+    private suspend fun fetch(state: LibraryUiState, page: Int = nextPage): Outcome<AggregatedBookPage> {
         val query = state.query.takeIf { it.isNotBlank() }
         val groups = when (val s = state.scope) {
             LibraryScope.All -> return container.catalogRepository.allBooks(
                 query = query,
                 sort = state.sort,
-                page = nextPage,
+                page = page,
                 formats = state.filter.formats,
             )
             is LibraryScope.Groups -> s.groups
@@ -359,7 +382,7 @@ class LibraryState(
             groups = groups,
             query = query.takeUnless { state.scope.isSeries },
             sort = state.sort,
-            page = nextPage,
+            page = page,
             formats = state.filter.formats,
             facetHref = state.facetHref,
         )

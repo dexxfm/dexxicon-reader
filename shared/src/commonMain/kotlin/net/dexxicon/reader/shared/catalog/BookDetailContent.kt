@@ -223,12 +223,14 @@ fun BookDetailContent(
                                 BackPill(onBack)
                                 Spacer(Modifier.height(12.dp))
                                 Text(state.error ?: "", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    "Pull down to try again",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                if (state.errorRetries) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        "Pull down to try again",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }

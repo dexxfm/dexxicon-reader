@@ -35,7 +35,23 @@ class WebDavDetailsStore(
          * the whole path: iOS moves the app's folder when the app is updated.
          */
         val cover: String? = null,
+        /** issue #642 — an audio file's album: a book made of several files is named by it. */
+        val album: String? = null,
+        val narrators: List<String> = emptyList(),
+        /** issue #642 — an audio file's length; a book of several files needs each to play. */
+        val durationMs: Long? = null,
+        val chapters: List<StoredChapter> = emptyList(),
+        val track: Int? = null,
+        val disc: Int? = null,
+        /**
+         * issue #642 — read without its cover (off Wi-Fi, to play it): read again for the cover
+         * once details may be read.
+         */
+        val coverSkipped: Boolean = false,
     )
+
+    @Serializable
+    data class StoredChapter(val title: String, val startMs: Long)
 
     private val root: Path = directory.toPath()
     private val mutex = Mutex()
@@ -49,15 +65,7 @@ class WebDavDetailsStore(
 
     /** Keeps [details] (null: the file had nothing to read) for [path]; [flush] saves the index. */
     suspend fun put(serverId: String, path: String, signature: String, details: BookFileDetails?) {
-        val coverPath = details?.cover?.let { bytes ->
-            val ext = details.coverExtension ?: "img"
-            val file = serverDir(serverId) / "covers" / "${hash("$path|$signature")}.$ext"
-            runCatching {
-                fs.createDirectories(file.parent!!)
-                fs.write(file) { write(bytes) }
-                file.name
-            }.getOrNull()
-        }
+        val coverPath = saveCover(serverId, path, signature, details?.cover, details?.coverExtension)
         val info = details?.info
         val stored = Stored(
             signature = signature,
@@ -74,6 +82,30 @@ class WebDavDetailsStore(
             index(serverId)[path] = stored
             dirty += serverId
         }
+    }
+
+    /**
+     * issue #642 — keeps what an audio file says about itself (null: nothing could be read), its
+     * cover saved beside the others. Returns what was kept.
+     */
+    suspend fun putAudio(serverId: String, path: String, signature: String, details: AudioFileDetails?, coverSkipped: Boolean = false): Stored {
+        val stored = audioStored(signature, details, saveCover(serverId, path, signature, details?.cover, details?.coverExtension))
+            .copy(coverSkipped = coverSkipped)
+        mutex.withLock {
+            index(serverId)[path] = stored
+            dirty += serverId
+        }
+        return stored
+    }
+
+    private fun saveCover(serverId: String, path: String, signature: String, bytes: ByteArray?, extension: String?): String? {
+        bytes ?: return null
+        val file = serverDir(serverId) / "covers" / "${hash("$path|$signature")}.${extension ?: "img"}"
+        return runCatching {
+            fs.createDirectories(file.parent!!)
+            fs.write(file) { write(bytes) }
+            file.name
+        }.getOrNull()
     }
 
     /** Where [stored]'s cover is on the device now, if it's still there. */
@@ -112,6 +144,21 @@ class WebDavDetailsStore(
         private const val INDEX = "details.json"
         private val SERIALIZER = MapSerializer(String.serializer(), Stored.serializer())
         private val json = Json { ignoreUnknownKeys = true }
+
+        /** issue #642 — an audio file's details as kept, with [cover] its cover's file name. */
+        fun audioStored(signature: String, details: AudioFileDetails?, cover: String? = null) = Stored(
+            signature = signature,
+            title = details?.title,
+            authors = details?.authors.orEmpty(),
+            description = details?.description,
+            cover = cover,
+            album = details?.album,
+            narrators = details?.narrators.orEmpty(),
+            durationMs = details?.durationMs,
+            chapters = details?.chapters.orEmpty().map { StoredChapter(it.title, it.startMs) },
+            track = details?.trackNumber,
+            disc = details?.discNumber,
+        )
 
         /** What identifies one version of a file: its ETag, else its size and date. */
         fun signature(etag: String?, size: Long?, modifiedMillis: Long?): String =
