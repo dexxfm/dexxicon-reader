@@ -1108,6 +1108,11 @@ class AppContainer(
         _epubChromeVisible.value = !_epubChromeVisible.value
     }
 
+    /** issue #686 — each book opens with its controls (and the status bar) showing, as PDFs do. */
+    fun resetEpubChrome() {
+        _epubChromeVisible.value = true
+    }
+
     private val _epubActiveHighlightId = MutableStateFlow<String?>(null)
     val epubActiveHighlightId: StateFlow<String?> = _epubActiveHighlightId.asStateFlow()
 

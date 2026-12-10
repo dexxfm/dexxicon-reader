@@ -2,14 +2,18 @@ package net.dexxicon.reader.feature.reader.comic
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import net.dexxicon.reader.core.designsystem.theme.rememberReaderFullscreen
+import net.dexxicon.reader.core.designsystem.theme.ReaderSystemBars
 import net.dexxicon.reader.shared.reader.comic.ComicReader
 import net.dexxicon.reader.shared.reader.comic.ComicReaderScreen as SharedComicReaderScreen
 import net.dexxicon.reader.shared.reader.comic.ComicReaderUiState
 import net.dexxicon.reader.shared.reader.ReaderBarValues
+import net.dexxicon.reader.shared.reader.ReaderChrome
 
 /**
  * The Android comic reader. Since issue #464 the pages themselves are drawn by the shared
@@ -37,7 +41,10 @@ fun ComicReaderScreen(
         is ComicReaderState.Loading -> SharedComicReaderScreen(ComicReaderUiState.Loading, onBack)
         is ComicReaderState.Error -> SharedComicReaderScreen(ComicReaderUiState.Error(s.message), onBack)
         is ComicReaderState.Ready -> {
-            val fullscreen = rememberReaderFullscreen()
+            // issue #686 — a tap in the middle hides the controls, the status and navigation bars
+            // and (unless always shown) the header and footer; kept across a rotation.
+            var chromeVisible by rememberSaveable { mutableStateOf(true) }
+            ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(chromeVisible))
             // issue #307 — after an Activity recreation, start where the reader left off.
             val initialPage = remember(s) { viewModel.resumePage() }
             ComicReader(
@@ -50,8 +57,8 @@ fun ComicReaderScreen(
                 onUpdatePreferences = { transform -> viewModel.updatePreferences(transform) },
                 onPageChanged = viewModel::onPageChanged,
                 onBack = onBack,
-                fullscreen = fullscreen.value,
-                onToggleFullscreen = { fullscreen.value = !fullscreen.value },
+                chromeVisible = chromeVisible,
+                onToggleChrome = { chromeVisible = !chromeVisible },
                 onFinished = onFinished,
                 onLastPage = { page ->
                     viewModel.onLastPage(page)

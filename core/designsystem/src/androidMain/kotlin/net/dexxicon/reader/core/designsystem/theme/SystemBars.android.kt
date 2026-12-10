@@ -6,11 +6,8 @@ import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -36,12 +33,16 @@ internal actual fun SystemBarsAppearance(darkTheme: Boolean) {
     }
 }
 
+/**
+ * issue #686 — the reader's status and navigation bars, hidden while [hidden] (a tap in the
+ * middle of the page hid the reader's controls). A swipe from the edge shows them for a moment;
+ * leaving the reader shows them again.
+ */
 @Composable
-fun rememberReaderFullscreen(): MutableState<Boolean> {
+fun ReaderSystemBars(hidden: Boolean) {
     val view = LocalView.current
-    val window = checkNotNull(view.context.findActivity()) { "Reader fullscreen requires an Activity" }.window
+    val window = checkNotNull(view.context.findActivity()) { "The reader's system bars need an Activity" }.window
     val controller = remember(window) { WindowInsetsControllerCompat(window, window.decorView) }
-    val fullscreen = rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(controller) {
         val previousBehavior = controller.systemBarsBehavior
@@ -57,15 +58,14 @@ fun rememberReaderFullscreen(): MutableState<Boolean> {
     SideEffect {
         if (Build.VERSION.SDK_INT < 35) {
             // Otherwise older Android versions keep reserving navigation-bar space after hide().
-            WindowCompat.setDecorFitsSystemWindows(window, !fullscreen.value)
+            WindowCompat.setDecorFitsSystemWindows(window, !hidden)
         }
-        if (fullscreen.value) {
+        if (hidden) {
             controller.hide(WindowInsetsCompat.Type.systemBars())
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    return fullscreen
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

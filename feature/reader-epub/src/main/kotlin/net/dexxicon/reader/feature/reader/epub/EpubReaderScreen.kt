@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
@@ -41,7 +42,7 @@ import androidx.fragment.app.commit
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.dexxicon.reader.core.reader.EdgeTapNavigator
-import net.dexxicon.reader.core.designsystem.theme.rememberReaderFullscreen
+import net.dexxicon.reader.core.designsystem.theme.ReaderSystemBars
 import net.dexxicon.reader.shared.reader.epub.EpubReaderScreen as SharedEpubReaderScreen
 import net.dexxicon.reader.shared.reader.epub.EpubScrub
 import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
@@ -52,6 +53,7 @@ import net.dexxicon.reader.shared.reader.epub.EpubVisibleChapter
 import net.dexxicon.reader.shared.reader.epub.keptFor
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.ReaderBarValues
+import net.dexxicon.reader.shared.reader.ReaderChrome
 import net.dexxicon.reader.shared.reader.withChapterPositions
 import net.dexxicon.reader.shared.reader.chapterIndexAtPosition
 import org.readium.r2.shared.publication.services.positionsByReadingOrder
@@ -217,11 +219,13 @@ private fun ReaderContent(
     }
 
     val fragmentManager = activity.supportFragmentManager
-    val fullscreen = rememberReaderFullscreen()
     var navigator by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
     var activeHighlightId by remember { mutableStateOf<String?>(null) }
     var currentLocator by remember { mutableStateOf<Locator?>(null) }
-    var chromeVisible by remember { mutableStateOf(true) }
+    // issue #686 — a tap in the middle hides the controls, the status and navigation bars and
+    // (unless always shown) the header and footer; kept across a rotation.
+    var chromeVisible by rememberSaveable { mutableStateOf(true) }
+    ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(chromeVisible))
     val tapNavEnabled by rememberUpdatedState(preferences.tapNavigation)
     // issue #613 — "Instant" turns pages without Readium's slide (its own swipe still slides).
     val slideTurns by rememberUpdatedState(!preferences.turnsInstantly)
@@ -553,8 +557,6 @@ private fun ReaderContent(
         currentBookmark = currentBookmark,
         chromeVisible = chromeVisible,
         pageBackground = Color(preferences.epubBackgroundColor(darkTheme, wideViewport)),
-        fullscreen = fullscreen.value,
-        onToggleFullscreen = { fullscreen.value = !fullscreen.value },
         activeHighlightId = activeHighlightId,
         onActiveHighlightChange = { activeHighlightId = it },
         onAddBookmark = { currentLocator?.let(onAddBookmark) },

@@ -70,6 +70,7 @@ import net.dexxicon.reader.shared.player.PlayerScreen
 import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.reader.AudiobookProgressSync
 import net.dexxicon.reader.shared.reader.ReaderBarValues
+import net.dexxicon.reader.shared.reader.ReaderChrome
 import net.dexxicon.reader.shared.reader.withChapterPositions
 import net.dexxicon.reader.shared.reader.chapterIndexAtPosition
 import net.dexxicon.reader.shared.reader.epub.epubChapterBarScript
@@ -150,12 +151,21 @@ internal val appContainer: AppContainer by lazy {
     }
 }
 
+/**
+ * issue #686 — the status bar (and home indicator) hide with the reader's controls: Swift's
+ * `FullScreenReaderPresentation.setFullscreen` does the hiding, through [onFullscreenChange].
+ */
 @Composable
-private fun rememberReaderFullscreen(onFullscreenChange: (Boolean) -> Unit): Pair<Boolean, () -> Unit> {
-    var fullscreen by remember { mutableStateOf(false) }
-    return fullscreen to {
-        fullscreen = !fullscreen
-        onFullscreenChange(fullscreen)
+private fun ReaderStatusBar(chromeVisible: Boolean, onFullscreenChange: (Boolean) -> Unit) {
+    val change by rememberUpdatedState(onFullscreenChange)
+    // Only changes are sent: the reader opens with the status bar showing.
+    val hiddenNow = remember { booleanArrayOf(false) }
+    LaunchedEffect(chromeVisible) {
+        val hidden = ReaderChrome.systemBarsHidden(chromeVisible)
+        if (hidden != hiddenNow[0]) {
+            hiddenNow[0] = hidden
+            change(hidden)
+        }
     }
 }
 
@@ -431,6 +441,7 @@ fun setEpubReaderActions(
     applyHighlights: (List<Highlight>) -> Unit,
     goToPosition: (Int) -> Unit,
 ) {
+    appContainer.resetEpubChrome()
     epubPositionCount.value = 0
     epubChapterHrefs.value = null
     epubChapterStarts.value = emptyList()
@@ -652,7 +663,7 @@ fun EpubReaderViewController(
     }
     val actions = appContainer.epubReaderActions
     val scope = rememberCoroutineScope()
-    val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
+    ReaderStatusBar(chromeVisible, onFullscreenChange)
     val positionCount by epubPositionCount.collectAsState()
     val chapterStarts by epubChapterStarts.collectAsState()
     val fragmentChapter by epubFragmentChapter.collectAsState()
@@ -741,8 +752,6 @@ fun EpubReaderViewController(
                     bookPages = positionCount.takeIf { it > 0 },
                     bookProgress = currentProgression,
                 ).withChapterPositions(chapterIndex, chapterStarts, bookPosition, positionCount),
-                fullscreen = fullscreen,
-                onToggleFullscreen = toggleFullscreen,
                 activeHighlightId = activeHighlightId,
                 onActiveHighlightChange = { appContainer.setEpubActiveHighlightId(it) },
                 onAddBookmark = {
@@ -870,7 +879,7 @@ fun PdfReaderViewController(
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
     val actions = appContainer.pdfReaderActions
     val scope = rememberCoroutineScope()
-    val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
+    ReaderStatusBar(chromeVisible, onFullscreenChange)
     val endOfBook = rememberEndOfBook(serverId, bookId, onBack)
     val barBook = if (preferences.needsBarBook()) readerBarBook(serverId, bookId) else ReaderBarValues()
     val chapterStarts by pdfChapterStarts.collectAsState()
@@ -915,8 +924,6 @@ fun PdfReaderViewController(
                     (screenState as? PdfReaderUiState.Ready)?.pageCount,
                 ),
                 chromeVisible = chromeVisible,
-                fullscreen = fullscreen,
-                onToggleFullscreen = toggleFullscreen,
                 onAddBookmark = {
                     currentLocatorJson?.let { json ->
                         val page = pageFromLocatorJson(json)
@@ -1000,7 +1007,8 @@ fun ComicReaderViewController(
     onFullscreenChange: (Boolean) -> Unit,
 ): UIViewController = ComposeUIViewController {
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
-    val (fullscreen, toggleFullscreen) = rememberReaderFullscreen(onFullscreenChange)
+    var chromeVisible by remember { mutableStateOf(true) }
+    ReaderStatusBar(chromeVisible, onFullscreenChange)
     val scope = rememberCoroutineScope()
     val barBook = if (preferences.needsBarBook()) readerBarBook(serverId, bookId) else ReaderBarValues()
     var saveJob by remember { mutableStateOf<Job?>(null) }
@@ -1063,9 +1071,8 @@ fun ComicReaderViewController(
                 appContainer.bookActions.finishAtLastPage(serverId, bookId, pagePercent(pageCount, pageCount))
             },
             onBack = close,
-            fullscreen = fullscreen,
-            onToggleFullscreen = toggleFullscreen,
-            pageBackground = if (fullscreen) Color.Black else null,
+            chromeVisible = chromeVisible,
+            onToggleChrome = { chromeVisible = !chromeVisible },
             onFinished = endOfBook,
             notice = notice?.takeIf { it.over == IssueRef(serverId, bookId) }?.text,
             onNoticeUndo = stream::undoNotice,

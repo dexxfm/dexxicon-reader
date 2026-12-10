@@ -45,8 +45,6 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,7 +85,7 @@ import net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.shared.reader.epub.TocEntry
-import net.dexxicon.reader.shared.reader.ReaderFullscreenButton
+import net.dexxicon.reader.shared.reader.ReaderChrome
 
 /**
  * Phase 3 of the shared-reader-chrome redesign (issue #183) — the PDF reader's chrome, ported
@@ -110,8 +108,6 @@ fun PdfReaderScreen(
     currentPage: Int = 1,
     barValues: ReaderBarValues = ReaderBarValues(),
     chromeVisible: Boolean = true,
-    fullscreen: Boolean = false,
-    onToggleFullscreen: (() -> Unit)? = null,
     onAddBookmark: () -> Unit = {},
     onDeleteBookmark: (String) -> Unit = {},
     onGoToBookmark: (Bookmark) -> Unit = {},
@@ -146,8 +142,6 @@ fun PdfReaderScreen(
                 bookProgress = currentPage.toDouble().div(state.pageCount).takeIf { state.pageCount > 0 },
             ),
             chromeVisible = chromeVisible,
-            fullscreen = fullscreen,
-            onToggleFullscreen = onToggleFullscreen,
             onAddBookmark = onAddBookmark,
             onDeleteBookmark = onDeleteBookmark,
             onGoToBookmark = onGoToBookmark,
@@ -171,8 +165,6 @@ private fun ReaderContent(
     currentPage: Int,
     barValues: ReaderBarValues,
     chromeVisible: Boolean,
-    fullscreen: Boolean,
-    onToggleFullscreen: (() -> Unit)?,
     onAddBookmark: () -> Unit,
     onDeleteBookmark: (String) -> Unit,
     onGoToBookmark: (Bookmark) -> Unit,
@@ -200,11 +192,12 @@ private fun ReaderContent(
         background = surface,
         foreground = preferences.paintedColors?.let { Color(it.text) }
             ?: if (surface.luminance() < 0.5f) Color(0xFFE6E7EA) else Color(0xFF1B1C1F),
-        fullscreen = fullscreen,
+        visible = ReaderChrome.barsVisible(chromeVisible, preferences.alwaysShowBars),
     ) {
     Scaffold(
         containerColor = surface,
-        contentWindowInsets = if (fullscreen) {
+        // issue #686 — while a middle tap has hidden the status bar, the page runs to the bottom edge.
+        contentWindowInsets = if (ReaderChrome.systemBarsHidden(chromeVisible)) {
             WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
         } else {
             ScaffoldDefaults.contentWindowInsets
@@ -221,9 +214,6 @@ private fun ReaderContent(
                 navigationIcon = { BackPill(onBack) },
                 actions = {
                     ToolPill {
-                        if (onToggleFullscreen != null) {
-                            ReaderFullscreenButton(fullscreen, onToggleFullscreen)
-                        }
                         IconButton(onClick = toggleBookmark) {
                             Icon(
                                 if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
@@ -286,14 +276,6 @@ private fun ReaderContent(
         SideColumnControls(sideControls) {
             SideColumnButton("chevron.left", Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
             SideColumnGap()
-            if (onToggleFullscreen != null) {
-                SideColumnButton(
-                    symbol = if (fullscreen) "arrow.down.right.and.arrow.up.left" else "arrow.up.left.and.arrow.down.right",
-                    fallback = if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                    contentDescription = if (fullscreen) "Exit fullscreen" else "Enter fullscreen",
-                    onClick = onToggleFullscreen,
-                )
-            }
             SideColumnButton(
                 symbol = if (currentBookmark != null) "bookmark.fill" else "bookmark",
                 fallback = if (currentBookmark != null) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,

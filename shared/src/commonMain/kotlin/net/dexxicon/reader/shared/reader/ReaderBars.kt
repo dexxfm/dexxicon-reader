@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -90,6 +91,24 @@ internal fun ReaderBarSettings(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).navigationBarsPadding(),
             ) {
                 Text("Header and footer bars", style = MaterialTheme.typography.titleLarge)
+                // issue #686 — as the reader settings' other switches (Smart zoom, Right-to-left).
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Always show header/footer", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Keep the bars on screen when a tap in the middle of the page hides the controls.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = preferences.alwaysShowBars,
+                        onCheckedChange = { on -> onChange { it.copy(alwaysShowBars = on) } },
+                    )
+                }
                 ReaderBarItem.entries.forEach { item ->
                     var expanded by remember { mutableStateOf(false) }
                     val location = preferences.barItems.firstOrNull { it.item == item }?.location ?: ReaderBarLocation.OFF
@@ -157,17 +176,20 @@ internal fun ReaderBars(
     values: ReaderBarValues,
     background: Color,
     foreground: Color,
-    fullscreen: Boolean,
+    /** issue #686 — [ReaderChrome.barsVisible]: off while a middle tap has hidden everything. */
+    visible: Boolean,
     fontFamily: FontFamily? = null,
     fontSize: TextUnit = 12.sp,
     /** The page between the bars; bottom-aligned overlays here sit above the footer. */
     content: @Composable BoxScope.() -> Unit,
 ) {
     val selections = preferences.barItems
-    val top = selections.any { it.location in TOP_LOCATIONS }
-    val bottom = selections.any { it.location in BOTTOM_LOCATIONS }
+    val shown = ReaderChrome.shownBars(selections, visible)
+    val top = shown.header
+    val bottom = shown.footer
     var now by remember { mutableStateOf(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())) }
-    val showTime = selections.any { it.item == ReaderBarItem.TIME_12_HOUR || it.item == ReaderBarItem.TIME_24_HOUR }
+    val showTime = (top || bottom) &&
+        selections.any { it.item == ReaderBarItem.TIME_12_HOUR || it.item == ReaderBarItem.TIME_24_HOUR }
     LaunchedEffect(showTime) {
         while (showTime) {
             now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
@@ -175,10 +197,13 @@ internal fun ReaderBars(
         }
     }
     val color = foreground.copy(alpha = foreground.alpha * 0.7f)
-    val insets = if (fullscreen || (!top && !bottom)) {
-        WindowInsets(0, 0, 0, 0)
-    } else {
+    // issue #686 — shown bars always sit clear of the status bar, notch and home indicator, and
+    // use that space up, so the toolbar under the header doesn't leave a status bar's height of
+    // gap when the status bar is hidden.
+    val insets = if (ReaderChrome.barsPadSafeArea(shown)) {
         WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
+    } else {
+        WindowInsets(0, 0, 0, 0)
     }
     Column(Modifier.fillMaxSize().background(background).windowInsetsPadding(insets)) {
         if (top) {
@@ -193,8 +218,8 @@ internal fun ReaderBars(
     }
 }
 
-private val TOP_LOCATIONS = listOf(ReaderBarLocation.TOP_LEFT, ReaderBarLocation.TOP_CENTER, ReaderBarLocation.TOP_RIGHT)
-private val BOTTOM_LOCATIONS = listOf(ReaderBarLocation.BOTTOM_LEFT, ReaderBarLocation.BOTTOM_CENTER, ReaderBarLocation.BOTTOM_RIGHT)
+private val TOP_LOCATIONS = ReaderChrome.HEADER_LOCATIONS
+private val BOTTOM_LOCATIONS = ReaderChrome.FOOTER_LOCATIONS
 
 @Composable
 private fun ReaderBarLine(texts: List<String>, color: Color, fontFamily: FontFamily?, fontSize: TextUnit) {

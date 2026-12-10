@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +31,7 @@ import com.github.barteksc.pdfviewer.PDFView
 import net.dexxicon.reader.core.designsystem.component.pageSnapshot
 import net.dexxicon.reader.core.designsystem.component.pageTurnGesture
 import net.dexxicon.reader.core.designsystem.component.rememberPageTurnState
-import net.dexxicon.reader.core.designsystem.theme.rememberReaderFullscreen
+import net.dexxicon.reader.core.designsystem.theme.ReaderSystemBars
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.pdf.PdfReaderScreen as SharedPdfReaderScreen
 import net.dexxicon.reader.shared.reader.pdf.PdfReaderUiState
@@ -45,6 +46,7 @@ import org.readium.r2.navigator.pdf.PdfNavigatorFragment
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import net.dexxicon.reader.shared.reader.ReaderBarValues
+import net.dexxicon.reader.shared.reader.ReaderChrome
 import net.dexxicon.reader.shared.reader.withChapterPositions
 
 private const val NAV_FRAGMENT_TAG = "dexxicon.pdf.navigator"
@@ -116,12 +118,14 @@ private fun ReaderContent(
     }
 
     val fragmentManager = activity.supportFragmentManager
-    val fullscreen = rememberReaderFullscreen()
     var navigator by remember { mutableStateOf<PdfNavigator?>(null) }
     var pageView by remember { mutableStateOf<View?>(null) }
     var currentLocator by remember { mutableStateOf<Locator?>(null) }
     var page by remember { mutableIntStateOf(1) }
-    var chromeVisible by remember { mutableStateOf(true) }
+    // issue #686 — a tap in the middle hides the controls, the status and navigation bars and
+    // (unless always shown) the header and footer; kept across a rotation.
+    var chromeVisible by rememberSaveable { mutableStateOf(true) }
+    ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(chromeVisible))
 
     val flatToc = remember(state.publication) { flatten(state.publication.tableOfContents) }
     val tocEntries = remember(flatToc) {
@@ -238,8 +242,6 @@ private fun ReaderContent(
             chapterNumber = chapterIndex?.plus(1),
         ).withChapterPositions(chapterIndex, chapterStarts, page, state.pageCount),
         chromeVisible = chromeVisible,
-        fullscreen = fullscreen.value,
-        onToggleFullscreen = { fullscreen.value = !fullscreen.value },
         onAddBookmark = { currentLocator?.let(onAddBookmark) },
         onDeleteBookmark = onDeleteBookmark,
         onGoToBookmark = ::goToBookmark,

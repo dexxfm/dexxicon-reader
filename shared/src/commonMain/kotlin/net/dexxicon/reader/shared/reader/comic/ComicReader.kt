@@ -57,8 +57,12 @@ fun ComicReader(
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
     onPageChanged: (Int) -> Unit,
     onBack: () -> Unit,
-    fullscreen: Boolean = false,
-    onToggleFullscreen: (() -> Unit)? = null,
+    /**
+     * issue #686 — the controls, hoisted so the platform can hide the status bar with them
+     * ([ReaderChrome]); a tap in the middle of the page calls [onToggleChrome].
+     */
+    chromeVisible: Boolean,
+    onToggleChrome: () -> Unit,
     pageBackground: Color? = null,
     barValues: ReaderBarValues = ReaderBarValues(),
     /** issue #583 — set when the end of the book is offered: a page after the last goes on to it. */
@@ -76,7 +80,6 @@ fun ComicReader(
     val widthDp = maxWidth.value
     val scope = rememberCoroutineScope()
     val cache = remember { ComicPageCache(scope, loadPage) }
-    var chromeVisible by remember { mutableStateOf(true) }
     var currentPage by remember { mutableIntStateOf(initialPage.coerceIn(1, maxOf(pageCount, 1))) }
     var lastVisiblePage by remember { mutableIntStateOf(currentPage) }
     var jumpRequest by remember { mutableStateOf<Int?>(null) }
@@ -89,8 +92,6 @@ fun ComicReader(
         state = ComicReaderUiState.Ready(title = title, pageCount = pageCount),
         onBack = onBack,
         chromeVisible = chromeVisible,
-        fullscreen = fullscreen,
-        onToggleFullscreen = onToggleFullscreen,
         preferences = preferences,
         pageBackground = pageBackground,
         isDoubleSpread = twoPage,
@@ -120,7 +121,7 @@ fun ComicReader(
                     val finish = onLastPage
                     if (finish != null && reachesLastPage(lastVisiblePage, pageCount, moved)) finish(spread.first) else onPageChanged(spread.first)
                 },
-                onToggleChrome = { chromeVisible = !chromeVisible },
+                onToggleChrome = onToggleChrome,
                 onEnd = onFinished,
             )
         },

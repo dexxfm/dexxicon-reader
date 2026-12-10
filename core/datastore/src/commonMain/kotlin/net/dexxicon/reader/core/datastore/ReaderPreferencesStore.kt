@@ -79,6 +79,11 @@ data class ReaderDisplayPreferences(
     val themeBeforeEink: ReaderTheme? = null,
     val pageTurnBeforeEink: ReaderPageTurn? = null,
     val barItems: List<ReaderBarSelection> = emptyList(),
+    /**
+     * issue #686 — "Always show header/footer": the bars stay when a tap in the middle hides
+     * the reader's controls and the status bar.
+     */
+    val alwaysShowBars: Boolean = false,
 ) {
     /** issue #613 — whether page turns should skip the slide. */
     val turnsInstantly: Boolean get() = pageTurn == ReaderPageTurn.INSTANT
@@ -381,6 +386,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         val THEME_BEFORE_EINK = stringPreferencesKey("theme_before_eink")
         val PAGE_TURN_BEFORE_EINK = stringPreferencesKey("page_turn_before_eink")
         val BAR_ITEMS = stringPreferencesKey("bar_items")
+        val ALWAYS_SHOW_BARS = booleanPreferencesKey("always_show_bars")
     }
 
     val preferences: Flow<ReaderDisplayPreferences> = dataStore.data.map { it.toPrefs() }
@@ -430,6 +436,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
             next.pageTurnBeforeEink?.let { prefs[Keys.PAGE_TURN_BEFORE_EINK] = it.name }
                 ?: prefs.remove(Keys.PAGE_TURN_BEFORE_EINK)
             prefs[Keys.BAR_ITEMS] = next.barItems.joinToString(";") { "${it.item.name}:${it.location.name}" }
+            prefs[Keys.ALWAYS_SHOW_BARS] = next.alwaysShowBars
         }
     }
 
@@ -473,6 +480,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         themeBeforeEink = this[Keys.THEME_BEFORE_EINK]?.let { enumOrNull<ReaderTheme>(it) },
         pageTurnBeforeEink = this[Keys.PAGE_TURN_BEFORE_EINK]?.let { enumOrNull<ReaderPageTurn>(it) },
         barItems = decodeBarItems(this[Keys.BAR_ITEMS]),
+        alwaysShowBars = this[Keys.ALWAYS_SHOW_BARS] ?: false,
     )
 
     private fun Preferences.fitMode(key: Preferences.Key<String>): ReaderFitMode =
