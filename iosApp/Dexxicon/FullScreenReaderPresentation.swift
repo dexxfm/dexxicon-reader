@@ -98,6 +98,8 @@ private final class FullScreenReaderNavigationController: UINavigationController
         if isBeingDismissed {
             StoreReview.askIfDue()
             ReadingSessionsBridgeKt.readingSessionReaderClosed()
+            // issue #643 — the app shows again: a question waiting after a finished comic may show.
+            MainViewControllerKt.readerDismissed()
         }
     }
 

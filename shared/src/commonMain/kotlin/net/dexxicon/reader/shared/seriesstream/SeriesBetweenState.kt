@@ -88,6 +88,9 @@ class SeriesBetweenState(
 
     var question by mutableStateOf<StreamQuestion?>(null)
         private set
+
+    /** issue #643 — the finished issue's reader is still closing: [question] shows once it has gone. */
+    val readerClosing get() = stream.readerClosing.closing
     var remember by mutableStateOf(false)
 
     /** Set once the page is done: the app acts on it. */
