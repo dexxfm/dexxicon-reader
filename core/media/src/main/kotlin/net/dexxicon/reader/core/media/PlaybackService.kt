@@ -112,8 +112,8 @@ class PlaybackService : MediaLibraryService() {
                 /* handleAudioFocus = */ true,
             )
             .setHandleAudioBecomingNoisy(true)
-            .setSeekForwardIncrementMs(30_000)
-            .setSeekBackIncrementMs(15_000)
+            .setSeekForwardIncrementMs(SkipSteps.PHONE_FORWARD_MS)
+            .setSeekBackIncrementMs(SkipSteps.PHONE_BACK_MS)
             .build()
         exoPlayer = player
 
@@ -138,21 +138,6 @@ class PlaybackService : MediaLibraryService() {
             )
         }
 
-        // An audiobook is one long track: put rewind-15 / forward-30 in the transport slots
-        // where a music app would show skip-to-previous / -next.
-        seekButtons = listOf(
-            CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15)
-                .setPlayerCommand(Player.COMMAND_SEEK_BACK)
-                .setSlots(CommandButton.SLOT_BACK)
-                .setDisplayName("Rewind 15 seconds")
-                .build(),
-            CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30)
-                .setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
-                .setSlots(CommandButton.SLOT_FORWARD)
-                .setDisplayName("Fast-forward 30 seconds")
-                .build(),
-        )
-
         mediaSession = MediaLibrarySession.Builder(
             this,
             player,
@@ -172,7 +157,8 @@ class PlaybackService : MediaLibraryService() {
             ),
         )
             .setBitmapLoader(bitmapLoader)
-            .setMediaButtonPreferences(seekButtons)
+            // An audiobook is one long track: rewind and fast-forward in the previous / next slots.
+            .setMediaButtonPreferences(SkipSteps.buttonsFor(player))
             .apply { openAppIntent?.let { setSessionActivity(it) } }
             .build()
 
@@ -185,9 +171,6 @@ class PlaybackService : MediaLibraryService() {
 
     /** The player the session had before reading aloud took it, to hand back. */
     private var beforeReadAloud: Player? = null
-
-    /** The audiobook's transport buttons: rewind 15 / forward 30. */
-    private var seekButtons: List<CommandButton> = emptyList()
 
     /** The voice as the session has it: its seek back / forward made previous / next sentence. */
     private var readAloudOnSession: Player? = null
@@ -228,7 +211,7 @@ class PlaybackService : MediaLibraryService() {
             val back = beforeReadAloud ?: exoPlayer ?: return
             beforeReadAloud = null
             if (session.player !== back) session.player = back
-            session.setMediaButtonPreferences(seekButtons)
+            session.setMediaButtonPreferences(SkipSteps.buttonsFor(back))
         }
     }
 
@@ -249,8 +232,8 @@ class PlaybackService : MediaLibraryService() {
             .getOrNull()
             ?.addOnSuccessListener(mainExecutor) { castContext ->
                 this.castContext = castContext
-                // The notification's rewind and fast-forward say 15 and 30 seconds, as on the phone.
-                val cast = CastPlayer(castContext, DefaultMediaItemConverter(), 15_000L, 30_000L)
+                // issue #637 — 5 s back and 15 s on while casting; the buttons follow (see handOver).
+                val cast = CastPlayer(castContext, DefaultMediaItemConverter(), SkipSteps.CAST_BACK_MS, SkipSteps.CAST_FORWARD_MS)
                 castPlayer = cast
                 castOnSession = CastBookPlayer(cast)
                 cast.setSessionAvailabilityListener(object : SessionAvailabilityListener {
@@ -334,6 +317,8 @@ class PlaybackService : MediaLibraryService() {
         from.pause()
 
         session.player = to
+        // issue #637 — the rewind and fast-forward buttons show this player's own steps.
+        if (readAloudOnSession == null) session.setMediaButtonPreferences(SkipSteps.buttonsFor(to))
         positionWriter?.detach()
         positionWriter = ServicePositionWriter(to, progressSink, serviceScope).apply { attach() }
         chapterUpdater?.detach()
@@ -559,7 +544,8 @@ private class AutoLibraryCallback(
             .add(setAudioOutput)
             .build()
         // An audiobook is one long track: hide "skip to previous/next track" so the car and
-        // the media notification surface rewind / fast-forward (15s / 30s) instead.
+        // the media notification surface rewind / fast-forward instead (15 s / 30 s on the
+        // phone, 5 s / 15 s while casting: issue #637).
         val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
             .buildUpon()
             .remove(Player.COMMAND_SEEK_TO_PREVIOUS)
