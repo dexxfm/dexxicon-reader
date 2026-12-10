@@ -15,6 +15,12 @@ data class SyncReport(
     val seenOnServer: Map<String, Set<String>> = emptyMap(),
 ) {
     val ok: Boolean get() = failures.isEmpty()
+
+    /**
+     * issue #670 — this report for the servers in use now ([serverIds]): one removed or turned
+     * off since the pass (a restore that replaced all data, say) is no longer named as failing.
+     */
+    fun forServers(serverIds: Set<String>): SyncReport = copy(failures = failures.filter { it.serverId in serverIds })
 }
 
 /** One server that couldn't be reconciled this pass, and why. */
