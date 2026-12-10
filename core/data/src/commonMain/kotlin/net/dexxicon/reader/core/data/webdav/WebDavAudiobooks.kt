@@ -16,8 +16,9 @@ internal expect val platformPlaysOgg: Boolean
  * **The folder rule.** A folder is one audiobook, its files played in order, when:
  *  1. it isn't a library's own top folder (the folder ticked under Libraries, or the whole
  *     address when none is ticked) — loose audio files there are each a book of their own;
- *  2. it holds two or more audio files that aren't M4B, directly or in its disc folders
- *     ([discNumber]: `CD1`, `Disc 2`, `Disk 03 - Title`…), which are joined in disc order; and
+ *  2. it holds two or more audio files that aren't M4B, directly or in its disc and part
+ *     folders ([discNumber]: `CD1`, `Disc Two`, `Part 3`, `Pt. 4 - Title`…), which are joined in
+ *     their number order; and
  *  3. the files' album tags agree ([albumsAgree]): once their details have been read, files with
  *     two different album names are each a book of their own. A file without an album tag, or
  *     whose details haven't been read yet, doesn't count against it.
@@ -55,13 +56,41 @@ object WebDavAudiobooks {
 
     fun extension(fileName: String): String = fileName.substringAfterLast('.', "").lowercase()
 
-    private val DISC = Regex("""^(?:cd|disc|disk)[\s._-]*(\d{1,3})(?:[\s._,(\[-].*)?$""", RegexOption.IGNORE_CASE)
+    private val NUMBER_WORDS = listOf(
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    )
+    private val ORDINAL_WORDS = listOf(
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+        "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth",
+    )
+
+    /** Longest first, so "seventeen" isn't read as "seven". */
+    private val WORDS = (NUMBER_WORDS + ORDINAL_WORDS).sortedByDescending { it.length }.joinToString("|")
+
+    private val DISC = Regex(
+        "^(?:cd|disc|disk|part|pt\\.?)" +
+            // A number in digits (`2`, `02`, `2nd`), or after a space or mark, in words (`Two`, `Second`).
+            "(?:[\\s._-]*(\\d{1,3})(?:st|nd|rd|th)?|[\\s._-]+($WORDS))" +
+            "(?:\\s+of\\s+(?:\\d{1,3}|$WORDS))?" +
+            // Anything after it follows a mark: `Disc 2 - Title`, `CD 3 (Bonus)`, not `Disc One Extras`.
+            "(?:\\s*[-_.,:;(\\[].*)?$",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
-     * A disc folder's number: `CD1`, `CD 01`, `cd-2`, `Disc 3`, `Disk_4`, `Disc 5 - The Return`.
-     * Null for any other name (`Part 1`, `Disc One`, `Discography`).
+     * A disc or part folder's number (issue #642): `CD1`, `CD 01`, `cd-2`, `Disc 3`, `Disk_4`,
+     * `Disc 5 - The Return`, `Disc One`, `CD Two`, `Part 1`, `Part One`, `Pt. 2`, `Part 3 of 4`,
+     * `Part Second` (number words run from one to twenty, first to twentieth). Null for any other name:
+     * `Discography`, `CDs`, `Parts`, `Part Time`, `Disc One Extras` (words after the number,
+     * without a mark before them, are taken to name something else), `Book 2`.
      */
-    fun discNumber(folderName: String): Int? = DISC.matchEntire(folderName.trim())?.groupValues?.get(1)?.toIntOrNull()
+    fun discNumber(folderName: String): Int? {
+        val match = DISC.matchEntire(folderName.trim()) ?: return null
+        match.groupValues[1].takeIf { it.isNotEmpty() }?.let { return it.toIntOrNull() }
+        val word = match.groupValues[2].lowercase()
+        return (NUMBER_WORDS.indexOf(word).takeIf { it >= 0 } ?: ORDINAL_WORDS.indexOf(word).takeIf { it >= 0 })?.plus(1)
+    }
 
     /** One audio file of a folder book: its path under the book's folder, and its disc folder's number. */
     data class BookFile(val relativePath: String, val entry: WebDavEntry, val disc: Int? = null)
@@ -93,9 +122,16 @@ object WebDavAudiobooks {
     fun discFolders(entries: List<WebDavEntry>): List<WebDavEntry> =
         entries.filter { it.isFolder && !WebDavFormats.isHidden(it.name) && discNumber(it.name) != null }
 
-    private val DISC_SUFFIX = Regex("""[\s,:;_-]*[(\[]?\s*(?:cd|disc|disk)\s*\d+\s*(?:of\s*\d+)?\s*[)\]]?\s*$""", RegexOption.IGNORE_CASE)
+    private val DISC_SUFFIX = Regex(
+        "[\\s,:;_-]*[(\\[]?\\s*(?:cd|disc|disk)\\s*(?:\\d+|$WORDS)\\s*(?:of\\s*(?:\\d+|$WORDS))?\\s*[)\\]]?\\s*$",
+        RegexOption.IGNORE_CASE,
+    )
 
-    /** An album name without a trailing disc number: "Night Ferry (Disc 2)" is "Night Ferry". */
+    /**
+     * An album name without a trailing disc number: "Night Ferry (Disc 2)" and "Night Ferry, CD
+     * Two" are "Night Ferry". A part number stays: "Saga (Part 1)" and "Saga (Part 2)" may well
+     * be two books, so they're judged as two albums.
+     */
     fun bookAlbum(album: String?): String? = album?.replace(DISC_SUFFIX, "")?.trim()?.takeIf { it.isNotEmpty() }
 
     /**

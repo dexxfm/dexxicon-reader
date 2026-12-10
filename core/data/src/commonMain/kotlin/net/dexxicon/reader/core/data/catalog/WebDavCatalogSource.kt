@@ -673,7 +673,7 @@ class WebDavCatalogSource(
     } catch (e: NotThere) {
         Outcome.Failure(DexxiconError.NotFound("This book is no longer on the server"))
     } catch (e: SeparateBooks) {
-        Outcome.Failure(DexxiconError.NotFound("These files belong to different books, so they're now listed one by one"))
+        Outcome.Failure(DexxiconError.NotFound(SEPARATE_BOOKS))
     } catch (e: Unreadable) {
         Outcome.Failure(DexxiconError.Network("Couldn't read the length of ${e.fileName}. Try again in a moment."))
     } catch (e: ResponseException) {
@@ -699,6 +699,12 @@ class WebDavCatalogSource(
     companion object {
         /** A folder's id in Folders (and the shelf its books page from). */
         const val FOLDER_PREFIX = "dir:"
+
+        /**
+         * issue #642 — a folder found to hold separate books when its page opens. Trying again
+         * can't change it (the books are listed one by one now), so the page offers no retry.
+         */
+        const val SEPARATE_BOOKS = "These files belong to different books, so they're now listed one by one"
         private const val ROOT_URL = "dir:"
         private const val TAG = "WebDavCatalog"
         private const val LISTING_TTL_MS = 5 * 60 * 1000L

@@ -51,6 +51,15 @@ class WebDavAudiobookCatalogTest {
     private val tide = tagged("Glass Coast (Disc 1)", "Tide", track = 2)
     private val cliff = tagged("Glass Coast (Disc 2)", "Cliff", track = 1, seconds = 2)
 
+    // Part folders: two separate books of a series (each its own album), and one book in two parts.
+    private val dawn1 = tagged("Saga Part 1: Dawn", "Dawn 1")
+    private val dawn2 = tagged("Saga Part 1: Dawn", "Dawn 2")
+    private val dusk1 = tagged("Saga Part 2: Dusk", "Dusk 1")
+    private val dusk2 = tagged("Saga Part 2: Dusk", "Dusk 2")
+    private val ferry1 = tagged("Ferry", "Outbound")
+    private val ferry2 = tagged("Ferry", "Homebound")
+    private val series = server.copy(id = "s2", libraryPaths = listOf("Series"))
+
     private val files = mapOf(
         "/dav/Audio/The%20Long%20Road/01.mp3" to part1,
         "/dav/Audio/The%20Long%20Road/02.mp3" to part2,
@@ -61,6 +70,12 @@ class WebDavAudiobookCatalogTest {
         "/dav/Audio/Glass%20Coast/CD1/01.mp3" to shore,
         "/dav/Audio/Glass%20Coast/CD1/02.mp3" to tide,
         "/dav/Audio/Glass%20Coast/CD2/01.mp3" to cliff,
+        "/dav/Series/Saga/Part%201/1.mp3" to dawn1,
+        "/dav/Series/Saga/Part%201/2.mp3" to dawn2,
+        "/dav/Series/Saga/Part%202/1.mp3" to dusk1,
+        "/dav/Series/Saga/Part%202/2.mp3" to dusk2,
+        "/dav/Series/Ferry/Part%20One/1.mp3" to ferry1,
+        "/dav/Series/Ferry/Part%20Two/1.mp3" to ferry2,
     )
 
     private fun response(href: String, folder: Boolean, size: Int? = null, etag: String? = null) =
@@ -95,6 +110,39 @@ class WebDavAudiobookCatalogTest {
             response("/dav/Audio/Glass%20Coast/CD1/", true),
             response("/dav/Audio/Glass%20Coast/CD1/01.mp3", false, shore.size, "g1"),
             response("/dav/Audio/Glass%20Coast/CD1/02.mp3", false, tide.size, "g2"),
+        ),
+        "/dav/Series" to multistatus(
+            response("/dav/Series/", true),
+            response("/dav/Series/Saga/", true),
+            response("/dav/Series/Ferry/", true),
+        ),
+        "/dav/Series/Saga" to multistatus(
+            response("/dav/Series/Saga/", true),
+            response("/dav/Series/Saga/Part%201/", true),
+            response("/dav/Series/Saga/Part%202/", true),
+        ),
+        "/dav/Series/Saga/Part%201" to multistatus(
+            response("/dav/Series/Saga/Part%201/", true),
+            response("/dav/Series/Saga/Part%201/1.mp3", false, dawn1.size, "d1"),
+            response("/dav/Series/Saga/Part%201/2.mp3", false, dawn2.size, "d2"),
+        ),
+        "/dav/Series/Saga/Part%202" to multistatus(
+            response("/dav/Series/Saga/Part%202/", true),
+            response("/dav/Series/Saga/Part%202/1.mp3", false, dusk1.size, "k1"),
+            response("/dav/Series/Saga/Part%202/2.mp3", false, dusk2.size, "k2"),
+        ),
+        "/dav/Series/Ferry" to multistatus(
+            response("/dav/Series/Ferry/", true),
+            response("/dav/Series/Ferry/Part%20One/", true),
+            response("/dav/Series/Ferry/Part%20Two/", true),
+        ),
+        "/dav/Series/Ferry/Part%20One" to multistatus(
+            response("/dav/Series/Ferry/Part%20One/", true),
+            response("/dav/Series/Ferry/Part%20One/1.mp3", false, ferry1.size, "f1"),
+        ),
+        "/dav/Series/Ferry/Part%20Two" to multistatus(
+            response("/dav/Series/Ferry/Part%20Two/", true),
+            response("/dav/Series/Ferry/Part%20Two/1.mp3", false, ferry2.size, "f2"),
         ),
         "/dav/Audio/Glass%20Coast/CD2" to multistatus(
             response("/dav/Audio/Glass%20Coast/CD2/", true),
@@ -238,5 +286,21 @@ class WebDavAudiobookCatalogTest {
         assertEquals("Gulls", titles["Audio/Mixed/a.mp3"])
         assertEquals("Rails", titles["Audio/Mixed/b.mp3"])
         assertEquals("The Long Road", titles["Audio/The Long Road"], "files of one album stay one book")
+    }
+
+    @Test
+    fun partFoldersOfOneAlbumAreOneBookAndPartsWithTheirOwnAlbumsSplit() = runTest {
+        val source = WebDavCatalogSource(client, store, { NetworkStatus.UNMETERED }, { false }, backgroundScope)
+        val first = assertIs<Outcome.Success<BookPage>>(source.books(series, null, null, BookSort.TITLE, 0, 50, null, null)).value
+        assertEquals(setOf("Series/Saga", "Series/Ferry"), first.books.map { it.id }.toSet(), "the folder rule alone, before the tags")
+        val again = assertIs<Outcome.Success<BookPage>>(source.books(series, null, null, BookSort.TITLE, 0, 50, null, null)).value
+        val titles = again.books.associate { it.id to it.title }
+        assertEquals(
+            mapOf("Series/Saga/Part 1" to "Saga Part 1: Dawn", "Series/Saga/Part 2" to "Saga Part 2: Dusk", "Series/Ferry" to "Ferry"),
+            titles,
+            "each Saga part has its own album, so each is a book; Ferry's parts share one",
+        )
+        val ferry = assertIs<Outcome.Success<BookDetail>>(source.detail(series, "Series/Ferry")).value.audio!!
+        assertEquals(listOf(Chapter("Outbound", 0), Chapter("Homebound", 5_000)), ferry.chapters)
     }
 }

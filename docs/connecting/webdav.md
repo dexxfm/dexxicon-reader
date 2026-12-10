@@ -38,10 +38,17 @@ a small progress file beside each book you read (see below).
 - A folder that holds two or more audio files (other than M4B) is one audiobook, its files played
   one after another in name order (`2` before `10`), or by track number when every file has its
   own. M4B files beside them stay books of their own.
-- Disc folders inside it, named like `CD1`, `CD 2`, `Disc 3` or `Disk 04 - Title`, are joined
-  into that one book, in disc order. The book is the folder that holds the disc folders.
-- Once the files' tags are read, files whose album names differ (leaving out a disc number, as in
-  "Title (Disc 2)") are books of their own instead. Until then, the folder is one book. Opening
+- Disc and part folders inside it are joined into that one book, in number order. The book is
+  the folder that holds them. They're named `CD`, `Disc`, `Disk`, `Part` or `Pt` and a
+  number, in digits or in words up to twenty: `CD1`, `CD 2`, `Disc Three`, `Disk 04`,
+  `Part One`, `Pt. 2`, `Part 3 of 4`, `Part Second`. A title may follow after a mark:
+  `Part 01 - The Return`, `CD 9 (Bonus)`. A word straight after the number makes it something
+  else (`Disc One Extras` isn't joined), as do names like `Discography`, `CDs`, `Parts` and
+  `Part Time`.
+- Once the files' tags are read, files whose album names differ are books of their own instead.
+  A disc number at the end of an album name is left out ("Title (Disc 2)" is "Title"), but a
+  part number isn't: part folders each tagged with their own album, like "Saga (Part 1)" and
+  "Saga (Part 2)", are separate books, one per part folder. Until then, the folder is one book. Opening
   it reads the tags first, so it never plays as one book when the albums differ: it says the files
   are separate books and lists them one by one from then on.
 - Loose audio files directly in a library's own folder (the one you ticked) are each a book of
@@ -72,8 +79,6 @@ Choose one in **Reading progress**:
 
 - PDF and CBR files have no details read from inside them: they show their file names.
 - OGG and Opus audio files aren't listed on iPhones and iPads: they can't play them.
-- Disc folders named in words (`Disc One`) or as parts (`Part 1`) aren't joined: each is a book
-  of its own.
 - Series, collections and "Continue" shelves from the server aren't available: a file server
   doesn't have them.
 - Listing a very large library the first time can take a while, a folder at a time; it's then

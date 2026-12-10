@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.data.catalog.WebDavCatalogSource
 import net.dexxicon.reader.core.model.AggregatedBook
 import net.dexxicon.reader.core.model.BookCopy
 import net.dexxicon.reader.core.model.BookSort
@@ -60,6 +62,10 @@ class BookDetailState(
     var detail by mutableStateOf<BookDetail?>(null)
         private set
     var error by mutableStateOf<String?>(null)
+        private set
+
+    /** issue #642 — whether trying again could help with [error]; false hides the hint. */
+    var errorRetries by mutableStateOf(true)
         private set
 
     /** issue #256 — the rest of this book's series (every server's copy of it, merged), for
@@ -183,6 +189,7 @@ class BookDetailState(
                     pairing.load(offline)
                 } else {
                     error = result.error.message ?: "Couldn't load this book"
+                    errorRetries = retryHelps(result.error)
                 }
                 loading = false
             }
@@ -392,3 +399,9 @@ class BookDetailState(
         scope.launch { container.openReader(detail, serverId, bookId, onOpenReader) }
     }
 }
+
+/**
+ * issue #642 — whether pulling down to try again could fix a book page's error. A WebDAV folder
+ * found to hold separate books can't: its files are listed one by one from now on.
+ */
+internal fun retryHelps(error: DexxiconError): Boolean = error.message != WebDavCatalogSource.SEPARATE_BOOKS

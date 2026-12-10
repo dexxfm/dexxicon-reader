@@ -56,7 +56,31 @@ class WebDavAudiobooksTest {
     fun discFolderNames() {
         mapOf("CD1" to 1, "cd 02" to 2, "CD-3" to 3, "Disc 4" to 4, "disc_5" to 5, "Disk 6" to 6, "DISK07" to 7, "Disc 8 - The Return" to 8, "CD 9 (Bonus)" to 9, "Disc.10" to 10)
             .forEach { (name, n) -> assertEquals(n, WebDavAudiobooks.discNumber(name), name) }
-        listOf("Part 1", "Disc One", "Discography", "CDs", "Extras", "Book 2", "CD1x").forEach { assertNull(WebDavAudiobooks.discNumber(it), it) }
+        listOf("Discography", "CDs", "Parts", "Part Time", "Disc One Extras", "Disc 1 Extras", "Extras", "Book 2", "CD1x", "Partone", "Ptolemy", "Disc Zero", "Part Twentyone")
+            .forEach { assertNull(WebDavAudiobooks.discNumber(it), it) }
+    }
+
+    @Test
+    fun wordNumberedDiscsAndPartFolders() {
+        mapOf(
+            "Disc One" to 1, "CD Two" to 2, "Disk Three" to 3, "disc-four" to 4, "CD_Twelve" to 12, "Disc Seventeen" to 17, "Disc Twenty" to 20,
+            "Part 1" to 1, "Part One" to 1, "Pt 2" to 2, "Pt. 3" to 3, "pt.4" to 4, "Part 01 - The Return" to 1, "PART FIVE (Finale)" to 5,
+            "Part 3 of 4" to 3, "Disc One of Two" to 1, "Part Second" to 2, "Disc Seventeenth" to 17, "Part 2nd" to 2, "Disc One - Extras" to 1,
+        ).forEach { (name, n) -> assertEquals(n, WebDavAudiobooks.discNumber(name), name) }
+    }
+
+    @Test
+    fun partAndWordDiscFoldersJoinInNumberOrder() {
+        val discs = listOf(
+            "Part Three" to listOf(file("a.mp3")),
+            "Part 1" to listOf(file("a.mp3")),
+            "Part Two - Dusk" to listOf(file("a.mp3")),
+            "Part Time" to listOf(file("x.mp3")),
+        )
+        assertEquals(
+            listOf("Part 1/a.mp3", "Part Two - Dusk/a.mp3", "Part Three/a.mp3"),
+            WebDavAudiobooks.bookParts(emptyList(), isLibraryTop = false, discs = discs).map { it.relativePath },
+        )
     }
 
     @Test
@@ -83,6 +107,8 @@ class WebDavAudiobooksTest {
         assertTrue(!WebDavAudiobooks.albumsAgree(listOf("Harbor Songs", null, "Night Trains")))
         assertEquals("Glass Coast", WebDavAudiobooks.bookAlbum("Glass Coast, CD2"))
         assertEquals("CD Player Stories", WebDavAudiobooks.bookAlbum("CD Player Stories"))
+        assertEquals("Glass Coast", WebDavAudiobooks.bookAlbum("Glass Coast (Disc Two)"))
+        assertTrue(!WebDavAudiobooks.albumsAgree(listOf("Saga (Part 1)", "Saga (Part 2)")), "a part number may name a book of its own")
         assertNull(WebDavAudiobooks.bookAlbum("  "))
     }
 
