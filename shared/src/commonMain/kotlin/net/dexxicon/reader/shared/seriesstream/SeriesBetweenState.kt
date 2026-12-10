@@ -209,6 +209,14 @@ class SeriesBetweenState(
     private suspend fun markRead() {
         if (markedRead) return
         val book = detail ?: return
+        // issue #656 — the reader marked it Read on its last page: shown here as marked, with Undo.
+        container.bookActions.takeLastPageFinish(ref.serverId, ref.bookId)?.let { before ->
+            statusBefore = before.status
+            percentBefore = before.place
+            markedRead = true
+            watchSites(book)
+            return
+        }
         val server = container.serverRepository.get(ref.serverId) ?: return
         if (book.readingStatus == ReadingStatus.READ || ReadingStatus.READ !in server.type.readingStatuses) return
         statusBefore = book.readingStatus

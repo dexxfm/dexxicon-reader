@@ -319,6 +319,21 @@ class ComicReaderViewModel @Inject constructor(
         locatorUpdates.tryEmit(locator)
     }
 
+    /**
+     * issue #656 — the last page reached after moving there: saved at once as the end of the
+     * comic, at [page] (the leading page of its spread), so it reopens there. The app marks it
+     * Read. Sent through the debounced save too, so an earlier page waiting there can't follow it.
+     */
+    fun onLastPage(page: Int) {
+        lastPage = page
+        val pub = publication ?: return
+        readingSessions.pageTurned(route.serverId, route.bookId, SessionPoint(pageFraction(page, pub.readingOrder.size), page.toString()))
+        val base = positions.getOrNull(page - 1) ?: pub.readingOrder.getOrNull(page - 1)?.let(pub::locatorFromLink) ?: return
+        val locator = base.copyWithLocations(position = page, totalProgression = 1.0)
+        locatorUpdates.tryEmit(locator)
+        viewModelScope.launch { locatorStore.save(route.serverId, route.bookId, locator) }
+    }
+
     override fun onCleared() {
         readingSessions.bookClosed(route.serverId, route.bookId)
         runCatching { publication?.close() }

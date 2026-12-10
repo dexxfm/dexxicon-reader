@@ -27,8 +27,26 @@ class ComicPagePlaceTest {
     }
 
     @Test
-    fun theLastPageIsNotTheEnd() {
-        // The last page of three is 2/3, as on Android: finishing the comic is what saves 100%.
+    fun theLastPageIsNotTheEndUntilItFinishes() {
+        // The last page of three, turned to before it counts: 2/3, as on Android.
         assertEquals(2.0 / 3, saved(3, 3).percent)
+        assertEquals(2.0 / 3, comicSavePercent(3, 3, finished = false))
+    }
+
+    @Test
+    fun reachingTheLastPageSavesTheEndAtThatPage() {
+        // Both platforms: the last page reached finishes the comic, and it reopens at that page.
+        assertEquals(1.0, comicSavePercent(3, 3, finished = true))
+        val finished = ReadingProgress("s", "b", percent = 1.0, locator = comicLocatorJsonForPage(3, 1.0))
+        assertEquals(3, finished.resumePage(3))
+        // In a two-page spread the leading page is kept, so the same spread shows again.
+        val spread = ReadingProgress("s", "b", percent = 1.0, locator = comicLocatorJsonForPage(23, 1.0))
+        assertEquals(23, spread.resumePage(24))
+    }
+
+    @Test
+    fun undoAfterTheLastPagePutsItBackAtTheStartOfThatPage() {
+        val place = pagePercent(3, 3)
+        assertEquals(3, ReadingProgress("s", "b", percent = place).resumePage(3))
     }
 }

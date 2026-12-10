@@ -21,6 +21,8 @@ fun ComicReaderScreen(
     onBack: () -> Unit,
     /** issue #583 — on past the last page: the reader closes and the end of the book shows. */
     onFinished: (() -> Unit)? = null,
+    /** issue #656 — the last page reached: the comic of that many pages is finished (marked Read). */
+    onLastPage: ((pageCount: Int) -> Unit)? = null,
     /** issue #612 — Continue directly: the issue before was marked Read, with Undo. */
     notice: String? = null,
     onNoticeUndo: () -> Unit = {},
@@ -49,6 +51,10 @@ fun ComicReaderScreen(
                 fullscreen = fullscreen.value,
                 onToggleFullscreen = { fullscreen.value = !fullscreen.value },
                 onFinished = onFinished,
+                onLastPage = { page ->
+                    viewModel.onLastPage(page)
+                    onLastPage?.invoke(s.pageCount)
+                },
                 notice = notice,
                 onNoticeUndo = onNoticeUndo,
                 onNoticeDone = onNoticeDone,

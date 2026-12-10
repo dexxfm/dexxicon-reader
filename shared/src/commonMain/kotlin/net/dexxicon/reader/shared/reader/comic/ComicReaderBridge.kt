@@ -69,9 +69,10 @@ class ComicProgressBridge(
     /** Saves the current position — fire-and-forget, same debounced-caller contract as
      *  [net.dexxicon.reader.shared.reader.pdf.PdfProgressBridge.save]. issue #656 — page n of
      *  [pageCount] is saved at the start of that page, (n-1)/N, as on Android ([pagePercent]); the
-     *  reading session counts it as read through, as Android's does ([pageFraction]). */
-    fun save(serverId: String, bookId: String, page: Int, pageCount: Int) {
-        val percent = pagePercent(page, pageCount)
+     *  reading session counts it as read through, as Android's does ([pageFraction]). A
+     *  [finished] comic (its last page reached) is saved as the end, at that page. */
+    fun save(serverId: String, bookId: String, page: Int, pageCount: Int, finished: Boolean = false) {
+        val percent = comicSavePercent(page, pageCount, finished)
         readingSessions?.pageTurned(serverId, bookId, SessionPoint(pageFraction(page, pageCount), page.toString()))
         if (!holds.shouldSave(serverId, bookId, page.toDouble())) return
         scope.launch {
@@ -86,6 +87,10 @@ class ComicProgressBridge(
         }
     }
 }
+
+/** issue #656 — the percent a comic page is saved at: the start of the page, or the end once finished. */
+internal fun comicSavePercent(page: Int, pageCount: Int, finished: Boolean): Double =
+    if (finished) 1.0 else pagePercent(page, pageCount)
 
 /** A placeholder-href, page-only Readium `Locator` JSON for a comic page — same shape
  * [net.dexxicon.reader.core.data.ReadingProgressRepository]'s own (private) `locatorAtPage`

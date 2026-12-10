@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
@@ -118,7 +119,7 @@ class AppPreferencesStore(context: PlatformStorageContext) : BackupPrefsSection 
     /** issue #628 — this file's part of a backup. */
     override val backupName: String = "app"
 
-    private fun deviceOnly(name: String): Boolean = name.startsWith("review_") || name.startsWith("save_copies_folder_") || name == "eink_device_checked" || name == "cover_shapes"
+    private fun deviceOnly(name: String): Boolean = name.startsWith("review_") || name.startsWith("save_copies_folder_") || name == "eink_device_checked" || name == "comic_ends_corrected" || name == "cover_shapes"
 
     override suspend fun exportForBackup(): Map<String, PrefValue> = dataStore.exportPrefs(::deviceOnly)
 
@@ -180,6 +181,7 @@ class AppPreferencesStore(context: PlatformStorageContext) : BackupPrefsSection 
         val TOUR_SEEN = stringSetPreferencesKey("tour_seen")
         val SHARE_HASHTAGS = stringPreferencesKey("share_hashtags")
         val EINK_DEVICE_CHECKED = booleanPreferencesKey("eink_device_checked")
+        val COMIC_ENDS_CORRECTED = booleanPreferencesKey("comic_ends_corrected")
     }
 
     /**
@@ -196,6 +198,13 @@ class AppPreferencesStore(context: PlatformStorageContext) : BackupPrefsSection 
             }
         }
         return first
+    }
+
+    /** issue #656 — the one-time correction of old comic places has been done on this device. */
+    suspend fun comicEndsCorrected(): Boolean = dataStore.data.first()[Keys.COMIC_ENDS_CORRECTED] == true
+
+    suspend fun setComicEndsCorrected() {
+        dataStore.edit { it[Keys.COMIC_ENDS_CORRECTED] = true }
     }
 
     /** issue #557 — the welcome and the tour. */

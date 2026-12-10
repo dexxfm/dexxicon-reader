@@ -19,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.datastore.AppPreferences
@@ -174,6 +175,8 @@ class ReaderActivity : FragmentActivity() {
                         navController,
                         onExit = ::finish,
                         onFinished = onComicFinished,
+                        // issue #656 — reaching the last page marks the comic Read, as on iPhone.
+                        onLastPage = { pages -> app.bookActions.finishAtLastPage(serverId, bookId, pagePercent(pages, pages)) },
                         notices = stream.notice,
                         onNoticeUndo = stream::undoNotice,
                         onNoticeDone = stream::noticeDone,

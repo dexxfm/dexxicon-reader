@@ -148,10 +148,17 @@ class EndOfBookState(
         settings = container.endOfBookStore.settings.first()
 
         // Reaching the end marks it Read, where the server keeps a status; Undo puts it back.
-        val markRead = loaded.readingStatus != ReadingStatus.READ && ReadingStatus.READ in server.type.readingStatuses
+        // issue #656 — the reader marked it Read on its last page: shown here as marked, with Undo.
+        val claimed = container.bookActions.takeLastPageFinish(serverId, bookId)
+        val markRead = claimed != null || (loaded.readingStatus != ReadingStatus.READ && ReadingStatus.READ in server.type.readingStatuses)
         if (markRead) {
             statusBefore = loaded.readingStatus
             percentBefore = container.progressRepository.get(serverId, bookId)?.percent
+        }
+
+        claimed?.let {
+            statusBefore = it.status
+            percentBefore = it.place
         }
 
         var effective = kind
@@ -172,7 +179,11 @@ class EndOfBookState(
         val start = EndOfBookRules.start(effective, loaded, settings)
         if (markRead) {
             // With the review page coming, the reading sites hear once it's left (its switches decide).
-            container.bookActions.markFinished(serverId, bookId, true, toSites = start != EndStart.REVIEW)
+            if (claimed == null) {
+                container.bookActions.markFinished(serverId, bookId, true, toSites = start != EndStart.REVIEW)
+            } else if (start != EndStart.REVIEW) {
+                container.bookActions.readingSites.forEach { it.onStatus(listOf(serverId to bookId), ReadingStatus.READ) }
+            }
             markedRead = true
         }
         when (start) {
