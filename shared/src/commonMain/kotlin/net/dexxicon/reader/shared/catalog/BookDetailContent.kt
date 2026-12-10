@@ -167,6 +167,9 @@ fun BookDetailContent(
     onOpenReview: () -> Unit = {},
     /** issue #551 — the review editor, for a book you haven't reviewed yet. */
     onWriteReview: () -> Unit = {},
+    /** issue #639 — the series review of a Kavita book that is its series' only book, and its editor. */
+    onOpenSeriesReview: (ReviewTarget.Series) -> Unit = {},
+    onWriteSeriesReview: (ReviewTarget.Series) -> Unit = {},
     /** issue #567 — the share button beside Back; null hides it. */
     onShare: (() -> Unit)? = null,
     /** issues #585–#587 — MyAnimeList, Comic Vine and Metron, after Hardcover. */
@@ -263,9 +266,10 @@ fun BookDetailContent(
                             onOpenHighlights = { onOpenHighlights(detail.summary.title) },
                             reading = state.reading,
                             onOpenSessions = { onOpenSessions(detail.summary.title) },
-                            review = state.reviewServerName?.let { name ->
-                                ReviewSlot(detail.review, name, onShow = onOpenReview, onWrite = onWriteReview)
-                            },
+                            review = seriesReviewSlot(state, onOpenSeriesReview, onWriteSeriesReview)
+                                ?: state.reviewServerName?.let { name ->
+                                    ReviewSlot(detail.review, name, onShow = onOpenReview, onWrite = onWriteReview)
+                                },
                             saveCopy = saveCopy,
                             hardcover = state.hardcover,
                             onRetryHardcover = state::retryHardcover,
@@ -385,7 +389,7 @@ private fun DetailContent(
     val yourReview: @Composable () -> Unit = {
         review?.let {
             Spacer(Modifier.height(20.dp))
-            YourReviewSection(it.review, it.serverName, onShow = it.onShow, onWrite = it.onWrite)
+            YourReviewSection(it.review, it.serverName, onShow = it.onShow, onWrite = it.onWrite, series = it.series, shared = it.series)
         }
         // issue #568 — then the book on Hardcover, and its most-liked reviews there.
         if (hardcover !is HardcoverLoad.Ready || hardcover.value != null) {
@@ -487,7 +491,20 @@ internal class ReviewSlot(
     val serverName: String,
     val onShow: () -> Unit,
     val onWrite: () -> Unit,
+    /** issue #639 — the review of the book's series (Kavita), seen by the server's other readers. */
+    val series: Boolean = false,
 )
+
+/** issue #639 — the series review card, for a Kavita book that is its series' only book. */
+private fun seriesReviewSlot(
+    state: BookDetailState,
+    onOpen: (ReviewTarget.Series) -> Unit,
+    onWrite: (ReviewTarget.Series) -> Unit,
+): ReviewSlot? {
+    val target = state.seriesReviewTarget ?: return null
+    val review = state.seriesReview ?: return null
+    return ReviewSlot(review.review, state.seriesReviewServerName, onShow = { onOpen(target) }, onWrite = { onWrite(target) }, series = true)
+}
 
 /**
  * issue #256 — "More in <series>": the series' other volumes in series order, merged across

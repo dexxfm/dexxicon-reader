@@ -18,6 +18,8 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.data.PendingReadAlong
 import net.dexxicon.reader.core.data.ReviewEdit
+import net.dexxicon.reader.core.data.SeriesReview
+import net.dexxicon.reader.core.data.loneBookSeriesId
 import net.dexxicon.reader.core.data.hardcover.HardcoverBookPanel
 import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
 import net.dexxicon.reader.core.data.withReviewEdit
@@ -113,6 +115,21 @@ class BookDetailState(
     val reviewServerName: String?
         get() = copies.firstOrNull { it.serverId == serverId && it.hasReview }?.serverName
 
+    /**
+     * issue #639 — the series review, for a Kavita book that is its series' only book (Kavita
+     * opens such a series straight into the book). Null hides it: any other book, or an account
+     * that can't review there (Read Only).
+     */
+    var seriesReview by mutableStateOf<SeriesReview?>(null)
+        private set
+    var seriesReviewTarget by mutableStateOf<ReviewTarget.Series?>(null)
+        private set
+    private var seriesReviewJob: Job? = null
+
+    /** The server name for the series review card. */
+    val seriesReviewServerName: String
+        get() = copies.firstOrNull { it.serverId == serverId }?.serverName ?: "your server"
+
     init {
         scope.launch {
             copies = resolveCopies(copyIds.ifEmpty { listOf(serverId to bookId) })
@@ -152,6 +169,7 @@ class BookDetailState(
                 error = null
                 loading = false
                 loadSeries(result.value)
+                loadSeriesReview(result.value)
                 refreshSeriesBadges(result.value)
                 loadHardcover(result.value)
                 pairing.load(result.value)
@@ -222,6 +240,20 @@ class BookDetailState(
         scope.launch {
             runCatching { container.progressRepository.updateSeries(serverId, bookId, s.series, s.seriesIndex) }
             runCatching { container.downloadRepository.updateSeries(serverId, bookId, s.series, s.seriesIndex) }
+        }
+    }
+
+    /** issue #639 — the series review card, when this book stands for its series on Kavita. */
+    private fun loadSeriesReview(detail: BookDetail) {
+        seriesReviewJob?.cancel()
+        seriesReviewJob = scope.launch {
+            val type = container.serverRepository.get(serverId)?.type ?: return@launch
+            val seriesId = loneBookSeriesId(type, detail.summary) ?: return@launch
+            val review = container.seriesReviews.load(serverId, seriesId).getOrNull() ?: return@launch
+            seriesReviewTarget = ReviewTarget.Series(serverId, seriesId, detail.summary.title, detail.summary.coverUrl)
+            seriesReview = review
+            // What was saved from the editor shows straight away, as on the series screen.
+            container.seriesReviews.edit(serverId, seriesId).collect { edit -> if (edit != null) seriesReview = edit }
         }
     }
 
