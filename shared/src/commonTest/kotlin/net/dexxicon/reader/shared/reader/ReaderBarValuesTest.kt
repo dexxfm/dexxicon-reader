@@ -4,7 +4,9 @@ import kotlinx.datetime.LocalDateTime
 import net.dexxicon.reader.core.datastore.ReaderBarItem
 import net.dexxicon.reader.core.datastore.ReaderBarLocation
 import net.dexxicon.reader.core.datastore.ReaderBarSelection
+import net.dexxicon.reader.shared.reader.epub.EpubVisibleChapter
 import net.dexxicon.reader.shared.reader.epub.epubChapterPositionStarts
+import net.dexxicon.reader.shared.reader.epub.keptFor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -30,7 +32,7 @@ class ReaderBarValuesTest {
             chapterPages = 8,
             bookProgress = 0.255,
         )
-        assertEquals("A book | One, Two | Chapter: 2 / 8 | 26%", readerBarText(selections, top, values, midnight))
+        assertEquals("A book | One, Two | Ch: 2 / 8 | 26%", readerBarText(selections, top, values, midnight))
         assertEquals("", readerBarText(selections, ReaderBarLocation.BOTTOM_LEFT, values, midnight))
     }
 
@@ -40,11 +42,27 @@ class ReaderBarValuesTest {
             ReaderBarSelection(ReaderBarItem.TIME_12_HOUR, top),
             ReaderBarSelection(ReaderBarItem.TIME_24_HOUR, top),
         )
-        assertEquals("12:05 am | 00:05", readerBarText(selections, top, ReaderBarValues(), midnight))
-        assertEquals(
-            "01:07 pm | 13:07",
-            readerBarText(selections, top, ReaderBarValues(), LocalDateTime(2026, 12, 7, 13, 7)),
+        fun at(hour: Int, minute: Int) =
+            readerBarText(selections, top, ReaderBarValues(), LocalDateTime(2026, 12, 7, hour, minute))
+        assertEquals("12:05am | 00:05", readerBarText(selections, top, ReaderBarValues(), midnight))
+        assertEquals("12:00am | 00:00", at(0, 0))
+        assertEquals("3:05am | 03:05", at(3, 5))
+        assertEquals("11:59am | 11:59", at(11, 59))
+        assertEquals("12:00pm | 12:00", at(12, 0))
+        assertEquals("12:30pm | 12:30", at(12, 30))
+        assertEquals("1:07pm | 13:07", at(13, 7))
+        assertEquals("3:05pm | 15:05", at(15, 5))
+        assertEquals("11:59pm | 23:59", at(23, 59))
+    }
+
+    @Test
+    fun `chapter page reads Ch and book page reads Page`() {
+        val selections = listOf(
+            ReaderBarSelection(ReaderBarItem.CHAPTER_PAGE, top),
+            ReaderBarSelection(ReaderBarItem.BOOK_PAGE, top),
         )
+        val values = ReaderBarValues(chapterPage = 2, chapterPages = 8, bookPage = 157, bookPages = 313)
+        assertEquals("Ch: 2 / 8 | Page: 157 / 313", readerBarText(selections, top, values, midnight))
     }
 
     @Test
@@ -119,6 +137,26 @@ class ReaderBarValuesTest {
         assertEquals(4, chapterIndexAtPosition(starts, 11))
         assertNull(chapterIndexAtPosition(starts, null))
         assertNull(chapterIndexAtPosition(starts, 0))
+    }
+
+    @Test
+    fun `a visible chapter is kept within its resource while the next answer is pending`() {
+        val answer = EpubVisibleChapter("OEBPS/b.xhtml", 3)
+        assertEquals(answer, answer.keptFor("OEBPS/b.xhtml"))
+        assertEquals(answer, answer.keptFor("OEBPS/b.xhtml#section"))
+        val withFragment = EpubVisibleChapter("OEBPS/b.xhtml#start", 3)
+        assertEquals(withFragment, withFragment.keptFor("OEBPS/b.xhtml"))
+        val unknown = EpubVisibleChapter("OEBPS/b.xhtml", null)
+        assertEquals(unknown, unknown.keptFor("OEBPS/b.xhtml"))
+    }
+
+    @Test
+    fun `a visible chapter is dropped after moving to another resource`() {
+        val answer = EpubVisibleChapter("OEBPS/b.xhtml", 3)
+        assertNull(answer.keptFor("OEBPS/c.xhtml"))
+        assertNull(answer.keptFor("OEBPS/b.xhtml.bak"))
+        assertNull(answer.keptFor(null))
+        assertNull((null as EpubVisibleChapter?).keptFor("OEBPS/b.xhtml"))
     }
 
     @Test

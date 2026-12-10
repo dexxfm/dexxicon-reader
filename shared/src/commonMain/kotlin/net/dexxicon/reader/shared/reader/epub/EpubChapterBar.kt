@@ -34,6 +34,17 @@ fun epubChapterPositionStarts(
     }
 }
 
+/** The contents entry [epubChapterBarScript] found on a page of the resource [href]; null when unknown. */
+data class EpubVisibleChapter(val href: String, val index: Int?)
+
+/**
+ * The last visible-chapter answer while the next page's answer is pending: kept within the same
+ * resource, so a page turn doesn't blank the chapter values, and dropped once the reader is in
+ * another resource, where it would be wrong.
+ */
+fun EpubVisibleChapter?.keptFor(currentHref: String?): EpubVisibleChapter? =
+    this?.takeIf { currentHref != null && it.href.substringBefore('#') == currentHref.substringBefore('#') }
+
 /**
  * Resolves contents entries in the current HTML resource against the first visible text.
  * Returns null when there are no fragment entries to resolve.

@@ -3,6 +3,7 @@ package net.dexxicon.reader.shared.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -159,7 +160,8 @@ internal fun ReaderBars(
     fullscreen: Boolean,
     fontFamily: FontFamily? = null,
     fontSize: TextUnit = 12.sp,
-    content: @Composable () -> Unit,
+    /** The page between the bars; bottom-aligned overlays here sit above the footer. */
+    content: @Composable BoxScope.() -> Unit,
 ) {
     val selections = preferences.barItems
     val top = selections.any { it.location in TOP_LOCATIONS }

@@ -74,6 +74,11 @@ import net.dexxicon.reader.shared.reader.withChapterPositions
 import net.dexxicon.reader.shared.reader.chapterIndexAtPosition
 import net.dexxicon.reader.shared.reader.epub.epubChapterBarScript
 import net.dexxicon.reader.shared.reader.epub.needsEpubChapterBar
+import net.dexxicon.reader.shared.reader.epub.EpubVisibleChapter
+import net.dexxicon.reader.shared.reader.epub.hrefAndProgressionFromLocatorJson
+import net.dexxicon.reader.shared.reader.epub.keptFor
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.shared.reader.comic.ComicProgressBridge
@@ -448,7 +453,7 @@ fun setEpubReaderActions(
  */
 private val epubPositionCount = MutableStateFlow(0)
 private val epubChapterStarts = MutableStateFlow<List<Int?>>(emptyList())
-private val epubFragmentChapter = MutableStateFlow<Pair<String, Int?>?>(null)
+private val epubFragmentChapter = MutableStateFlow<EpubVisibleChapter?>(null)
 private val epubForwardTurns = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
 
 fun epubReaderSetPositionCount(count: Int) {
@@ -470,7 +475,9 @@ fun epubReaderSetChapterStarts(starts: String) {
 }
 
 fun epubReaderSetFragmentChapter(locatorJson: String, index: Int) {
-    epubFragmentChapter.value = locatorJson to index.takeIf { it >= 0 }
+    epubFragmentChapter.value = hrefAndProgressionFromLocatorJson(locatorJson).first?.let { href ->
+        EpubVisibleChapter(href, index.takeIf { it >= 0 })
+    }
 }
 
 fun epubReaderNeedsChapterBar(preferences: ReaderDisplayPreferences): Boolean = preferences.needsEpubChapterBar()
@@ -607,7 +614,10 @@ fun EpubReaderViewController(
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
     val downloadedFonts by appContainer.fontLibrary.families.collectAsState()
     val missingFonts by appContainer.fontLibrary.missingFamilies.collectAsState()
-    val barFontFamily = remember(preferences.fontFamily, preferences.customFontFamilyId, preferences.barItems, downloadedFonts, missingFonts) {
+    // The font file is read off the main thread.
+    val barFontFamily by produceState<FontFamily?>(
+        null, preferences.fontFamily, preferences.customFontFamilyId, preferences.barItems, downloadedFonts, missingFonts,
+    ) {
         val id = preferences.customFontFamilyId
         val family = downloadedFonts.firstOrNull { it.id == id && it.enabled && it.id !in missingFonts }
         val face = family?.faces?.filter { it.style.equals("normal", ignoreCase = true) }
@@ -628,10 +638,10 @@ fun EpubReaderViewController(
         if (id != null && path == null && preferences.barItems.isNotEmpty()) {
             Logger.w("ReaderBars", "Downloaded bar font is unavailable: $id")
         }
-        if (path == null) {
+        value = if (path == null) {
             null
         } else {
-            val data = NSData.create(contentsOfFile = path)?.toByteArray()
+            val data = withContext(Dispatchers.Default) { NSData.create(contentsOfFile = path)?.toByteArray() }
             if (data == null) {
                 Logger.w("ReaderBars", "Could not read the bar font: $path")
                 null
@@ -671,8 +681,11 @@ fun EpubReaderViewController(
         chapterHrefs?.let { (tocHrefs, positionHrefs) -> EpubScrub.chapterMarks(toc, tocHrefs, positionHrefs) }.orEmpty()
     }
     val bookPosition = currentLocatorJson?.let(::pageFromLocatorJson)
-    val visibleChapter = fragmentChapter?.takeIf { it.first == currentLocatorJson }
-    val chapterIndex = if (visibleChapter != null) visibleChapter.second else chapterIndexAtPosition(chapterStarts, bookPosition)
+    val currentHref = currentLocatorJson?.let { hrefAndProgressionFromLocatorJson(it).first }
+    // The last answer stays up while the next page's is pending, until the resource changes.
+    LaunchedEffect(currentHref) { epubFragmentChapter.update { it.keptFor(currentHref) } }
+    val visibleChapter = fragmentChapter.keptFor(currentHref)
+    val chapterIndex = if (visibleChapter != null) visibleChapter.index else chapterIndexAtPosition(chapterStarts, bookPosition)
 
     val currentBookmark = remember(bookmarks, currentProgression) {
         val here = currentProgression

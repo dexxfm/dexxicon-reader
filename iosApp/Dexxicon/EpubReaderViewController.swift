@@ -443,7 +443,8 @@ final class EpubReaderViewController: UIViewController {
               let script = MainViewControllerKt.epubReaderChapterBarScript(
                   tocHrefs: flatToc.map { $0.link.href }, currentHref: locator.href.string
               ) else { return }
-        MainViewControllerKt.epubReaderSetFragmentChapter(locatorJson: locatorJson, index: -1)
+        // The last answer stays up until this one arrives, so a page turn doesn't blank the
+        // chapter values; the shared side drops it when the reader moves to another resource.
         chapterBarTask = Task { @MainActor in
             let result = await navigator.evaluateJavaScript(script)
             guard !Task.isCancelled, self.currentLocator == locator else { return }

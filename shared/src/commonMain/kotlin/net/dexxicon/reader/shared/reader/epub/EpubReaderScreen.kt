@@ -609,6 +609,25 @@ private fun ReaderContent(
             EndOfBookPill(onEndOfBook?.takeIf { readAlong == null && !readingAloud }, Modifier.align(Alignment.BottomCenter))
         }
     }
+    // issue #607 — between the bars, so the narration bar sits above the footer, not on it.
+    if (readAloud != null) {
+        ReadAloudOverlay(
+            controller = readAloud,
+            chromeVisible = chromeVisible,
+            coverUrl = coverUrl,
+            bookTitle = bookTitle,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+    if (readAlong != null) {
+        ReadAlongOverlay(
+            controller = readAlong,
+            chromeVisible = chromeVisible,
+            coverUrl = coverUrl,
+            bookTitle = bookTitle,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
     }
     // Issue #343 — the toolbar as round buttons in the side column: Back, then the actions.
     if (chromeVisible && sideColumn != null) {
@@ -650,24 +669,6 @@ private fun ReaderContent(
             }
             SideColumnButton("textformat.size", Icons.Filled.TextFields, "Display settings", { showSettings = true })
         }
-    }
-    if (readAloud != null) {
-        ReadAloudOverlay(
-            controller = readAloud,
-            chromeVisible = chromeVisible,
-            coverUrl = coverUrl,
-            bookTitle = bookTitle,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
-    }
-    if (readAlong != null) {
-        ReadAlongOverlay(
-            controller = readAlong,
-            chromeVisible = chromeVisible,
-            coverUrl = coverUrl,
-            bookTitle = bookTitle,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
     }
     }
 

@@ -63,13 +63,13 @@ internal fun readerBarText(
             ReaderBarItem.CHAPTER_TITLE -> values.chapterTitle.orEmpty()
             ReaderBarItem.CHAPTER_NUMBER -> values.chapterNumber?.toString().orEmpty()
             ReaderBarItem.AUTHOR_NAMES -> values.authors.filter { it.isNotBlank() }.joinToString(", ")
-            ReaderBarItem.CHAPTER_PAGE -> pageLabel("Chapter", values.chapterPage, values.chapterPages)
+            ReaderBarItem.CHAPTER_PAGE -> pageLabel("Ch", values.chapterPage, values.chapterPages)
             ReaderBarItem.BOOK_PAGE -> pageLabel("Page", values.bookPage, values.bookPages)
             ReaderBarItem.CHAPTER_PROGRESS -> percentage(values.chapterProgress)
             ReaderBarItem.BOOK_PROGRESS -> percentage(values.bookProgress)
             ReaderBarItem.TIME_12_HOUR -> {
                 val hour = (time.hour % 12).let { if (it == 0) 12 else it }
-                "${hour.toString().padStart(2, '0')}:${time.minute.toString().padStart(2, '0')} ${if (time.hour < 12) "am" else "pm"}"
+                "$hour:${time.minute.toString().padStart(2, '0')}${if (time.hour < 12) "am" else "pm"}"
             }
             ReaderBarItem.TIME_24_HOUR ->
                 "${time.hour.toString().padStart(2, '0')}:${time.minute.toString().padStart(2, '0')}"

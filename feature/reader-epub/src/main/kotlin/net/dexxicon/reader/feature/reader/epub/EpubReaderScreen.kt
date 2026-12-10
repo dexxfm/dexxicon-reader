@@ -48,6 +48,8 @@ import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
 import net.dexxicon.reader.shared.reader.epub.epubChapterBarScript
 import net.dexxicon.reader.shared.reader.epub.epubChapterPositionStarts
 import net.dexxicon.reader.shared.reader.epub.needsEpubChapterBar
+import net.dexxicon.reader.shared.reader.epub.EpubVisibleChapter
+import net.dexxicon.reader.shared.reader.epub.keptFor
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.withChapterPositions
@@ -56,6 +58,9 @@ import org.readium.r2.shared.publication.services.positionsByReadingOrder
 import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.datastore.ReaderFontFamily
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
 import java.io.File
 import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.DecorableNavigator
@@ -169,8 +174,14 @@ private fun ReaderContent(
     val context = LocalContext.current
     val wideViewport = configuration.screenWidthDp > configuration.screenHeightDp
     val isReflowable = state.publication.metadata.layout != Layout.FIXED
-    val barFontFamily = remember(preferences.fontFamily, preferences.customFontFamilyId, preferences.barItems, state.fonts) {
-        if (preferences.barItems.isEmpty()) return@remember null
+    // The font file is read off the main thread.
+    val barFontFamily by produceState<FontFamily?>(
+        null, preferences.fontFamily, preferences.customFontFamilyId, preferences.barItems, state.fonts,
+    ) {
+        if (preferences.barItems.isEmpty()) {
+            value = null
+            return@produceState
+        }
         val custom = preferences.customFontFamilyId
         val asset = when (preferences.fontFamily) {
             ReaderFontFamily.ACCESSIBLE_DFA -> "readium/readium-css/fonts/AccessibleDfA.otf"
@@ -178,18 +189,21 @@ private fun ReaderContent(
             ReaderFontFamily.OPEN_DYSLEXIC -> "readium/fonts/OpenDyslexic-Regular.otf"
             else -> null
         }
-        try {
-            val typeface = when {
-                custom != null -> barFontPath(custom)?.let { Typeface.createFromFile(File(it)) }
-                asset != null -> Typeface.createFromAsset(context.assets, asset)
-                preferences.fontFamily == ReaderFontFamily.FANTASY -> Typeface.create("fantasy", Typeface.NORMAL)
-                else -> null
+        val customPath = custom?.let(barFontPath)
+        value = withContext(Dispatchers.IO) {
+            try {
+                val typeface = when {
+                    custom != null -> customPath?.let { Typeface.createFromFile(File(it)) }
+                    asset != null -> Typeface.createFromAsset(context.assets, asset)
+                    preferences.fontFamily == ReaderFontFamily.FANTASY -> Typeface.create("fantasy", Typeface.NORMAL)
+                    else -> null
+                }
+                if (custom != null && typeface == null) Logger.w("EpubReader", "Bar font not found: $custom")
+                typeface?.let { FontFamily(it) }
+            } catch (e: RuntimeException) {
+                Logger.w("EpubReader", "Could not load the bar font: ${e.message}")
+                null
             }
-            if (custom != null && typeface == null) Logger.w("EpubReader", "Bar font not found: $custom")
-            typeface?.let { FontFamily(it) }
-        } catch (e: RuntimeException) {
-            Logger.w("EpubReader", "Could not load the bar font: ${e.message}")
-            null
         }
     }
 
@@ -354,14 +368,15 @@ private fun ReaderContent(
     val chapterMarks = remember(tocEntries, positions) {
         EpubScrub.chapterMarks(tocEntries, flatToc.map { it.second.href.toString() }, positions.map { it.href.toString() })
     }
-    var fragmentChapter by remember(state.publication) { mutableStateOf<Pair<Locator, Int?>?>(null) }
+    var fragmentChapter by remember(state.publication) { mutableStateOf<EpubVisibleChapter?>(null) }
     val fragmentScript = remember(flatToc, currentLocator, fixedLayout, preferences.barItems) {
         if (fixedLayout || !preferences.needsEpubChapterBar()) null else currentLocator?.let { locator ->
             epubChapterBarScript(flatToc.map { it.second.href.toString() }, locator.href.toString())
         }
     }
     LaunchedEffect(navigator, currentLocator, preferences) {
-        fragmentChapter = null
+        // The last answer stays up while this page's is pending, unless the resource changed.
+        fragmentChapter = fragmentChapter.keptFor(currentLocator?.href?.toString())
         val nav = navigator ?: return@LaunchedEffect
         val locator = currentLocator ?: return@LaunchedEffect
         if (fixedLayout || !preferences.needsEpubChapterBar()) return@LaunchedEffect
@@ -374,10 +389,10 @@ private fun ReaderContent(
             Logger.w("EpubReader", "Could not resolve the visible chapter: ${e.message}")
             null
         }
-        fragmentChapter = locator to index
+        fragmentChapter = EpubVisibleChapter(locator.href.toString(), index)
     }
     val barChapterIndex = if (fragmentScript != null) {
-        fragmentChapter?.takeIf { it.first == currentLocator }?.second
+        fragmentChapter.keptFor(currentLocator?.href?.toString())?.index
     } else {
         chapterIndexAtPosition(chapterStarts, currentLocator?.locations?.position)
     }
