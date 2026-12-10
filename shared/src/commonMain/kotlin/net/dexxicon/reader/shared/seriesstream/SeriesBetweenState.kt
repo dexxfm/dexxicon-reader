@@ -291,7 +291,8 @@ class SeriesBetweenState(
             serverName = serverName,
             coverUrl = book?.summary?.coverUrl,
             stars = rated ?: book?.rating,
-            markedRead = markedRead && !undone,
+            // Read before this run counts as Read too.
+            markedRead = (markedRead || book?.readingStatus == ReadingStatus.READ) && !undone,
             sites = siteCards.filter { it.preview.found && it.on }.map { it.preview.site.label },
         )
         if (passed) return issue
