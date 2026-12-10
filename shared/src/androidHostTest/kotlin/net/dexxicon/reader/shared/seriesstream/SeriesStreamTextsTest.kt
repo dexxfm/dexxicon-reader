@@ -30,6 +30,10 @@ class SeriesStreamTextsTest {
         assertEquals("Not downloaded", nextIssueLine(null, downloaded = false, otherServerName = null))
         assertEquals("Turn the page to open Saga #13", turnPageHint("Saga #13"))
         assertEquals("Read on 8 Dec. Sent when the next issue opens.", siteBetweenLine("Read on 8 Dec"))
+        // issue #635 — at the last issue of the series, the update goes when you finish.
+        assertEquals("Read on 8 Dec. Sent when you finish.", siteBetweenLine("Read on 8 Dec", atSeriesEnd = true))
+        assertEquals("Sent when you finish.", siteBetweenLine("", atSeriesEnd = true))
+        assertEquals("Saga #14 is the last issue on your servers.", seriesEndLine("Saga #14"))
         assertEquals("Saga #12 was marked as Read on Tidebank.", directNotice("Saga #12", "Tidebank"))
     }
 

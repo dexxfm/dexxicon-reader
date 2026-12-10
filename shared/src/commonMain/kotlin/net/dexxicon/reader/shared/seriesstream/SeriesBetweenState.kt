@@ -86,6 +86,10 @@ class SeriesBetweenState(
     var nextTitle by mutableStateOf("")
         private set
 
+    /** issue #635 — this is the last issue of the series, and the run ends here on its review page. */
+    var seriesEnd by mutableStateOf(false)
+        private set
+
     var question by mutableStateOf<StreamQuestion?>(null)
         private set
     var remember by mutableStateOf(false)
@@ -146,7 +150,15 @@ class SeriesBetweenState(
     private suspend fun advance(direct: Boolean, sinceOpened: Long? = null) {
         val answers = (stream.tracker.run?.answers ?: net.dexxicon.reader.core.data.series.StreamAnswers())
             .copy(thisSeries = thisSeries, gapAccepted = gapAccepted)
-        when (val step = SeriesStreamRules.step(next, stream.settings.value, seriesKey, answers)) {
+        val runIssues = stream.tracker.run?.issues?.count { it.ref != ref } ?: 0
+        when (val step = SeriesStreamRules.step(next, stream.settings.value, seriesKey, answers, runIssues)) {
+            StreamStep.RunEnd -> {
+                // issue #635 — the last issue of the series: marked Read here, then the run's
+                // review page (straight away with Continue directly, else once the page turns).
+                markRead()
+                seriesEnd = true
+                if (direct) stopHere() else loading = false
+            }
             StreamStep.EndOfSeries -> {
                 if (markedRead) {
                     // Turned off for this series after all: what was read here still counts.
@@ -237,6 +249,7 @@ class SeriesBetweenState(
     /** Turn the page (or tap Next issue): on to the next issue. */
     fun turnPage() {
         if (loading || question != null || exit != null) return
+        if (seriesEnd) return stopHere()
         openNext(directly = false)
     }
 

@@ -55,6 +55,12 @@ sealed interface StreamStep {
     /** Nothing to go on to: the usual end of the book. */
     data object EndOfSeries : StreamStep
 
+    /**
+     * issue #635 — a run reached the last issue of the series: the run stops here and its full
+     * review page shows, in place of the usual end of the book.
+     */
+    data object RunEnd : StreamStep
+
     /** Stopped by a setting or an answer: the run ends here. */
     data object Stop : StreamStep
     data class Ask(val question: StreamQuestion) : StreamStep
@@ -135,10 +141,18 @@ object SeriesStreamRules {
 
     /**
      * What to do after the last page: the questions in order (this series, a missing issue,
-     * another server, downloading), then open the next issue.
+     * another server, downloading), then open the next issue. [runIssues] is how many issues
+     * the run read before this one: with none after it, a run that read any ends on its review
+     * page (issue #635), unless that page is turned off.
      */
-    fun step(next: NextIssue?, settings: SeriesStreamSettings, seriesKey: String, answers: StreamAnswers): StreamStep {
-        if (next == null) return StreamStep.EndOfSeries
+    fun step(
+        next: NextIssue?,
+        settings: SeriesStreamSettings,
+        seriesKey: String,
+        answers: StreamAnswers,
+        runIssues: Int = 0,
+    ): StreamStep {
+        if (next == null) return if (endsRun(settings, runIssues)) StreamStep.RunEnd else StreamStep.EndOfSeries
         when (streams(settings, seriesKey, answers.thisSeries)) {
             null -> return StreamStep.Ask(StreamQuestion.THIS_SERIES)
             false -> return StreamStep.EndOfSeries
@@ -163,6 +177,14 @@ object SeriesStreamRules {
     /** Whether to download the issue after the one opening, while it's read. */
     fun downloadsAhead(settings: SeriesStreamSettings, answers: StreamAnswers): Boolean =
         answers.download ?: settings.download.answer() ?: false
+
+    /**
+     * issue #635 — whether the last issue of a series ends a run on its review page: the run
+     * read [runIssues] issues before it, and the review page isn't turned off. Finishing the
+     * last issue on its own, or with the page turned off, leaves the usual end of the book.
+     */
+    fun endsRun(settings: SeriesStreamSettings, runIssues: Int): Boolean =
+        runIssues > 0 && reviewAtStop(settings.reviewPage, runIssues + 1) != RunReview.NONE
 
     /** The full review page when a run of [issuesRead] issues stops. */
     fun reviewAtStop(setting: StreamAsk, issuesRead: Int): RunReview = when {

@@ -136,7 +136,7 @@ private fun BetweenPage(state: SeriesBetweenState) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("Update ${card.preview.site.label}", fontWeight = FontWeight.Bold)
                                 Text(
-                                    if (card.on) siteBetweenLine(card.preview.line(state.stars.takeIf { it in 1..5 })) else "Left as it is on ${card.preview.site.label}",
+                                    if (card.on) siteBetweenLine(card.preview.line(state.stars.takeIf { it in 1..5 }), atSeriesEnd = state.seriesEnd) else "Left as it is on ${card.preview.site.label}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
@@ -166,7 +166,7 @@ private fun BetweenPage(state: SeriesBetweenState) {
                 }
             }
         }
-        NextCard(state)
+        if (state.seriesEnd) SeriesEndCard(state) else NextCard(state)
         Row(
             Modifier
                 .align(Alignment.CenterHorizontally)
@@ -177,7 +177,7 @@ private fun BetweenPage(state: SeriesBetweenState) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (state.rightToLeft) Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = colors.onSurfaceVariant)
-            Text(turnPageHint(state.nextTitle), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.onSurfaceVariant)
+            Text(if (state.seriesEnd) FINISH_HINT else turnPageHint(state.nextTitle), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.onSurfaceVariant)
             if (!state.rightToLeft) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.onSurfaceVariant)
         }
     }
@@ -223,6 +223,23 @@ private fun NextCard(state: SeriesBetweenState) {
                     color = colors.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+/** issue #635 — in place of the next issue, at the last issue of the series: turning the page finishes the run. */
+@Composable
+private fun SeriesEndCard(state: SeriesBetweenState) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClickLabel = "Finish", onClick = state::turnPage),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(SERIES_END_KICKER, style = MaterialTheme.typography.labelMedium, letterSpacing = 0.6.sp, fontWeight = FontWeight.Bold, color = colors.onSurfaceVariant)
+            Text(state.seriesName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(seriesEndLine(state.title), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }

@@ -95,6 +95,26 @@ class SeriesStreamRulesTest {
     }
 
     @Test
+    fun aRunThatReachesTheLastIssueEndsOnItsReviewPage() {
+        // issue #635 — issues read before this one in the run: the review page, not the usual end.
+        assertEquals(StreamStep.RunEnd, SeriesStreamRules.step(null, all, "saga", StreamAnswers(), runIssues = 2))
+        assertEquals(StreamStep.RunEnd, SeriesStreamRules.step(null, all.copy(reviewPage = StreamAsk.ALWAYS), "saga", StreamAnswers(), runIssues = 1))
+        // The last issue read on its own is the usual end of the book.
+        assertEquals(StreamStep.EndOfSeries, SeriesStreamRules.step(null, all, "saga", StreamAnswers(), runIssues = 0))
+        // The review page turned off: the usual end of the book too.
+        assertEquals(StreamStep.EndOfSeries, SeriesStreamRules.step(null, all.copy(reviewPage = StreamAsk.NEVER), "saga", StreamAnswers(), runIssues = 3))
+        // A next issue still goes on, whatever the run read.
+        assertEquals(StreamStep.Open(nextOn(downloaded = true), false), SeriesStreamRules.step(nextOn(downloaded = true), all, "saga", StreamAnswers(), runIssues = 3))
+    }
+
+    @Test
+    fun endsRun() {
+        assertTrue(SeriesStreamRules.endsRun(all, 1))
+        assertFalse(SeriesStreamRules.endsRun(all, 0))
+        assertFalse(SeriesStreamRules.endsRun(all.copy(reviewPage = StreamAsk.NEVER), 4))
+    }
+
+    @Test
     fun aDownloadedNextIssueOpensWithoutAQuestion() {
         assertEquals(StreamStep.Open(nextOn(downloaded = true), download = false), SeriesStreamRules.step(nextOn(downloaded = true), all, "saga", StreamAnswers()))
     }
