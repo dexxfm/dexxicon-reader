@@ -34,6 +34,12 @@ interface BackupPlatform {
     /** iOS: the app's iCloud Drive folder. Null where there's no iCloud (Android). */
     val iCloud: BackupDestination?
 
+    /**
+     * issue #696 — whether this build may use [iCloud]: it needs the iCloud entitlement, which
+     * the App Store profile doesn't have yet, so iOS lists iCloud as not set up until then.
+     */
+    val iCloudSetUp: Boolean get() = iCloud != null
+
     /** Plans (or cancels) the automatic backup to match [settings]. */
     fun schedule(settings: BackupSettings)
 }
@@ -99,7 +105,7 @@ class BackupManager(
         BackupLocation.GOOGLE_DRIVE ->
             if (platform.playServicesGoogle != null) GoogleDriveOAuth.isConfiguredAndroid else GoogleDriveOAuth.isConfiguredIos
         BackupLocation.ONEDRIVE -> OneDriveOAuth.isConfigured
-        BackupLocation.ICLOUD -> platform.iCloud != null
+        BackupLocation.ICLOUD -> platform.iCloudSetUp
         BackupLocation.WEBDAV -> webDav != null
     }
 

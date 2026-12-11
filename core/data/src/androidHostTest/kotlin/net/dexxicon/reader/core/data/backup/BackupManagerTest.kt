@@ -60,7 +60,10 @@ class BackupManagerTest {
         }
     }
 
-    private class FakePlatform(override val iCloud: BackupDestination) : BackupPlatform {
+    private class FakePlatform(
+        override val iCloud: BackupDestination,
+        override val iCloudSetUp: Boolean = true,
+    ) : BackupPlatform {
         override val platformName = "ios"
         override val deviceName = "iPad"
         override val playServicesGoogle: AccessTokens? = null
@@ -99,7 +102,7 @@ class BackupManagerTest {
     )
     private val local = FakeLocal(secretUrlLocal)
 
-    private fun manager(): BackupManager {
+    private fun manager(platform: BackupPlatform = this.platform): BackupManager {
         val oauth = CloudOAuthApi(http)
         return BackupManager(
             store = store,
@@ -112,6 +115,14 @@ class BackupManagerTest {
             oneDriveApi = OneDriveApi(http),
             now = { clock },
         )
+    }
+
+    @Test
+    fun `issue 696 - iCloud is listed but not set up while the build can't use it`() = runTest {
+        val m = manager(FakePlatform(destination, iCloudSetUp = false))
+        assertThat(m.locations).contains(BackupLocation.ICLOUD)
+        assertThat(m.isSetUp(BackupLocation.ICLOUD)).isFalse()
+        assertThat(manager().isSetUp(BackupLocation.ICLOUD)).isTrue()
     }
 
     @Test
