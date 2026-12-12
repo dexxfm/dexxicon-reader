@@ -23,7 +23,7 @@ const val MAX_PAGE_PIXELS = 16_000_000L
 /**
  * Decodes a page image (JPEG, PNG, WebP, GIF…), scaled down when it's larger than
  * [MAX_PAGE_SIDE] or [MAX_PAGE_PIXELS]. Null when the bytes aren't a readable image.
- * Pixels must be readable with `ImageBitmap.readPixels` (not a GPU-only bitmap): Smart zoom's
+ * Pixels must be readable with `ImageBitmap.readPixels` (not a GPU-only bitmap): guided view's
  * panel finder reads them.
  */
 expect fun decodeComicPage(bytes: ByteArray): ImageBitmap?
@@ -113,7 +113,7 @@ class ComicPageCache(
             .first
     }
 
-    /** Smart zoom's panels on [page] (fractions of the page, in reading order), worked out
+    /** Guided view's panels on [page] (fractions of the page, in reading order), worked out
      * once per page and reading direction. Empty when it doesn't split into panels. */
     suspend fun panels(page: Int, rightToLeft: Boolean): List<PanelRect> {
         panelCache[page to rightToLeft]?.let { return it }

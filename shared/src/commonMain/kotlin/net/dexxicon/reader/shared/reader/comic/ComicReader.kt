@@ -97,6 +97,13 @@ fun ComicReader(
     // issue #656 — the spread it opened at, and whether the reader has moved off it since.
     var openedAt by remember { mutableStateOf<Int?>(null) }
     var moved by remember { mutableStateOf(false) }
+    // issue #621 — guided view: the panel showing, and its short messages (how to step when it's
+    // turned on here, and once per comic that a page has no panels to show).
+    var panel by remember { mutableStateOf<Int?>(null) }
+    var panels by remember { mutableIntStateOf(0) }
+    var guidedMessage by remember { mutableStateOf<String?>(null) }
+    var toldNoPanels by remember { mutableStateOf(false) }
+    var settingsShown by remember { mutableStateOf(false) }
     val twoPage = comicTwoPage(preferences.pageLayout, widthDp, windowIsLandscape())
 
     ComicReaderScreen(
@@ -108,14 +115,21 @@ fun ComicReader(
         isDoubleSpread = twoPage,
         canUseDoubleSpread = widthDp >= TWO_PAGE_MIN_WIDTH_DP,
         currentPage = currentPage,
-        barValues = barValues,
+        barValues = barValues.copy(panel = panel, panels = panels),
         lastVisiblePage = lastVisiblePage,
         onGoToPage = { page ->
             currentPage = page
             lastVisiblePage = page
             jumpRequest = page
         },
-        onUpdatePreferences = onUpdatePreferences,
+        onUpdatePreferences = { transform ->
+            var turnedOn = false
+            onUpdatePreferences { before ->
+                transform(before).also { turnedOn = it.comicGuidedView && !before.comicGuidedView }
+            }
+            if (turnedOn && guidedMessage == null) guidedMessage = guidedViewHint(preferences)
+        },
+        onSettingsShown = { settingsShown = it },
         readerContent = {
             ComicSpreadPager(
                 pageCount = pageCount,
@@ -134,6 +148,15 @@ fun ComicReader(
                 },
                 onToggleChrome = onToggleChrome,
                 onEnd = onFinished,
+                onPanelChanged = { current, count ->
+                    panel = current
+                    panels = count
+                    if (current != null) guidedMessage = null
+                },
+                onNoPanels = {
+                    if (!toldNoPanels) guidedMessage = NO_PANELS_MESSAGE
+                    toldNoPanels = true
+                },
             )
         },
     )
@@ -156,8 +179,29 @@ fun ComicReader(
                 .align(Alignment.BottomCenter)
                 .padding(start = 12.dp, end = 12.dp, bottom = if (chromeVisible) 104.dp else 24.dp),
         ) { Text(notice) }
+    } else if (guidedMessage != null && preferences.comicGuidedView && !settingsShown) {
+        LaunchedEffect(guidedMessage) {
+            delay(GUIDED_MESSAGE_MILLIS)
+            guidedMessage = null
+        }
+        Snackbar(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 12.dp, end = 12.dp, bottom = if (chromeVisible) 104.dp else 24.dp),
+        ) { Text(guidedMessage.orEmpty()) }
     }
+}
+
+private const val NO_PANELS_MESSAGE = "This page has no separate panels, so it is shown whole."
+
+/** issue #621 — how to step, shown when guided view is turned on while reading. */
+internal fun guidedViewHint(preferences: ReaderDisplayPreferences): String = when {
+    !preferences.tapNavigation -> "Guided view is on. Swipe to go to the next panel."
+    preferences.comicRightToLeft -> "Guided view is on. Tap the left side of the page to go to the next panel."
+    else -> "Guided view is on. Tap the right side of the page to go to the next panel."
 }
 
 /** issue #612 — how long Continue directly's message (and its Undo) stays. */
 private const val NOTICE_MILLIS = 8_000L
+
+private const val GUIDED_MESSAGE_MILLIS = 5_000L

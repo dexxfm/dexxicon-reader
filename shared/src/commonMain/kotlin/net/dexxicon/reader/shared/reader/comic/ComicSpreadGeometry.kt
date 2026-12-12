@@ -7,7 +7,7 @@ import androidx.compose.ui.geometry.Size
 /**
  * Where a spread's pages are drawn (issue #464): its whole content — every page side by side,
  * all the same height — at [scale] times its fitted size, with its top-left corner at
- * ([left], [top]) in the viewport. Pinch, pan, double-tap and Smart zoom all move this one
+ * ([left], [top]) in the viewport. Pinch, pan, double-tap and guided view all move this one
  * transform, so both pages of a spread always zoom and pan together.
  */
 data class SpreadTransform(val scale: Float, val left: Float, val top: Float) {
@@ -119,7 +119,7 @@ fun SpreadTransform.doubleTapped(at: Offset, base: Rect, viewport: Size): Spread
 
 /**
  * Frames a [target] — given as fractions (0..1) of the whole spread's content — in the middle
- * of the [viewport], as large as fits with a small margin, up to 3x (Smart zoom's panel view).
+ * of the [viewport], as large as fits with a small margin, up to 3x (guided view).
  * Clamped, so a panel at the page's edge sits against the screen's edge rather than leaving
  * empty space beside it.
  */
