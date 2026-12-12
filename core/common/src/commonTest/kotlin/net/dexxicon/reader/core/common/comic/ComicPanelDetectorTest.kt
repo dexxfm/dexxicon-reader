@@ -149,15 +149,17 @@ class ComicPanelDetectorTest {
     @Test
     fun aPalePanelIsNotCutBetweenItsTextAndItsArt() {
         val page = Page(400, 600, white).apply {
-            paleArt(20, 20, 380, 380, intArrayOf(60, 40, 340, 100), intArrayOf(60, 200, 340, 360))
-            rect(20, 420, 380, 580, black)
+            // Its sides line up with the panels below, nearly the height of the page.
+            paleArt(10, 10, 390, 350, intArrayOf(60, 30, 340, 90), intArrayOf(60, 190, 340, 330))
+            rect(10, 358, 390, 460, black)
+            rect(10, 468, 390, 590, black)
         }
 
         val panels = detect(page)
 
-        assertEquals(2, panels.size)
-        assertEquals(20f / 600, panels[0].top, 0.01f)
-        assertEquals(380f / 600, panels[0].bottom, 0.01f)
+        assertEquals(3, panels.size)
+        assertEquals(10f / 600, panels[0].top, 0.01f)
+        assertEquals(350f / 600, panels[0].bottom, 0.01f)
     }
 
     @Test

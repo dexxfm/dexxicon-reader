@@ -178,7 +178,7 @@ object ComicPanelDetector {
         fun rowGutters(bg: Int): List<IntRange> =
             bands(0, height) { y -> isBackgroundRow(y, bg) }.filterNot { band ->
                 // A line down the whole page is a frame around it, not a panel's border.
-                isInsidePanel(band, 0, width) { x, y -> isArt(x, y, bg) && !isPageFrame(x, bg) }
+                isInsidePanel(band, 0, width, ignore = { x -> isPageFrame(x, bg) }) { x, y -> isArt(x, y, bg) }
             }
 
         /** The gutters between panels, within the row of panels from [top] to [bottom]. */
@@ -189,17 +189,35 @@ object ComicPanelDetector {
 
         private fun isArt(x: Int, y: Int, bg: Int) = abs(luma(x, y) - bg) > BG_TOLERANCE
 
-        private fun isPageFrame(x: Int, bg: Int) = (0 until height).count { isArt(x, it, bg) } >= height * LINE_FRACTION
+        /** Whether column [x] is one unbroken line down the page. The borders of panels that line
+         * up are broken by the gutters between them. */
+        private fun isPageFrame(x: Int, bg: Int): Boolean {
+            var run = 0
+            var longest = 0
+            for (y in 0 until height) {
+                run = if (isArt(x, y, bg)) run + 1 else 0
+                longest = maxOf(longest, run)
+            }
+            return longest >= height * LINE_FRACTION
+        }
 
         /**
          * issue #621 — whether [band] is the plain inside of a panel as pale as the page rather
          * than a gutter: the panel's border then runs across the band near both of its ends
          * ([start] and [end]), where a gutter runs out to the page margin or the next gutter.
          */
-        private fun isInsidePanel(band: IntRange, start: Int, end: Int, isArt: (along: Int, across: Int) -> Boolean): Boolean {
+        private fun isInsidePanel(
+            band: IntRange,
+            start: Int,
+            end: Int,
+            ignore: (along: Int) -> Boolean = { false },
+            isArt: (along: Int, across: Int) -> Boolean,
+        ): Boolean {
             val reach = maxOf(2, ((end - start) * BORDER_REACH_FRACTION).toInt())
             val size = band.last - band.first + 1
-            fun lineIn(span: IntRange) = span.any { along -> band.count { isArt(along, it) } >= size * LINE_FRACTION }
+            fun lineIn(span: IntRange) = span.any { along ->
+                band.count { isArt(along, it) } >= size * LINE_FRACTION && !ignore(along)
+            }
             return lineIn(start until start + reach) && lineIn(end - reach until end)
         }
 
