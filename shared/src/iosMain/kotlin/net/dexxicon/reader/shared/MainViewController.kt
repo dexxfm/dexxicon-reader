@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import net.dexxicon.reader.core.data.EndOfBookRules
 import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
+import net.dexxicon.reader.core.datastore.ReaderTapZone
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.datastore.ReaderBarItem
 import net.dexxicon.reader.core.datastore.ReaderFontFamily
@@ -94,6 +95,7 @@ import net.dexxicon.reader.shared.reader.readaloud.readAloudPendingListen
 import net.dexxicon.reader.shared.reader.readaloud.readAloudAskHandled
 import net.dexxicon.reader.shared.reader.readaloud.readAlongHereHook
 import net.dexxicon.reader.shared.reader.epub.EpubMarginGeometry
+import net.dexxicon.reader.shared.reader.epub.EpubPageZoomViewController
 import net.dexxicon.reader.shared.reader.epub.EpubReaderActions
 import net.dexxicon.reader.shared.reader.epub.EpubReaderNativeState
 import net.dexxicon.reader.shared.reader.epub.EpubReaderScreen
@@ -534,10 +536,20 @@ private fun rememberEndOfBook(serverId: String, bookId: String, onBack: () -> Un
 
 /** A native edge-tap-navigator centre tap toggles the shared chrome's visibility — called by
  * Swift's `EPUBNavigatorDelegate.navigator(_:didTapAt:)` when a tap lands outside the page-turn
- * edge zones, the Swift equivalent of Android's own `EdgeTapNavigator(onCenterTap = ...)`. */
+ * middle zone, the Swift equivalent of Android's own `EdgeTapNavigator(onCenterTap = ...)`. */
 fun epubReaderToggleChrome() {
     appContainer.toggleEpubChrome()
 }
+
+/** issue #699 — what a tap at [position] across the screen does, from 0 to 1, as Android's readers
+ * do it: "left" or "right" turns the page (never with "Tap edges to turn pages" off, [turnsPages]),
+ * "center" shows or hides the controls. */
+fun epubTapDirection(position: Float, turnsPages: Boolean): String =
+    when (if (turnsPages) ReaderTapZone.at(position) else ReaderTapZone.MIDDLE) {
+        ReaderTapZone.LEFT -> "left"
+        ReaderTapZone.RIGHT -> "right"
+        ReaderTapZone.MIDDLE -> "center"
+    }
 
 /** A native decoration tap opens the highlight editor sheet — called by Swift's
  * `observeDecorationInteractions(inGroup:onActivated:)` callback. `null` closes it (matches
@@ -781,13 +793,7 @@ fun EpubReaderViewController(
                 onDismissRemoteResume = {},
                 onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
                 onMarginTap = { position ->
-                    val direction = when {
-                        !preferences.tapNavigation -> "center"
-                        position < 0.28f -> "left"
-                        position > 0.72f -> "right"
-                        else -> "center"
-                    }
-                    actions.onMarginTap(direction)
+                    actions.onMarginTap(epubTapDirection(position, preferences.tapNavigation))
                 },
                 onMarginSwipe = { forward -> actions.onMarginTap(if (forward) "right" else "left") },
                 readAlong = readAlong?.controller,
@@ -804,13 +810,14 @@ fun EpubReaderViewController(
                 pageKey = currentLocatorJson,
                 chapters = chapterMarks,
                 onGoToPosition = actions.goToPosition,
-                readerContent = { geometry ->
+                readerContent = { geometry, zoom ->
                     LaunchedEffect(actions, preferences, geometry) {
                         actions.submitPreferences(preferences, geometry)
                     }
                     UIKitViewController(
-                        factory = { navigatorViewController },
+                        factory = { EpubPageZoomViewController(navigatorViewController) },
                         modifier = Modifier.fillMaxSize(),
+                        update = { it.zoom = zoom },
                     )
                 },
             )

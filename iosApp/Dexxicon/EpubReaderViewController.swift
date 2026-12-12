@@ -45,6 +45,10 @@ final class EpubReaderViewController: UIViewController {
     private let isManga: Bool
     /// issue #613 — "Instant": a page turn without the slide. Set from the reader preferences.
     private var turnsInstantly = false
+    /// issue #699 — "Tap edges to turn pages", for taps on the text as well as in the margins.
+    private var tapTurnsPages = true
+    /// The margins the navigator's view sits inside.
+    private var pageMargins: (left: CGFloat, right: CGFloat) = (0, 0)
     private let serverId: String
     private let bookId: String
     private let digestUrl: String?
@@ -605,6 +609,8 @@ final class EpubReaderViewController: UIViewController {
             epubPrefs.fontWeight = 1.5
         }
         turnsInstantly = prefs.turnsInstantly
+        tapTurnsPages = prefs.tapNavigation
+        pageMargins = (left: CGFloat(geometry.left), right: CGFloat(geometry.right))
         navigator?.submitPreferences(epubPrefs)
         updateChapterBar()
     }
@@ -931,19 +937,23 @@ extension EpubReaderViewController {
 /// recognizer: `EPUBNavigatorViewController` already forwards unhandled taps to
 /// `delegate?.navigator(self, didTapAt:)` internally.
 extension EpubReaderViewController: EPUBNavigatorDelegate {
-    private static let edgeFraction: CGFloat = 0.28
+    /// issue #699 — the page already sits clear of the notch. Readium would add the window's top
+    /// inset again, and on an iPad that one changes with the status bar, which re-splits the book.
+    func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
+        UIEdgeInsets(top: 0, left: 0, bottom: view.window?.safeAreaInsets.bottom ?? 0, right: 0)
+    }
 
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
-        let width = navigator.view.bounds.width
+        // issue #699 — the zones are the screen's, not the page view's: that sits inside the page's
+        // margins, and is drawn smaller while the controls show.
+        let space: UIView = navigator.view.superview ?? navigator.view
+        let x = navigator.view.convert(point, to: space).x + pageMargins.left
+        let width = space.bounds.width + pageMargins.left + pageMargins.right
         guard width > 0 else { return }
 
-        if point.x < width * Self.edgeFraction {
-            turnPage(navigator, physicallyForward: false)
-        } else if point.x > width * (1 - Self.edgeFraction) {
-            turnPage(navigator, physicallyForward: true)
-        } else {
-            MainViewControllerKt.epubReaderToggleChrome()
-        }
+        handleMarginTap(
+            MainViewControllerKt.epubTapDirection(position: Float(x / width), turnsPages: tapTurnsPages)
+        )
     }
 
     private func turnPage(_ navigator: VisualNavigator, physicallyForward: Bool) {

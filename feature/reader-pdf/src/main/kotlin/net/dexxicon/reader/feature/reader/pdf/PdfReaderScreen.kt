@@ -28,6 +28,7 @@ import androidx.fragment.app.commit
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.barteksc.pdfviewer.PDFView
+import net.dexxicon.reader.core.datastore.ReaderTapZone
 import net.dexxicon.reader.core.designsystem.component.pageSnapshot
 import net.dexxicon.reader.core.designsystem.component.pageTurnGesture
 import net.dexxicon.reader.core.designsystem.component.rememberPageTurnState
@@ -303,7 +304,7 @@ private fun ReaderContent(
 }
 
 internal fun isCenterTap(x: Float, width: Int): Boolean =
-    width > 0 && x >= width * 0.28f && x <= width * 0.72f
+    width > 0 && ReaderTapZone.at(x / width) == ReaderTapZone.MIDDLE
 
 /** The page a bookmark points at, from its stored Readium locator. Null for foreign ones. */
 private fun net.dexxicon.reader.core.model.Bookmark.pageNumber(): Int? = runCatching {

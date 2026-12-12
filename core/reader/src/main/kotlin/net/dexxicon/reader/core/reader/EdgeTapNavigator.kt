@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.reader
 
+import net.dexxicon.reader.core.datastore.ReaderTapZone
 import org.readium.r2.navigator.OverflowableNavigator
 import org.readium.r2.navigator.input.DragEvent
 import org.readium.r2.navigator.input.InputListener
@@ -35,6 +36,12 @@ class EdgeTapNavigator(
     private val onForward: (turned: Boolean) -> Unit = {},
     /** issue #613 — whether a turn slides (false: "Instant", the next page appears without it). */
     private val animated: () -> Boolean = { true },
+    /**
+     * issue #699 — how far across the screen a tap at [x] on the page's view is, from 0 to 1. The
+     * view can be narrower than the screen (margins, or a page drawn smaller between the reader's
+     * controls), and its edges aren't the screen's then.
+     */
+    private val tapPosition: (x: Float, viewWidth: Int) -> Float = { x, viewWidth -> x / viewWidth },
 ) : InputListener {
 
     private fun turnForward(): Boolean {
@@ -50,12 +57,11 @@ class EdgeTapNavigator(
             onCenterTap()
             return true
         }
-        val x = event.point.x
         val rtl = rightToLeft()
-        return when {
-            x < width * EDGE_FRACTION -> if (rtl) turnForward() else turnBackward()
-            x > width * (1f - EDGE_FRACTION) -> if (rtl) turnBackward() else turnForward()
-            else -> {
+        return when (ReaderTapZone.at(tapPosition(event.point.x, width))) {
+            ReaderTapZone.LEFT -> if (rtl) turnForward() else turnBackward()
+            ReaderTapZone.RIGHT -> if (rtl) turnBackward() else turnForward()
+            ReaderTapZone.MIDDLE -> {
                 onCenterTap()
                 true
             }
@@ -77,7 +83,6 @@ class EdgeTapNavigator(
     }
 
     private companion object {
-        const val EDGE_FRACTION = 0.28f
         const val SWIPE_FRACTION = 0.18f
     }
 }

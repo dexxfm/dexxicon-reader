@@ -310,7 +310,9 @@ extension PdfReaderViewController {
 extension PdfReaderViewController: PDFNavigatorDelegate {
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
         let width = navigator.view.bounds.width
-        guard width > 0, point.x >= width * 0.28, point.x <= width * 0.72 else { return }
+        guard width > 0,
+              MainViewControllerKt.epubTapDirection(position: Float(point.x / width), turnsPages: true) == "center"
+        else { return }
         MainViewControllerKt.pdfReaderToggleChrome()
     }
 

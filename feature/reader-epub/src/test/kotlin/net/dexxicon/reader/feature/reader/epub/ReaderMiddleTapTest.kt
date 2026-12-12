@@ -2,6 +2,7 @@ package net.dexxicon.reader.feature.reader.epub
 
 import android.view.View
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -13,14 +14,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -78,7 +82,7 @@ class ReaderMiddleTapTest {
                 ),
                 chromeVisible = chromeVisible,
                 barValues = values,
-                readerContent = { content() },
+                readerContent = { _, _ -> content() },
             )
             1 -> PdfReaderScreen(
                 state = PdfReaderUiState.Ready("Book", emptyList(), 12),
@@ -200,6 +204,67 @@ class ReaderMiddleTapTest {
         val root = compose.onNodeWithTag("root").fetchSemanticsNode().boundsInRoot
         val viewport = compose.onNodeWithTag("viewport").fetchSemanticsNode().boundsInRoot
         assertThat(viewport).isEqualTo(root)
+    }
+
+    @Test
+    fun `the book page keeps its size and place when the controls hide`() {
+        // issue #699 — a page that changed height was split up again, and a middle tap landed the
+        // reader on other text, as if the page had turned.
+        var chromeVisible by mutableStateOf(true)
+        var alwaysShow by mutableStateOf(false)
+        var location by mutableStateOf(ReaderBarLocation.BOTTOM_RIGHT)
+        lateinit var composeView: View
+        compose.setContent {
+            composeView = LocalView.current
+            MaterialTheme {
+                Reader(0, bars(location).copy(alwaysShowBars = alwaysShow), chromeVisible) {
+                    Box(Modifier.fillMaxSize().testTag("viewport"))
+                }
+            }
+        }
+        val statusBar = WindowInsetsCompat.Type.statusBars()
+        fun systemBars(shown: Boolean) = compose.runOnIdle {
+            ViewCompat.dispatchApplyWindowInsets(
+                composeView,
+                WindowInsetsCompat.Builder()
+                    .setInsets(statusBar, if (shown) Insets.of(0, 60, 0, 0) else Insets.NONE)
+                    .setInsetsIgnoringVisibility(statusBar, Insets.of(0, 60, 0, 0))
+                    .setVisible(statusBar, shown)
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(0, 50, 0, 0))
+                    .build(),
+            )
+        }
+        for (always in listOf(false, true)) {
+            for (place in listOf(ReaderBarLocation.BOTTOM_RIGHT, ReaderBarLocation.TOP_LEFT)) {
+                compose.runOnIdle {
+                    alwaysShow = always
+                    location = place
+                    chromeVisible = true
+                }
+                systemBars(shown = true)
+                val before = compose.onNodeWithTag("viewport").fetchSemanticsNode().boundsInRoot
+                compose.runOnIdle { chromeVisible = false }
+                systemBars(shown = false)
+                val after = compose.onNodeWithTag("viewport").fetchSemanticsNode().boundsInRoot
+                assertThat(after).isEqualTo(before)
+            }
+        }
+    }
+
+    @Test
+    fun `taps between the controls reach the page and taps on them do not`() {
+        var taps = 0
+        compose.setContent {
+            MaterialTheme {
+                Reader(0, bars(ReaderBarLocation.BOTTOM_RIGHT), chromeVisible = true) {
+                    Box(Modifier.fillMaxSize().testTag("viewport").pointerInput(Unit) { detectTapGestures { taps++ } })
+                }
+            }
+        }
+        compose.onNodeWithTag("viewport").performTouchInput { click(center) }
+        compose.runOnIdle { assertThat(taps).isEqualTo(1) }
+        compose.onNodeWithText("Page: 3 / 12").performTouchInput { click(center) }
+        compose.runOnIdle { assertThat(taps).isEqualTo(1) }
     }
 
     @Test
