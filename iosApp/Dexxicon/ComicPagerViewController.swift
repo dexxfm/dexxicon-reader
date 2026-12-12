@@ -5,7 +5,7 @@ import SharedKit
 /// The comic reader's outer owner on iOS: opens the book, resolves where to start via
 /// `ComicProgressBridge`, and embeds `:shared`'s `ComicReader` — chrome *and* pages. Since
 /// issue #464 the pages are drawn by that shared Compose code (one zoomable surface per spread,
-/// Smart zoom included, the same code Android runs), so all this class does past opening the
+/// guided view included, the same code Android runs), so all this class does past opening the
 /// book is answer its page requests with each page's encoded image.
 ///
 /// Reads page images directly from the local CBZ file that `ComicArchiveNormalizer` always

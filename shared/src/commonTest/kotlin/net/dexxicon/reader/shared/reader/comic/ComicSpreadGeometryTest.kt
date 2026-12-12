@@ -179,6 +179,17 @@ class ComicSpreadGeometryTest {
     }
 
     @Test
+    fun aPageWithoutPanelsIsFramedWholeBesideOneThatHasThem() {
+        val halves = listOf(PanelRect(0f, 0f, 1f, 0.5f), PanelRect(0f, 0.5f, 1f, 1f))
+        fun panels(of: Map<Int, List<PanelRect>>) =
+            spreadPanels(listOf(1, 2), aspectOf = { 0.5f }, panelsOf = { of[it].orEmpty() }, rightToLeft = false)
+        val found = panels(mapOf(1 to halves))
+        assertEquals(3, found.size)
+        assertRect(Rect(0.5f, 0f, 1f, 1f), found[2])
+        assertEquals(emptyList(), panels(emptyMap()), "neither page has panels")
+    }
+
+    @Test
     fun aDoubleTapFindsThePanelUnderTheFinger() {
         val panels = listOf(Rect(0f, 0f, 0.5f, 0.5f), Rect(0.5f, 0f, 1f, 0.5f), Rect(0f, 0.5f, 1f, 1f))
         val drawn = Rect(100f, 0f, 1100f, 1000f) // a spread drawn 1000 wide, 100 in from the left
