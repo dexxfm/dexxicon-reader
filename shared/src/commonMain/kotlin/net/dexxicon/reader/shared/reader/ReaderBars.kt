@@ -95,7 +95,7 @@ internal fun ReaderBarSettings(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).navigationBarsPadding(),
             ) {
                 Text("Header and footer bars", style = MaterialTheme.typography.titleLarge)
-                // issue #686 — as the reader settings' other switches (Smart zoom, Right-to-left).
+                // issue #686 — as the reader settings' other switches (Guided view, Right-to-left).
                 Row(
                     Modifier.fillMaxWidth().padding(top = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,

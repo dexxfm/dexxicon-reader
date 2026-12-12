@@ -168,8 +168,8 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeW
         LayoutSpacer(Modifier.height(12.dp))
         SettingRow(
             title = "Tap edges to turn pages",
-            subtitle = if (prefs.comicSmartZoom) {
-                "EPUB and comics — off for comics while Smart zoom is on"
+            subtitle = if (prefs.comicGuidedView) {
+                "EPUB and comics. In guided view, they go to the next or previous panel."
             } else {
                 "EPUB and comics"
             },
@@ -273,13 +273,13 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeW
             modifier = Modifier.padding(bottom = 4.dp),
         )
         SettingRow(
-            title = "Smart zoom (Experimental)",
-            subtitle = "Step through each panel in order, like a guided view. Falls back " +
-                "to the full page when panels can't be confidently detected.",
+            title = "Guided view",
+            subtitle = "Show comics one panel at a time, in reading order. You can also turn it " +
+                "on or off in the reader's settings.",
         ) {
             Switch(
-                checked = prefs.comicSmartZoom,
-                onCheckedChange = { on -> update { it.copy(comicSmartZoom = on) } },
+                checked = prefs.comicGuidedView,
+                onCheckedChange = { on -> update { it.copy(comicGuidedView = on) } },
             )
         }
         // issue #285 — same gap as between this screen's other switch rows.

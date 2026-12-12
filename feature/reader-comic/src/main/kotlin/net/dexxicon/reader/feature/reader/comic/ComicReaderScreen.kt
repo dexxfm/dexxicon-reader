@@ -17,7 +17,7 @@ import net.dexxicon.reader.shared.reader.ReaderChrome
 
 /**
  * The Android comic reader. Since issue #464 the pages themselves are drawn by the shared
- * [ComicReader] (one zoomable surface per spread, Smart zoom included, the same code iOS
+ * [ComicReader] (one zoomable surface per spread, guided view included, the same code iOS
  * runs); this side only opens the book with Readium ([ComicReaderViewModel]), feeds it each
  * page's bytes, and saves the position it reports.
  */

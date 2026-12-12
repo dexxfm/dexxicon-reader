@@ -58,6 +58,15 @@ class ReaderBarValuesTest {
     }
 
     @Test
+    fun `issue 621 - guided view's panel follows the book page`() {
+        val defaults = ReaderDisplayPreferences().barItems
+        val values = ReaderBarValues(bookPage = 5, bookPages = 24, bookProgress = 0.21, panel = 3, panels = 6)
+        fun footer(values: ReaderBarValues) = readerBarText(defaults, ReaderBarLocation.BOTTOM_RIGHT, values, midnight)
+        assertEquals("Page: 5 / 24 | Panel: 3 / 6 | 21%", footer(values))
+        assertEquals("Page: 5 / 24 | 21%", footer(values.copy(panel = null)), "the whole page shows")
+    }
+
+    @Test
     fun `time formats use local twelve and twenty four hour time`() {
         val selections = listOf(
             ReaderBarSelection(ReaderBarItem.TIME_12_HOUR, top),

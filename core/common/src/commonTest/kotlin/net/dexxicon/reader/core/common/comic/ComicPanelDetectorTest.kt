@@ -120,6 +120,58 @@ class ComicPanelDetectorTest {
         }
     }
 
+    /** A bordered panel, white inside like the page, with [art] in the middle of it. */
+    private fun Page.paleArt(left: Int, top: Int, right: Int, bottom: Int, vararg art: IntArray) {
+        rect(left, top, right, bottom, black)
+        rect(left + 2, top + 2, right - 2, bottom - 2, white)
+        art.forEach { (l, t, r, b) -> rect(l, t, r, b, grey) }
+    }
+
+    /** issue #621 — the plain sides of a pale panel belong to it; they aren't gutters. */
+    @Test
+    fun aPalePanelKeepsItsWholeFrame() {
+        val page = Page(400, 600, white).apply {
+            rect(20, 20, 180, 280, black)
+            paleArt(220, 20, 380, 280, intArrayOf(270, 60, 330, 240))
+            // Full width, with art at its left and right and nothing between.
+            paleArt(20, 320, 380, 580, intArrayOf(40, 360, 140, 560), intArrayOf(260, 360, 360, 560))
+        }
+
+        val panels = detect(page)
+
+        assertEquals(3, panels.size)
+        assertEquals(220f / 400, panels[1].left, 0.01f)
+        assertEquals(380f / 400, panels[1].right, 0.01f)
+        assertEquals(20f / 400, panels[2].left, 0.01f)
+        assertEquals(380f / 400, panels[2].right, 0.01f)
+    }
+
+    @Test
+    fun aPalePanelIsNotCutBetweenItsTextAndItsArt() {
+        val page = Page(400, 600, white).apply {
+            // Its sides line up with the panels below, nearly the height of the page.
+            paleArt(10, 10, 390, 350, intArrayOf(60, 30, 340, 90), intArrayOf(60, 190, 340, 330))
+            rect(10, 358, 390, 460, black)
+            rect(10, 468, 390, 590, black)
+        }
+
+        val panels = detect(page)
+
+        assertEquals(3, panels.size)
+        assertEquals(10f / 600, panels[0].top, 0.01f)
+        assertEquals(350f / 600, panels[0].bottom, 0.01f)
+    }
+
+    @Test
+    fun aLineAroundThePageDoesNotHideItsPanels() {
+        val page = Page(440, 640, white).apply {
+            paleArt(6, 6, 434, 634)
+            panelRects.forEach { (l, t, r, b) -> rect(l + 20, t + 20, r + 20, b + 20, black) }
+        }
+
+        assertEquals(4, detect(page).size)
+    }
+
     @Test
     fun tooFewPixelsForTheStatedSizeReturnsNoPanels() {
         assertTrue(ComicPanelDetector.detectPanels(IntArray(10), 400, 600).isEmpty())
