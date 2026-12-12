@@ -239,6 +239,9 @@ internal fun ReaderBars(
 
 private val BAR_LINE_PADDING = 4.dp
 
+/** issue #695 — the least space between two of a bar's texts. */
+private val BAR_TEXT_GAP = 12.dp
+
 private val TOP_LOCATIONS = ReaderChrome.HEADER_LOCATIONS
 private val BOTTOM_LOCATIONS = ReaderChrome.FOOTER_LOCATIONS
 
@@ -273,13 +276,15 @@ private fun ReaderBarLine(
             }
         },
     ) { measurables, constraints ->
-        val widths = allocateBarWidths(measurables.map { it.maxIntrinsicWidth(constraints.maxHeight) }, constraints.maxWidth)
+        val gap = BAR_TEXT_GAP.roundToPx()
+        val widths = allocateBarWidths(
+            measurables.map { it.maxIntrinsicWidth(constraints.maxHeight) }, constraints.maxWidth, gap,
+        )
         val children = measurables.mapIndexed { i, measurable ->
             measurable.measure(Constraints(maxWidth = widths[i], maxHeight = constraints.maxHeight))
         }
         val height = children.maxOf { it.height }.coerceAtLeast(constraints.minHeight)
-        val center = ((constraints.maxWidth - children[1].width) / 2)
-            .coerceIn(children[0].width, constraints.maxWidth - children[2].width - children[1].width)
+        val center = barCenterStart(children.map { it.width }, constraints.maxWidth, gap)
         layout(constraints.maxWidth, height) {
             children[0].place(0, 0)
             children[1].place(center, 0)
@@ -288,10 +293,16 @@ private fun ReaderBarLine(
     }
 }
 
-internal fun allocateBarWidths(desired: List<Int>, available: Int): List<Int> {
+/**
+ * How wide each of a bar's three texts is, sharing [available] fairly: a short one leaves its
+ * spare width to the others. issue #695 — [gap] stays free between neighbouring texts, or a long
+ * title cut short ends right against the page number.
+ */
+internal fun allocateBarWidths(desired: List<Int>, available: Int, gap: Int = 0): List<Int> {
     require(desired.size == 3 && available >= 0 && desired.all { it >= 0 })
     val result = MutableList(3) { 0 }
-    var remaining = available
+    val gaps = (desired.count { it > 0 } - 1).coerceAtLeast(0)
+    var remaining = (available - gap * gaps).coerceAtLeast(0)
     val pending = desired.indices.toMutableList()
     while (pending.isNotEmpty()) {
         val share = remaining / pending.size
@@ -302,4 +313,12 @@ internal fun allocateBarWidths(desired: List<Int>, available: Int): List<Int> {
         pending.remove(smallest)
     }
     return result
+}
+
+/** Where the middle text starts: in the middle of the bar, moved over to stay [gap] clear of its neighbours. */
+internal fun barCenterStart(widths: List<Int>, available: Int, gap: Int): Int {
+    val (left, center, right) = widths
+    val first = if (left > 0) left + gap else 0
+    val last = available - center - (if (right > 0) right + gap else 0)
+    return ((available - center) / 2).coerceIn(first, last.coerceAtLeast(first))
 }
