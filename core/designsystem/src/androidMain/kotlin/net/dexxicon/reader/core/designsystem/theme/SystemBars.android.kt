@@ -58,7 +58,9 @@ fun ReaderSystemBars(hidden: Boolean) {
     SideEffect {
         if (Build.VERSION.SDK_INT < 35) {
             // Otherwise older Android versions keep reserving navigation-bar space after hide().
-            WindowCompat.setDecorFitsSystemWindows(window, !hidden)
+            // issue #699 — for as long as the reader is open, not only while hidden: the window
+            // changing size would change the page's too.
+            WindowCompat.setDecorFitsSystemWindows(window, false)
         }
         if (hidden) {
             controller.hide(WindowInsetsCompat.Type.systemBars())

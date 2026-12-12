@@ -61,9 +61,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
-
-/** Share of the width, at each side, where a tap turns the page. */
-private const val EDGE_TAP_FRACTION = 0.28f
+import net.dexxicon.reader.core.datastore.ReaderTapZone
 
 /** A Smart zoom swipe steps to the next panel past this distance, or a quick flick. */
 private val PANEL_SWIPE_DISTANCE = 48.dp
@@ -272,11 +270,11 @@ fun ComicSpreadPager(
                 onTap = { position ->
                     val width = viewport.width
                     val zoomed = zoom.current(base, viewport).isZoomed
-                    when {
-                        smartZoom || !tapNavigation || zoomed || width <= 0f -> onToggleChrome()
-                        position.x < width * EDGE_TAP_FRACTION -> turn(forward = false != rightToLeft)
-                        position.x > width * (1 - EDGE_TAP_FRACTION) -> turn(forward = true != rightToLeft)
-                        else -> onToggleChrome()
+                    val turns = !smartZoom && tapNavigation && !zoomed && width > 0f
+                    when (if (turns) ReaderTapZone.at(position.x / width) else ReaderTapZone.MIDDLE) {
+                        ReaderTapZone.LEFT -> turn(forward = false != rightToLeft)
+                        ReaderTapZone.RIGHT -> turn(forward = true != rightToLeft)
+                        ReaderTapZone.MIDDLE -> onToggleChrome()
                     }
                 },
                 onDoubleTap = { position ->

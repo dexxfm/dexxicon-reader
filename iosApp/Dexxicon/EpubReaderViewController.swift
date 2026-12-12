@@ -45,6 +45,8 @@ final class EpubReaderViewController: UIViewController {
     private let isManga: Bool
     /// issue #613 — "Instant": a page turn without the slide. Set from the reader preferences.
     private var turnsInstantly = false
+    /// issue #699 — "Tap edges to turn pages", for taps on the text as well as in the margins.
+    private var tapTurnsPages = true
     private let serverId: String
     private let bookId: String
     private let digestUrl: String?
@@ -605,6 +607,7 @@ final class EpubReaderViewController: UIViewController {
             epubPrefs.fontWeight = 1.5
         }
         turnsInstantly = prefs.turnsInstantly
+        tapTurnsPages = prefs.tapNavigation
         navigator?.submitPreferences(epubPrefs)
         updateChapterBar()
     }
@@ -931,19 +934,17 @@ extension EpubReaderViewController {
 /// recognizer: `EPUBNavigatorViewController` already forwards unhandled taps to
 /// `delegate?.navigator(self, didTapAt:)` internally.
 extension EpubReaderViewController: EPUBNavigatorDelegate {
-    private static let edgeFraction: CGFloat = 0.28
-
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
-        let width = navigator.view.bounds.width
+        // issue #699 — the page is drawn smaller while the controls show; its edge zones stay where
+        // they are on the screen, so the middle doesn't get narrower with it.
+        let space: UIView = navigator.view.superview ?? navigator.view
+        let x = navigator.view.convert(point, to: space).x
+        let width = space.bounds.width
         guard width > 0 else { return }
 
-        if point.x < width * Self.edgeFraction {
-            turnPage(navigator, physicallyForward: false)
-        } else if point.x > width * (1 - Self.edgeFraction) {
-            turnPage(navigator, physicallyForward: true)
-        } else {
-            MainViewControllerKt.epubReaderToggleChrome()
-        }
+        handleMarginTap(
+            MainViewControllerKt.epubTapDirection(position: Float(x / width), turnsPages: tapTurnsPages)
+        )
     }
 
     private func turnPage(_ navigator: VisualNavigator, physicallyForward: Bool) {

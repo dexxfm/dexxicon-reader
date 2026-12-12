@@ -10,6 +10,8 @@ import net.dexxicon.reader.shared.reader.EndOfBookPill
 
 import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderBars
+import net.dexxicon.reader.shared.reader.coversPage
+import net.dexxicon.reader.shared.reader.rememberSteadyInsets
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ResetTextButton
@@ -36,8 +38,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -89,8 +89,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -117,6 +115,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -153,7 +154,6 @@ import net.dexxicon.reader.core.model.HighlightColor
 import net.dexxicon.reader.core.model.HighlightStyle
 import net.dexxicon.reader.shared.reader.proportionalScaleLabel
 import net.dexxicon.reader.shared.reader.ReaderProportionalScaleControl
-import net.dexxicon.reader.shared.reader.ReaderChrome
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongOverlay
 import net.dexxicon.reader.shared.reader.readaloud.Listen
@@ -244,7 +244,7 @@ fun EpubReaderScreen(
     onGoToPosition: (Int) -> Unit = {},
     /** issue #613 — changes with every page shown (the current locator), for the ghosting flash. */
     pageKey: Any? = null,
-    readerContent: @Composable (EpubMarginGeometry) -> Unit = {},
+    readerContent: @Composable (EpubMarginGeometry, EpubPageZoom) -> Unit = { _, _ -> },
 ) {
     when (state) {
         is EpubReaderUiState.Loading -> Center { CircularProgressIndicator() }
@@ -398,7 +398,7 @@ private fun ReaderContent(
     chapters: List<EpubChapterMark>,
     onGoToPosition: (Int) -> Unit,
     pageKey: Any?,
-    readerContent: @Composable (EpubMarginGeometry) -> Unit,
+    readerContent: @Composable (EpubMarginGeometry, EpubPageZoom) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     // issue #615 — the narration bar has the bottom while it plays, with its own progress.
@@ -432,36 +432,92 @@ private fun ReaderContent(
     val sideColumn = sideControls()
     val toggleBookmark = { currentBookmark?.let { onDeleteBookmark(it.id) } ?: onAddBookmark() }
 
+    val barForeground = preferences.paintedColors?.let { Color(it.text) }
+        ?: when {
+            preferences.theme == ReaderTheme.GREY -> Color(0xFF17181A)
+            pageBackground == Color.Black -> Color(0xFFFEFEFE)
+            else -> Color(0xFF121212)
+        }
+    val barFont = barFontFamily ?: when (preferences.fontFamily) {
+        ReaderFontFamily.SERIF -> FontFamily.Serif
+        ReaderFontFamily.SANS_SERIF -> FontFamily.SansSerif
+        ReaderFontFamily.CURSIVE -> FontFamily.Cursive
+        ReaderFontFamily.MONOSPACE -> FontFamily.Monospace
+        else -> null
+    }
+    val barFontSize = (12 * preferences.fontScale).sp
+    // issue #699 — the page is laid out at one size, whether or not the controls show: a page that
+    // changed height would be split up again, and a middle tap would land the reader on other text.
+    // While the controls show, that page is drawn smaller, between them ([epubPageZoom]).
+    // Only bars that always show take space from it.
+    val steady = rememberSteadyInsets()
+    val density = LocalDensity.current
+    // Where the page is, and the part of it the controls leave free, in px from the window's top.
+    var pageSpan by remember { mutableStateOf<Span?>(null) }
+    var freeSpan by remember { mutableStateOf<Span?>(null) }
+    var narrationTop by remember { mutableStateOf<Float?>(null) }
+
     Box(Modifier.fillMaxSize()) {
     ReaderBars(
         preferences = preferences,
         values = barValues,
         background = pageBackground,
-        foreground = preferences.paintedColors?.let { Color(it.text) }
-            ?: when {
-                preferences.theme == ReaderTheme.GREY -> Color(0xFF17181A)
-                pageBackground == Color.Black -> Color(0xFFFEFEFE)
-                else -> Color(0xFF121212)
-            },
-        visible = ReaderChrome.barsVisible(chromeVisible, preferences.alwaysShowBars),
-        fontFamily = barFontFamily ?: when (preferences.fontFamily) {
-            ReaderFontFamily.SERIF -> FontFamily.Serif
-            ReaderFontFamily.SANS_SERIF -> FontFamily.SansSerif
-            ReaderFontFamily.CURSIVE -> FontFamily.Cursive
-            ReaderFontFamily.MONOSPACE -> FontFamily.Monospace
-            else -> null
-        },
-        fontSize = (12 * preferences.fontScale).sp,
+        foreground = barForeground,
+        visible = preferences.alwaysShowBars,
+        fontFamily = barFont,
+        fontSize = barFontSize,
+        safeArea = steady.shown,
     ) {
-    Scaffold(
-        containerColor = pageBackground,
-        // issue #686 — while a middle tap has hidden the status bar, the page runs to the bottom edge.
-        contentWindowInsets = if (ReaderChrome.systemBarsHidden(chromeVisible)) {
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-        } else {
-            ScaffoldDefaults.contentWindowInsets
-        },
-        topBar = {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().windowInsetsPadding(steady.hidden).onGloballyPositioned { pageSpan = it.span() },
+        ) {
+            val geometry = epubMarginGeometry(
+                preferences, maxWidth.value, maxHeight.value, state.isReflowable, state.isVerticalText,
+            )
+            val viewportWidth = with(density) { maxWidth.toPx() }
+            val page = pageSpan
+            val free = freeSpan
+            val zoom = if (!chromeVisible || page == null || free == null) {
+                EpubPageZoom.None
+            } else {
+                val freeBottom = minOf(free.bottom, narrationTop?.takeIf { narrating } ?: free.bottom)
+                with(density) {
+                    epubPageZoom(
+                        geometry, maxWidth.value, maxHeight.value,
+                        coveredTop = (free.top - page.top).toDp().value,
+                        coveredBottom = (page.bottom - freeBottom).toDp().value,
+                    )
+                }
+            }
+            val around = geometry.zoomed(zoom, maxWidth.value, maxHeight.value)
+            Box(Modifier.fillMaxSize().background(epubMarginBackground(preferences))) {
+                Box(
+                    Modifier.fillMaxSize().absolutePadding(
+                        left = geometry.left.dp,
+                        top = geometry.top.dp,
+                        right = geometry.right.dp,
+                        bottom = geometry.bottom.dp,
+                    ),
+                ) {
+                    readerContent(geometry, zoom)
+                }
+                MarginTapTargets(around, viewportWidth, onMarginTap, onMarginSwipe)
+                // issue #613 — E-ink's "Screen refresh" flash, over the whole page.
+                ScreenRefreshFlash(pageKey, preferences)
+            }
+        }
+    ReaderBars(
+        preferences = preferences,
+        values = barValues,
+        background = pageBackground,
+        foreground = barForeground,
+        visible = chromeVisible && !preferences.alwaysShowBars,
+        fontFamily = barFont,
+        fontSize = barFontSize,
+        overPage = true,
+    ) {
+        val scrubber = chromeVisible && !narrating && position != null && EpubScrub.shown(position, positionCount)
+        Column(Modifier.fillMaxSize()) {
             if (chromeVisible && sideColumn == null) {
                 BoxWithConstraints {
                     // Six tools (Listen among them) need the narrow screen's smaller buttons.
@@ -533,40 +589,15 @@ private fun ReaderContent(
                     )
                 }
             }
-        },
-        bottomBar = {
-            // issue #615 — as at the bottom of the PDF and comic readers.
-            if (chromeVisible && !narrating && position != null && EpubScrub.shown(position, positionCount)) {
-                EpubScrubBar(position, positionCount, chapters, onGoToPosition, onDraggingChange = { scrubbing = it })
-            }
-        },
-    ) { padding ->
-        BoxWithConstraints(
-            Modifier.fillMaxSize()
-                .padding(padding)
-                .consumeWindowInsets(padding)
-                .windowInsetsPadding(WindowInsets.displayCutout),
-        ) {
-            val geometry = epubMarginGeometry(
-                preferences, maxWidth.value, maxHeight.value, state.isReflowable, state.isVerticalText,
-            )
-            val viewportWidth = with(LocalDensity.current) { maxWidth.toPx() }
-            Box(Modifier.fillMaxSize().background(epubMarginBackground(preferences))) {
-                Box(
-                    Modifier.fillMaxSize().absolutePadding(
-                        left = geometry.left.dp,
-                        top = geometry.top.dp,
-                        right = geometry.right.dp,
-                        bottom = geometry.bottom.dp,
-                    ),
-                ) {
-                    readerContent(geometry)
-                }
-                MarginTapTargets(geometry, viewportWidth, onMarginTap, onMarginSwipe)
-                // issue #613 — E-ink's "Screen refresh" flash, over the whole page.
-                ScreenRefreshFlash(pageKey, preferences)
-            }
-
+            // The toolbar above and the slider below keep clear of the screen's edges themselves.
+            var edges = WindowInsetsSides.Horizontal
+            if (sideColumn != null) edges += WindowInsetsSides.Top
+            if (!scrubber) edges += WindowInsetsSides.Bottom
+            Box(
+                Modifier.weight(1f).fillMaxWidth()
+                    .windowInsetsPadding(if (chromeVisible) WindowInsets.safeDrawing.only(edges) else steady.hidden)
+                    .onGloballyPositioned { if (chromeVisible) freeSpan = it.span() },
+            ) {
             if (state.hasRemoteResume && !resumeDismissed) {
                 Surface(
                     tonalElevation = 3.dp,
@@ -605,8 +636,14 @@ private fun ReaderContent(
                 onEndOfBook?.takeIf { readAlong == null && !readingAloud && !scrubbing },
                 Modifier.align(Alignment.BottomCenter),
             )
+            }
+            // issue #615 — as at the bottom of the PDF and comic readers.
+            if (scrubber && position != null) {
+                Box(Modifier.coversPage(pageBackground)) {
+                    EpubScrubBar(position, positionCount, chapters, onGoToPosition, onDraggingChange = { scrubbing = it })
+                }
+            }
         }
-    }
     // issue #607 — between the bars, so the narration bar sits above the footer, not on it.
     if (readAloud != null) {
         ReadAloudOverlay(
@@ -614,7 +651,7 @@ private fun ReaderContent(
             chromeVisible = chromeVisible,
             coverUrl = coverUrl,
             bookTitle = bookTitle,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).onGloballyPositioned { narrationTop = it.span().top },
         )
     }
     if (readAlong != null) {
@@ -623,8 +660,9 @@ private fun ReaderContent(
             chromeVisible = chromeVisible,
             coverUrl = coverUrl,
             bookTitle = bookTitle,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).onGloballyPositioned { narrationTop = it.span().top },
         )
+    }
     }
     }
     // Issue #343 — the toolbar as round buttons in the side column: Back, then the actions.
@@ -987,6 +1025,14 @@ private fun epubMarginBackground(preferences: ReaderDisplayPreferences): Color {
     }
 }
 
+/** A stretch of the window from [top] to [bottom], in px. */
+private data class Span(val top: Float, val bottom: Float)
+
+private fun LayoutCoordinates.span(): Span {
+    val top = positionInWindow().y
+    return Span(top, top + size.height)
+}
+
 @Composable
 private fun BoxScope.MarginTapTargets(
     geometry: EpubMarginGeometry,
@@ -1009,13 +1055,15 @@ private fun BoxScope.MarginTapTargets(
     if (geometry.left > 0f) {
         Box(
             Modifier.align(AbsoluteAlignment.CenterLeft).fillMaxHeight().width(geometry.left.dp)
-                .marginTapTarget(viewportWidth, onSwipe) { _, _ -> onTap(0f) },
+                .marginTapTarget(viewportWidth, onSwipe) { point, _ -> onTap(point.x / viewportWidth) },
         )
     }
     if (geometry.right > 0f) {
         Box(
             Modifier.align(AbsoluteAlignment.CenterRight).fillMaxHeight().width(geometry.right.dp)
-                .marginTapTarget(viewportWidth, onSwipe) { _, _ -> onTap(1f) },
+                .marginTapTarget(viewportWidth, onSwipe) { point, width ->
+                    onTap((viewportWidth - width + point.x) / viewportWidth)
+                },
         )
     }
 }

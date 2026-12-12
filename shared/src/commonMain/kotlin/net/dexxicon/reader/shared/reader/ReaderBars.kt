@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -44,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -182,6 +184,13 @@ internal fun ReaderBars(
     visible: Boolean,
     fontFamily: FontFamily? = null,
     fontSize: TextUnit = 12.sp,
+    /** What the bars keep clear of at the top and bottom. */
+    safeArea: WindowInsets = WindowInsets.safeDrawing,
+    /**
+     * issue #699 — the bars lie over a page drawn underneath instead of taking space from it:
+     * only the bars themselves are painted, and taps between them reach the page.
+     */
+    overPage: Boolean = false,
     /** The page between the bars; bottom-aligned overlays here sit above the footer. */
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -202,40 +211,55 @@ internal fun ReaderBars(
     // issue #686 — shown bars always sit clear of the status bar, notch and home indicator, and
     // use that space up, so the toolbar under the header doesn't leave a status bar's height of
     // gap when the status bar is hidden.
-    val insets = if (ReaderChrome.barsPadSafeArea(shown)) {
-        WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
-    } else {
-        WindowInsets(0, 0, 0, 0)
-    }
+    val padded = ReaderChrome.barsPadSafeArea(shown)
+    val insets = if (padded) safeArea.only(WindowInsetsSides.Vertical) else WindowInsets(0, 0, 0, 0)
     val corners = rememberScreenCorners()
     val density = LocalDensity.current
     // How far each line's text sits from the screen's own edge, for the corners' curve.
     // issue #686 — shown bars sit inside the safe area, so their text is that far from the edge.
-    val padded = ReaderChrome.barsPadSafeArea(shown)
-    val topEdge = if (padded) with(density) { WindowInsets.safeDrawing.getTop(density).toDp() } else 0.dp
-    val bottomEdge = if (padded) with(density) { WindowInsets.safeDrawing.getBottom(density).toDp() } else 0.dp
-    Column(Modifier.fillMaxSize().background(background).windowInsetsPadding(insets)) {
+    val topEdge = if (padded) with(density) { safeArea.getTop(density).toDp() } else 0.dp
+    val bottomEdge = if (padded) with(density) { safeArea.getBottom(density).toDp() } else 0.dp
+    // Over the page, a bar that isn't there leaves its side of the safe area to the toolbar or slider.
+    val topInsets = if (top) safeArea.only(WindowInsetsSides.Top) else WindowInsets(0, 0, 0, 0)
+    val bottomInsets = if (bottom) safeArea.only(WindowInsetsSides.Bottom) else WindowInsets(0, 0, 0, 0)
+    Column(
+        if (overPage) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier.fillMaxSize().background(background).windowInsetsPadding(insets)
+        },
+    ) {
         if (top) {
-            ReaderBarLine(
-                TOP_LOCATIONS.map { readerBarText(selections, it, values, now) },
-                color, fontFamily, fontSize,
-                startInset = cornerInset(corners.topLeft, topEdge + BAR_LINE_PADDING),
-                endInset = cornerInset(corners.topRight, topEdge + BAR_LINE_PADDING),
-            )
-            HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
+            Column(if (overPage) Modifier.coversPage(background).windowInsetsPadding(topInsets) else Modifier) {
+                ReaderBarLine(
+                    TOP_LOCATIONS.map { readerBarText(selections, it, values, now) },
+                    color, fontFamily, fontSize,
+                    startInset = cornerInset(corners.topLeft, topEdge + BAR_LINE_PADDING),
+                    endInset = cornerInset(corners.topRight, topEdge + BAR_LINE_PADDING),
+                )
+                HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
+            }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+        Box(
+            Modifier.weight(1f).fillMaxWidth()
+                .then(if (overPage) Modifier.consumeWindowInsets(topInsets).consumeWindowInsets(bottomInsets) else Modifier),
+        ) { content() }
         if (bottom) {
-            HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
-            ReaderBarLine(
-                BOTTOM_LOCATIONS.map { readerBarText(selections, it, values, now) },
-                color, fontFamily, fontSize,
-                startInset = cornerInset(corners.bottomLeft, bottomEdge + BAR_LINE_PADDING),
-                endInset = cornerInset(corners.bottomRight, bottomEdge + BAR_LINE_PADDING),
-            )
+            Column(if (overPage) Modifier.coversPage(background).windowInsetsPadding(bottomInsets) else Modifier) {
+                HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
+                ReaderBarLine(
+                    BOTTOM_LOCATIONS.map { readerBarText(selections, it, values, now) },
+                    color, fontFamily, fontSize,
+                    startInset = cornerInset(corners.bottomLeft, bottomEdge + BAR_LINE_PADDING),
+                    endInset = cornerInset(corners.bottomRight, bottomEdge + BAR_LINE_PADDING),
+                )
+            }
         }
     }
 }
+
+/** issue #699 — a control lying over the page: painted, and taps on it don't reach the page. */
+internal fun Modifier.coversPage(color: Color): Modifier = background(color).pointerInput(Unit) {}
 
 private val BAR_LINE_PADDING = 4.dp
 
