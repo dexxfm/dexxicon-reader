@@ -17,6 +17,9 @@ is used when you have one.
   Tap it again to bring them back. Turn on **Always show header/footer** (in the header and footer
   bar settings) to keep the bars on screen while everything else hides.
 - Turn pages by swiping. **Page-turn swipe** sets how far you have to drag.
+- **Keep screen on** in display settings or **Settings › Book Defaults › Books › General**
+  prevents the screen from sleeping while reading. After 10 minutes without activity, the
+  device's normal screen timeout applies again. Narration has its own screen-on option.
 - **Header and footer bars** in display settings or **Settings › Book Defaults › Books › General**
   lets you place book details, progress and the time at the left, centre or right of either bar.
   Both locations change the same settings. By default there is no header, and the footer shows

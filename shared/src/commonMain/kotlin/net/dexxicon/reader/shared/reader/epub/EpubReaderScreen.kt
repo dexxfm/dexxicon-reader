@@ -14,6 +14,7 @@ import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
+import net.dexxicon.reader.shared.reader.ReaderScreenOnSetting
 import net.dexxicon.reader.shared.reader.TocList
 import net.dexxicon.reader.shared.SideColumnGap
 import net.dexxicon.reader.shared.SideColumnControls
@@ -1070,6 +1071,7 @@ private fun DisplaySettings(
     ) {
         // issue #261 — hierarchical: the theme, then the page, then the text on it.
         ReaderThemeSetting(preferences, onChange)
+        ReaderScreenOnSetting(preferences, onChange)
 
         SettingSection(
             title = "Page",

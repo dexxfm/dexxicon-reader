@@ -71,6 +71,7 @@ import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.reader.AudiobookProgressSync
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderChrome
+import net.dexxicon.reader.shared.reader.ReaderScreenOnBridge
 import net.dexxicon.reader.shared.reader.withChapterPositions
 import net.dexxicon.reader.shared.reader.chapterIndexAtPosition
 import net.dexxicon.reader.shared.reader.epub.epubChapterBarScript
@@ -217,6 +218,8 @@ private fun ReaderDisplayPreferences.needsBarBook(): Boolean = barItems.any {
 fun MainViewController(onOpenReader: OnOpenReader) = ComposeUIViewController {
     App(appContainer, onOpenReader = onOpenReader, onRateApp = ::openAppStorePage)
 }
+
+fun readerScreenOnBridge(): ReaderScreenOnBridge = ReaderScreenOnBridge(appContainer.readerPreferences)
 
 /**
  * issue #114: lets Swift's `AudiobookPlayerViewController` resolve/report playback position

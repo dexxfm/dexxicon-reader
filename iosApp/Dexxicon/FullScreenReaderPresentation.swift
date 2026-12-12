@@ -42,6 +42,8 @@ private final class FullScreenReaderNavigationController: UINavigationController
     // captured directly here instead of relying on that property.
     private let rootContentViewController: UIViewController
     private var readerFullscreen = false
+    private var screenOn: ReaderScreenOnBridge?
+    private var readerVisible = false
 
     override var childForStatusBarHidden: UIViewController? {
         readerFullscreen ? nil : super.childForStatusBarHidden
@@ -75,6 +77,21 @@ private final class FullScreenReaderNavigationController: UINavigationController
     override func viewDidLoad() {
         super.viewDidLoad()
         modalPresentationStyle = .fullScreen
+        if rootContentViewController is EpubReaderViewController ||
+            rootContentViewController is PdfReaderViewController ||
+            rootContentViewController is ComicPagerViewController {
+            screenOn = MainViewControllerKt.readerScreenOnBridge()
+            let activity = ReaderActivityRecognizer { [weak self] in self?.screenOn?.activity() }
+            view.addGestureRecognizer(activity)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(appBecameActive),
+                name: UIApplication.didBecomeActiveNotification, object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(appEnteredBackground),
+                name: UIApplication.willResignActiveNotification, object: nil
+            )
+        }
         if hidesNavigationBar {
             setNavigationBarHidden(true, animated: false)
         } else {
@@ -91,6 +108,31 @@ private final class FullScreenReaderNavigationController: UINavigationController
         transitioningDelegate = interactor
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        readerVisible = true
+        screenOn?.setForeground(foreground: UIApplication.shared.applicationState == .active)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        readerVisible = false
+        screenOn?.setForeground(foreground: false)
+        super.viewWillDisappear(animated)
+    }
+
+    @objc private func appBecameActive() {
+        screenOn?.setForeground(foreground: readerVisible)
+    }
+
+    @objc private func appEnteredBackground() {
+        screenOn?.setForeground(foreground: false)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        screenOn?.close()
+    }
+
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         // issue #408 — closing a book, however it's closed, is the moment to ask for a rating.
@@ -101,6 +143,38 @@ private final class FullScreenReaderNavigationController: UINavigationController
             // issue #643 — the app shows again: a question waiting after a finished comic may show.
             MainViewControllerKt.readerDismissed()
         }
+    }
+
+    private final class ReaderActivityRecognizer: UIGestureRecognizer {
+        private let activity: () -> Void
+
+        init(activity: @escaping () -> Void) {
+            self.activity = activity
+            super.init(target: nil, action: nil)
+            cancelsTouchesInView = false
+            delaysTouchesBegan = false
+            delaysTouchesEnded = false
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            activity()
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            activity()
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            activity()
+            state = .failed
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+            state = .failed
+        }
+
+        override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+        override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
     }
 
     @objc private func closeTapped() {
