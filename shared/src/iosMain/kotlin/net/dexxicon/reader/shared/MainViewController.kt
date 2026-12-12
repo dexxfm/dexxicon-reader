@@ -26,6 +26,7 @@ import androidx.compose.ui.text.platform.LoadedFont
 import androidx.compose.ui.viewinterop.UIKitViewController
 import androidx.compose.ui.window.ComposeUIViewController
 import coil3.SingletonImageLoader
+import io.ktor.http.Url
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -79,6 +80,7 @@ import net.dexxicon.reader.shared.reader.epub.needsEpubChapterBar
 import net.dexxicon.reader.shared.reader.epub.EpubVisibleChapter
 import net.dexxicon.reader.shared.reader.epub.hrefAndProgressionFromLocatorJson
 import net.dexxicon.reader.shared.reader.epub.keptFor
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.common.Outcome
@@ -389,6 +391,16 @@ fun PlayerViewController(onBack: () -> Unit): UIViewController = ComposeUIViewCo
  */
 fun epubProgressBridge(): EpubProgressBridge = appContainer.epubProgressBridge
 
+fun loadEpubPreferences(completion: (ReaderDisplayPreferences) -> Unit) {
+    CoroutineScope(Dispatchers.Main).launch {
+        epubStartPreferences = appContainer.readerPreferences.preferences.first()
+        completion(epubStartPreferences)
+    }
+}
+
+/** The reading settings the EPUB now opening starts with, so its screen's first frame has them too. */
+private var epubStartPreferences = ReaderDisplayPreferences()
+
 fun loadEpubFonts(completion: (String?, String?) -> Unit) {
     CoroutineScope(Dispatchers.Main).launch {
         try {
@@ -634,7 +646,7 @@ fun EpubReaderViewController(
     val highlightColors by produceState(HighlightColor.palette(null), serverId) {
         value = appContainer.highlightRepository.colorChoices(serverId)
     }
-    val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
+    val preferences by appContainer.readerPreferences.preferences.collectAsState(epubStartPreferences)
     val downloadedFonts by appContainer.fontLibrary.families.collectAsState()
     val missingFonts by appContainer.fontLibrary.missingFamilies.collectAsState()
     // The font file is read off the main thread.
@@ -987,6 +999,21 @@ fun readerDismissed() {
  */
 fun comicPageStreamTemplate(serverId: String, bookId: String): String? =
     appContainer.pageStream(serverId, bookId)?.hrefTemplate
+
+/**
+ * issue #707 — for Swift code that sends its own requests over a long time: a new `Authorization`
+ * value when [status] means the server turned [rejected] down, else null.
+ */
+fun renewedAuthHeader(url: String, status: Int, rejected: String?, completion: (String?) -> Unit) {
+    CoroutineScope(Dispatchers.Main).launch {
+        val provider = appContainer.authHeaderProvider
+        completion(
+            runCatching {
+                if (provider.isAuthRejection(Url(url), status)) provider.awaitRefreshedAuthHeader(Url(url), rejected) else null
+            }.getOrNull(),
+        )
+    }
+}
 
 /** issue #349 — how many pages [comicPageStreamTemplate]'s book has (0 when it isn't one). */
 fun comicPageStreamCount(serverId: String, bookId: String): Int =

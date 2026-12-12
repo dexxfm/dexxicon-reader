@@ -35,9 +35,8 @@ import Unrar
 /// bytes despite a .cbz-shaped request), so this always downloads first and checks the real
 /// bytes via `isRar(_:)` below rather than deciding from the URL alone. RAR can't be
 /// range-streamed anyway, so — same as Android's `fromUrl` — fetching in full up front was
-/// already required for CBR; a genuine CBZ pays the same download cost regardless (comics are
-/// never streamed on iOS — see `ComicPagerViewController`'s doc comment), so there's no
-/// streaming path left to preserve by special-casing the extension.
+/// already required for CBR. issue #707: a genuine CBZ on a server that gives out parts of files
+/// is read from there instead (see `RemoteZipSource`) and never reaches this.
 enum ComicArchiveNormalizer {
     enum NormalizeError: Error {
         case download(status: Int)
@@ -60,12 +59,21 @@ enum ComicArchiveNormalizer {
         "jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "jxl",
     ]
 
+    /// Whether `normalize` would answer without downloading anything.
+    static func isLocal(_ url: URL) -> Bool {
+        url.isFileURL || FileManager.default.fileExists(atPath: cachedFile(for: url).path)
+    }
+
+    private static func cachedFile(for url: URL) -> URL {
+        cacheDir.appendingPathComponent("u-\(sha1(url.absoluteString)).cbz")
+    }
+
     /// Downloads `url` in full (with `authHeader` attached, the same resolved header every
     /// other reader call in this app already carries) and returns a local file URL to a
     /// ZIP-based CBZ. Cached by URL hash — a second open of the same book is free, nothing is
     /// re-downloaded or re-unpacked, same as Android's `fromUrl`.
     static func normalize(url: URL, authHeader: String?) async throws -> URL {
-        let cached = cacheDir.appendingPathComponent("u-\(sha1(url.absoluteString)).cbz")
+        let cached = cachedFile(for: url)
         if FileManager.default.fileExists(atPath: cached.path) {
             return cached
         }

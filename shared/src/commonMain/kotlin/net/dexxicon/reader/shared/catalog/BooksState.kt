@@ -1,6 +1,7 @@
 package net.dexxicon.reader.shared.catalog
 
-import net.dexxicon.reader.shared.detailForOpening
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
+import net.dexxicon.reader.shared.detailForReading
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -297,8 +298,9 @@ class BooksState(
      * [net.dexxicon.reader.shared.home.HomeState.continueReading]'s doc comment for why that
      * silently broke a downloaded audiobook's duration/position display. */
     fun openBook(book: BookSummary, onOpenReader: OnOpenReader) {
+        OpenBookTrace.tapped()
         scope.launch {
-            val detail = container.detailForOpening(serverId, book.id).detail ?: return@launch
+            val detail = container.detailForReading(serverId, book.id).detail ?: return@launch
             container.openReader(detail, serverId, book.id, onOpenReader)
         }
     }

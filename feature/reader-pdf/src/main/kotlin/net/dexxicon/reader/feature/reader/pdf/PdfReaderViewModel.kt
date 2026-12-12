@@ -15,10 +15,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
 import net.dexxicon.reader.core.data.BookmarkRepository
 import net.dexxicon.reader.core.data.CatalogRepository
+import net.dexxicon.reader.core.data.PendingBookDetail
+import net.dexxicon.reader.core.data.aheadOf
+import net.dexxicon.reader.core.data.canonicalBookFileUrl
+import net.dexxicon.reader.core.data.detailForReader
 import net.dexxicon.reader.core.data.OpeningPositionHold
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
@@ -128,15 +135,28 @@ class PdfReaderViewModel @Inject constructor(
         val localFile = downloadRepository.localFile(route.serverId, route.bookId)?.let(::File)
         val download = downloadRepository.get(route.serverId, route.bookId)
         val downloadTitle = download?.title
-        val detail = (catalogRepository.detail(route.serverId, route.bookId) as? Outcome.Success)?.value
+        // issue #707 — a downloaded PDF opens from its copy; nothing it shows needs the server.
+        val detail = if (localFile != null) {
+            PendingBookDetail.take(route.serverId, route.bookId)?.detail
+        } else {
+            catalogRepository.detailForReader(route.serverId, route.bookId, downloaded = false)
+        }
 
         if (localFile == null && detail == null) {
             _state.value = PdfReaderState.Error("Couldn't reach this PDF — download it for offline reading")
             return
         }
 
-        var remoteHref: String? = detail?.acquisitions?.firstOrNull { it.format == ContentFormat.PDF }?.href
+        val remoteHref: String? = detail?.acquisitions?.firstOrNull { it.format == ContentFormat.PDF }?.href
             ?: detail?.primaryAcquisition?.href
+            ?: canonicalBookFileUrl(download?.sourceUrl)
+        // issue #707 — the server's place is asked for while the file opens, not after.
+        val serverPlace = viewModelScope.async {
+            runCatching {
+                progressRepository.nativePosition(route.serverId, route.bookId, ContentFormat.PDF, remoteHref)
+            }.getOrNull()
+        }
+        val fileTrace = OpenBookTrace.cookieForStep(OpenBookTrace.FILE)
         val opened = if (localFile != null) {
             streamer.open(localFile, MediaType.PDF)
         } else {
@@ -146,23 +166,23 @@ class PdfReaderViewModel @Inject constructor(
                 _state.value = PdfReaderState.Error("This book isn't a PDF")
                 return
             }
-            remoteHref = acquisition.href
-            if (acquisition.relation == AcquisitionRelation.OPEN_ACCESS) {
-                // issue #327 — a whole-file source (Komga ignores range requests): fetch it in
-                // full, then open the copy.
-                val file = runCatching { remoteBookCache.fetch(acquisition.href, "pdf") }.getOrNull()
-                if (file == null) {
-                    _state.value = PdfReaderState.Error("Couldn't download this PDF from the server")
-                    return
-                }
-                streamer.open(file, MediaType.PDF)
-            } else {
-                streamer.open(acquisition.href, MediaType.PDF)
+            // A PDF is read whole before its first page shows. issue #707 — streamed, it was read
+            // twice (once to open it, once to draw it), and again at every opening: fetched
+            // once into the cache instead, as issue #327 already did for Komga.
+            val file = runCatching {
+                remoteBookCache.fetch(acquisition.href, "pdf", detail.fileSizeBytes?.takeIf { detail.summary.format == ContentFormat.PDF })
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            if (file == null) {
+                _state.value = PdfReaderState.Error("Couldn't download this PDF from the server")
+                return
             }
+            streamer.open(file, MediaType.PDF)
         }
 
+        OpenBookTrace.endStep(OpenBookTrace.FILE, fileTrace)
         when (opened) {
             is Outcome.Success -> {
+                val whereTrace = OpenBookTrace.cookieForStep(OpenBookTrace.POSITION)
                 publication = opened.value
                 // issue #502 — positions and bookmarks saved before Readium 3.4.0 are a page high.
                 runCatching {
@@ -170,12 +190,7 @@ class PdfReaderViewModel @Inject constructor(
                 }
                 val local = locatorStore.initialLocator(route.serverId, route.bookId)
                 // If the server (web reader / another device) is further along, open there.
-                val remote = runCatching {
-                    progressRepository.nativeRemoteAhead(
-                        route.serverId, route.bookId, ContentFormat.PDF, remoteHref,
-                        local?.locations?.totalProgression,
-                    )
-                }.getOrNull()
+                val remote = serverPlace.await()?.aheadOf(local?.locations?.totalProgression)
                 val pageCount = (opened.value.metadata.numberOfPages ?: opened.value.readingOrder.size).coerceAtLeast(1)
                 // issue #521 — the saved page only while it agrees with the row's percent:
                 // marked unread, the row is 0% beside its last page, and opens at the first.
@@ -188,6 +203,8 @@ class PdfReaderViewModel @Inject constructor(
                             totalProgression = remote?.percent ?: ((pg - 1).toDouble() / pageCount),
                         )
                 }
+                OpenBookTrace.endStep(OpenBookTrace.POSITION, whereTrace)
+                OpenBookTrace.fileReady()
                 _state.value = PdfReaderState.Ready(
                     publication = opened.value,
                     initialLocator = resumeLocator,
@@ -205,8 +222,8 @@ class PdfReaderViewModel @Inject constructor(
                     serverId = route.serverId,
                     bookId = route.bookId,
                     title = detail?.summary?.title ?: downloadTitle,
-                    author = detail?.summary?.authorLine,
-                    coverUrl = detail?.summary?.coverUrl,
+                    author = detail?.summary?.authorLine ?: download?.authorLine,
+                    coverUrl = detail?.summary?.coverUrl ?: download?.coverUrl,
                     format = ContentFormat.PDF,
                     digestUrl = remoteHref,
                 )

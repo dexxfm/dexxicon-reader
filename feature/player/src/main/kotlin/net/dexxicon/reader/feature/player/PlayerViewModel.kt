@@ -9,9 +9,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
 import net.dexxicon.reader.core.data.CatalogRepository
+import net.dexxicon.reader.core.data.detailForReader
 import net.dexxicon.reader.core.data.PendingAudiobookStart
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.listeningProgress
@@ -60,6 +63,11 @@ class PlayerViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { load() }
+        // issue #707 — an audiobook counts as open once it plays.
+        viewModelScope.launch {
+            playback.first { it.isPlaying }
+            OpenBookTrace.firstPage()
+        }
     }
 
     private suspend fun load() {
@@ -96,7 +104,7 @@ class PlayerViewModel @Inject constructor(
         val localTracks = downloadRepository.localTracks(route.serverId, route.bookId)
         val download = if (localTracks != null) downloadRepository.get(route.serverId, route.bookId) else null
         val downloaded = localFile != null || localTracks != null
-        val detail = (catalogRepository.detail(route.serverId, route.bookId) as? Outcome.Success)?.value
+        val detail = catalogRepository.detailForReader(route.serverId, route.bookId, downloaded)
 
         if (!downloaded && detail == null) {
             _screen.value = PlayerScreenState(loading = false, error = "Couldn't load this audiobook")

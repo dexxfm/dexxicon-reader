@@ -115,6 +115,10 @@ private const val SAME_AUDIO_SPOT_MS = 1_000L
 /** issue #462 — how long opening an EPUB waits for its server's position. */
 internal const val OPEN_SYNC_TIMEOUT_MS = 4_000L
 
+/** This server position when it's meaningfully past [localPercent], else null. */
+fun NativeProgress.aheadOf(localPercent: Double?): NativeProgress? =
+    takeIf { it.percent - (localPercent ?: 0.0) > 0.01 && it.percent <= 1.0 }
+
 /**
  * [row], which has nothing unsynced, brought in line with the server's [native] progress, or
  * null when there's nothing to take. Pure, so it's unit-tested on its own.
@@ -653,7 +657,8 @@ class ReadingProgressRepository(
     ): Long? = withContext(io) {
         if (durationMs <= 0L || keepsPlaceOnDevice(bookId)) return@withContext null
         val server = activeServer(serverId)?.takeIf { usesNative(it) } ?: return@withContext null
-        nativeSync.pull(server, bookId, ContentFormat.AUDIOBOOK, digestUrl)?.let { np ->
+        val pulled = withTimeoutOrNull(OPEN_SYNC_TIMEOUT_MS) { nativeSync.pull(server, bookId, ContentFormat.AUDIOBOOK, digestUrl) }
+        pulled?.let { np ->
             np.positionMs ?: (np.percent.coerceIn(0.0, 1.0) * durationMs).toLong()
         }
     }
@@ -669,12 +674,25 @@ class ReadingProgressRepository(
         format: ContentFormat,
         digestUrl: String?,
         localPercent: Double?,
+    ): NativeProgress? = nativePosition(serverId, bookId, format, digestUrl)?.aheadOf(localPercent)
+
+    /**
+     * issue #707 — the server's position for a comic or PDF, wherever this device is: asked for
+     * while the file opens, and held against the local place once that's known ([aheadOf]). As
+     * for an EPUB ([syncEpubOnOpen]), a server that doesn't answer in [OPEN_SYNC_TIMEOUT_MS]
+     * doesn't hold the book up.
+     */
+    suspend fun nativePosition(
+        serverId: String,
+        bookId: String,
+        format: ContentFormat,
+        digestUrl: String?,
     ): NativeProgress? = withContext(io) {
         val server = activeServer(serverId) ?: return@withContext null
         if (!usesNative(server) || keepsPlaceOnDevice(bookId)) return@withContext null
-        val local = localPercent ?: 0.0
-        nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))
-            ?.takeIf { it.percent - local > 0.01 && it.percent <= 1.0 }
+        withTimeoutOrNull(OPEN_SYNC_TIMEOUT_MS) {
+            nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))
+        }
     }
 
     /**
