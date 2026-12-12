@@ -50,13 +50,13 @@ object ComicPanelDetector {
 
         val bg = grid.backgroundLuma()
 
-        val rows = grid.bands(0, grid.height) { y -> grid.isBackgroundRow(y, bg) }
+        val rows = grid.rowGutters(bg)
             .let { grid.segments(0, grid.height, it) }
         if (rows.size < 2 && !hasInteriorColumnSplit(grid, 0, grid.height, bg)) return emptyList()
 
         val panels = mutableListOf<IntRect>()
         for ((rowTop, rowBottom) in rows.sortedBy { it.first }) {
-            val cols = grid.bands(0, grid.width) { x -> grid.isBackgroundColumn(x, rowTop, rowBottom, bg) }
+            val cols = grid.columnGutters(rowTop, rowBottom, bg)
                 .let { grid.segments(0, grid.width, it) }
             val rowPanels = if (cols.isEmpty()) {
                 listOf(IntRect(0, rowTop, grid.width, rowBottom))
@@ -87,7 +87,7 @@ object ComicPanelDetector {
     /** A page that's a single row can still be a real multi-panel strip — only bail out early
      * (before the cost of a full column scan) when there's clearly nothing to split on. */
     private fun hasInteriorColumnSplit(grid: PixelGrid, top: Int, bottom: Int, bg: Int): Boolean =
-        grid.bands(0, grid.width) { x -> grid.isBackgroundColumn(x, top, bottom, bg) }.isNotEmpty()
+        grid.columnGutters(top, bottom, bg).isNotEmpty()
 
     private data class IntRect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         val width get() = right - left
@@ -172,6 +172,35 @@ object ComicPanelDetector {
                 .maxByOrNull { it.value }
                 ?.let { it.key * BG_BUCKET + BG_BUCKET / 2 }
                 ?: 255
+        }
+
+        /** The gutters between rows of panels, across the whole page. */
+        fun rowGutters(bg: Int): List<IntRange> =
+            bands(0, height) { y -> isBackgroundRow(y, bg) }.filterNot { band ->
+                // A line down the whole page is a frame around it, not a panel's border.
+                isInsidePanel(band, 0, width) { x, y -> isArt(x, y, bg) && !isPageFrame(x, bg) }
+            }
+
+        /** The gutters between panels, within the row of panels from [top] to [bottom]. */
+        fun columnGutters(top: Int, bottom: Int, bg: Int): List<IntRange> =
+            bands(0, width) { x -> isBackgroundColumn(x, top, bottom, bg) }.filterNot { band ->
+                isInsidePanel(band, top, bottom) { y, x -> isArt(x, y, bg) }
+            }
+
+        private fun isArt(x: Int, y: Int, bg: Int) = abs(luma(x, y) - bg) > BG_TOLERANCE
+
+        private fun isPageFrame(x: Int, bg: Int) = (0 until height).count { isArt(x, it, bg) } >= height * LINE_FRACTION
+
+        /**
+         * issue #621 — whether [band] is the plain inside of a panel as pale as the page rather
+         * than a gutter: the panel's border then runs across the band near both of its ends
+         * ([start] and [end]), where a gutter runs out to the page margin or the next gutter.
+         */
+        private fun isInsidePanel(band: IntRange, start: Int, end: Int, isArt: (along: Int, across: Int) -> Boolean): Boolean {
+            val reach = maxOf(2, ((end - start) * BORDER_REACH_FRACTION).toInt())
+            val size = band.last - band.first + 1
+            fun lineIn(span: IntRange) = span.any { along -> band.count { isArt(along, it) } >= size * LINE_FRACTION }
+            return lineIn(start until start + reach) && lineIn(end - reach until end)
         }
 
         fun isBackgroundRow(y: Int, bg: Int): Boolean {
@@ -287,6 +316,8 @@ object ComicPanelDetector {
     private const val ROW_BG_FRACTION = 0.97
     private const val MIN_GUTTER_FRACTION = 0.008
     private const val MIN_GUTTER_PX = 3
+    private const val BORDER_REACH_FRACTION = 0.15
+    private const val LINE_FRACTION = 0.9
     private const val MIN_PANEL_FRACTION = 0.06
     private const val MIN_LETTERBOX_FRACTION = 0.08
 }
