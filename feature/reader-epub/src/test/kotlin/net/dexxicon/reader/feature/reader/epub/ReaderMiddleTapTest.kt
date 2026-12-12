@@ -1,7 +1,10 @@
 package net.dexxicon.reader.feature.reader.epub
 
+import android.app.Activity
+import android.view.MotionEvent
 import android.view.View
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,6 +25,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -114,6 +120,150 @@ class ReaderMiddleTapTest {
             compose.onNodeWithContentDescription(settings(index)).assertIsDisplayed()
             compose.onNodeWithContentDescription("Enter fullscreen").assertDoesNotExist()
             compose.onNodeWithContentDescription("Exit fullscreen").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `left edge vertical drags change brightness and leaving restores it`() {
+        var reader by mutableIntStateOf(0)
+        var shown by mutableStateOf(false)
+        var taps by mutableIntStateOf(0)
+        lateinit var activity: Activity
+        compose.setContent {
+            activity = LocalView.current.context as Activity
+            MaterialTheme {
+                if (shown) Reader(reader, ReaderDisplayPreferences(barItems = emptyList()), false) {
+                    Box(Modifier.fillMaxSize().testTag("brightness-page").clickable { taps++ })
+                }
+            }
+        }
+        repeat(3) { index ->
+            compose.runOnIdle {
+                reader = index
+                activity.window.attributes = activity.window.attributes.apply { screenBrightness = 0.5f }
+                shown = true
+            }
+            compose.onNodeWithTag("brightness-page").performTouchInput {
+                down(Offset(8f, height * 0.7f))
+                moveTo(Offset(8f, height * 0.4f))
+                up()
+            }
+            compose.runOnIdle {
+                assertThat(activity.window.attributes.screenBrightness).isWithin(0.02f).of(0.8f)
+            }
+            compose.onNodeWithTag("brightness-page").performTouchInput {
+                down(Offset(8f, height * 0.4f))
+                moveTo(Offset(8f, height * 0.6f))
+                up()
+            }
+            compose.runOnIdle {
+                assertThat(activity.window.attributes.screenBrightness).isWithin(0.02f).of(0.6f)
+            }
+            compose.onNodeWithTag("brightness-page").performTouchInput {
+                down(Offset(8f, height * 0.5f))
+                up()
+            }
+            compose.runOnIdle {
+                assertThat(taps).isEqualTo(index + 1)
+                shown = false
+            }
+            compose.runOnIdle {
+                assertThat(activity.window.attributes.screenBrightness).isEqualTo(0.5f)
+            }
+        }
+    }
+
+    @Test
+    fun `native page receives taps and horizontal gestures but not brightness drags`() {
+        var shown by mutableStateOf(false)
+        lateinit var activity: Activity
+        val events = mutableListOf<Int>()
+        compose.setContent {
+            activity = LocalView.current.context as Activity
+            MaterialTheme {
+                if (shown) Reader(0, ReaderDisplayPreferences(barItems = emptyList()), false) {
+                    AndroidView(
+                        factory = { context ->
+                            View(context).apply {
+                                setOnTouchListener { _, event -> events.add(event.actionMasked); true }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize().testTag("native-page"),
+                    )
+                }
+            }
+        }
+        compose.runOnIdle {
+            activity.window.attributes = activity.window.attributes.apply { screenBrightness = 0.5f }
+            shown = true
+        }
+        compose.onNodeWithTag("native-page").performTouchInput {
+            down(Offset(8f, height * 0.5f))
+            up()
+        }
+        compose.runOnIdle {
+            assertThat(events).containsExactly(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).inOrder()
+            events.clear()
+        }
+        compose.onNodeWithTag("native-page").performTouchInput {
+            down(Offset(8f, height * 0.5f))
+            moveTo(Offset(100f, height * 0.5f))
+            up()
+        }
+        compose.runOnIdle {
+            assertThat(events).contains(MotionEvent.ACTION_UP)
+            assertThat(activity.window.attributes.screenBrightness).isEqualTo(0.5f)
+            events.clear()
+        }
+        compose.onNodeWithTag("native-page").performTouchInput {
+            down(Offset(width * 0.5f, height * 0.7f))
+            moveTo(Offset(width * 0.5f, height * 0.4f))
+            up()
+        }
+        compose.runOnIdle {
+            assertThat(events).contains(MotionEvent.ACTION_UP)
+            assertThat(activity.window.attributes.screenBrightness).isEqualTo(0.5f)
+            events.clear()
+        }
+        compose.onNodeWithTag("native-page").performTouchInput {
+            down(Offset(8f, height * 0.7f))
+            moveTo(Offset(8f, height * 0.4f))
+            up()
+        }
+        compose.runOnIdle {
+            assertThat(events).contains(MotionEvent.ACTION_CANCEL)
+            assertThat(events).doesNotContain(MotionEvent.ACTION_UP)
+            assertThat(activity.window.attributes.screenBrightness).isGreaterThan(0.5f)
+        }
+    }
+
+    @Test
+    fun `leaving restores inherited window brightness`() {
+        var shown by mutableStateOf(false)
+        lateinit var activity: Activity
+        compose.setContent {
+            activity = LocalView.current.context as Activity
+            MaterialTheme {
+                if (shown) Reader(2, ReaderDisplayPreferences(barItems = emptyList()), false) {
+                    Box(Modifier.fillMaxSize().testTag("brightness-page"))
+                }
+            }
+        }
+        compose.runOnIdle {
+            activity.window.attributes = activity.window.attributes.apply { screenBrightness = -1f }
+            shown = true
+        }
+        compose.onNodeWithTag("brightness-page").performTouchInput {
+            down(Offset(8f, height * 0.7f))
+            moveTo(Offset(8f, height * 0.4f))
+            up()
+        }
+        compose.runOnIdle {
+            assertThat(activity.window.attributes.screenBrightness).isAtLeast(0.01f)
+            shown = false
+        }
+        compose.runOnIdle {
+            assertThat(activity.window.attributes.screenBrightness).isEqualTo(-1f)
         }
     }
 
