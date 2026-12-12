@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -74,6 +75,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -376,8 +379,6 @@ private fun NowPlayingContent(
         // (tablet / phone landscape). A near-square area (an unfolded foldable) stays
         // stacked, otherwise the controls get crushed into a strip beside the cover.
         val sideBySide = maxWidth >= 720.dp && maxWidth > maxHeight * 1.4f
-        // Keep the stacked cover from crowding out the controls on shorter areas.
-        val stackedCover = minOf(maxWidth * 0.7f, maxHeight * 0.42f, 360.dp)
         // Inner content is at least the viewport minus its 24dp padding, so it stays
         // centered by SpaceEvenly when it fits and only scrolls when it genuinely can't.
         val minContentHeight = (maxHeight - 48.dp).coerceAtLeast(0.dp)
@@ -436,28 +437,76 @@ private fun NowPlayingContent(
             }
         } else {
             // issue #395 — the artwork fills the top of the screen and fades into the controls.
-            val artHeight = minOf(maxWidth, maxHeight * 0.44f)
-            val belowArt = (maxHeight - artHeight).coerceAtLeast(0.dp)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                CoverArt(
-                    coverUrl = state.coverUrl,
-                    modifier = Modifier.fillMaxWidth().height(artHeight),
-                    inset = 20.dp,
-                    fade = true,
-                )
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = belowArt)
-                        .padding(horizontal = 24.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    controls(true)
-                }
-            }
+            // issue #698 — it gives up height when the controls need more than is left below it,
+            // so everything shows without scrolling; only a very short area still scrolls.
+            val maxArt = minOf(maxWidth, maxHeight * MAX_ART_SHARE)
+            val minArt = minOf(maxArt, maxHeight * MIN_ART_SHARE)
+            CoverAboveControls(
+                height = maxHeight,
+                minArt = minArt,
+                maxArt = maxArt,
+                cover = {
+                    CoverArt(
+                        coverUrl = state.coverUrl,
+                        modifier = Modifier.fillMaxSize(),
+                        inset = 20.dp,
+                        fade = true,
+                    )
+                },
+                controls = {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = SpaceEvenlyAtLeast(8.dp),
+                    ) {
+                        controls(true)
+                    }
+                },
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            )
         }
     }
+}
+
+private const val MAX_ART_SHARE = 0.44f
+private const val MIN_ART_SHARE = 0.2f
+
+/** issue #698 — [cover] over [controls], in [height]: the cover has what [playerArtHeight] leaves it. */
+@Composable
+internal fun CoverAboveControls(
+    height: Dp,
+    minArt: Dp,
+    maxArt: Dp,
+    cover: @Composable () -> Unit,
+    controls: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Layout(
+        contents = listOf({ Box { cover() } }, { Box(propagateMinConstraints = true) { controls() } }),
+        modifier = modifier,
+    ) { (art, below), constraints ->
+        val width = constraints.maxWidth
+        val viewport = height.roundToPx()
+        val controlsPlaceable = below.single().measure(
+            Constraints(minWidth = width, maxWidth = width, minHeight = (viewport - maxArt.roundToPx()).coerceAtLeast(0)),
+        )
+        val artHeight = playerArtHeight(viewport, controlsPlaceable.height, minArt.roundToPx(), maxArt.roundToPx())
+        val artPlaceable = art.single().measure(Constraints.fixed(width, artHeight))
+        layout(width, artHeight + controlsPlaceable.height) {
+            artPlaceable.place(0, 0)
+            controlsPlaceable.place(0, artHeight)
+        }
+    }
+}
+
+/** issue #698 — the cover's height in a [viewport] where the controls below it take [controls]. */
+internal fun playerArtHeight(viewport: Int, controls: Int, minArt: Int, maxArt: Int): Int =
+    (viewport - controls).coerceIn(minArt, maxArt)
+
+/** [Arrangement.SpaceEvenly], with at least [spacing] between items when there's no space to share. */
+private class SpaceEvenlyAtLeast(override val spacing: Dp) : Arrangement.Vertical {
+    override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) =
+        with(Arrangement.SpaceEvenly) { arrange(totalSize, sizes, outPositions) }
 }
 
 /** The whole cover, never cropped, standing on a field of its own colour. */
