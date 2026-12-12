@@ -129,6 +129,25 @@ class ReaderBarValuesTest {
     }
 
     @Test
+    fun `a gap stays free between neighbouring bar texts`() {
+        // issue #695 — a long title between two short texts, and beside one.
+        assertEquals(listOf(10, 46, 20), allocateBarWidths(listOf(10, 200, 20), 100, gap = 12))
+        assertEquals(listOf(0, 68, 20), allocateBarWidths(listOf(0, 200, 20), 100, gap = 12))
+        assertEquals(listOf(44, 0, 44), allocateBarWidths(listOf(200, 0, 200), 100, gap = 12))
+        // Alone, it has the whole width; no room at all is no crash.
+        assertEquals(listOf(0, 100, 0), allocateBarWidths(listOf(0, 200, 0), 100, gap = 12))
+        assertEquals(listOf(0, 0, 0), allocateBarWidths(listOf(5, 5, 5), 10, gap = 12))
+    }
+
+    @Test
+    fun `the middle bar text is centred unless a neighbour is in the way`() {
+        assertEquals(40, barCenterStart(listOf(10, 20, 10), 100, gap = 12))
+        assertEquals(0, barCenterStart(listOf(0, 68, 20), 100, gap = 12))
+        assertEquals(22, barCenterStart(listOf(10, 46, 20), 100, gap = 12))
+        assertEquals(52, barCenterStart(listOf(40, 20, 0), 100, gap = 12))
+    }
+
+    @Test
     fun `chapter positions use the next entry and the end of the book`() {
         val starts = listOf(1, 4, 8)
         val first = ReaderBarValues().withChapterPositions(0, starts, 2, 10)
