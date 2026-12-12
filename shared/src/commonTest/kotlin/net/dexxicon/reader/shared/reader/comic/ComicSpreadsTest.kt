@@ -74,10 +74,17 @@ class ComicSpreadsTest {
 
     @Test
     fun twoPageNeedsAWideEnoughScreenEvenWhenChosen() {
-        assertTrue(comicTwoPage(ReaderPageLayout.AUTO, 800f))
-        assertFalse(comicTwoPage(ReaderPageLayout.AUTO, 400f))
-        assertTrue(comicTwoPage(ReaderPageLayout.DOUBLE, 720f))
-        assertFalse(comicTwoPage(ReaderPageLayout.DOUBLE, 719f))
-        assertFalse(comicTwoPage(ReaderPageLayout.SINGLE, 1200f))
+        assertTrue(comicTwoPage(ReaderPageLayout.AUTO, 800f, landscape = true))
+        assertFalse(comicTwoPage(ReaderPageLayout.AUTO, 700f, landscape = true))
+        assertTrue(comicTwoPage(ReaderPageLayout.DOUBLE, 720f, landscape = true))
+        assertFalse(comicTwoPage(ReaderPageLayout.DOUBLE, 719f, landscape = true))
+        assertFalse(comicTwoPage(ReaderPageLayout.SINGLE, 1200f, landscape = true))
+    }
+
+    @Test
+    fun autoShowsOnePageOnATabletHeldUpright() {
+        // issue #706 — a 13-inch iPad is 1032 points wide upright.
+        assertFalse(comicTwoPage(ReaderPageLayout.AUTO, 1032f, landscape = false))
+        assertTrue(comicTwoPage(ReaderPageLayout.DOUBLE, 1032f, landscape = false))
     }
 }

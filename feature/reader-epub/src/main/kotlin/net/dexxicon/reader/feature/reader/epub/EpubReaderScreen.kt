@@ -60,6 +60,7 @@ import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderChrome
 import net.dexxicon.reader.shared.reader.withChapterPositions
+import net.dexxicon.reader.shared.reader.windowIsLandscape
 import net.dexxicon.reader.shared.reader.chapterIndexAtPosition
 import org.readium.r2.shared.publication.services.positionsByReadingOrder
 import net.dexxicon.reader.core.common.Logger
@@ -178,9 +179,8 @@ private fun ReaderContent(
     val darkTheme = (LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
     // Auto page layout: two pages in landscape, one in portrait.
-    val configuration = LocalConfiguration.current
     val context = LocalContext.current
-    val wideViewport = configuration.screenWidthDp > configuration.screenHeightDp
+    val wideViewport = windowIsLandscape()
     val isReflowable = state.publication.metadata.layout != Layout.FIXED
     // The font file is read off the main thread.
     val barFontFamily by produceState<FontFamily?>(

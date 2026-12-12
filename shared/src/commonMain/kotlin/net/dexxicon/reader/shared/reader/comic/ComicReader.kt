@@ -27,16 +27,19 @@ import net.dexxicon.reader.core.data.reachesLastPage
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.shared.reader.ReaderBarValues
+import net.dexxicon.reader.shared.reader.windowIsLandscape
 
 /** Two-page layout needs at least this much width (dp on Android, points on iOS). */
 const val TWO_PAGE_MIN_WIDTH_DP = 720
 
-/** Whether [layout] shows two pages side by side at a viewport [widthDp] wide: Auto and
- * Two-page do once it's wide enough (issue #204 — never on a phone-narrow screen, even when
- * Two-page is the saved choice); Single never does. */
-fun comicTwoPage(layout: ReaderPageLayout, widthDp: Float): Boolean = when (layout) {
+/** Whether [layout] shows two pages side by side at a viewport [widthDp] wide: Two-page does once
+ * it's wide enough (issue #204 — never on a phone-narrow screen, even when it's the saved choice),
+ * Auto when the window is [landscape] too (issue #706 — one page on a tablet held upright), and
+ * Single never does. */
+fun comicTwoPage(layout: ReaderPageLayout, widthDp: Float, landscape: Boolean): Boolean = when (layout) {
     ReaderPageLayout.SINGLE -> false
-    ReaderPageLayout.AUTO, ReaderPageLayout.DOUBLE -> widthDp >= TWO_PAGE_MIN_WIDTH_DP
+    ReaderPageLayout.AUTO -> landscape && widthDp >= TWO_PAGE_MIN_WIDTH_DP
+    ReaderPageLayout.DOUBLE -> widthDp >= TWO_PAGE_MIN_WIDTH_DP
 }
 
 /**
@@ -44,8 +47,8 @@ fun comicTwoPage(layout: ReaderPageLayout, widthDp: Float): Boolean = when (layo
  * ([ComicReaderScreen]) around the pages ([ComicSpreadPager]). Each platform only opens the
  * book and hands over [loadPage] — a page's encoded image (1-based page number), or null if
  * it can't be read — and saves the position it gets from [onPageChanged] (the leading page of
- * each spread the reader settles on). The reader's own width decides whether Auto shows two
- * pages ([comicTwoPage]).
+ * each spread the reader settles on). The window's shape and width decide whether Auto
+ * shows two pages ([comicTwoPage]).
  */
 @Composable
 fun ComicReader(
@@ -86,7 +89,7 @@ fun ComicReader(
     // issue #656 — the spread it opened at, and whether the reader has moved off it since.
     var openedAt by remember { mutableStateOf<Int?>(null) }
     var moved by remember { mutableStateOf(false) }
-    val twoPage = comicTwoPage(preferences.pageLayout, widthDp)
+    val twoPage = comicTwoPage(preferences.pageLayout, widthDp, windowIsLandscape())
 
     ComicReaderScreen(
         state = ComicReaderUiState.Ready(title = title, pageCount = pageCount),
