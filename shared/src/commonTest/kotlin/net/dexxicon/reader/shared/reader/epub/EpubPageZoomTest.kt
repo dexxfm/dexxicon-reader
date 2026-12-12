@@ -37,11 +37,20 @@ class EpubPageZoomTest {
 
     @Test
     fun aTapOnTheSmallerPageIsWhereItIsOnTheScreen() {
-        // At 2 px to a dp: the page is 1600 px wide, drawn 1280 wide from 160 in.
-        val zoom = epubPageZoom(margins.copy(left = 0f, right = 0f), 800f, 1000f, 80f, 120f)
-        near(160f, zoom.screenX(0f, density = 2f))
-        near(800f, zoom.screenX(800f, density = 2f))
-        near(1440f, zoom.screenX(1600f, density = 2f))
+        // At 2 px to a dp, 1600 px across: the page is drawn 1280 wide from 160 in, its view
+        // (1440 wide inside the margins) from 160 + 0.8 * 80.
+        val zoom = epubPageZoom(margins, 800f, 1000f, 80f, 120f)
+        near(224f / 1600, epubTapPosition(margins, zoom, 0f, 1440f, density = 2f))
+        near(0.5f, epubTapPosition(margins, zoom, 720f, 1440f, density = 2f))
+        near(1376f / 1600, epubTapPosition(margins, zoom, 1440f, 1440f, density = 2f))
+    }
+
+    @Test
+    fun marginsDoNotWidenTheSideZones() {
+        // A phone 400 wide with 20 of margin each side: a tap 25% across is 80 into the text.
+        val phone = margins.copy(left = 20f, right = 20f)
+        near(0.25f, epubTapPosition(phone, EpubPageZoom.None, 80f, 360f))
+        near(0.75f, epubTapPosition(phone, EpubPageZoom.None, 280f, 360f))
     }
 
     @Test

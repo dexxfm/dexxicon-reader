@@ -10,9 +10,6 @@ package net.dexxicon.reader.shared.reader.epub
  * [top] (dp on Android, points on iOS).
  */
 data class EpubPageZoom(val scale: Float = 1f, val left: Float = 0f, val top: Float = 0f) {
-    /** Where [x] on the page is once it is drawn, measured as [x] is: px, at [density] px to a dp. */
-    fun screenX(x: Float, density: Float): Float = left * density + x * scale
-
     companion object {
         val None = EpubPageZoom()
     }
@@ -41,6 +38,22 @@ fun epubPageZoom(
         left = (1f - scale) * (width / 2f - geometry.left),
         top = top - (1f - scale) * geometry.top,
     )
+}
+
+/**
+ * How far across the reader a tap is, from 0 to 1, for its tap zones. The tap is at [x] on the
+ * page's view, which is [viewWidth] wide before [zoom] and sits inside the page's margins; both
+ * are in px, at [density] px to a dp.
+ */
+fun epubTapPosition(
+    geometry: EpubMarginGeometry,
+    zoom: EpubPageZoom,
+    x: Float,
+    viewWidth: Float,
+    density: Float = 1f,
+): Float {
+    val width = viewWidth + (geometry.left + geometry.right) * density
+    return if (width <= 0f) 0.5f else ((geometry.left + zoom.left) * density + x * zoom.scale) / width
 }
 
 /** The space around the page's view once it is drawn at [zoom]: where the margin taps are. */

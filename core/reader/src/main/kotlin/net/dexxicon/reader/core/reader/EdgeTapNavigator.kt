@@ -37,10 +37,11 @@ class EdgeTapNavigator(
     /** issue #613 — whether a turn slides (false: "Instant", the next page appears without it). */
     private val animated: () -> Boolean = { true },
     /**
-     * issue #699 — where on the screen a tap on the page is. A page drawn smaller, between the
-     * reader's controls, would otherwise take its edges with it and leave a narrower middle.
+     * issue #699 — how far across the screen a tap at [x] on the page's view is, from 0 to 1. The
+     * view can be narrower than the screen (margins, or a page drawn smaller between the reader's
+     * controls), and its edges aren't the screen's then.
      */
-    private val screenX: (Float) -> Float = { it },
+    private val tapPosition: (x: Float, viewWidth: Int) -> Float = { x, viewWidth -> x / viewWidth },
 ) : InputListener {
 
     private fun turnForward(): Boolean {
@@ -57,7 +58,7 @@ class EdgeTapNavigator(
             return true
         }
         val rtl = rightToLeft()
-        return when (ReaderTapZone.at(screenX(event.point.x) / width)) {
+        return when (ReaderTapZone.at(tapPosition(event.point.x, width))) {
             ReaderTapZone.LEFT -> if (rtl) turnForward() else turnBackward()
             ReaderTapZone.RIGHT -> if (rtl) turnBackward() else turnForward()
             ReaderTapZone.MIDDLE -> {

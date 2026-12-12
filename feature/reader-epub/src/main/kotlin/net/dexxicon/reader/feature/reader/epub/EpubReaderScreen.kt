@@ -46,7 +46,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.dexxicon.reader.core.reader.EdgeTapNavigator
 import net.dexxicon.reader.core.designsystem.theme.ReaderSystemBars
 import net.dexxicon.reader.shared.reader.epub.EpubReaderScreen as SharedEpubReaderScreen
+import net.dexxicon.reader.shared.reader.epub.EpubMarginGeometry
 import net.dexxicon.reader.shared.reader.epub.EpubPageZoom
+import net.dexxicon.reader.shared.reader.epub.epubTapPosition
 import net.dexxicon.reader.shared.reader.epub.EpubScrub
 import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
 import net.dexxicon.reader.shared.reader.epub.epubChapterBarScript
@@ -530,6 +532,7 @@ private fun ReaderContent(
 
     // issue #699 — how the page is drawn while the controls show, for the tap zones.
     var pageZoom by remember { mutableStateOf(EpubPageZoom.None) }
+    var pageGeometry by remember { mutableStateOf(EpubMarginGeometry(0f, 0f, 0f, 0f, 0.0, spread = false)) }
     val density = LocalDensity.current.density
     DisposableEffect(navigator, density) {
         val nav = navigator
@@ -541,7 +544,9 @@ private fun ReaderContent(
                 enabled = { tapNavEnabled },
                 onForward = forwardTurn,
                 animated = { slideTurns },
-                screenX = { x -> pageZoom.screenX(x, density) },
+                tapPosition = { x, width ->
+                    epubTapPosition(pageGeometry, pageZoom, x, width.toFloat(), density)
+                },
             ).also { l -> it.addInputListener(l) }
         }
         onDispose { if (nav != null && listener != null) nav.removeInputListener(listener) }
@@ -626,7 +631,10 @@ private fun ReaderContent(
         onGoToPosition = { p -> positions.getOrNull(p - 1)?.let { navigator?.go(it, false) } },
         readerContent = { geometry, zoom ->
             var nudge by remember { mutableStateOf(false) }
-            SideEffect { pageZoom = zoom }
+            SideEffect {
+                pageZoom = zoom
+                pageGeometry = geometry
+            }
             LaunchedEffect(preferences, darkTheme, geometry, navigator) {
                 val nav = navigator ?: return@LaunchedEffect
                 nav.submitPreferences(

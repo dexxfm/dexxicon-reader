@@ -47,6 +47,8 @@ final class EpubReaderViewController: UIViewController {
     private var turnsInstantly = false
     /// issue #699 — "Tap edges to turn pages", for taps on the text as well as in the margins.
     private var tapTurnsPages = true
+    /// The margins the navigator's view sits inside.
+    private var pageMargins: (left: CGFloat, right: CGFloat) = (0, 0)
     private let serverId: String
     private let bookId: String
     private let digestUrl: String?
@@ -608,6 +610,7 @@ final class EpubReaderViewController: UIViewController {
         }
         turnsInstantly = prefs.turnsInstantly
         tapTurnsPages = prefs.tapNavigation
+        pageMargins = (left: CGFloat(geometry.left), right: CGFloat(geometry.right))
         navigator?.submitPreferences(epubPrefs)
         updateChapterBar()
     }
@@ -935,11 +938,11 @@ extension EpubReaderViewController {
 /// `delegate?.navigator(self, didTapAt:)` internally.
 extension EpubReaderViewController: EPUBNavigatorDelegate {
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
-        // issue #699 — the page is drawn smaller while the controls show; its edge zones stay where
-        // they are on the screen, so the middle doesn't get narrower with it.
+        // issue #699 — the zones are the screen's, not the page view's: that sits inside the page's
+        // margins, and is drawn smaller while the controls show.
         let space: UIView = navigator.view.superview ?? navigator.view
-        let x = navigator.view.convert(point, to: space).x
-        let width = space.bounds.width
+        let x = navigator.view.convert(point, to: space).x + pageMargins.left
+        let width = space.bounds.width + pageMargins.left + pageMargins.right
         guard width > 0 else { return }
 
         handleMarginTap(
