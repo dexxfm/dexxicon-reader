@@ -11,6 +11,7 @@ import net.dexxicon.reader.shared.reader.ReaderBars
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
+import net.dexxicon.reader.shared.reader.ReaderScreenOnSetting
 import net.dexxicon.reader.shared.reader.TocList
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import net.dexxicon.reader.shared.sideControls
@@ -376,6 +377,7 @@ private fun PdfDisplaySettings(
     ) {
         // issue #261 — the theme picker shared by every reader (and Book defaults).
         ReaderThemeSetting(preferences, onChange)
+        ReaderScreenOnSetting(preferences, onChange)
         ReaderChoice(
             title = "Page fit",
             // The engine only distinguishes fit-page from fit-width.

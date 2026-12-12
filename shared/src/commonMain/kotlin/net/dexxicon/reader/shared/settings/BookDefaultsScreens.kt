@@ -4,6 +4,7 @@ import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
+import net.dexxicon.reader.shared.reader.ReaderScreenOnSetting
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -142,6 +143,7 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeW
         )
         // issue #261 — the theme picker shared with every reader.
         ReaderThemeSetting(prefs, update)
+        ReaderScreenOnSetting(prefs, update)
         DefaultsChips(
             "Reading mode",
             listOf(ReaderScrollMode.PAGED, ReaderScrollMode.SCROLL),

@@ -9,6 +9,7 @@ import net.dexxicon.reader.shared.reader.ReaderBars
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
+import net.dexxicon.reader.shared.reader.ReaderScreenOnSetting
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import net.dexxicon.reader.shared.sideControls
 import net.dexxicon.reader.shared.SideColumnGap
@@ -298,6 +299,7 @@ private fun ComicSettings(
     ) {
         // issue #261 — the theme picker shared by every reader (and Book defaults).
         ReaderThemeSetting(preferences, onChange)
+        ReaderScreenOnSetting(preferences, onChange)
         Text(
             "Only shows around the page — comic art can't be recoloured.",
             style = MaterialTheme.typography.bodySmall,

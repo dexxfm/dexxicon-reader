@@ -3,6 +3,9 @@ package net.dexxicon.reader
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
@@ -14,11 +17,13 @@ import androidx.fragment.app.FragmentFactory
 import androidx.fragment.app.commitNow
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
 import net.dexxicon.reader.core.database.DexxiconDatabase
@@ -45,6 +50,7 @@ import net.dexxicon.reader.core.data.EndOfBookRules
 import net.dexxicon.reader.core.data.series.SeriesStreamRules
 import net.dexxicon.reader.shared.player.PairedBookAction
 import net.dexxicon.reader.shared.player.PlayerScreen
+import net.dexxicon.reader.shared.reader.ReaderScreenOnController
 import okhttp3.OkHttpClient
 
 /**
@@ -65,6 +71,7 @@ import okhttp3.OkHttpClient
  */
 @AndroidEntryPoint
 class ReaderActivity : FragmentActivity() {
+    private lateinit var screenOnController: ReaderScreenOnController
 
     @Inject
     lateinit var appPreferences: AppPreferencesStore
@@ -97,10 +104,31 @@ class ReaderActivity : FragmentActivity() {
 
     /** issue #643 — the reader is going: a question on the page between issues may show. */
     override fun onPause() {
+        screenOnController.setForeground(false)
         super.onPause()
         if (isFinishing && openedFormat == ContentFormat.COMIC) {
             AndroidAppContainer.get(applicationContext, database, okHttpClient).seriesStream.readerGone()
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        screenOnController.setForeground(true)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        screenOnController.activity()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        screenOnController.activity()
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        screenOnController.activity()
+        return super.dispatchGenericMotionEvent(event)
     }
 
     /** issue #612 — a comic closed before its last page stops a run of issues there. */
@@ -125,6 +153,21 @@ class ReaderActivity : FragmentActivity() {
         val format = intent.getStringExtra(EXTRA_FORMAT)?.let { runCatching { ContentFormat.valueOf(it) }.getOrNull() }
             ?: ContentFormat.EPUB
         openedFormat = format
+        screenOnController = ReaderScreenOnController(lifecycleScope) { keepOn ->
+            if (keepOn) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+        if (format != ContentFormat.AUDIOBOOK) {
+            val app = AndroidAppContainer.get(applicationContext, database, okHttpClient)
+            lifecycleScope.launch {
+                app.readerPreferences.preferences.collect {
+                    screenOnController.setEnabled(it.keepScreenOnWhileReading)
+                }
+            }
+        }
 
         setContent {
             val prefs by remember { appPreferences.preferences }.collectAsState(initial = AppPreferences())

@@ -88,6 +88,7 @@ data class ReaderDisplayPreferences(
      * the reader's controls and the status bar.
      */
     val alwaysShowBars: Boolean = false,
+    val keepScreenOnWhileReading: Boolean = false,
 ) {
     /** issue #613 — whether page turns should skip the slide. */
     val turnsInstantly: Boolean get() = pageTurn == ReaderPageTurn.INSTANT
@@ -409,6 +410,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         val BAR_ITEMS = stringPreferencesKey("reader_bar_items")
         val UNRELEASED_BAR_ITEMS = stringPreferencesKey("bar_items")
         val ALWAYS_SHOW_BARS = booleanPreferencesKey("always_show_bars")
+        val KEEP_SCREEN_ON_WHILE_READING = booleanPreferencesKey("keep_screen_on_while_reading")
     }
 
     val preferences: Flow<ReaderDisplayPreferences> = dataStore.data.map { it.toPrefs() }
@@ -466,6 +468,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
             }
             prefs.remove(Keys.UNRELEASED_BAR_ITEMS)
             prefs[Keys.ALWAYS_SHOW_BARS] = next.alwaysShowBars
+            prefs[Keys.KEEP_SCREEN_ON_WHILE_READING] = next.keepScreenOnWhileReading
         }
     }
 
@@ -510,6 +513,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         pageTurnBeforeEink = this[Keys.PAGE_TURN_BEFORE_EINK]?.let { enumOrNull<ReaderPageTurn>(it) },
         barItems = decodeBarItems(this[Keys.BAR_ITEMS]),
         alwaysShowBars = this[Keys.ALWAYS_SHOW_BARS] ?: false,
+        keepScreenOnWhileReading = this[Keys.KEEP_SCREEN_ON_WHILE_READING] ?: false,
     )
 
     private fun Preferences.fitMode(key: Preferences.Key<String>): ReaderFitMode =

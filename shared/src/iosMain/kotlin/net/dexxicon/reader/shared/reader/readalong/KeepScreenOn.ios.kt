@@ -2,12 +2,23 @@ package net.dexxicon.reader.shared.reader.readalong
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import platform.UIKit.UIApplication
+
+internal object ScreenOnRequests {
+    private val requests = mutableSetOf<Any>()
+
+    fun set(owner: Any, enabled: Boolean) {
+        if (enabled) requests.add(owner) else requests.remove(owner)
+        UIApplication.sharedApplication.idleTimerDisabled = requests.isNotEmpty()
+    }
+}
 
 @Composable
 actual fun KeepScreenOn(enabled: Boolean) {
-    DisposableEffect(enabled) {
-        UIApplication.sharedApplication.idleTimerDisabled = enabled
-        onDispose { UIApplication.sharedApplication.idleTimerDisabled = false }
+    val owner = remember { Any() }
+    DisposableEffect(owner, enabled) {
+        ScreenOnRequests.set(owner, enabled)
+        onDispose { ScreenOnRequests.set(owner, false) }
     }
 }
