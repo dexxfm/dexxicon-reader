@@ -64,6 +64,31 @@ class ReaderThemePickerTest {
     }
 
     @Test
+    fun `new built-in palettes are named and selectable`() {
+        val themes = ReaderTheme.entries
+        assertThat(themes.drop(themes.indexOf(ReaderTheme.SEPIA_DARK) + 1).take(2))
+            .containsExactly(ReaderTheme.FERN, ReaderTheme.ARCTIC).inOrder()
+        assertThat(themes.drop(themes.indexOf(ReaderTheme.NORD) + 1).take(2))
+            .containsExactly(ReaderTheme.AMBER_NIGHT, ReaderTheme.DARK_MOSS).inOrder()
+
+        var prefs by mutableStateOf(ReaderDisplayPreferences())
+        compose.setContent {
+            MaterialTheme {
+                ReaderThemeList(prefs, { transform -> prefs = transform(prefs) }, onPicked = {})
+            }
+        }
+
+        listOf("Fern", "Arctic", "Amber Night", "Dark Moss").forEach { name ->
+            compose.onNodeWithText(name).performScrollTo().assertExists()
+        }
+        compose.onNodeWithText("Dark Moss").performScrollTo().performClick()
+
+        compose.runOnIdle {
+            assertThat(prefs.theme).isEqualTo(ReaderTheme.DARK_MOSS)
+        }
+    }
+
+    @Test
     fun `a custom theme edits its colours from the list`() {
         var prefs by mutableStateOf(ReaderDisplayPreferences())
         compose.setContent {

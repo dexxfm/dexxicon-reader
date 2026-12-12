@@ -166,11 +166,15 @@ class EpubPreferencesMappingTest {
         assertThat(white.fontWeight).isNull()
     }
 
-    @Test fun `custom themes apply their exact background and foreground colours`() {
+    @Test fun `painted themes apply their exact background and foreground colours`() {
         val palettes = mapOf(
             ReaderTheme.SEPIA_DARK to (0xFFC4B090.toInt() to 0xFF2E2014.toInt()),
+            ReaderTheme.FERN to (0xFFDFF0E0.toInt() to 0xFF0F2A14.toInt()),
+            ReaderTheme.ARCTIC to (0xFFE8F0F8.toInt() to 0xFF0D1B2A.toInt()),
             ReaderTheme.MIDNIGHT to (0xFF0F172A.toInt() to 0xFFEDF4FC.toInt()),
             ReaderTheme.NORD to (0xFF2E3440.toInt() to 0xFFE3E9F5.toInt()),
+            ReaderTheme.AMBER_NIGHT to (0xFF14100A.toInt() to 0xFFFAD08A.toInt()),
+            ReaderTheme.DARK_MOSS to (0xFF0A1A0A.toInt() to 0xFF90C090.toInt()),
             ReaderTheme.CUSTOM_1 to (
                 ReaderDisplayPreferences.DEFAULT_CUSTOM_1_BACKGROUND to
                     ReaderDisplayPreferences.DEFAULT_CUSTOM_1_FOREGROUND

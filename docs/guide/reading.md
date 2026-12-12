@@ -33,8 +33,8 @@ is used when you have one.
 
 ## EPUB
 
-- **Theme:** System, White, Sepia, Sepia Dark, Grey, Black, Midnight, Nord, and two custom themes
-  with your own page and text colours.
+- **Theme:** System, White, Sepia, Sepia Dark, Fern, Arctic, Grey, Black, Midnight, Nord, Amber Night,
+  Dark Moss, E-ink, and two custom themes with your own page and text colours.
 - **Page:** paged or scrolling, and one or two pages. **Auto** shows two in landscape and one in portrait.
 - **Page fit:** the page margins for reflowable EPUBs. **Default**, **Width** (narrow sides),
   **Height** (narrow top and bottom) and **Fit** are presets; **Custom** lets you set each side

@@ -450,8 +450,8 @@ private fun ReaderTheme.pdfSurfaceColor(appInDark: Boolean, preferences: ReaderD
     ReaderTheme.GREY -> Color(0xFF3A3D42)
     ReaderTheme.DARK -> Color(0xFF101114)
     // issue #261 — the painted palettes, from the one place they're defined.
-    ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD, ReaderTheme.EINK, ReaderTheme.CUSTOM_1,
-    ReaderTheme.CUSTOM_2 ->
+    ReaderTheme.SEPIA_DARK, ReaderTheme.FERN, ReaderTheme.ARCTIC, ReaderTheme.MIDNIGHT, ReaderTheme.NORD,
+    ReaderTheme.AMBER_NIGHT, ReaderTheme.DARK_MOSS, ReaderTheme.EINK, ReaderTheme.CUSTOM_1, ReaderTheme.CUSTOM_2 ->
         Color(preferences.copy(theme = this).paintedColors!!.background)
 }
 
