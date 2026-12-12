@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.1 — 2026-12-12
+
+- **Reader: a middle tap keeps your place** (#699): showing or hiding the controls no longer moves the text. With the controls hidden, the same text is drawn larger; with them shown, it is drawn smaller and nothing covers it.
+- **Reader: tap areas** (#699): the left and right quarters of the screen turn the page and the middle half shows or hides the controls, in books, PDFs and comics. On iPhone and iPad, "Tap edges to turn pages" now also applies to taps on the text.
+- **Reader: Auto page layout** (#706, #693, #624): one page when the screen is upright, two when a large screen is sideways, for books and comics. Showing or hiding the toolbar no longer changes it.
+- **iPhone and iPad: less empty space above the text** (#699), so more of the book fits on each page.
+- **Reader footer** (#695): a long chapter title no longer runs into the page number.
+- **Audiobook player** (#698): the cover is sized so every control shows without scrolling.
+
 ## 2.2.0 — 2026-12-10
 
 - **New: Read aloud** (#611): the EPUB reader reads any book with the device's own voice, highlighting each sentence.
