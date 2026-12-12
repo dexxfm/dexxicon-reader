@@ -13,6 +13,7 @@ Android Auto and Apple CarPlay.
 
 <p>
   <a href="https://apps.apple.com/app/dexxicon-reader/id6811600657"><img alt="Get it on the App Store" src="https://img.shields.io/badge/iOS-Get%20it%20on%20the%20App%20Store-0D96F6?logo=apple&logoColor=white&style=for-the-badge"></a>
+  <a href="https://play.google.com/store/apps/details?id=com.dexxfm.dexxicon_reader"><img alt="Get it on Google Play" src="https://img.shields.io/badge/Android-Get%20it%20on%20Google%20Play-01875F?logo=googleplay&logoColor=white&style=for-the-badge"></a>
   <a href="https://github.com/dexxfm/dexxicon-reader/releases/latest"><img alt="Download the APK" src="https://img.shields.io/badge/Android-Download%20the%20APK-3DDC84?logo=android&logoColor=white&style=for-the-badge"></a>
 </p>
 
@@ -55,7 +56,9 @@ You can add several servers at once. Their books appear together in one library.
   [App Store](https://apps.apple.com/app/dexxicon-reader/id6811600657). To try new versions
   before they reach the store, join the beta through
   [TestFlight](https://testflight.apple.com/join/JGZW1hqK).
-- **Android** (10 or later): download the APK from the
+- **Android** (10 or later): get it on
+  [Google Play](https://play.google.com/store/apps/details?id=com.dexxfm.dexxicon_reader).
+  To install it without the store, download the APK from the
   [latest release](https://github.com/dexxfm/dexxicon-reader/releases/latest) and open it.
   Android asks you to allow installs from your browser or file manager the first time.
 
