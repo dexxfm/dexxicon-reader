@@ -15,6 +15,7 @@ import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import net.dexxicon.reader.shared.reader.TocList
+import net.dexxicon.reader.shared.reader.windowIsLandscape
 import net.dexxicon.reader.shared.SideColumnGap
 import net.dexxicon.reader.shared.SideColumnControls
 import net.dexxicon.reader.shared.SideColumnButton
@@ -548,7 +549,7 @@ private fun ReaderContent(
                 .windowInsetsPadding(WindowInsets.displayCutout),
         ) {
             val geometry = epubMarginGeometry(
-                preferences, maxWidth.value, maxHeight.value, state.isReflowable, state.isVerticalText,
+                preferences, maxWidth.value, maxHeight.value, state.isReflowable, state.isVerticalText, windowIsLandscape(),
             )
             val viewportWidth = with(LocalDensity.current) { maxWidth.toPx() }
             Box(Modifier.fillMaxSize().background(epubMarginBackground(preferences))) {
