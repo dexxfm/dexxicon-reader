@@ -151,7 +151,7 @@ fun ComicReader(
                 onPanelChanged = { current, count ->
                     panel = current
                     panels = count
-                    if (current != null) guidedMessage = null
+                    if (current != null || (count > 0 && guidedMessage == NO_PANELS_MESSAGE)) guidedMessage = null
                 },
                 onNoPanels = {
                     if (!toldNoPanels) guidedMessage = NO_PANELS_MESSAGE
