@@ -937,6 +937,12 @@ extension EpubReaderViewController {
 /// recognizer: `EPUBNavigatorViewController` already forwards unhandled taps to
 /// `delegate?.navigator(self, didTapAt:)` internally.
 extension EpubReaderViewController: EPUBNavigatorDelegate {
+    /// issue #699 — the page already sits clear of the notch. Readium would add the window's top
+    /// inset again, and on an iPad that one changes with the status bar, which re-splits the book.
+    func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
+        UIEdgeInsets(top: 0, left: 0, bottom: view.window?.safeAreaInsets.bottom ?? 0, right: 0)
+    }
+
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
         // issue #699 — the zones are the screen's, not the page view's: that sits inside the page's
         // margins, and is drawn smaller while the controls show.
