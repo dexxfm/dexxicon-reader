@@ -43,8 +43,9 @@ fun ReaderDisplayPreferences.toEpubPreferences(
         ReaderTheme.SEPIA -> Theme.SEPIA
         ReaderTheme.GREY -> Theme.LIGHT
         ReaderTheme.DARK -> Theme.DARK
-        ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD, ReaderTheme.EINK,
-        ReaderTheme.CUSTOM_1, ReaderTheme.CUSTOM_2 -> Theme.LIGHT
+        ReaderTheme.SEPIA_DARK, ReaderTheme.FERN, ReaderTheme.ARCTIC, ReaderTheme.MIDNIGHT, ReaderTheme.NORD,
+        ReaderTheme.AMBER_NIGHT, ReaderTheme.DARK_MOSS, ReaderTheme.EINK, ReaderTheme.CUSTOM_1, ReaderTheme.CUSTOM_2 ->
+            Theme.LIGHT
         ReaderTheme.SYSTEM -> if (systemInDark) Theme.DARK else Theme.LIGHT
     }
     val resolvedFontFamily = customFontFamilyId?.takeIf { it in availableFontIds }?.let {

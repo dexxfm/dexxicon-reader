@@ -177,7 +177,8 @@ private fun ReaderDisplayPreferences.iosEpubBackground(systemInDark: Boolean): C
     ReaderTheme.EINK -> Color.White
     ReaderTheme.CUSTOM_1 -> Color(custom1Background or 0xFF000000.toInt())
     ReaderTheme.CUSTOM_2 -> Color(custom2Background or 0xFF000000.toInt())
-    ReaderTheme.SEPIA_DARK, ReaderTheme.MIDNIGHT, ReaderTheme.NORD -> Color(checkNotNull(paintedColors).background)
+    ReaderTheme.SEPIA_DARK, ReaderTheme.FERN, ReaderTheme.ARCTIC, ReaderTheme.MIDNIGHT, ReaderTheme.NORD,
+    ReaderTheme.AMBER_NIGHT, ReaderTheme.DARK_MOSS -> Color(checkNotNull(paintedColors).background)
     ReaderTheme.SYSTEM -> if (systemInDark) Color.Black else Color.White
 }
 
