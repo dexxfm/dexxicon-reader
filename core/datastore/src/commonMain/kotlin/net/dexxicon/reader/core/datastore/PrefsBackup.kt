@@ -79,7 +79,6 @@ private fun MutablePreferences.put(name: String, value: PrefValue) {
     }
 }
 
-@Suppress("UNCHECKED_CAST")
 private fun prefValueOf(value: Any?): PrefValue? = when (value) {
     is Boolean -> PrefValue.Bool(value)
     is Int -> PrefValue.IntValue(value)
@@ -87,7 +86,7 @@ private fun prefValueOf(value: Any?): PrefValue? = when (value) {
     is Float -> PrefValue.FloatValue(value)
     is Double -> PrefValue.DoubleValue(value)
     is String -> PrefValue.Text(value)
-    is Set<*> -> PrefValue.TextSet((value as Set<Any?>).filterIsInstance<String>().toSet())
+    is Set<*> -> PrefValue.TextSet(value.filterIsInstance<String>().toSet())
     // Byte arrays and anything newer: nothing the app keeps today.
     else -> null
 }

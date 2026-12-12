@@ -97,14 +97,12 @@ class WebDavProgressFileTest {
     fun aNewerStatusOverridesThePosition() {
         val read = WebDavProgressFile(position = Position(0.3, updatedAt = now - 1), status = Status("read", now))
         assertEquals(1.0, read.toNativeProgress(ContentFormat.EPUB)?.percent)
-        assertEquals(ReadingStatus.READ, read.readingStatus())
 
         val unread = read.copy(status = Status("unread", now))
         assertEquals(0.0, unread.toNativeProgress(ContentFormat.EPUB)?.percent)
 
         val readThenReopened = read.copy(position = Position(0.1, updatedAt = now + 1))
         assertEquals(0.1, readThenReopened.toNativeProgress(ContentFormat.EPUB)?.percent)
-        assertNull(readThenReopened.readingStatus())
     }
 
     @Test

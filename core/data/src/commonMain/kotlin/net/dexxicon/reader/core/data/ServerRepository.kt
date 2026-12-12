@@ -65,8 +65,6 @@ class ServerRepository(
      */
     val servers: Flow<List<Server>> = allServers.map { list -> list.filter { it.enabled } }
 
-    val serverCount: Flow<Int> = serverDao.count()
-
     fun server(id: String): Flow<Server?> =
         serverDao.observe(id).map { it?.toDomain() }
 

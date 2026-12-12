@@ -198,16 +198,5 @@ fun webDavStatus(status: ReadingStatus): String? = when (status) {
     else -> null
 }
 
-/** The status in the file, as the app's. */
-fun WebDavProgressFile.readingStatus(): ReadingStatus? {
-    val st = status ?: return null
-    if (position != null && position.updatedAt > st.updatedAt) return null
-    return when (st.value) {
-        STATUS_READ -> ReadingStatus.READ
-        STATUS_UNREAD -> ReadingStatus.UNREAD
-        else -> null
-    }
-}
-
 private const val STATUS_READ = "read"
 private const val STATUS_UNREAD = "unread"

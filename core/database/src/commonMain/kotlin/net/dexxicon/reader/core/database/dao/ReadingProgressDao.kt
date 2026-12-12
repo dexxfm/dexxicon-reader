@@ -19,9 +19,6 @@ interface ReadingProgressDao {
     @Query("SELECT * FROM reading_progress WHERE key = :key")
     fun observe(key: String): Flow<ReadingProgressEntity?>
 
-    @Query("SELECT * FROM reading_progress WHERE serverId = :serverId")
-    fun observeForServer(serverId: String): Flow<List<ReadingProgressEntity>>
-
     @Query("SELECT * FROM reading_progress")
     suspend fun all(): List<ReadingProgressEntity>
 

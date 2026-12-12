@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.AppPreferences
@@ -19,7 +18,6 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.core.model.HomeLayout
 import net.dexxicon.reader.shared.di.AppContainer
-import net.dexxicon.reader.shared.servers.ServerKind
 
 /** One library in Settings' Reading sync section: where its position is shared. */
 data class SyncServerRow(

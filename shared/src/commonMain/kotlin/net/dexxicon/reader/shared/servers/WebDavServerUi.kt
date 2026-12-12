@@ -98,13 +98,6 @@ class WebDavLibraryPicker(
         show(trail.last())
     }
 
-    /** Up a folder; false at the top. */
-    fun up(): Boolean {
-        if (trail.size <= 1) return false
-        jumpTo(trail.lastIndex - 1)
-        return true
-    }
-
     fun toggle(path: String) {
         selected = if (path in selected) selected - path else selected + path
     }

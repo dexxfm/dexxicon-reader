@@ -77,16 +77,6 @@ internal suspend fun EpubNavigatorFragment.startNarrationHere(publication: Publi
     controller.playFrom(next ?: 0)
 }
 
-/** "Read from here": the sentence the selection is in, else the next one after it. */
-@OptIn(ExperimentalReadiumApi::class)
-internal suspend fun EpubNavigatorFragment.startNarrationAtSelection(controller: ReadAlongController) {
-    val href = currentLocator.value.href.toString()
-    val ids = controller.playlist.fragmentsIn(href)
-    if (ids.isEmpty()) return
-    val id = ReadAlongScripts.result(evaluateJavascript(ReadAlongScripts.atSelection(ids))) ?: return
-    controller.playFrom(href, id)
-}
-
 /**
  * issue #529 — the narration this EPUB carries itself (Media Overlays), read through Readium so a
  * streamed book works as well as a downloaded one; chapters named from the book's contents.

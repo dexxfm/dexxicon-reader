@@ -133,9 +133,6 @@ object SiteRules {
     /** Stars as MyAnimeList's 1–10: 4½ stars is 9. Null for no stars. */
     fun malScore(stars: Double?): Int? = stars?.takeIf { it > 0 }?.let { (it * 2).roundToInt().coerceIn(1, 10) }
 
-    /** A MyAnimeList score as whole stars (9 → 5, 8 → 4); null for no score. */
-    fun starsOf(score: Int): Int? = score.takeIf { it > 0 }?.let { ((it + 1) / 2).coerceIn(1, 5) }
-
     /** A MyAnimeList status as the app says it. */
     fun malStatusLabel(status: MalStatus?): String? = when (status) {
         MalStatus.READING -> "Reading"

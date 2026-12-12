@@ -69,11 +69,6 @@ class PersistentCookieJar @Inject constructor(
         return valid.filter { it.matches(url) }
     }
 
-    fun clear() {
-        cache.clear()
-        prefs.edit().clear().apply()
-    }
-
     private fun persist(host: String, cookies: List<Cookie>) {
         if (cookies.isEmpty()) {
             prefs.edit().remove(host).apply()

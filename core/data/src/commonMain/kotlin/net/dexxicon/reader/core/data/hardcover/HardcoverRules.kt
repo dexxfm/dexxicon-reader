@@ -131,8 +131,8 @@ object HardcoverRules {
         val end = goal.endDate?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() } ?: return null
         if (today < start || today > end || goal.goal <= 0) return null
         val done = goal.progress.toInt()
-        val totalDays = (end.toEpochDays() - start.toEpochDays()).toLong().coerceAtLeast(1L)
-        val elapsed = (today.toEpochDays() - start.toEpochDays() + 1).toLong().coerceIn(0L, totalDays)
+        val totalDays = (end.toEpochDays() - start.toEpochDays()).coerceAtLeast(1L)
+        val elapsed = (today.toEpochDays() - start.toEpochDays() + 1).coerceIn(0L, totalDays)
         val expected = goal.goal * elapsed.toDouble() / totalDays
         val ahead = when {
             done >= goal.goal -> 0

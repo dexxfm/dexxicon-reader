@@ -28,7 +28,6 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":core:model"))
         }
         androidMain.dependencies {
             implementation(libs.hilt.android)

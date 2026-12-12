@@ -61,7 +61,7 @@ class ComicArchiveNormalizer @Inject constructor(
         try {
             httpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
                 check(response.isSuccessful) { "HTTP ${response.code} fetching comic" }
-                val body = response.body ?: error("empty comic response")
+                val body = response.body
                 tmp.outputStream().use { sink -> body.byteStream().use { it.copyTo(sink) } }
             }
             if (isRarArchive(tmp)) rarToCbz(tmp, out) else tmp.copyTo(out, overwrite = true)

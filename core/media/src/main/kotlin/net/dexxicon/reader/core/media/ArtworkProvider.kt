@@ -73,7 +73,7 @@ class ArtworkProvider : ContentProvider() {
                     Log.w(TAG, "artwork fetch got HTTP ${resp.code} (session may need a re-sign-in)")
                     return null
                 }
-                val body = resp.body ?: return null
+                val body = resp.body
                 val part = File(cacheRoot, cached.name + ".part")
                 body.byteStream().use { input -> part.outputStream().use(input::copyTo) }
                 if (!part.renameTo(cached)) {

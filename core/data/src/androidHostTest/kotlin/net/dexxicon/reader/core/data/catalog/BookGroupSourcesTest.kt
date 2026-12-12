@@ -274,10 +274,5 @@ class BookGroupSourcesTest {
         assertThat(searched.groups.map { it.id }).containsExactly("Dune")
         // The 3.5.0 response has no paging, so there is no page 2.
         assertThat(source.series(grimmory, null, 1, 40).value().groups).isEmpty()
-
-        // And the Library's format chips still read file_type from it.
-        val chips = source.shelves(grimmory).value()
-        assertThat(chips.single().id).isEqualTo("EPUB")
-        assertThat(chips.single().bookCount).isEqualTo(3)
     }
 }

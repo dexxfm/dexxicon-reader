@@ -14,12 +14,10 @@ import net.dexxicon.reader.core.model.Chapter
 import net.dexxicon.reader.core.model.BookPage
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
-import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryBook
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryBrowseApi
-import net.dexxicon.reader.core.serverapi.browse.GrimmoryFacet
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryFacetLink
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -36,29 +34,6 @@ import kotlin.math.roundToInt
 class GrimmoryCatalogSource(
     private val api: GrimmoryBrowseApi,
 ) : CatalogSource {
-
-    // BookLore's `file_type` facet (CBX/EPUB/AUDIOBOOK/PDF/MOBI) — the grouping that actually
-    // matters to a reader.
-    override suspend fun shelves(server: Server): Outcome<List<CatalogShelf>> = call {
-        val fileType = facetValues(server, "file_type", search = null, page = 0, size = MAX_PAGE)
-            ?: return@call emptyList()
-        fileType.links
-            .mapNotNull { it.value?.let { v -> v to it.properties.numberOfItems } }
-            .sortedByDescending { it.second ?: 0 }
-            .map { (value, count) ->
-                CatalogShelf(id = value, title = shelfTitle(value), bookCount = count)
-            }
-    }
-
-    private fun shelfTitle(fileType: String): String = when (fileType.uppercase()) {
-        "CBX" -> "Comics"
-        "EPUB" -> "Books"
-        "AUDIOBOOK" -> "Audiobooks"
-        "PDF" -> "PDF"
-        "MOBI", "AZW3", "AZW" -> "Kindle"
-        "FB2" -> "FB2"
-        else -> fileType.lowercase().replaceFirstChar { it.uppercase() }
-    }
 
     override suspend fun books(
         server: Server,
@@ -220,12 +195,6 @@ class GrimmoryCatalogSource(
             parameters.append("size", size.toString())
             search?.let { parameters.append("search", it) }
         }.buildString()
-
-    /** One facet's values: the paged endpoint where the server has it, else 3.5.0's
-     *  every-facet response (whose `/books/facets` the paged one replaces). */
-    private suspend fun facetValues(server: Server, name: String, search: String?, page: Int, size: Int): GrimmoryFacet? =
-        api.facetOrNull(facetUrl(server, name, search, page, size))?.facets?.firstOrNull()
-            ?: api.facets(server.resolve("/api/v1/books/facets")).facets.firstOrNull { it.metadata.key == name }
 
     /** How many books match each facet — `totalElements` of a one-book page. */
     private suspend fun countEach(server: Server, facets: List<String>): List<Int?> =

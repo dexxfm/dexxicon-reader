@@ -8,7 +8,6 @@ import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState

@@ -16,9 +16,8 @@ import okio.Path.Companion.toPath
 /**
  * issues #585, #586, #587 — what the app keeps about one reading site (MyAnimeList, Comic Vine,
  * Metron) apart from its token or key, which live in the credential store: the account as
- * shown in Settings, the switches, which servers hold that site's kind of books, the matches
- * and what was last sent. Like [HardcoverStore], a file of its own per site, so disconnecting
- * wipes it in one go.
+ * shown in Settings, the switches, the matches and what was last sent. Like [HardcoverStore], a
+ * file of its own per site, so disconnecting wipes it in one go.
  *
  * Values are plain strings; `:core:data` decides what goes in them.
  */
@@ -40,18 +39,6 @@ class SiteStore(context: PlatformStorageContext, val site: String) {
         dataStore.edit { it[booleanPreferencesKey(SWITCH + key)] = on }
     }
 
-    /** serverId → whether that server's books go to this site. A server not in the map hasn't
-     *  been set; `:core:data` picks its default from the server's type. */
-    val servers: Flow<Map<String, Boolean>> = dataStore.data.map { prefs ->
-        prefs.asMap().mapNotNull { (k, v) ->
-            if (k.name.startsWith(SERVER) && v is Boolean) k.name.removePrefix(SERVER) to v else null
-        }.toMap()
-    }.distinctUntilChanged()
-
-    suspend fun setServer(serverId: String, on: Boolean) {
-        dataStore.edit { it[booleanPreferencesKey(SERVER + serverId)] = on }
-    }
-
     /** A named group of records ("match", "pushed", "copy"…): key → record. */
     fun records(kind: String): Flow<Map<String, String>> = dataStore.data.map { prefs ->
         val prefix = "$kind:"
@@ -65,12 +52,6 @@ class SiteStore(context: PlatformStorageContext, val site: String) {
     suspend fun setRecord(kind: String, key: String, value: String?) {
         val name = stringPreferencesKey("$kind:$key")
         dataStore.edit { if (value == null) it.remove(name) else it[name] = value }
-    }
-
-    /** Forgets a whole group of records (a re-sync after the switches change, say). */
-    suspend fun clearRecords(kind: String) {
-        val prefix = "$kind:"
-        dataStore.edit { prefs -> prefs.asMap().keys.filter { it.name.startsWith(prefix) }.forEach { prefs.remove(it) } }
     }
 
     val lastSyncAt: Flow<Long?> = dataStore.data.map { it[LAST_SYNC] }.distinctUntilChanged()
@@ -88,7 +69,6 @@ class SiteStore(context: PlatformStorageContext, val site: String) {
         val ACCOUNT = stringPreferencesKey("account")
         val LAST_SYNC = longPreferencesKey("last_sync_at")
         const val SWITCH = "switch:"
-        const val SERVER = "server:"
 
         /** One DataStore per file per process — see [SyncStateStore]'s doc comment. */
         private val dataStores = mutableMapOf<String, DataStore<Preferences>>()

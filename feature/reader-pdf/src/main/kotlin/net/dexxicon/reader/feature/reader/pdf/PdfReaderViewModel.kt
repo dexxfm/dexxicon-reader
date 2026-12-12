@@ -1,6 +1,5 @@
 package net.dexxicon.reader.feature.reader.pdf
 
-import net.dexxicon.reader.core.model.AcquisitionRelation
 import net.dexxicon.reader.core.reader.RemoteBookCache
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel

@@ -39,7 +39,6 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.CatalogFolder
 import net.dexxicon.reader.core.model.CatalogFolderLink
-import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.Chapter
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Server
@@ -229,9 +228,6 @@ class WebDavCatalogSource(
     private fun libraries(server: Server): List<String> = WebDavLibraries.normalize(server.libraryPaths).ifEmpty { listOf("") }
 
     // ---- CatalogSource ----
-
-    override suspend fun shelves(server: Server): Outcome<List<CatalogShelf>> =
-        Outcome.Success(WebDavLibraries.groups(server.withLibraries()).map { CatalogShelf(it.id, it.name) })
 
     override suspend fun groups(server: Server, kind: BookGroupKind): Outcome<List<BookGroup>> =
         Outcome.Success(if (kind == BookGroupKind.LIBRARY) WebDavLibraries.groups(server.withLibraries()) else emptyList())

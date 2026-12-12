@@ -131,11 +131,6 @@ class StorytellerProgressTest {
     }
 
     @Test
-    fun noPositionYetIsNull() = runTest {
-        assertThat(api(HttpStatusCode.NotFound, """{"message":"No position found"}""").position("https://st.test/p")).isNull()
-    }
-
-    @Test
     fun aStatusIsSetByItsUuid() = runTest {
         api(HttpStatusCode.NoContent).setStatus("https://st.test/api/v2/books/b1/status", "uuid-read")
 

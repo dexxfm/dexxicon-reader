@@ -180,15 +180,6 @@ class HardcoverApi(
         idOf(data, "update_user_book_read")
     }
 
-    /** Removes your library entry [userBookId] (only used to put a test book back). */
-    suspend fun deleteUserBook(token: String, userBookId: Int) {
-        query(
-            token,
-            "mutation(${'$'}id: Int!) { delete_user_book(id: ${'$'}id) { id } }",
-            buildJsonObject { put("id", userBookId) },
-        )
-    }
-
     /**
      * issue #576 — the ids of the books Hardcover readers added most over [period], best first,
      * [limit] from [offset]. The period is its `duration`; its `from` and `to` dates change

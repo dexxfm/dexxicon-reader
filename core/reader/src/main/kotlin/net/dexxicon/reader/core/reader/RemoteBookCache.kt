@@ -46,7 +46,7 @@ class RemoteBookCache @Inject constructor(
         try {
             httpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
                 check(response.isSuccessful) { "HTTP ${response.code} fetching the book" }
-                val body = response.body ?: error("empty book response")
+                val body = response.body
                 val buffer = ByteArray(64 * 1024)
                 tmp.outputStream().use { sink ->
                     body.byteStream().use { source ->

@@ -1,12 +1,5 @@
 package net.dexxicon.reader.core.model
 
-/** A top-level grouping within a server (a BookLore library, an OPDS navigation feed…). */
-data class CatalogShelf(
-    val id: String,
-    val title: String,
-    val bookCount: Int? = null,
-)
-
 /**
  * issue #543 — one level of a catalog's own folder structure (an OPDS navigation feed): the
  * folders it links to and the first page of the books it lists. Either may be empty — a

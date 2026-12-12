@@ -50,7 +50,7 @@ internal data class StoredAniListToken(val access: String, val expiresAt: Long =
  * issue #603 — the AniList sign-in. AniList hands phone apps the token itself (implicit grant):
  * it lasts a year and can't be refreshed, so when it runs out, or AniList turns it down,
  * [expired] goes on and Settings asks to sign in again. The token is kept in the credential
- * store under [CREDENTIAL_ID]; the profile, score format and own lists in the site's [SiteStore].
+ * store under [CREDENTIAL_ID]; the profile and score format in the site's [SiteStore].
  * Calls share [caller] with the reviews, so the whole app keeps under AniList's one limit.
  */
 class AniListAccount(
@@ -112,19 +112,11 @@ class AniListAccount(
     /** "POINT_10", "POINT_5"…, as last read from AniList; null until known. */
     suspend fun scoreFormat(): String? = store.record(OPTION, SCORE_FORMAT)
 
-    /** Your own manga lists on AniList, as last read. */
-    suspend fun customLists(): List<String> =
-        store.record(OPTION, CUSTOM_LISTS)?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }.orEmpty()
-
     /** Asks AniList again for the score format and own lists (they change on anilist.co). */
     suspend fun refreshViewer(): AniListViewer = call { api.viewer(it) }.also { keep(it) }
 
-    internal suspend fun keepCustomLists(names: List<String>) =
-        store.setRecord(OPTION, CUSTOM_LISTS, json.encodeToString(names))
-
     private suspend fun keep(viewer: AniListViewer) {
         store.setRecord(OPTION, SCORE_FORMAT, viewer.scoreFormat)
-        keepCustomLists(viewer.customLists)
     }
 
     private suspend fun load(): StoredAniListToken? =
@@ -134,7 +126,6 @@ class AniListAccount(
         const val CREDENTIAL_ID = "anilist"
         private const val OPTION = "option"
         private const val SCORE_FORMAT = "score_format"
-        private const val CUSTOM_LISTS = "custom_lists"
     }
 }
 

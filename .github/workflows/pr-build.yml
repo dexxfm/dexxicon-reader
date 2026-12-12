@@ -202,6 +202,11 @@ jobs:
           ./gradlew testDebugUnitTest testAndroidHostTest jvmTest
           --continue --console=plain
 
+      # issue #708 — a PR branched before the check existed has no .editorconfig, and skips it.
+      - name: Unused imports
+        if: ${{ !cancelled() && hashFiles('.editorconfig') != '' }}
+        run: ./gradlew checkUnusedImports --console=plain
+
       - name: Test results
         if: always() && steps.tests.outcome != 'skipped'
         run: |
@@ -395,6 +400,11 @@ jobs:
         run: >-
           ./gradlew testDebugUnitTest testAndroidHostTest jvmTest
           --continue --console=plain
+
+      # issue #708 — a PR branched before the check existed has no .editorconfig, and skips it.
+      - name: Unused imports
+        if: ${{ !cancelled() && hashFiles('.editorconfig') != '' }}
+        run: ./gradlew checkUnusedImports --console=plain
 
       - name: Test results
         if: always() && steps.tests.outcome != 'skipped'

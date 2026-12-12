@@ -315,11 +315,6 @@ class ReadingProgressRepository(
     fun observe(serverId: String, bookId: String): Flow<ReadingProgress?> =
         dao.observe(key(serverId, bookId)).map { it?.toDomain() }
 
-    fun observeForServer(serverId: String): Flow<Map<String, ReadingProgress>> =
-        dao.observeForServer(serverId).map { list ->
-            list.associate { it.bookId to it.toDomain() }
-        }
-
     /** Started-but-unfinished books, most recently touched first. */
     fun observeInProgress(): Flow<List<ReadingProgress>> =
         dao.observeInProgress().map { list -> list.map { it.toDomain() } }
@@ -816,11 +811,6 @@ class ReadingProgressRepository(
                 }
             }
         }
-    }
-
-    @Deprecated("Renamed", ReplaceWith("syncProgress()"))
-    suspend fun syncWithKoSync() {
-        syncProgress()
     }
 
     private fun DexxiconError.toSyncReason(): SyncFailureReason = when (this) {

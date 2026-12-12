@@ -132,7 +132,7 @@ suspend fun AppContainer.openReader(
     val readAlong = detail.readAlong?.takeIf { detail.summary.format == ContentFormat.EPUB }
     val wantsReadAlong = readAlong != null && PendingReadAlong.isSet(serverId, bookId)
     val localFile = keptFile?.takeUnless {
-        wantsReadAlong && canonicalBookFileUrl(downloadRepository.get(serverId, bookId)?.sourceUrl) != readAlong?.href
+        wantsReadAlong && canonicalBookFileUrl(downloadRepository.get(serverId, bookId)?.sourceUrl) != readAlong.href
     }
     val remoteHref = when {
         // issue #529 — a book's own narration is inside the read-along EPUB: that file it is.

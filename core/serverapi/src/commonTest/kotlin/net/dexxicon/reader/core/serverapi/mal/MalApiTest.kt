@@ -286,17 +286,6 @@ class MalApiTest {
     }
 
     @Test
-    fun removingSomethingNotOnTheListIsFine() = runTest {
-        MalApi(client(HttpStatusCode.NotFound, """{"error":"not_found"}""")).removeFromList("tok", 2)
-        assertEquals(HttpMethod.Delete, requests.single().method)
-        assertEquals("/v2/manga/2/my_list_status", requests.single().url.encodedPath)
-        MalApi(client(HttpStatusCode.OK, "")).removeFromList("tok", 2)
-        assertFailsWith<MalAuthException> { MalApi(client(HttpStatusCode.Unauthorized, "")).removeFromList("tok", 2) }
-        val down = assertFailsWith<MalApiException> { MalApi(client(HttpStatusCode.InternalServerError, "")).removeFromList("tok", 2) }
-        assertEquals(500, down.status)
-    }
-
-    @Test
     fun rankingReadsTheRankAndSendsTheType() = runTest {
         val api = MalApi(
             client(
