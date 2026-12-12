@@ -500,7 +500,7 @@ fun App(
         LaunchedEffect(nav) {
             container.openBookRequest.filterNotNull().collect { book ->
                 container.requestOpenBook(null)
-                val detail = container.detailForOpening(book.serverId, book.bookId).detail ?: return@collect
+                val detail = container.detailForReading(book.serverId, book.bookId).detail ?: return@collect
                 container.openReader(detail, book.serverId, book.bookId, onOpenReader)
             }
         }
@@ -899,7 +899,7 @@ fun App(
                                     val id = link.bookId
                                     if (id != null) {
                                         appScope.launch {
-                                            val detail = container.detailForOpening(link.serverId, id).detail ?: return@launch
+                                            val detail = container.detailForReading(link.serverId, id).detail ?: return@launch
                                             container.openReader(detail, link.serverId, id, onOpenReader)
                                         }
                                     }

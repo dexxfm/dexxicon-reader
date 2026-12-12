@@ -32,9 +32,6 @@ private struct DownloadedFont: Decodable {
 /// Opens `url` — already an absolute, resolved acquisition URL — with `authHeader` — already
 /// resolved by `:shared`'s `AppContainer.authHeaderProvider` — attached to every request.
 ///
-/// `isManga` (issue #108) drives the `ReadingProgression` preference (right-to-left page order)
-/// and which edge of the tap zones means "next page".
-///
 /// `serverId`/`bookId` (issue #183) let this reader save/restore reading position and record
 /// bookmarks/highlights against the same portable repositories Android already shares — no iOS
 /// reader recorded any of this before this change. `digestUrl` is the acquisition URL, doubling
@@ -42,7 +39,6 @@ private struct DownloadedFont: Decodable {
 final class EpubReaderViewController: UIViewController {
     private let url: URL
     private let authHeader: String?
-    private let isManga: Bool
     /// issue #613 — "Instant": a page turn without the slide. Set from the reader preferences.
     private var turnsInstantly = false
     /// issue #699 — "Tap edges to turn pages", for taps on the text as well as in the margins.
@@ -94,10 +90,9 @@ final class EpubReaderViewController: UIViewController {
     private var readAloudGeneration = 0
     private var decoratedHref: String?
 
-    init(url: URL, authHeader: String?, isManga: Bool, serverId: String, bookId: String, digestUrl: String?) {
+    init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?) {
         self.url = url
         self.authHeader = authHeader
-        self.isManga = isManga
         self.serverId = serverId
         self.bookId = bookId
         self.digestUrl = digestUrl
@@ -158,8 +153,14 @@ final class EpubReaderViewController: UIViewController {
             NSLog("[EpubReader] Invalid downloaded font metadata")
             downloadedFonts = []
         }
-        // issue #495 — whether the book has narration, found while the book downloads.
+        // issue #495 — whether the book has narration, found while the book downloads. issue #707 —
+        // a downloaded book only waits for the answer if "Read along" was tapped: otherwise it
+        // opens at once, and narration is offered when the server has answered.
+        let waitsForNarration = !url.isFileURL
+            || OpenBookTraceBridgeKt.readAlongRequested(serverId: serverId, bookId: bookId)
         let narrationTask = Task { @MainActor in await self.prepareReadAlong() }
+        // issue #707 — the server's place is asked for while the book opens, not after.
+        async let place = startFromBridge()
         // issue #170/#171: EPUB (and MOBI/AZW3/FB2, server-converted to EPUB) is a ZIP
         // container, and Readium Swift Toolkit 3.11.0's ZIP-over-HTTP range streaming requests
         // a fixed ~6 MiB look-ahead window without ever clamping it to the file's real length —
@@ -220,11 +221,7 @@ final class EpubReaderViewController: UIViewController {
         // issues #266/#274/#275: where to open — a tapped highlight's jump, else the resume point
         // — resolved here against the publication in the same order Android's
         // EpubReaderViewModel uses (see EpubProgressBridge.initialStart).
-        let start = await withCheckedContinuation { (continuation: CheckedContinuation<EpubStart, Never>) in
-            MainViewControllerKt.epubProgressBridge().initialStart(serverId: serverId, bookId: bookId, digestUrl: digestUrl) { start in
-                continuation.resume(returning: start)
-            }
-        }
+        let start = await place
         captureBookOrbitPosition = start.captureBookOrbitPosition
         let initialLocator = await locate(start, in: publication)
         let localPercent = initialLocator?.locations.totalProgression
@@ -248,17 +245,13 @@ final class EpubReaderViewController: UIViewController {
             }
         }
 
-        let narration = await narrationTask.value
+        let narration = waitsForNarration ? await narrationTask.value : (available: false, autoStart: false)
 
         do {
-            // issue #108: manga reads right-to-left — nil (not .ltr) lets a non-manga book
-            // fall back to its own publication metadata instead of forcing left-to-right on
-            // something that might disagree (e.g. an Arabic EPUB).
             // issue #183: the custom "Highlight" text-selection menu item — its handler
             // (`highlight(_:)` below) reads `navigator.currentSelection` on tap, the pull-API
             // shape confirmed for Readium Swift (no selection-created event exists).
             var config = EPUBNavigatorViewController.Configuration(
-                preferences: EPUBPreferences(readingProgression: isManga ? .rtl : nil),
                 editingActions: (narration.available || ReadAloudSpeaker.canRead(publication)
                     ? [EditingAction(title: "Read from here", action: #selector(readFromHere(_:)))]
                     : []) + EditingAction.defaultActions + [
@@ -270,6 +263,22 @@ final class EpubReaderViewController: UIViewController {
                 metadata: publication.metadata,
                 defaults: config.defaults
             ).verticalText.effectiveValue
+            // issue #707 — the reader's own settings from the start; see `epubPreferences(for:geometry:)`.
+            let startPrefs = await withCheckedContinuation { continuation in
+                MainViewControllerKt.loadEpubPreferences { continuation.resume(returning: $0) }
+            }
+            let window = view.window?.bounds.size ?? view.bounds.size
+            config.preferences = epubPreferences(
+                for: startPrefs,
+                geometry: EpubMarginsKt.epubMarginGeometry(
+                    preferences: startPrefs,
+                    width: Float(window.width),
+                    height: Float(window.height),
+                    reflowable: publication.metadata.layout != .fixed,
+                    verticalText: verticalText,
+                    landscape: window.width > window.height
+                )
+            )
             if publication.metadata.layout != .fixed {
                 if !verticalText {
                     config.readiumCSSRSProperties = CSSRSProperties(overrides: [
@@ -306,6 +315,7 @@ final class EpubReaderViewController: UIViewController {
                     fontFaces: faces
                 ).eraseToAnyHTMLFontFamilyDeclaration()
             }
+            OpenBookTraceBridgeKt.openBookFileReady()
             let nav = try EPUBNavigatorViewController(
                 publication: publication,
                 initialLocation: initialLocator,
@@ -317,9 +327,13 @@ final class EpubReaderViewController: UIViewController {
             embedChrome(nav)
             // issue #611 — read aloud with the phone's voice, and "Read along" for the Listen menu.
             prepareReadAloud(publication)
-            ReadAloudBridgeKt.readAloudSetReadAlongHere(start: narration.available ? { [weak self] in
-                Task { @MainActor in await self?.startNarrationHere() }
-            } : nil)
+            offerReadAlong(narration.available)
+            if !waitsForNarration {
+                Task { @MainActor [weak self] in
+                    let late = await narrationTask.value
+                    if late.available { self?.offerReadAlong(true) }
+                }
+            }
             // issue #495 — opened with "Read along": narration starts from this page once it shows.
             if narration.autoStart {
                 Task { @MainActor in
@@ -331,6 +345,22 @@ final class EpubReaderViewController: UIViewController {
             NSLog("[EpubReader] EPUBNavigatorViewController init threw: \(error)")
             showError("Couldn't open this book.")
         }
+    }
+
+    /// Where to open the book (see `EpubProgressBridge.initialStart`).
+    private func startFromBridge() async -> EpubStart {
+        await withCheckedContinuation { (continuation: CheckedContinuation<EpubStart, Never>) in
+            MainViewControllerKt.epubProgressBridge().initialStart(serverId: serverId, bookId: bookId, digestUrl: digestUrl) { start in
+                continuation.resume(returning: start)
+            }
+        }
+    }
+
+    /// issue #495 — "Read along" in the Listen menu, for a book that has narration.
+    private func offerReadAlong(_ available: Bool) {
+        ReadAloudBridgeKt.readAloudSetReadAlongHere(start: available ? { [weak self] in
+            Task { @MainActor in await self?.startNarrationHere() }
+        } : nil)
     }
 
     /// Wires this reader's own bridge (issue #183) and embeds `:shared`'s `EpubReaderScreen`
@@ -507,26 +537,49 @@ final class EpubReaderViewController: UIViewController {
     /// own `EPUBPreferences` isn't a KMP type, so this mapping can't live in `:shared`.
     private func submitPreferences(_ prefs: DatastoreReaderDisplayPreferences, geometry: EpubMarginGeometry) {
         chapterBarsEnabled = MainViewControllerKt.epubReaderNeedsChapterBar(preferences: prefs)
+        // issue #279: a stronger highlight tint on a dark page — re-applied when that changes.
+        // issue #261: a painted palette is dark by its own background.
+        let isDarkPage = theme(for: prefs) == Theme.dark || (prefs.paintedColors?.isDark ?? false)
+        if isDarkPage != darkPage {
+            darkPage = isDarkPage
+            applyDecorations(for: lastHighlights)
+        }
+        turnsInstantly = prefs.turnsInstantly
+        tapTurnsPages = prefs.tapNavigation
+        pageMargins = (left: CGFloat(geometry.left), right: CGFloat(geometry.right))
+        navigator?.submitPreferences(epubPreferences(for: prefs, geometry: geometry))
+        updateChapterBar()
+    }
+
+    private func theme(for prefs: DatastoreReaderDisplayPreferences) -> Theme {
         // issue #183: Kotlin enums bridge to Swift as a KotlinEnum-conforming class hierarchy,
         // not a true Swift enum — `switch`'s exhaustiveness/`@unknown default` checking doesn't
         // apply the same way, so this compares against the bridged static cases with `==`
         // instead (confirmed working shape via a real ios-ci compile error, not guessed).
-        let resolvedTheme: Theme
         if prefs.theme == DatastoreReaderTheme.light {
-            resolvedTheme = Theme.light
+            return Theme.light
         } else if prefs.theme == DatastoreReaderTheme.sepia {
-            resolvedTheme = Theme.sepia
+            return Theme.sepia
         } else if prefs.theme == DatastoreReaderTheme.grey {
-            resolvedTheme = Theme.light
+            return Theme.light
         } else if prefs.theme == DatastoreReaderTheme.dark {
-            resolvedTheme = Theme.dark
+            return Theme.dark
         } else if prefs.paintedColors != nil {
             // issue #261 — Sepia Dark, Midnight, Nord and the custom themes paint their own
             // colours (below) over a light base, as on Android.
-            resolvedTheme = Theme.light
+            return Theme.light
         } else {
-            resolvedTheme = traitCollection.userInterfaceStyle == .dark ? Theme.dark : Theme.light
+            return traitCollection.userInterfaceStyle == .dark ? Theme.dark : Theme.light
         }
+    }
+
+    /// The reader's settings as Readium's. issue #707 — the navigator is created with these as
+    /// well, so the first page is laid out once, as it will stay.
+    private func epubPreferences(
+        for prefs: DatastoreReaderDisplayPreferences,
+        geometry: EpubMarginGeometry
+    ) -> EPUBPreferences {
+        let resolvedTheme = theme(for: prefs)
         let fontFamily: ReadiumNavigator.FontFamily?
         if let id = prefs.customFontFamilyId, downloadedFonts.contains(where: { $0.id == id }) {
             fontFamily = ReadiumNavigator.FontFamily(rawValue: "dexxicon_\(id)")
@@ -548,13 +601,6 @@ final class EpubReaderViewController: UIViewController {
             fontFamily = .openDyslexic
         } else {
             fontFamily = nil
-        }
-        // issue #279: a stronger highlight tint on a dark page — re-applied when that changes.
-        // issue #261: a painted palette is dark by its own background.
-        let isDarkPage = resolvedTheme == Theme.dark || (prefs.paintedColors?.isDark ?? false)
-        if isDarkPage != darkPage {
-            darkPage = isDarkPage
-            applyDecorations(for: lastHighlights)
         }
         // Kotlin's optional numbers and flags arrive as KotlinDouble / KotlinBoolean.
         let typographySet = prefs.lineSpacing != nil || prefs.paragraphSpacing != nil ||
@@ -608,11 +654,7 @@ final class EpubReaderViewController: UIViewController {
         if prefs.theme == DatastoreReaderTheme.eink {
             epubPrefs.fontWeight = 1.5
         }
-        turnsInstantly = prefs.turnsInstantly
-        tapTurnsPages = prefs.tapNavigation
-        pageMargins = (left: CGFloat(geometry.left), right: CGFloat(geometry.right))
-        navigator?.submitPreferences(epubPrefs)
-        updateChapterBar()
+        return epubPrefs
     }
 
     private func handleMarginTap(_ direction: String) {
@@ -865,6 +907,7 @@ final class EpubReaderViewController: UIViewController {
     }
 
     private func showError(_ message: String) {
+        OpenBookTraceBridgeKt.openBookFailed()
         openFailed = true
         loadingIndicator.stopAnimating()
         loadingIndicator.removeFromSuperview()
@@ -922,9 +965,9 @@ extension EpubReaderViewController {
         return nil
     }
 
-    static func presentable(url: URL, authHeader: String?, isManga: Bool, serverId: String, bookId: String, digestUrl: String?) -> UIViewController {
+    static func presentable(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?) -> UIViewController {
         let reader = EpubReaderViewController(
-            url: url, authHeader: authHeader, isManga: isManga,
+            url: url, authHeader: authHeader,
             serverId: serverId, bookId: bookId, digestUrl: digestUrl
         )
         return FullScreenReaderPresentation.wrap(reader, hidesNavigationBar: true)
@@ -957,7 +1000,9 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
     }
 
     private func turnPage(_ navigator: VisualNavigator, physicallyForward: Bool) {
-        let readingForward = physicallyForward != isManga
+        // The way the book itself reads, as on Android (issue #707): its genre was used here, which
+        // turned a left-to-right book tagged as manga backwards, and an Arabic one too.
+        let readingForward = physicallyForward != (navigator.presentation.readingProgression == .rtl)
         let options: NavigatorGoOptions = turnsInstantly ? NavigatorGoOptions() : .animated
         Task {
             if readingForward {
@@ -973,6 +1018,7 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
     /// Pushes the new position into the shared chrome and schedules a debounced (~1.5s, same
     /// cadence as Android's `locatorUpdates.debounce(1_500)`) save via `EpubProgressBridge`.
     func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
+        OpenBookTraceBridgeKt.openBookFirstPage()
         currentLocator = locator
         pushState()
         updateChapterBar()

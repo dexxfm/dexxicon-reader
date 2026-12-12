@@ -210,6 +210,8 @@ data class BookDetail(
      * the fields above don't (a WebDAV book's file and when it changed).
      */
     val extraDetails: List<Pair<String, String>> = emptyList(),
+    /** issue #707 — put together from a download on this device rather than the server's answer. */
+    val savedCopy: Boolean = false,
 ) {
     val narratorLine: String get() = narrators.joinToString(", ")
 

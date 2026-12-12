@@ -1,5 +1,7 @@
 package net.dexxicon.reader.feature.reader.pdf
 
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
+import androidx.compose.runtime.withFrameNanos
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -170,6 +172,13 @@ private fun ReaderContent(
             navigator = fragmentManager.findFragmentByTag(NAV_FRAGMENT_TAG) as? PdfNavigator
             if (navigator == null) kotlinx.coroutines.delay(50)
         }
+    }
+
+    // issue #707 — the book counts as open once PDFium has laid it out and draws its page.
+    LaunchedEffect(state.publication) {
+        while ((findPdfView(pageView)?.pageCount ?: 0) == 0) withFrameNanos { }
+        withFrameNanos { }
+        OpenBookTrace.firstPage()
     }
 
     LaunchedEffect(navigator) {

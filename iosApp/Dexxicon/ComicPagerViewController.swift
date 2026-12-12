@@ -94,36 +94,50 @@ final class ComicPagerViewController: UIViewController {
             return
         }
 
-        guard let cbzURL = try? await ComicArchiveNormalizer.normalize(url: url, authHeader: authHeader) else {
-            NSLog("[ComicPager] normalize failed for \(url)")
-            showError("Couldn't open this comic.")
-            return
+        // issue #707 — the server's place is asked for while the comic opens, not after.
+        async let place = initialPageFromBridge()
+        var opened = await openRemote()
+        if opened == nil {
+            guard let cbzURL = try? await ComicArchiveNormalizer.normalize(url: url, authHeader: authHeader) else {
+                NSLog("[ComicPager] normalize failed for \(url)")
+                showError("Couldn't open this comic.")
+                return
+            }
+            guard let archive = try? await ReadiumZIPFoundation.Archive(url: cbzURL, accessMode: .read),
+                  let pages = try? await Self.pages(of: archive) else {
+                NSLog("[ComicPager] failed to open archive at \(cbzURL)")
+                showError("Couldn't open this comic.")
+                return
+            }
+            opened = (archive, pages)
         }
-
-        guard
-            let archive = try? await ReadiumZIPFoundation.Archive(url: cbzURL, accessMode: .read),
-            let entries = try? await archive.entries()
-        else {
-            NSLog("[ComicPager] failed to open archive at \(cbzURL)")
-            showError("Couldn't open this comic.")
-            return
-        }
-
-        let sorted = entries
-            .filter { Self.imageExtensions.contains(($0.path as NSString).pathExtension.lowercased()) }
-            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-
-        guard !sorted.isEmpty else {
-            NSLog("[ComicPager] no image entries found in \(cbzURL)")
+        guard let (archive, pages) = opened, !pages.isEmpty else {
             showError("This comic has no readable pages.")
             return
         }
 
         self.archive = archive
-        pageEntries = sorted
+        pageEntries = pages
 
-        let initialPage = await initialPageFromBridge()
+        let initialPage = await place
         embedReader(initialPage: (initialPage ?? 1).clamped(to: 1...pageEntries.count))
+    }
+
+    /// issue #707 — the comic read from the server page by page, when it can be; nil means it has
+    /// to be fetched whole first.
+    private func openRemote() async -> (ReadiumZIPFoundation.Archive, [ReadiumZIPFoundation.Entry])? {
+        guard !ComicArchiveNormalizer.isLocal(url),
+              let source = await RemoteZipSource(url: url, authHeader: authHeader),
+              let archive = try? await ReadiumZIPFoundation.Archive(url: nil, dataSource: source, defaultReadChunkSize: 256 * 1024),
+              let pages = try? await Self.pages(of: archive), !pages.isEmpty else { return nil }
+        return (archive, pages)
+    }
+
+    /// The archive's images, in reading order.
+    private static func pages(of archive: ReadiumZIPFoundation.Archive) async throws -> [ReadiumZIPFoundation.Entry] {
+        try await archive.entries()
+            .filter { imageExtensions.contains(($0.path as NSString).pathExtension.lowercased()) }
+            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
     /// issue #183: ComicProgressBridge already resolved the local-vs-server position — see
@@ -142,6 +156,7 @@ final class ComicPagerViewController: UIViewController {
     /// Embeds `:shared`'s `ComicReader` as this view controller's sole child, replacing the
     /// loading indicator. It asks for pages (1-based) as it needs them.
     private func embedReader(initialPage: Int) {
+        OpenBookTraceBridgeKt.openBookFileReady()
         loadingIndicator.stopAnimating()
         loadingIndicator.removeFromSuperview()
 
@@ -209,6 +224,7 @@ final class ComicPagerViewController: UIViewController {
     }
 
     private func showError(_ message: String) {
+        OpenBookTraceBridgeKt.openBookFailed()
         loadingIndicator.stopAnimating()
         loadingIndicator.removeFromSuperview()
 

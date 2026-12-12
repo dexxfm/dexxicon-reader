@@ -64,6 +64,7 @@ import net.dexxicon.reader.shared.reader.windowIsLandscape
 import net.dexxicon.reader.shared.reader.chapterIndexAtPosition
 import org.readium.r2.shared.publication.services.positionsByReadingOrder
 import net.dexxicon.reader.core.common.Logger
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
 import net.dexxicon.reader.core.datastore.ReaderTapZone
 import net.dexxicon.reader.core.datastore.ReaderFontFamily
 import kotlinx.coroutines.CancellationException
@@ -280,6 +281,12 @@ private fun ReaderContent(
             .createFragmentFactory(
                 initialLocator = state.initialLocator,
                 initialPreferences = initialPrefs,
+                paginationListener = object : EpubNavigatorFragment.PaginationListener {
+                    // issue #707 — the book counts as open once its first page is drawn.
+                    override fun onPageLoaded() {
+                        activity.window.decorView.postOnAnimation { OpenBookTrace.firstPage() }
+                    }
+                },
                 configuration = EpubNavigatorFragment.Configuration().apply {
                     addDownloadedFonts(state.fonts)
                     // The shared app scaffold already keeps the reader within the safe area.

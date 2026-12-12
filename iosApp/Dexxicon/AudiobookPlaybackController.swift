@@ -579,6 +579,7 @@ final class AudiobookPlaybackController: NSObject {
         guard currentTime.seconds.isFinite, !isChangingTrack else { return }
         // issue #392: mid-seek, `seek(toMs:)` already holds (and has saved) the right position.
         guard seeksInFlight == 0 else { return }
+        if state.isPlaying, player?.timeControlStatus == .playing { OpenBookTraceBridgeKt.openBookFirstPage() }
         // A multi-file book's time is within the current file.
         let positionMs = fileStartMs + Int64(currentTime.seconds * 1000)
         state.positionMs = max(0, positionMs)

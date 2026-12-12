@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.comic
 
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -83,6 +85,12 @@ fun ComicReader(
     val widthDp = maxWidth.value
     val scope = rememberCoroutineScope()
     val cache = remember { ComicPageCache(scope, loadPage) }
+    // issue #707 — the book counts as open once its first page is drawn.
+    LaunchedEffect(cache) {
+        cache.awaitImage(initialPage.coerceIn(1, maxOf(pageCount, 1)))
+        withFrameNanos { }
+        OpenBookTrace.firstPage()
+    }
     var currentPage by remember { mutableIntStateOf(initialPage.coerceIn(1, maxOf(pageCount, 1))) }
     var lastVisiblePage by remember { mutableIntStateOf(currentPage) }
     var jumpRequest by remember { mutableStateOf<Int?>(null) }
