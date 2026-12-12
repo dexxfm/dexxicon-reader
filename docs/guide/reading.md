@@ -17,6 +17,8 @@ is used when you have one.
   Tap it again to bring them back. Turn on **Always show header/footer** (in the header and footer
   bar settings) to keep the bars on screen while everything else hides.
 - Turn pages by swiping. **Page-turn swipe** sets how far you have to drag.
+- Drag up or down along the left edge of the page to adjust screen brightness. Your original
+  brightness is restored when you leave the reader.
 - **Header and footer bars** in display settings or **Settings › Book Defaults › Books › General**
   lets you place book details, progress and the time at the left, centre or right of either bar.
   Both locations change the same settings. By default there is no header, and the footer shows

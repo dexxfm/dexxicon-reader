@@ -154,6 +154,9 @@ import net.dexxicon.reader.core.model.HighlightStyle
 import net.dexxicon.reader.shared.reader.proportionalScaleLabel
 import net.dexxicon.reader.shared.reader.ReaderProportionalScaleControl
 import net.dexxicon.reader.shared.reader.ReaderChrome
+import net.dexxicon.reader.shared.reader.ReaderBrightness
+import net.dexxicon.reader.shared.reader.rememberReaderBrightness
+import net.dexxicon.reader.shared.reader.readerBrightnessGesture
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongOverlay
 import net.dexxicon.reader.shared.reader.readaloud.Listen
@@ -246,6 +249,7 @@ fun EpubReaderScreen(
     pageKey: Any? = null,
     readerContent: @Composable (EpubMarginGeometry) -> Unit = {},
 ) {
+    val brightness = rememberReaderBrightness()
     when (state) {
         is EpubReaderUiState.Loading -> Center { CircularProgressIndicator() }
         is EpubReaderUiState.Error -> Center {
@@ -299,6 +303,7 @@ fun EpubReaderScreen(
             chapters = chapters,
             onGoToPosition = onGoToPosition,
             pageKey = pageKey,
+            brightness = brightness,
             readerContent = readerContent,
         )
     }
@@ -357,6 +362,7 @@ private const val SYNC_NOTICE_MS = 4_000L
 @Composable
 private fun ReaderContent(
     state: EpubReaderUiState.Ready,
+    brightness: ReaderBrightness,
     preferences: ReaderDisplayPreferences,
     downloadedFonts: List<DownloadedFontFamily>,
     bookmarks: List<Bookmark>,
@@ -545,7 +551,8 @@ private fun ReaderContent(
             Modifier.fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .windowInsetsPadding(WindowInsets.displayCutout),
+                .windowInsetsPadding(WindowInsets.displayCutout)
+                .readerBrightnessGesture(brightness),
         ) {
             val geometry = epubMarginGeometry(
                 preferences, maxWidth.value, maxHeight.value, state.isReflowable, state.isVerticalText,
