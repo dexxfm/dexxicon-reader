@@ -5,6 +5,11 @@ argument-hint: <version, e.g. 0.6>
 
 For version `$1`:
 
+0. Check the performance first (issue #710), on the commit that is to be released:
+   `python tools/perf/release_check.py --avd <emulator>`. It takes about 35 minutes; leave the
+   computer alone meanwhile. If it fails, show the table and ask before going on. Once the
+   release is out, store its numbers for the next one with `--record $1` on the same commit, and
+   commit `tools/perf/baseline.json`. `docs/dev/performance.md` has the details.
 1. Bump `versionName` and increment `versionCode` in `app/build.gradle.kts`.
 2. `./gradlew :app:assembleRelease` (JAVA_HOME = Android Studio JBR). Signing comes from
    `keystore.properties` (untracked); it falls back to debug signing if absent.

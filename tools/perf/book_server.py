@@ -12,6 +12,7 @@ came. POST /perf/network?latency=60&mbit=40 changes the connection without a res
 """
 import argparse
 import datetime
+import functools
 import io
 import json
 import os
@@ -171,6 +172,10 @@ def content(book_id, folder):
     return path
 
 
+# More books on the shelf, with covers only, so that the Library is long enough to scroll.
+SHELF = range(101, 221)
+
+
 # ---- The server -------------------------------------------------------------------------------
 
 class State:
@@ -183,11 +188,32 @@ class State:
     lock = threading.Lock()
 
 
+@functools.lru_cache(maxsize=None)
+def cover(book_id):
+    return png(200, 300, book_id)
+
+
+def body_of(raw):
+    """A JSON request body, or None for anything else."""
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return None
+    return body if isinstance(body, dict) else None
+
+
 def file_id(book_id):
     return 1000 + book_id
 
 
 def book_json(book_id):
+    if book_id in SHELF:
+        return {
+            "id": book_id, "title": f"Shelf book {book_id - 100:03d}", "authors": ["Invented Writer"], "hasCover": True,
+            "libraryId": 1, "libraryName": "Perf",
+            "files": [{"id": file_id(book_id), "format": "epub", "role": "primary", "sizeBytes": 1_000_000,
+                       "filename": f"shelf{book_id}.epub"}],
+        }
     book = BOOKS[book_id]
     ext = KINDS[book["kind"]][0]
     audio = book["kind"] == "Audiobook"
@@ -209,8 +235,12 @@ def book_json(book_id):
     return data
 
 
-def page_of(items):
-    return {"items": items, "total": len(items), "page": 0, "size": 50}
+def shelf_page(wanted):
+    """The page of the whole shelf that the request's body asks for; the test books come first."""
+    paging = (wanted or {}).get("pagination") or {}
+    page, size = int(paging.get("page", 0)), int(paging.get("size", 50))
+    ids = [*BOOKS, *SHELF]
+    return {"items": [book_json(i) for i in ids[page * size:(page + 1) * size]], "total": len(ids), "page": page, "size": size}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -219,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
-    def answer(self, path, query):
+    def answer(self, path, body):
         """(status, data or ("file", path), content type, cookies)"""
         js = "application/json"
         if path in ("/api/v1/auth/login", "/api/v1/auth/refresh"):
@@ -230,18 +260,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/v1/auth/me":
             return 200, {"id": 1, "username": "perf", "name": "Perf"}, js, []
         if path == "/api/v1/libraries":
-            return 200, [{"id": 1, "name": "Perf", "bookCount": len(BOOKS)}], js, []
+            return 200, [{"id": 1, "name": "Perf", "bookCount": len(BOOKS) + len(SHELF)}], js, []
         if path in ("/api/v1/books/query", "/api/v1/libraries/1/books"):
-            return 200, page_of([book_json(i) for i in BOOKS]), js, []
+            return 200, shelf_page(body), js, []
         if path.startswith("/api/v1/dashboard/scrollers/"):
             return 200, [], js, []
+        match = re.fullmatch(r"/api/v1/books/(\d+)/(cover|thumbnail)", path)
+        if match and int(match.group(1)) in (*BOOKS, *SHELF):
+            return 200, cover(int(match.group(1))), "image/png", []
         match = re.fullmatch(r"/api/v1/(books|audiobooks)/(\d+)(?:/([a-z/-]+?)(?:/(a\d+)/content)?)?", path)
         if match and int(match.group(2)) in BOOKS:
             kind, book_id, rest = match.group(1), int(match.group(2)), match.group(3)
             if kind == "books" and rest is None:
                 return 200, book_json(book_id), js, []
-            if kind == "books" and rest in ("cover", "thumbnail"):
-                return 200, png(200, 300, book_id), "image/png", []
             if BOOKS[book_id]["kind"] == "Audiobook":
                 asset = f"a{book_id}"
                 if rest == "manifest":
@@ -267,8 +298,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_any(self):
         length = int(self.headers.get("Content-Length") or 0)
-        if length:
-            self.rfile.read(length)
+        sent_in = self.rfile.read(length) if length else b""
         url = urllib.parse.urlsplit(self.path)
         query = dict(urllib.parse.parse_qsl(url.query))
         if url.path == "/perf/requests":
@@ -292,7 +322,7 @@ class Handler(BaseHTTPRequestHandler):
         if signed and signed != f"Bearer {State.token}" and not url.path.startswith("/api/v1/auth/"):
             status, data, content_type, cookies = 401, {"message": "the sign-in has run out"}, "application/json", []
         else:
-            status, data, content_type, cookies = self.answer(url.path, query)
+            status, data, content_type, cookies = self.answer(url.path, body_of(sent_in))
         headers = [("Set-Cookie", c) for c in cookies]
         start, end = 0, None
         if isinstance(data, tuple):

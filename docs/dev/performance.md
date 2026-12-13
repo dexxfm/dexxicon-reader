@@ -15,6 +15,56 @@ records what was measured, what changed, and what was deliberately left alone.
 - **Compose** — `-PcomposeMetrics` dumps per-module skippability reports to
   `<module>/build/compose-metrics/`.
 
+## Before a release (issue #710)
+
+One command compares the app with the last release, and prints a pass or fail for each metric:
+
+```
+python tools/perf/release_check.py --avd <emulator name>
+```
+
+It builds the app as it's released, then for each group of metrics starts the emulator afresh and
+runs the benchmarks in `:baselineprofile` against `tools/perf/book_server.py`, a stand-in server
+with invented books. No real server is involved: the app is removed from the emulator before it
+can open, and is only given the stand-in server's address. The emulator is started read-only, so
+nothing done in it is kept. Use one with Android 13 or later, and don't start it yourself.
+
+It ends with exit code 0 (all passed), 1 (something failed) or 2 (it couldn't run). The results and
+traces are in `build/perf/`. `--only start,Comic` measures some of it; `--help` has the rest.
+
+| Metric | Measured as | May be worse by |
+|---|---|---|
+| App size, and the download for a phone | The APK; its arm64 part, compressed | 1% + 0.1 MB |
+| Start, cold and warm | To the first frame of a signed-in Home, 10 times | 15% + 40 ms |
+| Opening a book | From the tap to the first page, 8 times for each kind, downloaded and from the server | 15% + 50 ms |
+| Turning pages, scrolling the Library | The slowest 5% of frames begin at this time, 5 times | 25% + 4 ms |
+| Memory while doing that | The app's own memory (anonymous RSS) at its highest | 10% + 15 MB |
+
+The middle of the runs counts. Whatever fails is measured once more on a fresh emulator, and only
+counts if it fails again. The tolerances are a little more than the differences seen between runs
+of the same app, so a pass means "no clear change", not "exactly as fast".
+
+**Good to know**
+
+- The numbers are for comparing, not for quoting: an emulator draws much slower than a phone.
+- They only compare on the same computer and Android image. Anywhere else the check refuses to run,
+  until the last release has been measured there with `--record`.
+- Leave the computer alone while it runs. A build in the background is enough to fail it.
+- An emulator gets several times slower over an hour of use, so it's started again for each group.
+- The memory doesn't include the web view that draws EPUB pages, which is a process of its own.
+
+**After the release**, store its numbers for the next one, and commit `tools/perf/baseline.json`:
+
+```
+python tools/perf/release_check.py --avd <emulator name> --record <version>
+```
+
+This measures everything twice and stores the middle. `python -m unittest discover -s tools/perf`
+tests the arithmetic.
+
+**iPhone** isn't part of it yet. The app already marks the same steps as signposts
+(`OpenBookSignposts`), which XCTest can time.
+
 ## Cold start (Pixel_10_Pro_Fold emulator, API 37, `benchmarkRelease`, 10 iterations)
 
 | Compilation mode | timeToInitialDisplay | notes |
