@@ -15,8 +15,11 @@ data class DownloadPart(
 ) {
     /** The name the file is saved under in the book's folder: `001.mp3`, `002.mp3`, ... */
     fun fileName(index: Int): String =
-        "${(index + 1).toString().padStart(3, '0')}.${fileExtension?.takeIf { it.isSafeExtension() } ?: "audio"}"
+        "${(index + 1).toString().padStart(3, '0')}.${fileExtension?.takeIf { it.isSafeExtension() } ?: UNKNOWN_AUDIO_EXTENSION}"
 }
+
+/** What the name of a part ends in when nobody knows its type. */
+const val UNKNOWN_AUDIO_EXTENSION = "audio"
 
 private fun String.isSafeExtension() = length in 1..8 && all { it in 'a'..'z' || it in '0'..'9' }
 
