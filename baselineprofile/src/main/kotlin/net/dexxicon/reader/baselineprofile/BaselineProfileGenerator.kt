@@ -22,7 +22,7 @@ import org.junit.runner.RunWith
  *
  *     python tools/perf/book_server.py --port 8707
  *     adb reverse tcp:8707 tcp:8707
- *     ./gradlew :app:generateBaselineProfile
+ *     ./gradlew :app:generateBaselineProfile -PallowUnsignedRelease
  */
 @RunWith(AndroidJUnit4::class)
 class BaselineProfileGenerator {
