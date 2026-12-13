@@ -40,6 +40,21 @@ fun epubPageZoom(
     )
 }
 
+/** Between the last line of text and the small player, in dp. */
+private const val PILL_GAP = 8f
+
+/**
+ * issue #715 — the zoom while the controls are hidden and the small narration player starts
+ * [pillTop] down the page. The player may lie over the empty margin under the text, so the page
+ * only gets as much smaller as it takes to lift the last line clear of it.
+ */
+fun epubPageZoomAbovePill(geometry: EpubMarginGeometry, width: Float, height: Float, pillTop: Float): EpubPageZoom {
+    val textBottom = height - geometry.bottom
+    val free = pillTop - PILL_GAP
+    if (textBottom <= 0f || free >= textBottom) return EpubPageZoom.None
+    return epubPageZoom(geometry, width, height, coveredTop = 0f, coveredBottom = height * (1f - free / textBottom))
+}
+
 /**
  * How far across the reader a tap is, from 0 to 1, for its tap zones. The tap is at [x] on the
  * page's view, which is [viewWidth] wide before [zoom] and sits inside the page's margins; both

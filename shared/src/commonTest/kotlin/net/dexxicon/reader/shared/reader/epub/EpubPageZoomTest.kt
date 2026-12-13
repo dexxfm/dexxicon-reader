@@ -53,6 +53,23 @@ class EpubPageZoomTest {
         near(0.75f, epubTapPosition(phone, EpubPageZoom.None, 280f, 360f))
     }
 
+    /** issue #715 — the small player stays while the controls are hidden, and covered the last line. */
+    @Test
+    fun withTheControlsHiddenTheTextEndsAboveTheSmallPlayer() {
+        val zoom = epubPageZoomAbovePill(margins, 800f, 1000f, pillTop = 910f)
+        // The text ended 950 down; the player starts at 910, and 8 stay free above it.
+        near(902f, 950f * zoom.scale)
+        val around = margins.zoomed(zoom, 800f, 1000f)
+        near(902f, 1000f - around.bottom)
+        near(around.left, around.right)
+    }
+
+    @Test
+    fun aPlayerInTheMarginUnderTheTextLeavesThePageAlone() {
+        val tall = margins.copy(bottom = 120f)
+        assertEquals(EpubPageZoom.None, epubPageZoomAbovePill(tall, 800f, 1000f, pillTop = 910f))
+    }
+
     @Test
     fun aVeryLowWindowStillShowsAPage() {
         near(0.3f, epubPageZoom(margins, 800f, 200f, 100f, 100f).scale)
