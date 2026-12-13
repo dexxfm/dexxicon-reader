@@ -153,6 +153,7 @@ import net.dexxicon.reader.core.model.HighlightStyle
 import net.dexxicon.reader.shared.reader.proportionalScaleLabel
 import net.dexxicon.reader.shared.reader.ReaderProportionalScaleControl
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
+import net.dexxicon.reader.shared.reader.readalong.NarrationPlace
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongOverlay
 import net.dexxicon.reader.shared.reader.readaloud.Listen
 import net.dexxicon.reader.shared.reader.readaloud.ListenAction
@@ -441,14 +442,15 @@ private fun ReaderContent(
     val barFontSize = (12 * preferences.fontScale).sp
     // issue #699 — the page is laid out at one size, whether or not the controls show: a page that
     // changed height would be split up again, and a middle tap would land the reader on other text.
-    // While the controls show, that page is drawn smaller, between them ([epubPageZoom]).
+    // While the controls show, that page is drawn smaller, between them ([epubPageZoom]); with
+    // them hidden, its text stays clear of the small narration player (issue #715).
     // Only bars that always show take space from it.
     val steady = rememberSteadyInsets()
     val density = LocalDensity.current
     // Where the page is, and the part of it the controls leave free, in px from the window's top.
     var pageSpan by remember { mutableStateOf<Span?>(null) }
     var freeSpan by remember { mutableStateOf<Span?>(null) }
-    var narrationTop by remember { mutableStateOf<Float?>(null) }
+    val narrationPlace = remember { NarrationPlace() }
 
     Box(Modifier.fillMaxSize()) {
     ReaderBars(
@@ -470,16 +472,25 @@ private fun ReaderContent(
             val viewportWidth = with(density) { maxWidth.toPx() }
             val page = pageSpan
             val free = freeSpan
-            val zoom = if (!chromeVisible || page == null || free == null) {
-                EpubPageZoom.None
-            } else {
-                val freeBottom = minOf(free.bottom, narrationTop?.takeIf { narrating } ?: free.bottom)
-                with(density) {
-                    epubPageZoom(
-                        geometry, maxWidth.value, maxHeight.value,
-                        coveredTop = (free.top - page.top).toDp().value,
-                        coveredBottom = (page.bottom - freeBottom).toDp().value,
-                    )
+            val zoom = with(density) {
+                val pill = narrationPlace.pill
+                when {
+                    page == null -> EpubPageZoom.None
+                    chromeVisible && free != null -> {
+                        val freeBottom = minOf(free.bottom, narrationPlace.bar?.takeIf { narrating } ?: free.bottom)
+                        epubPageZoom(
+                            geometry, maxWidth.value, maxHeight.value,
+                            coveredTop = (free.top - page.top).toDp().value,
+                            coveredBottom = (page.bottom - freeBottom).toDp().value,
+                        )
+                    }
+                    !chromeVisible && narrating && pill != null ->
+                        epubPageZoomAbovePill(
+                            geometry, maxWidth.value, maxHeight.value,
+                            pillTop = (pill - page.top).toDp().value,
+                            underText = if (state.isReflowable) steady.underText.toDp().value else 0f,
+                        )
+                    else -> EpubPageZoom.None
                 }
             }
             val around = geometry.zoomed(zoom, maxWidth.value, maxHeight.value)
@@ -644,7 +655,8 @@ private fun ReaderContent(
             chromeVisible = chromeVisible,
             coverUrl = coverUrl,
             bookTitle = bookTitle,
-            modifier = Modifier.align(Alignment.BottomCenter).onGloballyPositioned { narrationTop = it.span().top },
+            place = narrationPlace,
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
     if (readAlong != null) {
@@ -653,7 +665,8 @@ private fun ReaderContent(
             chromeVisible = chromeVisible,
             coverUrl = coverUrl,
             bookTitle = bookTitle,
-            modifier = Modifier.align(Alignment.BottomCenter).onGloballyPositioned { narrationTop = it.span().top },
+            place = narrationPlace,
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
     }
