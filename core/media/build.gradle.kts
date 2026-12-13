@@ -12,7 +12,6 @@ android {
 
 dependencies {
     api(project(":core:model"))
-    implementation(project(":core:common"))
     implementation(project(":core:network"))
     implementation(project(":core:datastore"))
     api(libs.media3.exoplayer)
@@ -22,7 +21,6 @@ dependencies {
     api(libs.play.services.cast.framework)
     api(libs.androidx.mediarouter)
     implementation(libs.media3.datasource.okhttp)
-    implementation(libs.androidx.lifecycle.service)
     implementation(libs.androidx.core.ktx)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)

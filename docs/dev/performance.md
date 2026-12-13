@@ -6,14 +6,72 @@ records what was measured, what changed, and what was deliberately left alone.
 ## Method
 
 - **Baseline Profile** — a new `:baselineprofile` macrobenchmark module
-  (`BaselineProfileGenerator`) records the startup path and a scroll of each top-level
-  screen. The profile is bundled into the release APK/AAB and installed by
-  `androidx.profileinstaller` on first run, so ART pre-compiles the hot paths.
-  Regenerate with `./gradlew :app:generateBaselineProfile` (one connected API 33+ device).
+  (`BaselineProfileGenerator`) records the startup path, a scroll of each top-level screen,
+  and opening an EPUB, a PDF, a comic and an audiobook. The profile is bundled into the
+  release APK/AAB and installed by `androidx.profileinstaller` on first run, so ART
+  pre-compiles the hot paths. Regenerate with one API 33+ device connected and the stand-in
+  server up (about 30 minutes):
+  `python tools/perf/book_server.py --port 8707`, `adb reverse tcp:8707 tcp:8707`, then
+  `./gradlew :app:generateBaselineProfile -PallowUnsignedRelease`.
 - **Startup timing** — `StartupBenchmark` measures cold start under three compilation
   modes. Run `./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest`.
 - **Compose** — `-PcomposeMetrics` dumps per-module skippability reports to
   `<module>/build/compose-metrics/`.
+
+## Before a release (issue #710)
+
+One command compares the app with the last release, and prints a pass or fail for each metric:
+
+```
+python tools/perf/release_check.py --avd <emulator name>
+```
+
+It builds the app as it's released, then for each group of metrics starts the emulator afresh and
+runs the benchmarks in `:baselineprofile` against `tools/perf/book_server.py`, a stand-in server
+with invented books. No real server is involved: the app is removed from the emulator before it
+can open, and is only given the stand-in server's address. The emulator is started read-only, so
+nothing done in it is kept. Use one with Android 13 or later, and don't start it yourself.
+
+It ends with exit code 0 (all passed), 1 (something failed) or 2 (it couldn't run). The results and
+traces are in `build/perf/`. `--only start,Comic` measures some of it; `--help` has the rest.
+
+| Metric | Measured as | May be worse by |
+|---|---|---|
+| App size, and the download for a phone | The APK; its arm64 part, compressed | 1% + 0.1 MB |
+| Start, cold and warm | To the first frame of a signed-in Home, 20 times | 20% + 40 ms |
+| Opening a book | From the tap to the first page, 8 times for each kind, downloaded and from the server | 25% + 50 ms |
+| Turning pages, scrolling the Library: work per frame | The processor time the app spends on a frame, on average, 5 times | 15% + 1 ms |
+| The same: longest holdups | The main thread's time in the slowest 1% of frames | 25% + 4 ms |
+| Memory while doing that | The app's own memory (anonymous RSS) at its highest | 10% + 15 MB |
+
+The middle of the runs counts. Whatever fails is measured once more on a fresh emulator, and only
+counts if it fails again. The tolerances are a little more than the differences seen between runs
+of the same app (up to 25% for opening an EPUB), so a pass means "no clear change", not "exactly as
+fast". A change smaller than that needs a closer comparison: both versions in turn, several times.
+
+**Good to know**
+
+- The numbers are for comparing, not for quoting: an emulator draws much slower than a phone.
+- They only compare on the same computer and Android image. Anywhere else the check refuses to run,
+  until the last release has been measured there with `--record`.
+- Leave the computer alone while it runs. A build in the background is enough to fail it.
+- Smoothness is the app's own work, not the time until a frame is on screen. On an emulator that
+  time is mostly waiting for the computer's graphics, and it doubles between two runs. Time the app
+  spends waiting, for a file say, isn't counted either.
+- An emulator gets several times slower over an hour of use, so it's started again for each group.
+- The memory doesn't include the web view that draws EPUB pages, which is a process of its own.
+
+**After the release**, store its numbers for the next one, and commit `tools/perf/baseline.json`:
+
+```
+python tools/perf/release_check.py --avd <emulator name> --record <version>
+```
+
+This measures everything twice and stores the middle. `python -m unittest discover -s tools/perf`
+tests the arithmetic.
+
+**iPhone** isn't part of it yet. The app already marks the same steps as signposts
+(`OpenBookSignposts`), which XCTest can time.
 
 ## Cold start (Pixel_10_Pro_Fold emulator, API 37, `benchmarkRelease`, 10 iterations)
 
@@ -29,12 +87,28 @@ real JIT pressure); a physical device usually sees more. Rerun on a real phone w
 `./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest` for trustworthy absolute
 numbers (the emulator-suppression flag becomes a no-op there).
 
+## App size and cold start (#709, 2026-12-12)
+
+| | Before | After |
+|---|---|---|
+| GitHub APK (every processor type) | 43.4 MB | 39.0 MB |
+| App code inside it | 18.1 MB | 13.9 MB |
+| Cold start, with the profile (emulator, two runs of 10 each) | 817 and 735 ms | 605 and 686 ms |
+
+- `proguard-rules.pro` no longer keeps the whole of Readium, Media3 and junrar, only what they
+  reach by reflection and the names that saved state and error messages depend on. After a
+  change there, open every kind of book in a release build, from the server and downloaded:
+  a missing rule only shows when the code runs.
+- The old profile dated from September and had almost nothing for the book readers.
+- Over half of the GitHub APK is native code (PDFium, SQLite) for four processor types. Google
+  Play sends each device only its own.
+
 ## Changes
 
 ### Baseline Profile (`:baselineprofile`, `app/src/release/generated/baselineProfiles/`)
 The single biggest lever for cold start and first-scroll jank. `baseline-prof.txt` carries
-~29k pre-compile rules (≈1.5k app classes); `startup-prof.txt` is the smaller
-startup-critical subset compiled at install time.
+~60k pre-compile rules; `startup-prof.txt` is the smaller startup-critical subset, which also
+decides how the code is laid out in the APK.
 
 ### Image loading (`DexxiconApplication.newImageLoader`)
 Coil's `ImageLoader` now declares an explicit **memory cache** (25% of app RAM) and a
@@ -68,10 +142,6 @@ running inline on the main thread. The 6-hour cadence doesn't care about the few
 - **Room indices** — the tables hold at most a few hundred rows; `WHERE key = :key` hits the
   primary key and the rare non-indexed scans are sub-millisecond. A migration isn't worth it
   at this scale.
-- **R8 keep rules** — `proguard-rules.pro` keeps `org.readium.**` and `androidx.media3.**`
-  wholesale. Both could likely be narrowed (Media3 ships its own consumer rules; Readium
-  needs only its `@Serializable` models kept), but Readium's reflection is fragile and the
-  risk/reward is poor without a full release-build regression pass. Left as a follow-up.
 - **APK size / ABI splits** — the AAB is already split per-ABI by Play; the GitHub-release
   APK is intentionally a universal APK so sideloaders don't have to know their ABI.
 - **`AuthHeaderProviderImpl` `runBlocking`** — the per-request `runBlocking` sits on OkHttp
@@ -80,6 +150,5 @@ running inline on the main thread. The 6-hour cadence doesn't care about the few
 
 ## Follow-ups
 
-- Narrow the Readium / Media3 R8 keeps behind a full release smoke test.
 - Regenerate the baseline profile whenever the startup path or a top-level screen changes
   materially (it's not auto-generated on every build).

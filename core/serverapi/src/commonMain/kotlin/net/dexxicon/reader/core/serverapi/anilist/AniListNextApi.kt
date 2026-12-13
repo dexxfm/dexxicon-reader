@@ -70,7 +70,7 @@ class AniListNextApi(private val base: AniListApi) {
                 AniListCredit(
                     name = name,
                     role = edge.role.orEmpty(),
-                    works = edge.node?.staffMedia?.edges.orEmpty().mapNotNull { work ->
+                    works = edge.node.staffMedia?.edges.orEmpty().mapNotNull { work ->
                         work.node?.let { it.toModel() to work.staffRole.orEmpty() }
                     },
                 )

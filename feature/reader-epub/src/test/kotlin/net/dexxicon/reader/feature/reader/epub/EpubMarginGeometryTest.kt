@@ -79,6 +79,18 @@ class EpubMarginGeometryTest {
     }
 
     @Test
+    fun `automatic layout follows the window, not the page between the controls`() {
+        // issue #693 — a nearly square screen, 820 by 900: the controls take 100 of its height.
+        val prefs = ReaderDisplayPreferences()
+        val controlsShown = epubMarginGeometry(prefs, 820f, 800f, true, landscape = false)
+        val controlsHidden = epubMarginGeometry(prefs, 820f, 900f, true, landscape = false)
+        assertThat(controlsShown.spread).isFalse()
+        assertThat(controlsHidden.spread).isFalse()
+        val twoPage = prefs.copy(pageLayout = ReaderPageLayout.DOUBLE)
+        assertThat(epubMarginGeometry(twoPage, 820f, 900f, true, landscape = false).spread).isTrue()
+    }
+
+    @Test
     fun `presets set the margins in effect and Custom uses the reader's own values`() {
         val custom = EpubMargins(top = 1, bottom = 2, left = 3, right = 4)
         val prefs = ReaderDisplayPreferences().withCustomEpubMargins(custom)

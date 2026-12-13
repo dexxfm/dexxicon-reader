@@ -49,8 +49,13 @@ class ServerRepository(
     private val highlightDao: HighlightDao,
     private val readingProgressDao: ReadingProgressDao,
     private val downloadRepository: DownloadRepository,
-    /** issue #616 — what else a removed server leaves on the device (a WebDAV server's book details and covers). */
+    /**
+     * What else a removed server leaves on the device, outside the database: a WebDAV server's
+     * book details and covers (issue #616), a Kavita server's readers (issue #721).
+     */
     private val onDeleted: suspend (serverId: String) -> Unit = {},
+    /** issue #721 — the same for servers removed earlier: clears what belongs to none of [allServers]. */
+    private val onSweep: suspend (savedServerIds: Set<String>) -> Unit = {},
 ) {
     /**
      * Every saved server, turned off or not — for the Servers screen and for what must outlive a
@@ -64,8 +69,6 @@ class ServerRepository(
      * Home, Stats and sync don't wait on it.
      */
     val servers: Flow<List<Server>> = allServers.map { list -> list.filter { it.enabled } }
-
-    val serverCount: Flow<Int> = serverDao.count()
 
     fun server(id: String): Flow<Server?> =
         serverDao.observe(id).map { it?.toDomain() }
@@ -165,5 +168,6 @@ class ServerRepository(
         highlightDao.deleteOrphaned()
         readingProgressDao.deleteOrphaned()
         downloadRepository.removeOrphaned()
+        onSweep(serverDao.getAll().mapTo(mutableSetOf()) { it.id })
     }
 }

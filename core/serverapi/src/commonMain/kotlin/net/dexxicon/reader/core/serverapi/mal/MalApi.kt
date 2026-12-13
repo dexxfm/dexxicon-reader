@@ -113,13 +113,6 @@ class MalApi(
         return json.decodeFromJsonElement<MalListStatusDto>(body).toModel()
     }
 
-    /** Takes [mangaId] off your list. Already not on it (MAL's 404) counts as done. */
-    suspend fun removeFromList(token: String, mangaId: Int) {
-        val response = send(token, "/manga/$mangaId/my_list_status", HttpMethod.Delete)
-        if (response.code() == 404) return
-        failIfNot(response)
-    }
-
     /** MAL's top lists, [limit] from [offset]. */
     suspend fun ranking(token: String, type: MalRankingType, limit: Int = 20, offset: Int = 0): List<MalRanked> {
         val body = checked(

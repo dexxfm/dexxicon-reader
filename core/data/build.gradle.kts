@@ -58,14 +58,11 @@ kotlin {
             implementation(libs.kotlincrypto.hash.md)
         }
         androidMain.dependencies {
-            implementation(project(":core:format"))
             implementation(project(":core:media"))
 
             implementation(libs.androidx.work.runtime.ktx)
             implementation(libs.androidx.core.ktx)
-            implementation(libs.androidx.datastore.preferences)
             implementation(libs.hilt.android)
-            implementation(libs.hilt.work)
             implementation(libs.kotlinx.coroutines.android)
         }
         iosMain.dependencies {
@@ -79,13 +76,14 @@ kotlin {
             // issue #616 — the WebDAV tests use kotlin.test's asserts.
             implementation(kotlin("test"))
             implementation(libs.truth)
-            implementation(libs.turbine)
             implementation(libs.kotlinx.coroutines.test)
             // BookOrbitCatalogSourceTest mocks BookOrbitBrowseApi's Ktor client (issue #56) —
             // MockWebServer/Retrofit are gone now that :core:serverapi is off Retrofit.
             implementation(libs.ktor.client.mock)
             implementation(libs.ktor.client.content.negotiation)
             implementation(libs.ktor.serialization.kotlinx.json)
+            // ServerRepositoryTest's CredentialStore needs a Context (issue #721).
+            implementation(libs.robolectric)
         }
     }
 }

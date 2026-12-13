@@ -1,6 +1,7 @@
 package net.dexxicon.reader.core.data
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -222,8 +223,8 @@ class BookActions(
      * itself (Android's EPUB reader already does via `ReaderLocatorStore.noteOpened`; this
      * is what lets iOS's readers, which have no equivalent of their own yet, get it too).
      */
-    fun noteOpened(serverId: String, bookId: String, detail: BookDetail) {
-        scope.launch {
+    fun noteOpened(serverId: String, bookId: String, detail: BookDetail): Job {
+        return scope.launch {
             val s = detail.summary
             progressRepository.save(
                 ReadingProgress(

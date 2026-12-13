@@ -61,11 +61,11 @@ data class ReaderDisplayPreferences(
     /** How far a drag has to travel before it commits to a page turn. */
     val swipeSensitivity: ReaderSwipeSensitivity = ReaderSwipeSensitivity.MEDIUM,
     /**
-     * Comics only: auto-zoom into each detected panel in reading order before turning the
-     * page, like a "guided view". Falls back silently to the plain full page on any page
-     * where panels can't be confidently detected.
+     * Comics only: guided view (issue #621) shows each page whole, then one panel at a time in
+     * reading order, before turning it. A page whose panels can't be found shows whole. It
+     * replaced Smart zoom and is still saved under that name, so its on or off carries over.
      */
-    val comicSmartZoom: Boolean = false,
+    val comicGuidedView: Boolean = false,
     /** Comics only: manga-style right-to-left panel order and page turns. */
     val comicRightToLeft: Boolean = false,
     /** issue #613 — slide to the next page, or show it instantly (every theme). */
@@ -396,7 +396,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         val SCROLL = booleanPreferencesKey("scroll")
         val TAP_NAV = booleanPreferencesKey("tap_navigation")
         val SWIPE_SENSITIVITY = stringPreferencesKey("swipe_sensitivity")
-        val COMIC_SMART_ZOOM = booleanPreferencesKey("comic_smart_zoom")
+        val COMIC_GUIDED_VIEW = booleanPreferencesKey("comic_smart_zoom")
         val COMIC_RIGHT_TO_LEFT = booleanPreferencesKey("comic_right_to_left")
         val PAGE_TURN = stringPreferencesKey("page_turn")
         val SCREEN_REFRESH = stringPreferencesKey("screen_refresh")
@@ -451,7 +451,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
             prefs[Keys.SCROLL] = next.scroll
             prefs[Keys.TAP_NAV] = next.tapNavigation
             prefs[Keys.SWIPE_SENSITIVITY] = next.swipeSensitivity.name
-            prefs[Keys.COMIC_SMART_ZOOM] = next.comicSmartZoom
+            prefs[Keys.COMIC_GUIDED_VIEW] = next.comicGuidedView
             prefs[Keys.COMIC_RIGHT_TO_LEFT] = next.comicRightToLeft
             prefs[Keys.PAGE_TURN] = next.pageTurn.name
             prefs[Keys.SCREEN_REFRESH] = next.screenRefresh.name
@@ -504,7 +504,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         tapNavigation = this[Keys.TAP_NAV] ?: true,
         swipeSensitivity = this[Keys.SWIPE_SENSITIVITY]?.let { enumOrNull<ReaderSwipeSensitivity>(it) }
             ?: ReaderSwipeSensitivity.MEDIUM,
-        comicSmartZoom = this[Keys.COMIC_SMART_ZOOM] ?: false,
+        comicGuidedView = this[Keys.COMIC_GUIDED_VIEW] ?: false,
         comicRightToLeft = this[Keys.COMIC_RIGHT_TO_LEFT] ?: false,
         pageTurn = this[Keys.PAGE_TURN]?.let { enumOrNull<ReaderPageTurn>(it) } ?: ReaderPageTurn.SLIDE,
         screenRefresh = this[Keys.SCREEN_REFRESH]?.let { enumOrNull<ReaderScreenRefresh>(it) }

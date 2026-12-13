@@ -14,6 +14,7 @@ is used when you have one.
 ## In every reader
 
 - Tap the middle of the page to hide the toolbar, the status bar and the header and footer bars.
+  While they show, an EPUB's page is drawn smaller, so nothing covers the text.
   Tap it again to bring them back. Turn on **Always show header/footer** (in the header and footer
   bar settings) to keep the bars on screen while everything else hides.
 - Turn pages by swiping. **Page-turn swipe** sets how far you have to drag.
@@ -58,8 +59,11 @@ is used when you have one.
 - Pinch to zoom, or jump with the page slider.
 - Two pages side by side on wide screens.
 - **Right-to-left** for manga, applied automatically to comics tagged "manga".
-- Tap the edges of the page to turn it, if you like (off while Smart zoom is on).
-- **Smart zoom** (experimental) steps through a page panel by panel.
+- Tap the left or right quarter of the page to turn it, if you like.
+- **Guided view** shows each page whole, then one panel at a time in reading order with the rest
+  dimmed. Tap the sides or swipe to step. Double-tap a panel to go to it, or double-tap it again
+  for the whole page. Pages without separate panels are shown whole. Turn it on in the reader's
+  settings, or for every comic in Book Defaults.
 
 ## PDF
 

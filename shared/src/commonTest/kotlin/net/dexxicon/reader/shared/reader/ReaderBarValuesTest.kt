@@ -58,6 +58,15 @@ class ReaderBarValuesTest {
     }
 
     @Test
+    fun `issue 621 - guided view's panel follows the book page`() {
+        val defaults = ReaderDisplayPreferences().barItems
+        val values = ReaderBarValues(bookPage = 5, bookPages = 24, bookProgress = 0.21, panel = 3, panels = 6)
+        fun footer(values: ReaderBarValues) = readerBarText(defaults, ReaderBarLocation.BOTTOM_RIGHT, values, midnight)
+        assertEquals("Page: 5 / 24 | Panel: 3 / 6 | 21%", footer(values))
+        assertEquals("Page: 5 / 24 | 21%", footer(values.copy(panel = null)), "the whole page shows")
+    }
+
+    @Test
     fun `time formats use local twelve and twenty four hour time`() {
         val selections = listOf(
             ReaderBarSelection(ReaderBarItem.TIME_12_HOUR, top),
@@ -126,6 +135,25 @@ class ReaderBarValuesTest {
         assertEquals(listOf(10, 70, 20), allocateBarWidths(listOf(10, 200, 20), 100))
         assertEquals(listOf(33, 33, 34), allocateBarWidths(listOf(100, 100, 100), 100))
         assertEquals(listOf(10, 0, 20), allocateBarWidths(listOf(10, 0, 20), 100))
+    }
+
+    @Test
+    fun `a gap stays free between neighbouring bar texts`() {
+        // issue #695 — a long title between two short texts, and beside one.
+        assertEquals(listOf(10, 46, 20), allocateBarWidths(listOf(10, 200, 20), 100, gap = 12))
+        assertEquals(listOf(0, 68, 20), allocateBarWidths(listOf(0, 200, 20), 100, gap = 12))
+        assertEquals(listOf(44, 0, 44), allocateBarWidths(listOf(200, 0, 200), 100, gap = 12))
+        // Alone, it has the whole width; no room at all is no crash.
+        assertEquals(listOf(0, 100, 0), allocateBarWidths(listOf(0, 200, 0), 100, gap = 12))
+        assertEquals(listOf(0, 0, 0), allocateBarWidths(listOf(5, 5, 5), 10, gap = 12))
+    }
+
+    @Test
+    fun `the middle bar text is centred unless a neighbour is in the way`() {
+        assertEquals(40, barCenterStart(listOf(10, 20, 10), 100, gap = 12))
+        assertEquals(0, barCenterStart(listOf(0, 68, 20), 100, gap = 12))
+        assertEquals(22, barCenterStart(listOf(10, 46, 20), 100, gap = 12))
+        assertEquals(52, barCenterStart(listOf(40, 20, 0), 100, gap = 12))
     }
 
     @Test

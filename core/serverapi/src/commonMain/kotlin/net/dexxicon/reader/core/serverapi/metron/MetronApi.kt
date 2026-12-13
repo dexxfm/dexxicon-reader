@@ -12,7 +12,6 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.contentType
-import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
 import kotlin.math.ceil
 import kotlinx.serialization.SerialName
@@ -222,16 +221,6 @@ class MetronApi(
             item.issue?.let { MtWishItem(id = item.id, issue = it.toSummary(), status = item.status, priority = item.priority) }
         }
 
-    /** Adds [issueId] to your wish list at Metron's default priority (3); no change if it's there. */
-    suspend fun addToWishList(token: String, issueId: Int) {
-        send(token, url("wish_list/items/add/"), HttpMethod.Post, buildJsonObject { put("issue_id", issueId) })
-    }
-
-    /** Removes the wish list entry [itemId] (the entry's id, not the issue's). */
-    suspend fun removeFromWishList(token: String, itemId: Int) {
-        send(token, url("wish_list/items/$itemId/remove/"), HttpMethod.Delete)
-    }
-
     private fun url(path: String, params: Map<String, String> = emptyMap()): String =
         URLBuilder(baseUrl.trimEnd('/') + "/" + path.trimStart('/')).apply {
             params.forEach { (key, value) -> parameters.append(key, value) }
@@ -321,9 +310,6 @@ object Metron {
 
     /** Metron's web pages live at slugs, but `/issue/<id>/` and `/series/<id>/` redirect to them. */
     fun issueUrl(id: Int): String = "$WEB_URL/issue/$id/"
-    fun seriesUrl(id: Int): String = "$WEB_URL/series/$id/"
-    /** Reading lists have no id redirect, so they need the slug. */
-    fun readingListUrl(slug: String): String = "$WEB_URL/reading-lists/${slug.trim().encodeURLPathPart()}/"
 }
 
 /** issue #587 — Metron turned the token down (401 or 403): it was revoked, mistyped or never valid. */

@@ -8,7 +8,6 @@ import net.dexxicon.reader.core.datastore.AppTheme
 import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -26,6 +25,7 @@ import androidx.compose.ui.text.platform.LoadedFont
 import androidx.compose.ui.viewinterop.UIKitViewController
 import androidx.compose.ui.window.ComposeUIViewController
 import coil3.SingletonImageLoader
+import io.ktor.http.Url
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import net.dexxicon.reader.core.data.EndOfBookRules
 import net.dexxicon.reader.core.data.pagePercent
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
+import net.dexxicon.reader.core.datastore.ReaderTapZone
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.datastore.ReaderBarItem
 import net.dexxicon.reader.core.datastore.ReaderFontFamily
@@ -79,6 +80,7 @@ import net.dexxicon.reader.shared.reader.epub.needsEpubChapterBar
 import net.dexxicon.reader.shared.reader.epub.EpubVisibleChapter
 import net.dexxicon.reader.shared.reader.epub.hrefAndProgressionFromLocatorJson
 import net.dexxicon.reader.shared.reader.epub.keptFor
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.common.Outcome
@@ -95,6 +97,7 @@ import net.dexxicon.reader.shared.reader.readaloud.readAloudPendingListen
 import net.dexxicon.reader.shared.reader.readaloud.readAloudAskHandled
 import net.dexxicon.reader.shared.reader.readaloud.readAlongHereHook
 import net.dexxicon.reader.shared.reader.epub.EpubMarginGeometry
+import net.dexxicon.reader.shared.reader.epub.EpubPageZoomViewController
 import net.dexxicon.reader.shared.reader.epub.EpubReaderActions
 import net.dexxicon.reader.shared.reader.epub.EpubReaderNativeState
 import net.dexxicon.reader.shared.reader.epub.EpubReaderScreen
@@ -390,6 +393,16 @@ fun PlayerViewController(onBack: () -> Unit): UIViewController = ComposeUIViewCo
  */
 fun epubProgressBridge(): EpubProgressBridge = appContainer.epubProgressBridge
 
+fun loadEpubPreferences(completion: (ReaderDisplayPreferences) -> Unit) {
+    CoroutineScope(Dispatchers.Main).launch {
+        epubStartPreferences = appContainer.readerPreferences.preferences.first()
+        completion(epubStartPreferences)
+    }
+}
+
+/** The reading settings the EPUB now opening starts with, so its screen's first frame has them too. */
+private var epubStartPreferences = ReaderDisplayPreferences()
+
 fun loadEpubFonts(completion: (String?, String?) -> Unit) {
     CoroutineScope(Dispatchers.Main).launch {
         try {
@@ -537,10 +550,20 @@ private fun rememberEndOfBook(serverId: String, bookId: String, onBack: () -> Un
 
 /** A native edge-tap-navigator centre tap toggles the shared chrome's visibility — called by
  * Swift's `EPUBNavigatorDelegate.navigator(_:didTapAt:)` when a tap lands outside the page-turn
- * edge zones, the Swift equivalent of Android's own `EdgeTapNavigator(onCenterTap = ...)`. */
+ * middle zone, the Swift equivalent of Android's own `EdgeTapNavigator(onCenterTap = ...)`. */
 fun epubReaderToggleChrome() {
     appContainer.toggleEpubChrome()
 }
+
+/** issue #699 — what a tap at [position] across the screen does, from 0 to 1, as Android's readers
+ * do it: "left" or "right" turns the page (never with "Tap edges to turn pages" off, [turnsPages]),
+ * "center" shows or hides the controls. */
+fun epubTapDirection(position: Float, turnsPages: Boolean): String =
+    when (if (turnsPages) ReaderTapZone.at(position) else ReaderTapZone.MIDDLE) {
+        ReaderTapZone.LEFT -> "left"
+        ReaderTapZone.RIGHT -> "right"
+        ReaderTapZone.MIDDLE -> "center"
+    }
 
 /** A native decoration tap opens the highlight editor sheet — called by Swift's
  * `observeDecorationInteractions(inGroup:onActivated:)` callback. `null` closes it (matches
@@ -625,7 +648,7 @@ fun EpubReaderViewController(
     val highlightColors by produceState(HighlightColor.palette(null), serverId) {
         value = appContainer.highlightRepository.colorChoices(serverId)
     }
-    val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
+    val preferences by appContainer.readerPreferences.preferences.collectAsState(epubStartPreferences)
     val downloadedFonts by appContainer.fontLibrary.families.collectAsState()
     val missingFonts by appContainer.fontLibrary.missingFamilies.collectAsState()
     // The font file is read off the main thread.
@@ -784,13 +807,7 @@ fun EpubReaderViewController(
                 onDismissRemoteResume = {},
                 onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
                 onMarginTap = { position ->
-                    val direction = when {
-                        !preferences.tapNavigation -> "center"
-                        position < 0.28f -> "left"
-                        position > 0.72f -> "right"
-                        else -> "center"
-                    }
-                    actions.onMarginTap(direction)
+                    actions.onMarginTap(epubTapDirection(position, preferences.tapNavigation))
                 },
                 onMarginSwipe = { forward -> actions.onMarginTap(if (forward) "right" else "left") },
                 readAlong = readAlong?.controller,
@@ -807,13 +824,14 @@ fun EpubReaderViewController(
                 pageKey = currentLocatorJson,
                 chapters = chapterMarks,
                 onGoToPosition = actions.goToPosition,
-                readerContent = { geometry ->
+                readerContent = { geometry, zoom ->
                     LaunchedEffect(actions, preferences, geometry) {
                         actions.submitPreferences(preferences, geometry)
                     }
                     UIKitViewController(
-                        factory = { navigatorViewController },
+                        factory = { EpubPageZoomViewController(navigatorViewController) },
                         modifier = Modifier.fillMaxSize(),
+                        update = { it.zoom = zoom },
                     )
                 },
             )
@@ -983,6 +1001,21 @@ fun readerDismissed() {
  */
 fun comicPageStreamTemplate(serverId: String, bookId: String): String? =
     appContainer.pageStream(serverId, bookId)?.hrefTemplate
+
+/**
+ * issue #707 — for Swift code that sends its own requests over a long time: a new `Authorization`
+ * value when [status] means the server turned [rejected] down, else null.
+ */
+fun renewedAuthHeader(url: String, status: Int, rejected: String?, completion: (String?) -> Unit) {
+    CoroutineScope(Dispatchers.Main).launch {
+        val provider = appContainer.authHeaderProvider
+        completion(
+            runCatching {
+                if (provider.isAuthRejection(Url(url), status)) provider.awaitRefreshedAuthHeader(Url(url), rejected) else null
+            }.getOrNull(),
+        )
+    }
+}
 
 /** issue #349 — how many pages [comicPageStreamTemplate]'s book has (0 when it isn't one). */
 fun comicPageStreamCount(serverId: String, bookId: String): Int =

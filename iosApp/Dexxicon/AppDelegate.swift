@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         IosBackupKt.registerBackupTask()
+        OpenBookSignposts.shared.install()
         return true
     }
 

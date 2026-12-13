@@ -360,11 +360,6 @@ class MetronSync(
         lock.withLock { keep.clear() }
     }
 
-    suspend fun addToWishList(issueId: Int): Result<Unit> = runCatching {
-        account.call { api.addToWishList(it, issueId) }
-        lock.withLock { keep.clear() }
-    }
-
     private suspend fun items(issues: List<MtIssueSummary>): List<SiteItem> {
         val links = links()
         val today = today()

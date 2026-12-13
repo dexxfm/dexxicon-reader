@@ -61,7 +61,7 @@ class WhatsNextRepository(
         val found = manga?.let { m ->
             site(onError = { siteError = it }) { m.find(book.serverId, server?.displayName, server?.type, detail) }
         }
-        if (found != null && manga != null) return loadManga(manga, found, detail, setup)
+        if (found != null) return loadManga(manga, found, detail, setup)
         val kind = if (SiteRules.isComicCandidate(book)) NextKind.COMIC else NextKind.BOOK
         return loadBooks(detail, setup, kind, server?.displayName).copy(siteError = siteError)
     }

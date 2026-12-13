@@ -23,9 +23,6 @@ interface ServerDao {
     @Query("SELECT * FROM servers WHERE id = :id")
     suspend fun findById(id: String): ServerEntity?
 
-    @Query("SELECT COUNT(*) FROM servers")
-    fun count(): Flow<Int>
-
     @Upsert
     suspend fun upsert(server: ServerEntity)
 

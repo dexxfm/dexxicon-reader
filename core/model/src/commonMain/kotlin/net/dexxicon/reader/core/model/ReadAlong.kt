@@ -139,13 +139,6 @@ class NarrationPlaylist(
         return NarrationPosition(clipIndex, total, if (durationSeconds > 0.0) total / durationSeconds else 0.0)
     }
 
-    /** The clip at [seconds] of the whole narration (the inverse of [positionOf]). */
-    fun clipAtNarrationTime(seconds: Double): Int? {
-        if (clips.isEmpty()) return null
-        val index = starts.indexOfLast { it <= seconds + EPSILON }
-        return if (index < 0) 0 else index
-    }
-
     /**
      * Whether playing on from the end of clip [from] reaches clip [from] + 1 by itself: the next
      * clip starts where this one stops, in the same file. When not (another file, or a stretch the

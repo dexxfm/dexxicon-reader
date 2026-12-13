@@ -15,7 +15,6 @@ import net.dexxicon.reader.core.model.BookGroupPage
 import net.dexxicon.reader.core.model.BookPage
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
-import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.PageStreamInfo
 import net.dexxicon.reader.core.model.ReadingStatus
@@ -44,11 +43,6 @@ import net.dexxicon.reader.core.serverapi.browse.CodexGroup
 class CodexCatalogSource(
     private val api: CodexApi,
 ) : CatalogSource {
-
-    /** The publishers, as for [groups]: the shelves are only a flat view of the same thing. */
-    override suspend fun shelves(server: Server): Outcome<List<CatalogShelf>> = call {
-        publishers(server).map { CatalogShelf(id = it.id, title = it.name, bookCount = it.bookCount) }
-    }
 
     override suspend fun books(
         server: Server,

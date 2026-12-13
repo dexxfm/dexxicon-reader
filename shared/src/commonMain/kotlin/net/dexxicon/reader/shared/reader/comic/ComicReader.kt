@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.comic
 
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -27,16 +29,19 @@ import net.dexxicon.reader.core.data.reachesLastPage
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.shared.reader.ReaderBarValues
+import net.dexxicon.reader.shared.reader.windowIsLandscape
 
 /** Two-page layout needs at least this much width (dp on Android, points on iOS). */
 const val TWO_PAGE_MIN_WIDTH_DP = 720
 
-/** Whether [layout] shows two pages side by side at a viewport [widthDp] wide: Auto and
- * Two-page do once it's wide enough (issue #204 — never on a phone-narrow screen, even when
- * Two-page is the saved choice); Single never does. */
-fun comicTwoPage(layout: ReaderPageLayout, widthDp: Float): Boolean = when (layout) {
+/** Whether [layout] shows two pages side by side at a viewport [widthDp] wide: Two-page does once
+ * it's wide enough (issue #204 — never on a phone-narrow screen, even when it's the saved choice),
+ * Auto when the window is [landscape] too (issue #706 — one page on a tablet held upright), and
+ * Single never does. */
+fun comicTwoPage(layout: ReaderPageLayout, widthDp: Float, landscape: Boolean): Boolean = when (layout) {
     ReaderPageLayout.SINGLE -> false
-    ReaderPageLayout.AUTO, ReaderPageLayout.DOUBLE -> widthDp >= TWO_PAGE_MIN_WIDTH_DP
+    ReaderPageLayout.AUTO -> landscape && widthDp >= TWO_PAGE_MIN_WIDTH_DP
+    ReaderPageLayout.DOUBLE -> widthDp >= TWO_PAGE_MIN_WIDTH_DP
 }
 
 /**
@@ -44,8 +49,8 @@ fun comicTwoPage(layout: ReaderPageLayout, widthDp: Float): Boolean = when (layo
  * ([ComicReaderScreen]) around the pages ([ComicSpreadPager]). Each platform only opens the
  * book and hands over [loadPage] — a page's encoded image (1-based page number), or null if
  * it can't be read — and saves the position it gets from [onPageChanged] (the leading page of
- * each spread the reader settles on). The reader's own width decides whether Auto shows two
- * pages ([comicTwoPage]).
+ * each spread the reader settles on). The window's shape and width decide whether Auto
+ * shows two pages ([comicTwoPage]).
  */
 @Composable
 fun ComicReader(
@@ -80,13 +85,26 @@ fun ComicReader(
     val widthDp = maxWidth.value
     val scope = rememberCoroutineScope()
     val cache = remember { ComicPageCache(scope, loadPage) }
+    // issue #707 — the book counts as open once its first page is drawn.
+    LaunchedEffect(cache) {
+        cache.awaitImage(initialPage.coerceIn(1, maxOf(pageCount, 1)))
+        withFrameNanos { }
+        OpenBookTrace.firstPage()
+    }
     var currentPage by remember { mutableIntStateOf(initialPage.coerceIn(1, maxOf(pageCount, 1))) }
     var lastVisiblePage by remember { mutableIntStateOf(currentPage) }
     var jumpRequest by remember { mutableStateOf<Int?>(null) }
     // issue #656 — the spread it opened at, and whether the reader has moved off it since.
     var openedAt by remember { mutableStateOf<Int?>(null) }
     var moved by remember { mutableStateOf(false) }
-    val twoPage = comicTwoPage(preferences.pageLayout, widthDp)
+    // issue #621 — guided view: the panel showing, and its short messages (how to step when it's
+    // turned on here, and once per comic that a page has no panels to show).
+    var panel by remember { mutableStateOf<Int?>(null) }
+    var panels by remember { mutableIntStateOf(0) }
+    var guidedMessage by remember { mutableStateOf<String?>(null) }
+    var toldNoPanels by remember { mutableStateOf(false) }
+    var settingsShown by remember { mutableStateOf(false) }
+    val twoPage = comicTwoPage(preferences.pageLayout, widthDp, windowIsLandscape())
 
     ComicReaderScreen(
         state = ComicReaderUiState.Ready(title = title, pageCount = pageCount),
@@ -97,14 +115,21 @@ fun ComicReader(
         isDoubleSpread = twoPage,
         canUseDoubleSpread = widthDp >= TWO_PAGE_MIN_WIDTH_DP,
         currentPage = currentPage,
-        barValues = barValues,
+        barValues = barValues.copy(panel = panel, panels = panels),
         lastVisiblePage = lastVisiblePage,
         onGoToPage = { page ->
             currentPage = page
             lastVisiblePage = page
             jumpRequest = page
         },
-        onUpdatePreferences = onUpdatePreferences,
+        onUpdatePreferences = { transform ->
+            var turnedOn = false
+            onUpdatePreferences { before ->
+                transform(before).also { turnedOn = it.comicGuidedView && !before.comicGuidedView }
+            }
+            if (turnedOn && guidedMessage == null) guidedMessage = guidedViewHint(preferences)
+        },
+        onSettingsShown = { settingsShown = it },
         readerContent = {
             ComicSpreadPager(
                 pageCount = pageCount,
@@ -123,6 +148,15 @@ fun ComicReader(
                 },
                 onToggleChrome = onToggleChrome,
                 onEnd = onFinished,
+                onPanelChanged = { current, count ->
+                    panel = current
+                    panels = count
+                    if (current != null || (count > 0 && guidedMessage == NO_PANELS_MESSAGE)) guidedMessage = null
+                },
+                onNoPanels = {
+                    if (!toldNoPanels) guidedMessage = NO_PANELS_MESSAGE
+                    toldNoPanels = true
+                },
             )
         },
     )
@@ -145,8 +179,29 @@ fun ComicReader(
                 .align(Alignment.BottomCenter)
                 .padding(start = 12.dp, end = 12.dp, bottom = if (chromeVisible) 104.dp else 24.dp),
         ) { Text(notice) }
+    } else if (guidedMessage != null && preferences.comicGuidedView && !settingsShown) {
+        LaunchedEffect(guidedMessage) {
+            delay(GUIDED_MESSAGE_MILLIS)
+            guidedMessage = null
+        }
+        Snackbar(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 12.dp, end = 12.dp, bottom = if (chromeVisible) 104.dp else 24.dp),
+        ) { Text(guidedMessage.orEmpty()) }
     }
+}
+
+private const val NO_PANELS_MESSAGE = "This page has no separate panels, so it is shown whole."
+
+/** issue #621 — how to step, shown when guided view is turned on while reading. */
+internal fun guidedViewHint(preferences: ReaderDisplayPreferences): String = when {
+    !preferences.tapNavigation -> "Guided view is on. Swipe to go to the next panel."
+    preferences.comicRightToLeft -> "Guided view is on. Tap the left side of the page to go to the next panel."
+    else -> "Guided view is on. Tap the right side of the page to go to the next panel."
 }
 
 /** issue #612 — how long Continue directly's message (and its Undo) stays. */
 private const val NOTICE_MILLIS = 8_000L
+
+private const val GUIDED_MESSAGE_MILLIS = 5_000L

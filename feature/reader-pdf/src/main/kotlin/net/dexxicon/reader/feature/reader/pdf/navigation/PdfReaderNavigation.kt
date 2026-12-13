@@ -9,9 +9,6 @@ import net.dexxicon.reader.feature.reader.pdf.PdfReaderScreen
 @Serializable
 data class PdfReaderRoute(val serverId: String, val bookId: String)
 
-fun NavController.navigateToPdfReader(serverId: String, bookId: String) =
-    navigate(PdfReaderRoute(serverId, bookId))
-
 /** See `comicReaderSection`'s doc comment (issue #155) for why [onExit] exists. */
 fun NavGraphBuilder.pdfReaderSection(navController: NavController, onExit: () -> Unit, onFinished: (() -> Unit)? = null) {
     composable<PdfReaderRoute> {

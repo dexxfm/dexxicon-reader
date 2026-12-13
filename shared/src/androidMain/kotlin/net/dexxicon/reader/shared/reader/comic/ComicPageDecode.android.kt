@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 /**
  * Android: reads the image's size first, then decodes it at the smallest power-of-two
  * reduction that fits [MAX_PAGE_SIDE] and [MAX_PAGE_PIXELS] — in software (`ARGB_8888`), so
- * Smart zoom can read its pixels.
+ * guided view can read its pixels.
  */
 actual fun decodeComicPage(bytes: ByteArray): ImageBitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

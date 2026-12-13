@@ -11,7 +11,7 @@ import net.dexxicon.reader.core.common.comic.ComicPanelDetector
 import net.dexxicon.reader.core.common.comic.PanelRect
 
 /**
- * Smart zoom's panels on one decoded page (issue #465), in reading order, as fractions of the
+ * Guided view's panels on one decoded page (issue #465), in reading order, as fractions of the
  * page. The page is drawn down to the finder's analysis size first, so only a small copy's
  * pixels are read. Empty when the page doesn't split into panels.
  */
@@ -44,8 +44,8 @@ fun detectPagePanels(image: ImageBitmap, rightToLeft: Boolean): List<PanelRect> 
 /**
  * A spread's panels as fractions of the whole spread (what [frameTransform] takes), in reading
  * order across both pages: every panel of the leading page, then the next page's. [pages] are
- * in reading order; [rightToLeft] puts the leading page on the right. A page whose panels
- * aren't known contributes none.
+ * in reading order; [rightToLeft] puts the leading page on the right. Empty when no page has
+ * panels; beside a page that has some, a page without any is framed whole, so it isn't skipped.
  */
 fun spreadPanels(
     pages: List<Int>,
@@ -62,10 +62,12 @@ fun spreadPanels(
         startOf[page] = x
         x += aspectOf(page).coerceAtLeast(0.01f) / total
     }
+    val found = pages.associateWith(panelsOf)
+    if (found.values.all { it.isEmpty() }) return emptyList()
     return pages.flatMap { page ->
         val start = startOf.getValue(page)
         val share = aspectOf(page).coerceAtLeast(0.01f) / total
-        panelsOf(page).map { panel ->
+        found.getValue(page).ifEmpty { listOf(PanelRect(0f, 0f, 1f, 1f)) }.map { panel ->
             Rect(start + panel.left * share, panel.top, start + panel.right * share, panel.bottom)
         }
     }

@@ -49,6 +49,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,9 +87,8 @@ import net.dexxicon.reader.shared.reader.ReaderChrome
  * margins, since neither engine can recolour an opaque bitmap page) rather than anything
  * comic-specific, so the settings sheet reuses PDF's own two-option "Fit"/"Width" reduction.
  *
- * Smart zoom (issue #465) is a setting here on both platforms now that the pages themselves
- * are drawn in shared code ([ComicSpreadPager]); while it's on, edge taps are off (a swipe
- * steps through the panels instead).
+ * Guided view (issue #621) is a setting here on both platforms, as the pages themselves are drawn
+ * in shared code ([ComicSpreadPager]); while it's on, edge taps and swipes step through the panels.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,6 +118,8 @@ fun ComicReaderScreen(
     lastVisiblePage: Int = currentPage,
     onGoToPage: (Int) -> Unit = {},
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit = {},
+    /** Whether the Reading settings sheet is open, so a message can wait until it closes. */
+    onSettingsShown: (Boolean) -> Unit = {},
     readerContent: @Composable () -> Unit = {},
 ) {
     when (state) {
@@ -148,6 +150,7 @@ fun ComicReaderScreen(
             lastVisiblePage = lastVisiblePage,
             onGoToPage = onGoToPage,
             onUpdatePreferences = onUpdatePreferences,
+            onSettingsShown = onSettingsShown,
             readerContent = readerContent,
         )
     }
@@ -168,10 +171,12 @@ private fun ReaderContent(
     lastVisiblePage: Int,
     onGoToPage: (Int) -> Unit,
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
+    onSettingsShown: (Boolean) -> Unit,
     readerContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
+    LaunchedEffect(showSettings) { onSettingsShown(showSettings) }
     // issue #308 — the app's theme, not the phone's.
     val darkTheme = LocalDarkTheme.current
     val surface = pageBackground ?: preferences.theme.comicSurfaceColor(darkTheme, preferences)
@@ -287,9 +292,6 @@ private fun ComicSettings(
     isDoubleSpread: Boolean,
     canUseDoubleSpread: Boolean,
 ) {
-    val tapNavigationEnabled = !preferences.comicSmartZoom
-    val tapNavigationDisabledReason =
-        if (preferences.comicSmartZoom) "Off while Smart zoom is on — swipe to step through panels instead." else null
     Column(
         Modifier
             .fillMaxWidth()
@@ -314,11 +316,15 @@ private fun ComicSettings(
             selected = if (preferences.comicFitMode == ReaderFitMode.PAGE_WIDTH) ReaderFitMode.PAGE_WIDTH else ReaderFitMode.PAGE_FIT,
             label = { if (it == ReaderFitMode.PAGE_WIDTH) "Width" else "Fit" },
             onSelect = { fit -> onChange { it.copy(comicFitMode = fit) } },
-            enabled = !isDoubleSpread,
+            enabled = !isDoubleSpread && !preferences.comicGuidedView,
         )
-        if (isDoubleSpread) {
+        if (isDoubleSpread || preferences.comicGuidedView) {
             Text(
-                "Two-page layout always fits the whole spread — pinch or double-tap to zoom in.",
+                if (preferences.comicGuidedView) {
+                    "Guided view always fits the whole page."
+                } else {
+                    "Two-page layout always fits the whole spread — pinch or double-tap to zoom in."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -357,24 +363,18 @@ private fun ComicSettings(
                 Text(
                     "Tap edges to turn pages",
                     style = MaterialTheme.typography.titleMedium,
-                    color = if (tapNavigationEnabled) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    },
                 )
-                if (tapNavigationDisabledReason != null) {
+                if (preferences.comicGuidedView) {
                     Text(
-                        tapNavigationDisabledReason,
+                        "In guided view, taps on the edges go to the next or previous panel.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             Switch(
-                checked = preferences.tapNavigation && tapNavigationEnabled,
+                checked = preferences.tapNavigation,
                 onCheckedChange = { enabled -> onChange { it.copy(tapNavigation = enabled) } },
-                enabled = tapNavigationEnabled,
             )
         }
         Row(
@@ -399,18 +399,16 @@ private fun ComicSettings(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Smart zoom", style = MaterialTheme.typography.titleMedium)
+                Text("Guided view", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Step through each panel in order, across both pages in Two-page layout, or " +
-                        "double-tap a panel to zoom to it. Falls back to the full page when panels " +
-                        "can't be detected.",
+                    "Shows one panel at a time, in reading order. Pages without separate panels are shown whole.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Switch(
-                checked = preferences.comicSmartZoom,
-                onCheckedChange = { enabled -> onChange { it.copy(comicSmartZoom = enabled) } },
+                checked = preferences.comicGuidedView,
+                onCheckedChange = { enabled -> onChange { it.copy(comicGuidedView = enabled) } },
             )
         }
         ReaderBarSettings(preferences, onChange)

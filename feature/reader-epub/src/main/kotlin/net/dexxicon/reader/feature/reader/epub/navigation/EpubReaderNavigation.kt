@@ -9,9 +9,6 @@ import net.dexxicon.reader.feature.reader.epub.EpubReaderScreen
 @Serializable
 data class EpubReaderRoute(val serverId: String, val bookId: String)
 
-fun NavController.navigateToEpubReader(serverId: String, bookId: String) =
-    navigate(EpubReaderRoute(serverId, bookId))
-
 /** See `comicReaderSection`'s doc comment (issue #155) for why [onExit] exists. */
 fun NavGraphBuilder.epubReaderSection(navController: NavController, onExit: () -> Unit, onFinished: (() -> Unit)? = null) {
     composable<EpubReaderRoute> {

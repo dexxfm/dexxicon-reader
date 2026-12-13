@@ -5,9 +5,13 @@ package net.dexxicon.reader.core.model
  * Characters that are illegal on common filesystems (and path separators) become spaces,
  * runs of whitespace collapse, and the base name is capped so the full name stays well
  * under filesystem limits. An unknown extension falls back to [format]'s usual one.
+ * issue #684 — a book known only by its file name has the extension in its title already, so
+ * it isn't added a second time.
  */
 fun bookFileName(title: String, author: String?, extension: String?, format: ContentFormat): String {
-    val base = listOfNotNull(title, author?.takeIf { it.isNotBlank() })
+    val ext = extension?.trim()?.lowercase()?.trimStart('.')?.takeIf { it.isNotEmpty() && it.all(Char::isLetterOrDigit) }
+        ?: defaultExtension(format)
+    val base = listOfNotNull(title.withoutExtension(ext), author?.takeIf { it.isNotBlank() })
         .joinToString(" - ")
         .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ")
         .replace(Regex("\\s+"), " ")
@@ -16,10 +20,11 @@ fun bookFileName(title: String, author: String?, extension: String?, format: Con
         .take(MAX_BASE_NAME)
         .trim()
         .ifEmpty { "Book" }
-    val ext = extension?.trim()?.lowercase()?.trimStart('.')?.takeIf { it.isNotEmpty() && it.all(Char::isLetterOrDigit) }
-        ?: defaultExtension(format)
     return "$base.$ext"
 }
+
+private fun String.withoutExtension(extension: String): String =
+    trim().let { if (it.endsWith(".$extension", ignoreCase = true)) it.dropLast(extension.length + 1) else it }
 
 /** issue #259 — the MIME type a saved book is registered under, from its file extension. */
 fun bookMimeType(fileName: String): String = when (fileName.substringAfterLast('.', "").lowercase()) {

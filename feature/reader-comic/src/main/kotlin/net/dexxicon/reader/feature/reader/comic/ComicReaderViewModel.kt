@@ -15,12 +15,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
 import net.dexxicon.reader.core.data.CatalogRepository
+import net.dexxicon.reader.core.data.aheadOf
+import net.dexxicon.reader.core.data.canonicalBookFileUrl
+import net.dexxicon.reader.core.data.detailForReader
 import net.dexxicon.reader.core.data.OpeningPositionHold
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
@@ -166,7 +171,7 @@ class ComicReaderViewModel @Inject constructor(
         val localFile = downloadRepository.localFile(route.serverId, route.bookId)?.let(::File)
         val download = downloadRepository.get(route.serverId, route.bookId)
         val downloadTitle = download?.title
-        val detail = (catalogRepository.detail(route.serverId, route.bookId) as? Outcome.Success)?.value
+        val detail = catalogRepository.detailForReader(route.serverId, route.bookId, downloaded = localFile != null)
         mangaGenre.value = detail?.categories.orEmpty().any { it.contains("manga", ignoreCase = true) }
 
         if (localFile == null && detail == null) {
@@ -176,9 +181,19 @@ class ComicReaderViewModel @Inject constructor(
             return
         }
 
-        var remoteHref: String? = detail?.acquisitions?.firstOrNull { it.format == ContentFormat.COMIC }?.href
+        val remoteHref: String? = detail?.acquisitions?.firstOrNull { it.format == ContentFormat.COMIC }?.href
             ?: detail?.primaryAcquisition?.href
+            ?: canonicalBookFileUrl(download?.sourceUrl)
+        // issue #636 — the series stream continued into this issue: page 1, wherever it was left.
+        val fromStart = PendingFirstPage.take(route.serverId, route.bookId)
+        // issue #707 — the server's place is asked for while the file opens, not after.
+        val serverPlace = viewModelScope.async {
+            if (fromStart) null else runCatching {
+                progressRepository.nativePosition(route.serverId, route.bookId, ContentFormat.COMIC, remoteHref)
+            }.getOrNull()
+        }
         val pageStream = detail?.pageStream
+        val fileTrace = OpenBookTrace.cookieForStep(OpenBookTrace.FILE)
         val opened = if (localFile == null && pageStream != null) {
             // issue #349 — read page by page from the server: there's no single file to open.
             streamer.openPages(pageStream, detail.summary.title)
@@ -193,7 +208,6 @@ class ComicReaderViewModel @Inject constructor(
                 _state.value = ComicReaderState.Error("This book isn't a comic")
                 return
             }
-            remoteHref = acquisition.href
             val isRar = detail.fileExtension?.lowercase() in setOf("cbr", "rar") ||
                 archiveNormalizer.looksLikeRar(acquisition.href, acquisition.mediaType)
             if (acquisition.relation == AcquisitionRelation.OPEN_ACCESS) {
@@ -219,20 +233,15 @@ class ComicReaderViewModel @Inject constructor(
             }
         }
 
+        OpenBookTrace.endStep(OpenBookTrace.FILE, fileTrace)
         when (opened) {
             is Outcome.Success -> {
+                val whereTrace = OpenBookTrace.cookieForStep(OpenBookTrace.POSITION)
                 publication = opened.value
                 positions = runCatching { opened.value.positions() }.getOrDefault(emptyList())
                 val local = locatorStore.initialLocator(route.serverId, route.bookId)
-                // issue #636 — the series stream continued into this issue: page 1, wherever it was left.
-                val fromStart = PendingFirstPage.take(route.serverId, route.bookId)
                 // If the server (web reader / another device) is further along, open there.
-                val remote = if (fromStart) null else runCatching {
-                    progressRepository.nativeRemoteAhead(
-                        route.serverId, route.bookId, ContentFormat.COMIC, remoteHref,
-                        local?.locations?.totalProgression,
-                    )
-                }.getOrNull()
+                val remote = serverPlace.await()?.aheadOf(local?.locations?.totalProgression)
                 // Resolve whichever page we should resume on to the right image resource — a
                 // page-only locator (from a cross-device sync) has no usable href otherwise.
                 // issue #521 — the saved page only while it agrees with the row's percent:
@@ -244,6 +253,8 @@ class ComicReaderViewModel @Inject constructor(
                 )
                 val resumeLocator = targetPage
                     ?.let { pg -> opened.value.readingOrder.getOrNull(pg - 1)?.let(opened.value::locatorFromLink) }
+                OpenBookTrace.endStep(OpenBookTrace.POSITION, whereTrace)
+                OpenBookTrace.fileReady()
                 _state.value = ComicReaderState.Ready(
                     publication = opened.value,
                     initialLocator = resumeLocator,
@@ -262,8 +273,8 @@ class ComicReaderViewModel @Inject constructor(
                     serverId = route.serverId,
                     bookId = route.bookId,
                     title = detail?.summary?.title ?: downloadTitle,
-                    author = detail?.summary?.authorLine,
-                    coverUrl = detail?.summary?.coverUrl,
+                    author = detail?.summary?.authorLine ?: download?.authorLine,
+                    coverUrl = detail?.summary?.coverUrl ?: download?.coverUrl,
                     format = ContentFormat.COMIC,
                     digestUrl = remoteHref,
                 )

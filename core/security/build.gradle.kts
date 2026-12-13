@@ -25,7 +25,6 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation(project(":core:common"))
         }
         androidMain.dependencies {
             implementation(libs.androidx.datastore.preferences)

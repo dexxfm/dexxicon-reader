@@ -16,6 +16,9 @@ data class ReaderBarValues(
     val chapterPages: Int? = null,
     val bookPage: Int? = null,
     val bookPages: Int? = null,
+    /** issue #621 — the comic panel guided view frames, shown beside the book page; null for none. */
+    val panel: Int? = null,
+    val panels: Int? = null,
     val chapterProgress: Double? = null,
     val bookProgress: Double? = null,
 )
@@ -64,7 +67,10 @@ internal fun readerBarText(
             ReaderBarItem.CHAPTER_NUMBER -> values.chapterNumber?.toString().orEmpty()
             ReaderBarItem.AUTHOR_NAMES -> values.authors.filter { it.isNotBlank() }.joinToString(", ")
             ReaderBarItem.CHAPTER_PAGE -> pageLabel("Ch", values.chapterPage, values.chapterPages)
-            ReaderBarItem.BOOK_PAGE -> pageLabel("Page", values.bookPage, values.bookPages)
+            ReaderBarItem.BOOK_PAGE -> listOf(
+                pageLabel("Page", values.bookPage, values.bookPages),
+                pageLabel("Panel", values.panel, values.panels),
+            ).filter { it.isNotEmpty() }.joinToString(" | ")
             ReaderBarItem.CHAPTER_PROGRESS -> percentage(values.chapterProgress)
             ReaderBarItem.BOOK_PROGRESS -> percentage(values.bookProgress)
             ReaderBarItem.TIME_12_HOUR -> {

@@ -100,7 +100,7 @@ class BookmarkRepository(
     suspend fun syncFromServer(serverId: String, bookId: String) = withContext(io) {
         val server = serverRepository.get(serverId) ?: return@withContext
         if (webDav?.applies(server) == true) {
-            runCatching { webDav!!.sync(server, bookId) }
+            runCatching { webDav.sync(server, bookId) }
             return@withContext
         }
         // issue #291 — an OPDS catalog has no bookmarks API; its bookmarks stay on the device.

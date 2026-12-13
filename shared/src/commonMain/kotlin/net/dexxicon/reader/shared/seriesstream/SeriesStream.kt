@@ -55,9 +55,6 @@ class SeriesStream(internal val container: AppContainer) {
     private var pendingSites: (() -> Unit)? = null
     private var pendingUndo: (() -> Unit)? = null
 
-    /** Whether a comic's reader should offer a way past its last page at all. */
-    fun offersEnd(): Boolean = SeriesStreamRules.handlesEnd(settings.value) || container.offersEndOfBook(audiobook = false)
-
     /** A comic's reader went past the last page, and closes next. */
     fun comicFinished(serverId: String, bookId: String) {
         // issue #656 — the page that follows takes the reader's last-page mark (and tells the sites).

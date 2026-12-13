@@ -13,19 +13,11 @@ import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.navigator.preferences.TextAlign
 
 // A soft neutral grey — sits between the white and black page options without going fully dark.
-// Not private: EpubReaderScreen's Background chip swatches reuse this exact value so the
-// preview dot always matches what "Grey" actually renders.
-val GREY_BACKGROUND = 0xFFC8CBCF.toInt()
+private val GREY_BACKGROUND = 0xFFC8CBCF.toInt()
 private val GREY_TEXT = 0xFF17181A.toInt()
-
-// Approximates Readium's built-in Theme.SEPIA/Theme.DARK page colours for the same reason —
-// Readium doesn't expose these as named constants, so the swatch just has to look right next
-// to the actual rendered page.
-val SEPIA_BACKGROUND = 0xFFF5ECDC.toInt()
 
 /** issue #613 — Readium's font weight scale (1.0 is normal): one step bolder for e-ink. */
 const val EINK_FONT_WEIGHT = 1.5
-val DARK_BACKGROUND = 0xFF000000.toInt()
 
 internal fun ReaderDisplayPreferences.epubBackgroundColor(systemInDark: Boolean, wideViewport: Boolean): Int {
     val preferences = toEpubPreferences(systemInDark, wideViewport)

@@ -26,6 +26,7 @@ kotlin {
         compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+        withHostTestBuilder {}.configure {}
     }
     iosArm64()
     iosSimulatorArm64()
@@ -39,9 +40,11 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
         }
         androidMain.dependencies {
-            implementation(libs.androidx.datastore.preferences)
-            implementation(libs.kotlinx.coroutines.android)
-            implementation(libs.hilt.android)
+        }
+        getByName("androidHostTest").dependencies {
+            implementation(libs.junit)
+            implementation(libs.truth)
+            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }

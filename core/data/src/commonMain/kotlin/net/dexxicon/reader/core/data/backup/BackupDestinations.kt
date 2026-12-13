@@ -90,8 +90,6 @@ class RefreshTokenSource(
         slot.put(null)
     }
 
-    suspend fun hasRefreshToken(): Boolean = !slot.get().isNullOrBlank()
-
     override suspend fun accessToken(): String = lock.withLock {
         cached?.let { (token, until) -> if (now() < until) return@withLock token }
         val refresh = slot.get()?.takeIf { it.isNotBlank() }

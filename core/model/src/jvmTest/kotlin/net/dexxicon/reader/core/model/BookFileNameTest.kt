@@ -26,6 +26,17 @@ class BookFileNameTest {
     }
 
     @Test
+    fun `a title that already ends with the extension doesn't get it twice`() {
+        assertThat(bookFileName("Harbour Notes.pdf", null, "pdf", ContentFormat.PDF)).isEqualTo("Harbour Notes.pdf")
+        assertThat(bookFileName("Harbour Notes.PDF", "A. Writer", "pdf", ContentFormat.PDF)).isEqualTo("Harbour Notes - A. Writer.pdf")
+        assertThat(bookFileName("Issue 1.cbr", null, "cbr", ContentFormat.COMIC)).isEqualTo("Issue 1.cbr")
+        // Only the file's own extension, and only at the end of the title.
+        assertThat(bookFileName("On .pdf files", null, "pdf", ContentFormat.PDF)).isEqualTo("On .pdf files.pdf")
+        assertThat(bookFileName("Node.js", null, "epub", ContentFormat.EPUB)).isEqualTo("Node.js.epub")
+        assertThat(bookFileName(".pdf", null, "pdf", ContentFormat.PDF)).isEqualTo("Book.pdf")
+    }
+
+    @Test
     fun `very long names are capped`() {
         val name = bookFileName("A".repeat(400), null, "epub", ContentFormat.EPUB)
         assertThat(name.length).isAtMost(125)

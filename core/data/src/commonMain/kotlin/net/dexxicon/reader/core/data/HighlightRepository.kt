@@ -64,10 +64,6 @@ class HighlightRepository(
     fun observe(serverId: String, bookId: String): Flow<List<Highlight>> =
         dao.observeForBook(serverId, bookId).map { list -> list.map { it.toDomain() } }
 
-    suspend fun forBook(serverId: String, bookId: String): List<Highlight> = withContext(io) {
-        dao.forBook(serverId, bookId).map { it.toDomain() }
-    }
-
     /** issue #506 — highlights in every book made in [from, to) (epoch millis). */
     suspend fun createdBetween(from: Long, to: Long): List<Highlight> = withContext(io) {
         dao.createdBetween(from, to).map { it.toDomain() }
@@ -184,7 +180,7 @@ class HighlightRepository(
     suspend fun syncFromServer(serverId: String, bookId: String) = withContext(io) {
         val server = serverRepository.get(serverId) ?: return@withContext
         if (webDav?.applies(server) == true) {
-            pullLogged(server) { webDav!!.sync(server, bookId) }
+            pullLogged(server) { webDav.sync(server, bookId) }
             return@withContext
         }
         // issue #291 — an OPDS catalog has no annotations API; its highlights stay on the device.
@@ -214,7 +210,7 @@ class HighlightRepository(
     private suspend fun push(serverId: String) {
         val server = serverRepository.get(serverId) ?: return
         if (webDav?.applies(server) == true) {
-            pullLogged(server) { webDav!!.syncPending(server) }
+            pullLogged(server) { webDav.syncPending(server) }
             return
         }
         if (server.type == ServerType.BOOKORBIT) {

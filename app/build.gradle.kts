@@ -5,7 +5,6 @@ plugins {
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
-    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.baselineprofile)
 }
 
@@ -22,13 +21,9 @@ android {
 
     defaultConfig {
         applicationId = "com.dexxfm.dexxicon_reader"
-        versionCode = 61
-        versionName = "2.2.0"
+        versionCode = 62
+        versionName = "2.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        // Custom-scheme OIDC redirect for Grimmory/BookLore: grimmory://oauth2-callback
-        // (whitelisted by BookLore out of the box). BookOrbit uses an in-app WebView.
-        manifestPlaceholders["appAuthRedirectScheme"] = "grimmory"
     }
 
     buildFeatures {
@@ -91,7 +86,7 @@ android {
 // is actually scheduled; pass -PallowUnsignedRelease for a local build you won't distribute.
 //
 // Scoped to :app's own tasks (t.path, not just t.name) — every plain com.android.library
-// module (:core:datastore/:core:format/:core:media) has its own harmless
+// module (:core:media/:core:reader) has its own harmless
 // packageReleaseResources task (AAPT2 resource linking for its Release variant, not signing
 // anything) that Gradle schedules as part of ordinary cross-variant graph resolution even
 // for a plain `testDebugUnitTest testAndroidHostTest` run — an unqualified name check
@@ -156,7 +151,6 @@ dependencies {
     implementation(project(":feature:reader-pdf"))
     implementation(project(":feature:reader-comic"))
     implementation(project(":feature:player"))
-    implementation(project(":feature:annotations"))
 
     // :app hosts :shared's App() directly (MainActivity) — see this file's Stage J comment
     // above for why the old feature:*/thin-wrapper layer is gone.
@@ -166,10 +160,8 @@ dependencies {
     implementation(libs.androidx.compose.runtime)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
-    debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -182,16 +174,12 @@ dependencies {
     ksp(libs.kotlin.metadata.jvm)
 
     implementation(libs.coil.compose)
-    implementation(libs.coil.network.okhttp)
     // Installs the bundled baseline profile on first run (and keeps it warm).
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":baselineprofile"))
     implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.hilt.work)
-    ksp(libs.hilt.ext.compiler)
 
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
     testImplementation(libs.truth)

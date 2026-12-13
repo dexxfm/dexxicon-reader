@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -534,6 +533,3 @@ internal fun SessionListCard(content: @Composable () -> Unit) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { content() }
     }
 }
-
-@Composable
-internal fun Gap(height: Dp) = Spacer(Modifier.height(height))
