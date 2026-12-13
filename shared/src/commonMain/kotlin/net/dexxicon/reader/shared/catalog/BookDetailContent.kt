@@ -877,15 +877,15 @@ private fun ActionButtons(
     // issue #617 — Read, Read along and Listen stay separate; Listen is the paired audiobook.
     val listen = pairing?.onListen?.takeIf { !catalogOnly }
     if (readAlongInfo != null || listen != null) {
-        // Read, Read along and Listen (decision 3): "Read along" gets the room its two words need.
+        // Read, Read along and Listen (decision 3).
         val three = readAlongInfo != null && listen != null
         val tight = PaddingValues(horizontal = 10.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(if (three) 8.dp else 10.dp)) {
-            readButton(Modifier.weight(if (three) 0.85f else 1f), if (three) tight else ButtonDefaults.ContentPadding)
+        ButtonLines(spacing = if (three) 8.dp else 10.dp) {
+            readButton(Modifier, if (three) tight else ButtonDefaults.ContentPadding)
             if (readAlongInfo != null) {
                 FilledTonalButton(
                     onClick = readAlong.onRead,
-                    modifier = Modifier.weight(if (three) 1.3f else 1f).heightIn(min = 54.dp),
+                    modifier = Modifier.heightIn(min = 54.dp),
                     contentPadding = if (three) tight else ButtonDefaults.ContentPadding,
                 ) {
                     ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Read along")
@@ -894,7 +894,7 @@ private fun ActionButtons(
             if (listen != null) {
                 FilledTonalButton(
                     onClick = listen,
-                    modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+                    modifier = Modifier.heightIn(min = 54.dp),
                     contentPadding = if (three) tight else ButtonDefaults.ContentPadding,
                 ) {
                     ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Listen")
