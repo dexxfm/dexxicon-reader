@@ -122,7 +122,7 @@ internal fun ReaderBrightnessSetting(
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Drag to change brightness", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Drag two fingers up or down on the left side of the page.",
+                "Drag two fingers up or down on the left.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
