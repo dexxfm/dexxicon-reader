@@ -42,7 +42,7 @@ class IosDownloadRepositoryTest {
     private val content = "the whole book".toByteArray()
 
     /** What the server answers; a channel left open is a download still going. */
-    private var answer: () -> ByteReadChannel = { ByteReadChannel(content) }
+    private var answer: suspend () -> ByteReadChannel = { ByteReadChannel(content) }
 
     private val repository by lazy {
         IosDownloadRepository(
