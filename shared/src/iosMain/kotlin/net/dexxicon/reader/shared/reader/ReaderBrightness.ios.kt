@@ -6,6 +6,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -26,6 +29,7 @@ import platform.UIKit.UIGestureRecognizerStateChanged
 import platform.UIKit.UIPanGestureRecognizer
 import platform.UIKit.UIScreen
 import platform.UIKit.UITouch
+import platform.UIKit.UITouchPhase
 import platform.UIKit.UIView
 import platform.darwin.NSObject
 
@@ -66,10 +70,23 @@ internal actual fun Modifier.readerBrightnessGesture(brightness: ReaderBrightnes
         if (enabled) drag.attach()
         onDispose { drag.detach() }
     }
-    return onGloballyPositioned { page ->
-        val bounds = page.boundsInRoot()
-        drag.page = Rect(bounds.left / density, bounds.top / density, bounds.right / density, bounds.bottom / density)
-    }
+    return this
+        .onGloballyPositioned { page ->
+            val bounds = page.boundsInRoot()
+            drag.page = Rect(bounds.left / density, bounds.top / density, bounds.right / density, bounds.bottom / density)
+        }
+        .pointerInput(drag) {
+            // A finger in the page's margin is Compose's. When the other one is on the native page,
+            // Compose stops following both and reports them as lifted, which would look like a tap
+            // in the margin and turn the page.
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val notATap = event.type == PointerEventType.Release && drag.fingers > 1
+                    if (drag.active || notATap) event.changes.forEach { it.consume() }
+                }
+            }
+        }
 }
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
@@ -87,29 +104,37 @@ private class BrightnessDrag(
     }
     private var start = 0f
 
-    /** Where the fingers landed. */
-    private val landed = mutableListOf<Offset>()
+    val active: Boolean get() = pan.isActive()
 
-    /** Scrolling, zooming and page turns that follow the same fingers; stopped when the drag starts. */
+    /** How many fingers are on the page now. */
+    val fingers: Int
+        get() {
+            forgetLifted()
+            return landed.size
+        }
+
+    /** Where each finger landed. */
+    private val landed = mutableMapOf<UITouch, Offset>()
+
+    /** Scrolling, zooming and page turns that follow the same fingers; stopped once the drag starts. */
     private val others = mutableSetOf<UIGestureRecognizer>()
 
     fun attach() = view.addGestureRecognizer(pan)
     fun detach() = view.removeGestureRecognizer(pan)
 
     override fun gestureRecognizer(gestureRecognizer: UIGestureRecognizer, shouldReceiveTouch: UITouch): Boolean {
-        if (pan.numberOfTouches == 0uL) {
-            others.clear()
-            landed.clear()
-        }
+        forgetLifted()
+        if (landed.isEmpty()) others.clear()
         val at = shouldReceiveTouch.locationInView(view).useContents { Offset(x.toFloat(), y.toFloat()) }
         if (at !in page) return false
-        landed += at
+        landed[shouldReceiveTouch] = at
         return true
     }
 
     override fun gestureRecognizerShouldBegin(gestureRecognizer: UIGestureRecognizer): Boolean {
+        forgetLifted()
         if (pan.numberOfTouches != 2uL || landed.size != 2 || page.height <= 0f) return false
-        val (one, two) = landed
+        val (one, two) = landed.values.toList()
         val corner = page.topLeft
         if (!startsOnBrightnessSide(one - corner, two - corner, page.width)) return false
         // UIKit doesn't say which finger is which: take the pairing that moved the least.
@@ -125,7 +150,6 @@ private class BrightnessDrag(
         gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWithGestureRecognizer: UIGestureRecognizer,
     ): Boolean {
-        if (pan.isActive()) return false
         others += shouldRecognizeSimultaneouslyWithGestureRecognizer
         return true
     }
@@ -134,16 +158,26 @@ private class BrightnessDrag(
     fun dragged(recognizer: UIPanGestureRecognizer) {
         when (recognizer.state) {
             UIGestureRecognizerStateBegan -> {
-                // Switching a recognizer off and on again cancels what it was doing.
-                others.filter { it.isActive() }.forEach {
-                    it.enabled = false
-                    it.enabled = true
-                }
-                others.clear()
                 start = brightness.current()
+                stopOthers()
             }
-            UIGestureRecognizerStateChanged ->
+            UIGestureRecognizerStateChanged -> {
                 brightness.set(brightnessAfterDrag(start, translation().y, page.height))
+                stopOthers()
+            }
+        }
+    }
+
+    /** Switching a recognizer off and on again cancels what it was doing. */
+    private fun stopOthers() = others.filter { it.isActive() }.forEach {
+        it.enabled = false
+        it.enabled = true
+    }
+
+    /** A finger that lifted and landed again is a new touch: only the ones still down count. */
+    private fun forgetLifted() {
+        landed.keys.removeAll {
+            it.phase == UITouchPhase.UITouchPhaseEnded || it.phase == UITouchPhase.UITouchPhaseCancelled
         }
     }
 
