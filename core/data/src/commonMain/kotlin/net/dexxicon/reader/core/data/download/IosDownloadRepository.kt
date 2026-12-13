@@ -12,6 +12,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,7 +26,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.database.dao.DownloadDao
 import net.dexxicon.reader.core.database.entity.DownloadEntity
-import net.dexxicon.reader.core.datastore.AppPreferencesStore
 import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.ContentFormat
@@ -40,10 +41,6 @@ import okio.Path
 import okio.Path.Companion.toPath
 import okio.buffer
 import okio.use
-import platform.Foundation.NSDocumentDirectory
-import platform.Foundation.NSFileManager
-import platform.Foundation.NSURL
-import platform.Foundation.NSUserDomainMask
 
 /**
  * Real, Ktor-backed [DownloadRepository] (issue #174) — no `WorkManager` equivalent exists on
@@ -59,13 +56,20 @@ import platform.Foundation.NSUserDomainMask
  * isn't enforced (Darwin's `HttpClientEngine` has no per-request network-type constraint the
  * way `WorkManager`'s `Constraints` does). Both are real gaps for later work, not silently
  * pretended-away: the storage-limit check below still applies, matching Android.
+ *
+ * issue #719 — a download ends with the app, so [resumeInterrupted] starts the unfinished ones
+ * again when it opens. Only [documentsDir] is iOS's own: the rest is here in commonMain so the
+ * PC's tests can run it.
  */
 class IosDownloadRepository(
     private val httpClient: HttpClient,
     private val dao: DownloadDao,
-    private val appPreferences: AppPreferencesStore,
+    /** The storage limit picked in Settings, in bytes; null for none. */
+    private val downloadLimitBytes: suspend () -> Long?,
     private val appScope: CoroutineScope,
     private val io: CoroutineDispatcher,
+    /** The app's Documents directory as it is today: iOS can move it (issue #337). */
+    private val documentsDir: () -> String,
 ) : DownloadRepository {
     override val supportsDownloads: Boolean = true
 
@@ -99,7 +103,6 @@ class IosDownloadRepository(
     override suspend fun enqueue(detail: BookDetail): EnqueueResult = withContext(io) {
         // issue #349 — read page by page from the server: there's no file to save.
         if (detail.pageStream != null) return@withContext EnqueueResult.NoFile
-        val prefs = appPreferences.preferences.first()
         val s = detail.summary
         // issue #674 — an audiobook made of several files is saved file by file.
         val parts = detail.audio?.downloadParts().orEmpty()
@@ -107,7 +110,7 @@ class IosDownloadRepository(
             ?: parts.firstOrNull()?.url
             ?: return@withContext EnqueueResult.NoFile
 
-        val limit = prefs.downloadLimitBytes
+        val limit = downloadLimitBytes()
         val needed = detail.fileSizeBytes
             ?: parts.takeIf { p -> p.isNotEmpty() && p.all { it.sizeBytes != null } }?.sumOf { it.sizeBytes!! }
             ?: 0L
@@ -155,21 +158,34 @@ class IosDownloadRepository(
         EnqueueResult.Queued
     }
 
-    private suspend fun startDownload(key: String) {
-        val job = appScope.launch(io) { runDownload(key) }
-        jobsMutex.withLock { jobs.put(key, job)?.cancel() }
+    /**
+     * issue #719 — starts the downloads the app was closed in the middle of. A file starts over;
+     * an audiobook made of several files keeps the ones it has. Called once, as the app opens.
+     */
+    suspend fun resumeInterrupted() = withContext(io) {
+        dao.activeDownloads().forEach { entity ->
+            val running = jobsMutex.withLock { jobs[entity.key]?.isActive == true }
+            if (!running) startDownload(entity.key)
+        }
+    }
+
+    private suspend fun startDownload(key: String) = jobsMutex.withLock {
+        val previous = jobs[key]
+        previous?.cancel()
+        jobs[key] = appScope.launch(io) {
+            // Both write to the same file, so the one before has to be gone first.
+            withContext(NonCancellable) { previous?.join() }
+            runDownload(key)
+        }
     }
 
     private suspend fun runDownload(key: String) {
         val entity = dao.find(key) ?: return
-        val format = runCatching { ContentFormat.valueOf(entity.format) }
-            .getOrDefault(ContentFormat.UNKNOWN)
         val parts = DownloadPartsCodec.decode(entity.audioParts).first
         if (parts.isNotEmpty()) return downloadParts(key, parts, partsFolder(entity.serverId, entity.bookId))
-        val dir = booksDir(entity.serverId)
-        fs.createDirectories(dir)
-        val target = dir / "${downloadFileStem(entity.bookId)}.${format.fileExtension}"
-        val partial = dir / "${target.name}.part"
+        fs.createDirectories(booksDir(entity.serverId))
+        val target = targetFile(entity)
+        val partial = partialFile(target)
 
         try {
             mark(key, DownloadStatus.RUNNING, 0L, null, null, null)
@@ -321,14 +337,23 @@ class IosDownloadRepository(
             runCatching { fs.deleteRecursively(partsFolder(entity.serverId, entity.bookId)) }
             return
         }
-        val path = resolveLocal(entity) ?: entity.localPath ?: return
-        runCatching { fs.delete(path.toPath()) }
-        runCatching { fs.delete("$path.part".toPath()) }
+        // issue #719 — an unfinished download has no localPath yet, but may have left a file.
+        val target = targetFile(entity)
+        val saved = (resolveLocal(entity) ?: entity.localPath)?.toPath()
+        listOfNotNull(saved, target, partialFile(target)).distinct().forEach { runCatching { fs.delete(it) } }
     }
 
+    /** Returns once the download has stopped, so its file can be deleted for good. */
     private suspend fun cancelJob(key: String) {
-        jobsMutex.withLock { jobs.remove(key)?.cancel() }
+        jobsMutex.withLock { jobs.remove(key) }?.cancelAndJoin()
     }
+
+    private fun targetFile(entity: DownloadEntity): Path {
+        val format = runCatching { ContentFormat.valueOf(entity.format) }.getOrDefault(ContentFormat.UNKNOWN)
+        return booksDir(entity.serverId) / "${downloadFileStem(entity.bookId)}.${format.fileExtension}"
+    }
+
+    private fun partialFile(target: Path): Path = target.parent!! / "${target.name}.part"
 
     override suspend fun localFile(serverId: String, bookId: String): String? = withContext(io) {
         val entity = dao.find(key(serverId, bookId)) ?: return@withContext null
@@ -370,14 +395,7 @@ class IosDownloadRepository(
     /** `Documents/library/{serverId}/` — same relative shape as Android's `filesDir/library/
      * {serverId}/`, just rooted at iOS's own sandboxed Documents directory (same directory
      * :core:datastore's iOS actuals already resolve their own files under). */
-    private fun booksDir(serverId: String): Path {
-        val documentsDir = NSFileManager.defaultManager.URLsForDirectory(
-            NSDocumentDirectory,
-            NSUserDomainMask,
-        ).firstOrNull() as? NSURL
-        val base = documentsDir?.path ?: NSFileManager.defaultManager.currentDirectoryPath
-        return "$base/library/$serverId".toPath()
-    }
+    private fun booksDir(serverId: String): Path = "${documentsDir()}/library/$serverId".toPath()
 
     private fun key(serverId: String, bookId: String) = "$serverId::$bookId"
 
