@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.dexxicon.reader.shared.reader.readalong.NarrationLabels
 import net.dexxicon.reader.shared.reader.readalong.NarrationOverlay
+import net.dexxicon.reader.shared.reader.readalong.NarrationPlace
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongUiState
 import net.dexxicon.reader.shared.reader.readalong.readAlongDuration
 
@@ -67,6 +68,7 @@ fun ReadAloudOverlay(
     chromeVisible: Boolean,
     coverUrl: String?,
     bookTitle: String,
+    place: NarrationPlace,
     modifier: Modifier = Modifier,
 ) {
     val voices by controller.voices.collectAsState()
@@ -101,6 +103,7 @@ fun ReadAloudOverlay(
         ),
         chromeVisible = chromeVisible,
         coverUrl = coverUrl,
+        place = place,
         modifier = modifier,
         extraOptions = {
             Row(

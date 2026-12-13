@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.collectAsState
 import net.dexxicon.reader.core.datastore.READ_ALONG_SPEEDS
@@ -75,6 +78,13 @@ private val DefaultField = Color(0xFF173A2D)
 /** Sleep timer choices, in minutes. */
 private val SLEEP_MINUTES = listOf(15, 30, 45, 60)
 
+/** Where the narration's bar and pill start, in px from the window's top: the page stays clear of them. */
+@Stable
+class NarrationPlace {
+    internal var bar by mutableStateOf<Float?>(null)
+    internal var pill by mutableStateOf<Float?>(null)
+}
+
 /**
  * issue #495 — the narration bar at the foot of the reader, on the book's cover field like the
  * mini player (#472): what's being read and the time left, the options button, then speed,
@@ -87,6 +97,7 @@ fun ReadAlongOverlay(
     chromeVisible: Boolean,
     coverUrl: String?,
     bookTitle: String,
+    place: NarrationPlace,
     modifier: Modifier = Modifier,
 ) {
     NarrationOverlay(
@@ -94,6 +105,7 @@ fun ReadAlongOverlay(
         labels = readAlongLabels(controller, bookTitle),
         chromeVisible = chromeVisible,
         coverUrl = coverUrl,
+        place = place,
         modifier = modifier,
     )
 }
@@ -148,6 +160,7 @@ fun NarrationOverlay(
     labels: NarrationLabels,
     chromeVisible: Boolean,
     coverUrl: String?,
+    place: NarrationPlace,
     modifier: Modifier = Modifier,
     extraOptions: (@Composable () -> Unit)? = null,
 ) {
@@ -164,7 +177,11 @@ fun NarrationOverlay(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            NarrationBar(controller, labels, state, field, onOptions = { showOptions = true })
+            NarrationBar(
+                controller, labels, state, field,
+                onOptions = { showOptions = true },
+                modifier = Modifier.onGloballyPositioned { place.bar = it.positionInWindow().y },
+            )
         }
         AnimatedVisibility(
             visible = state.active && !chromeVisible,
@@ -172,7 +189,10 @@ fun NarrationOverlay(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            NarrationPill(controller, labels, state, field)
+            NarrationPill(
+                controller, labels, state, field,
+                modifier = Modifier.onGloballyPositioned { place.pill = it.positionInWindow().y },
+            )
         }
     }
 
@@ -188,6 +208,7 @@ private fun NarrationBar(
     state: ReadAlongUiState,
     field: Color,
     onOptions: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         color = field,
@@ -195,7 +216,7 @@ private fun NarrationBar(
         shape = RoundedCornerShape(24.dp),
         shadowElevation = einkShadow(10.dp),
         border = einkBorder(),
-        modifier = Modifier
+        modifier = modifier
             .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
             .widthIn(max = 600.dp)
             .fillMaxWidth()
@@ -278,14 +299,20 @@ private fun NarrationBar(
 }
 
 @Composable
-private fun NarrationPill(controller: NarrationControls, labels: NarrationLabels, state: ReadAlongUiState, field: Color) {
+private fun NarrationPill(
+    controller: NarrationControls,
+    labels: NarrationLabels,
+    state: ReadAlongUiState,
+    field: Color,
+    modifier: Modifier = Modifier,
+) {
     Surface(
         color = field,
         contentColor = Color.White,
         shape = RoundedCornerShape(24.dp),
         shadowElevation = einkShadow(8.dp),
         border = einkBorder(),
-        modifier = Modifier
+        modifier = modifier
             .padding(bottom = 20.dp)
             .height(48.dp)
             .clip(RoundedCornerShape(24.dp))
