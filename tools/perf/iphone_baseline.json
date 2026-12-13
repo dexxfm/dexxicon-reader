@@ -1,0 +1,137 @@
+{
+  "version": "2.3.0 so far",
+  "date": "2026-12-13",
+  "provisional": true,
+  "measured_on": {
+    "processor": "Apple M1, 8 cores",
+    "simulator": "iPhone 18 Pro, iOS 27.0 (24A434)"
+  },
+  "metrics": {
+    "app_mb": {
+      "value": 115.75,
+      "passes": [
+        115.75,
+        115.75
+      ]
+    },
+    "download_mb": {
+      "value": 31.43,
+      "passes": [
+        31.43,
+        31.43
+      ]
+    },
+    "start_cold": {
+      "value": 2210.92,
+      "passes": [
+        2189.79,
+        2232.06
+      ]
+    },
+    "open_epub_offline": {
+      "value": 2860.04,
+      "passes": [
+        2859.94,
+        2860.14
+      ]
+    },
+    "open_epub_online": {
+      "value": 3435.6,
+      "passes": [
+        3416.57,
+        3454.62
+      ]
+    },
+    "open_pdf_offline": {
+      "value": 232.95,
+      "passes": [
+        235.24,
+        230.66
+      ]
+    },
+    "open_pdf_online": {
+      "value": 375.83,
+      "passes": [
+        375.36,
+        376.3
+      ]
+    },
+    "open_comic_offline": {
+      "value": 200.47,
+      "passes": [
+        200.5,
+        200.44
+      ]
+    },
+    "open_comic_online": {
+      "value": 1051.27,
+      "passes": [
+        1034.61,
+        1067.93
+      ]
+    },
+    "open_audiobook_offline": {
+      "value": 315.06,
+      "passes": [
+        311.07,
+        319.05
+      ]
+    },
+    "open_audiobook_online": {
+      "value": 881.53,
+      "passes": [
+        878.16,
+        884.9
+      ]
+    },
+    "work_epub": {
+      "value": 7139.07,
+      "passes": [
+        7120.94,
+        7157.21
+      ]
+    },
+    "work_comic": {
+      "value": 7369.85,
+      "passes": [
+        7372.14,
+        7367.55
+      ]
+    },
+    "work_library": {
+      "value": 8290.58,
+      "passes": [
+        8247.05,
+        8334.1
+      ]
+    },
+    "memory_epub": {
+      "value": 87.72,
+      "passes": [
+        86.14,
+        89.31
+      ]
+    },
+    "memory_pdf": {
+      "value": 226.78,
+      "passes": [
+        225.47,
+        228.09
+      ]
+    },
+    "memory_comic": {
+      "value": 183.48,
+      "passes": [
+        184.27,
+        182.69
+      ]
+    },
+    "memory_library": {
+      "value": 78.94,
+      "passes": [
+        77.83,
+        80.06
+      ]
+    }
+  }
+}
