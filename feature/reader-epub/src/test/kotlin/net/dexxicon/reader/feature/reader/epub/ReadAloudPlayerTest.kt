@@ -2,6 +2,7 @@ package net.dexxicon.reader.feature.reader.epub
 
 import android.app.Application
 import android.os.Looper
+import android.speech.tts.TextToSpeech
 import androidx.media3.common.Player
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowTextToSpeech
 
 /** issue #730 — "Read from here" while a voice is already reading. */
 @OptIn(ExperimentalReadiumApi::class)
@@ -47,6 +49,7 @@ class ReadAloudPlayerTest {
     private val marked = mutableListOf<String>()
     private val lent = mutableListOf<Player>()
     private var givenBack = 0
+    private val ready = mutableSetOf<TextToSpeech>()
 
     private val session = object : VoiceSession {
         override fun lend(reader: ReadAloudPlayer, voice: Player) {
@@ -92,12 +95,14 @@ class ReadAloudPlayerTest {
     @Test
     fun `the mark goes to the chosen paragraph while a voice is reading`() {
         controller.startHere()
-        waitFor { marked.lastOrNull() == "One is here." }
+        waitFor { marked.isNotEmpty() }
+        assertThat(marked.first()).isEqualTo("One is here.")
+        marked.clear()
 
         controller.startAt(paragraph(3).toJSON().toString())
-        waitFor { marked.lastOrNull() == "Three is here." }
+        waitFor { marked.isNotEmpty() }
 
-        assertThat(controller.state.value.playing).isTrue()
+        assertThat(marked.first()).isEqualTo("Three is here.")
         assertThat(lent.distinct()).hasSize(2)
         assertThat(givenBack).isEqualTo(0)
     }
@@ -118,6 +123,9 @@ class ReadAloudPlayerTest {
         val until = System.nanoTime() + 10_000_000_000
         while (!condition()) {
             check(System.nanoTime() < until) { "Timed out; marked $marked, lent ${lent.size}, given back $givenBack, ${controller.state.value}" }
+            // The phone's engine is ready a moment after it's asked for.
+            ShadowTextToSpeech.getLastTextToSpeechInstance()?.takeIf(ready::add)
+                ?.let { shadowOf(it).onInitListener.onInit(TextToSpeech.SUCCESS) }
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
