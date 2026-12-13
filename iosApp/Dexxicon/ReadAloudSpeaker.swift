@@ -57,7 +57,7 @@ final class ReadAloudSpeaker: NSObject {
     /// What `:shared`'s controller drives.
     lazy var engine = ReadAloudEngine(
         start: { [weak self] json in
-            DispatchQueue.main.async { Task { await self?.start(from: json) } }
+            Task { @MainActor in await self?.start(from: json) }
         },
         play: { [weak self] in DispatchQueue.main.async { self?.resume() } },
         pause: { [weak self] in DispatchQueue.main.async { self?.synthesizer?.pause() } },
@@ -103,6 +103,8 @@ final class ReadAloudSpeaker: NSObject {
 
     // MARK: speaking
 
+    /// On the main thread throughout: Readium's voice insists on it (issue #730).
+    @MainActor
     private func start(from json: String?) async {
         guard !released else { return }
         var locator: Locator?

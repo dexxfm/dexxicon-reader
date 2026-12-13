@@ -225,7 +225,7 @@ class EpubReaderViewModel @Inject constructor(
         val player = ReadAloudPlayer(
             application = appContext.applicationContext as Application,
             publication = book,
-            session = readAloudSession,
+            session = readAloudSession.voices,
             scope = viewModelScope,
             locateHere = { readAloudHere?.invoke() ?: lastLocator ?: (state.value as? EpubReaderState.Ready)?.initialLocator },
         )
