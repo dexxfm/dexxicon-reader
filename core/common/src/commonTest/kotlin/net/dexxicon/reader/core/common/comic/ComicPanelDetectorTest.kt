@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.common.comic
 
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -170,6 +171,102 @@ class ComicPanelDetectorTest {
         }
 
         assertEquals(4, detect(page).size)
+    }
+
+    /** issue #747 — the clear gap is 4 pixels on a page 800 high. */
+    @Test
+    fun narrowGapsStillSeparatePanels() {
+        val page = Page(520, 800, white).apply {
+            for (row in 0..2) for (column in 0..2) {
+                val left = 24 + column * 158
+                val top = 28 + row * 248
+                rect(left, top, left + 154, top + 244, black)
+            }
+        }
+
+        val panels = detect(page)
+
+        assertEquals(9, panels.size)
+        assertEquals(24f / 520, panels[0].left, 0.005f)
+        assertEquals(182f / 520, panels[1].left, 0.005f)
+        assertEquals(276f / 800, panels[3].top, 0.005f)
+    }
+
+    /** issue #747 — no gutter runs across the whole page, as the tall panel is in the way. */
+    @Test
+    fun aStackBesideATallPanelIsReadAfterIt() {
+        val page = Page(400, 600, white).apply {
+            rect(20, 20, 240, 580, black)
+            rect(250, 20, 380, 290, black)
+            rect(250, 300, 380, 580, black)
+        }
+
+        val panels = detect(page)
+
+        assertEquals(listOf(20, 250, 250), panels.map { (it.left * 400).roundToInt() })
+        assertEquals(listOf(20, 20, 300), panels.map { (it.top * 600).roundToInt() })
+        // Right to left, the stack comes first, still from the top down.
+        assertEquals(listOf(panels[1], panels[2], panels[0]), detect(page, rightToLeft = true))
+    }
+
+    @Test
+    fun aStackInOneRowIsSplitToo() {
+        val page = Page(400, 600, white).apply {
+            rect(20, 20, 380, 190, black)
+            rect(20, 200, 190, 580, black)
+            rect(200, 200, 380, 380, black)
+            rect(200, 390, 380, 580, black)
+        }
+
+        assertEquals(4, detect(page).size)
+    }
+
+    /** Lines of words, with a wider gap between paragraphs. */
+    private fun Page.text(left: Int, top: Int, right: Int, lines: Int) {
+        for (line in 0 until lines) {
+            val y = top + line * 12 + (line / 5) * 14
+            // Letters 2 pixels wide, 4 apart; every sixth one is a space.
+            for (x in left until right - 2 step 4) if ((x - left) / 4 % 6 != 5) rect(x, y, x + 2, y + 6, black)
+        }
+    }
+
+    @Test
+    fun aPageOfTextHasNoPanels() {
+        assertTrue(detect(Page(400, 600, white).apply { text(40, 40, 360, 34) }).isEmpty())
+        assertTrue(
+            detect(
+                Page(400, 600, white).apply {
+                    text(30, 40, 190, 34)
+                    text(215, 40, 370, 34)
+                },
+            ).isEmpty(),
+        )
+    }
+
+    @Test
+    fun aPalePanelFullOfLetteringIsStillAPanel() {
+        val page = Page(400, 600, white).apply {
+            rect(20, 20, 380, 280, black)
+            rect(20, 300, 380, 580, black)
+            rect(22, 302, 378, 578, white)
+            text(60, 330, 340, 16)
+        }
+
+        assertEquals(2, detect(page).size)
+    }
+
+    @Test
+    fun aChapterTitleIsNotCutIntoWords() {
+        val page = Page(400, 600, white).apply {
+            panelRects.forEach { (l, t, r, b) -> rect(l, t * 5 / 6, r, b * 5 / 6, black) }
+            for (x in 30 until 360 step 90) rect(x, 530, x + 80, 570, black)
+        }
+
+        val panels = detect(page)
+
+        assertEquals(5, panels.size)
+        assertEquals(30f / 400, panels.last().left, 0.01f)
+        assertEquals(380f / 400, panels.last().right, 0.01f)
     }
 
     @Test
