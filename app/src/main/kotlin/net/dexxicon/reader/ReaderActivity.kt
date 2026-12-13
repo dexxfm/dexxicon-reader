@@ -116,18 +116,19 @@ class ReaderActivity : FragmentActivity() {
         screenOnController.setForeground(true)
     }
 
+    // issue #700 — one call per touch, key press or wheel step: the moves in between don't matter.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        screenOnController.activity()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) screenOnController.activity()
         return super.dispatchTouchEvent(event)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        screenOnController.activity()
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) screenOnController.activity()
         return super.dispatchKeyEvent(event)
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        screenOnController.activity()
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL) screenOnController.activity()
         return super.dispatchGenericMotionEvent(event)
     }
 

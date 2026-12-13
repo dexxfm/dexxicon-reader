@@ -301,12 +301,12 @@ private fun ComicSettings(
     ) {
         // issue #261 — the theme picker shared by every reader (and Book defaults).
         ReaderThemeSetting(preferences, onChange)
-        ReaderScreenOnSetting(preferences, onChange)
         Text(
             "Only shows around the page — comic art can't be recoloured.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        ReaderScreenOnSetting(preferences, onChange)
 
         // Same two-option reduction as PDF's own "Page fit" — the underlying engines don't
         // distinguish anything finer than fit-page vs. fit-width.

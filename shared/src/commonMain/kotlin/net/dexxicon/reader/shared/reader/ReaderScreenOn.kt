@@ -11,47 +11,72 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 
+/**
+ * issue #700 — keeps the screen on while reading, until [TIMEOUT_MILLIS] pass without a touch.
+ *
+ * [activity] is called for every touch, so it only notes the time: the running timer looks at it
+ * when it's due, and [setScreenOn] is called only when the answer changes.
+ */
 class ReaderScreenOnController(
     private val scope: CoroutineScope,
+    private val now: () -> Long = monotonicMillis(),
     private val setScreenOn: (Boolean) -> Unit,
 ) {
     private var enabled = false
     private var foreground = false
-    private var timeout: Job? = null
+    private var lastActivity = 0L
+    private var timer: Job? = null
 
     fun setEnabled(value: Boolean) {
         if (enabled == value) return
         enabled = value
-        if (enabled && foreground) activity() else release()
+        if (enabled) activity() else release()
     }
 
     fun setForeground(value: Boolean) {
         if (foreground == value) return
         foreground = value
-        if (foreground && enabled) activity() else release()
+        if (foreground) activity() else release()
     }
 
     fun activity() {
         if (!enabled || !foreground) return
-        timeout?.cancel()
+        lastActivity = now()
+        if (timer != null) return
         setScreenOn(true)
-        timeout = scope.launch {
-            delay(10 * 60 * 1000L)
+        timer = scope.launch {
+            while (true) {
+                val left = lastActivity + TIMEOUT_MILLIS - now()
+                if (left <= 0) break
+                delay(left)
+            }
+            timer = null
             setScreenOn(false)
         }
     }
 
     private fun release() {
-        timeout?.cancel()
-        timeout = null
+        val running = timer ?: return
+        timer = null
+        running.cancel()
         setScreenOn(false)
     }
+
+    private companion object {
+        const val TIMEOUT_MILLIS = 10 * 60 * 1000L
+    }
+}
+
+private fun monotonicMillis(): () -> Long {
+    val start = TimeSource.Monotonic.markNow()
+    return { start.elapsedNow().inWholeMilliseconds }
 }
 
 @Composable

@@ -145,6 +145,7 @@ private final class FullScreenReaderNavigationController: UINavigationController
         }
     }
 
+    /// Says once that a touch began, then steps aside: the moves in between don't matter.
     private final class ReaderActivityRecognizer: UIGestureRecognizer {
         private let activity: () -> Void
 
@@ -158,18 +159,6 @@ private final class FullScreenReaderNavigationController: UINavigationController
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
             activity()
-        }
-
-        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-            activity()
-        }
-
-        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-            activity()
-            state = .failed
-        }
-
-        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
             state = .failed
         }
 
