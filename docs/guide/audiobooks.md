@@ -22,7 +22,9 @@
 
 The options are under **Settings › Book Defaults › Audiobooks**.
 
-Downloaded audiobooks play with no connection; see [Sync and offline](sync-and-offline.md).
+Downloaded audiobooks play with no connection, and start without waiting for the server; see
+[Sync and offline](sync-and-offline.md). If the server then says you were somewhere else on another
+device, Android asks which place to use, and iPhone moves ahead when the other place is further on.
 Which servers have audiobooks is listed under
 [what each one supports](../connecting/README.md#what-each-one-supports).
 
