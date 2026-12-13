@@ -13,6 +13,8 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -131,6 +133,84 @@ class IosDownloadRepositoryTest {
         until { dao.status("lost") == DownloadStatus.FAILED }
         assertThat(dao.find("server::lost")?.error).isEqualTo("Couldn't reach your server")
     }
+
+    @Test
+    fun `an audiobook is saved under the name that fits it`() = runBlocking<Unit> {
+        for ((book, start, name) in listOf(
+            Triple("tagged", "ID3 and so on", "tagged.mp3"),
+            Triple("usual", "\u0000\u0000\u0000 ftypM4B ", "usual.m4b"),
+            Triple("unknown", "something else", "unknown.m4b"),
+        )) {
+            answer = { ByteReadChannel(start.toByteArray()) }
+            dao.upsert(entity(book, DownloadStatus.QUEUED, ContentFormat.AUDIOBOOK))
+
+            repository.resumeInterrupted()
+
+            until { dao.status(book) == DownloadStatus.DONE }
+            assertThat(repository.localFile(SERVER, book)).isEqualTo(file(name).path)
+            assertThat(saved(book)).containsExactly(name)
+        }
+    }
+
+    @Test
+    fun `an audiobook saved under the wrong name before is renamed`() = runBlocking<Unit> {
+        file("old.m4b").writeText("ID3 and so on")
+        dao.upsert(entity("old", DownloadStatus.DONE, ContentFormat.AUDIOBOOK).copy(localPath = file("old.m4b").path, downloadedBytes = 13))
+
+        val found = List(20) { async(Dispatchers.Default) { repository.localFile(SERVER, "old") } }.awaitAll()
+
+        assertThat(found.toSet()).containsExactly(file("old.mp3").path)
+
+        assertThat(file("old.mp3").readText()).isEqualTo("ID3 and so on")
+        assertThat(dao.find("server::old")?.localPath).isEqualTo(file("old.mp3").path)
+        assertThat(dao.find("server::old")?.downloadedBytes).isEqualTo(13)
+
+        repository.remove(SERVER, "old")
+        assertThat(saved("old")).isEmpty()
+    }
+
+    @Test
+    fun `an audiobook renamed just before the app closed is found`() = runBlocking<Unit> {
+        file("cut.mp3").writeText("ID3 and so on")
+        dao.upsert(entity("cut", DownloadStatus.DONE, ContentFormat.AUDIOBOOK).copy(localPath = file("cut.m4b").path))
+
+        assertThat(repository.localFile(SERVER, "cut")).isEqualTo(file("cut.mp3").path)
+        assertThat(dao.find("server::cut")?.localPath).isEqualTo(file("cut.mp3").path)
+    }
+
+    @Test
+    fun `downloading an audiobook again leaves one copy`() = runBlocking<Unit> {
+        file("again.mp3").writeText("ID3 the first copy")
+        answer = { ByteReadChannel("fLaC the second".toByteArray()) }
+        dao.upsert(entity("again", DownloadStatus.QUEUED, ContentFormat.AUDIOBOOK))
+
+        repository.resumeInterrupted()
+
+        until { dao.status("again") == DownloadStatus.DONE }
+        assertThat(saved("again")).containsExactly("again.flac")
+    }
+
+    @Test
+    fun `parts of an unknown type are named once they're looked at`() = runBlocking<Unit> {
+        val parts = listOf(
+            DownloadPart(url = "https://books.test/one", durationMs = 1_000),
+            DownloadPart(url = "https://books.test/two", durationMs = 1_000, fileExtension = "mp3"),
+        )
+        answer = { ByteReadChannel("ID3 and so on".toByteArray()) }
+        dao.upsert(entity("parts", DownloadStatus.QUEUED, ContentFormat.AUDIOBOOK, parts))
+        repository.resumeInterrupted()
+        until { dao.status("parts") == DownloadStatus.DONE }
+
+        repeat(2) {
+            assertThat(repository.localTracks(SERVER, "parts")!!.map { it.url.substringAfterLast('/') })
+                .containsExactly("001.mp3", "002.mp3").inOrder()
+        }
+
+        assertThat(file(downloadPartsFolderName("parts")).list()).asList().containsExactly("001.mp3", "002.mp3")
+    }
+
+    /** The files kept for [book]. */
+    private fun saved(book: String) = file("x").parentFile!!.list()!!.filter { it.startsWith("$book.") }
 
     private suspend fun until(condition: suspend () -> Boolean) = withTimeout(10_000) {
         while (!condition()) delay(10)

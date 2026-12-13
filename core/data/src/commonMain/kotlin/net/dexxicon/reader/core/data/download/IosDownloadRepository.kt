@@ -24,6 +24,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import net.dexxicon.reader.core.data.media.ALL_AUDIO_EXTENSIONS
+import net.dexxicon.reader.core.data.media.AUDIO_HEADER_BYTES
+import net.dexxicon.reader.core.data.media.audioExtensionsOf
+import net.dexxicon.reader.core.data.media.audioTypeOfHeader
 import net.dexxicon.reader.core.data.unreachableMessage
 import net.dexxicon.reader.core.database.dao.DownloadDao
 import net.dexxicon.reader.core.database.entity.DownloadEntity
@@ -36,6 +40,7 @@ import net.dexxicon.reader.core.model.DownloadPartsCodec
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.downloadParts
 import net.dexxicon.reader.core.model.localTracks
+import net.dexxicon.reader.core.model.UNKNOWN_AUDIO_EXTENSION
 import net.dexxicon.reader.core.model.fileExtension
 import kotlinx.io.IOException
 import okio.FileSystem
@@ -78,6 +83,9 @@ class IosDownloadRepository(
     private val fs = FileSystem.SYSTEM
     private val jobsMutex = Mutex()
     private val jobs = mutableMapOf<String, Job>()
+
+    /** One look at a time, so nobody is given a name that's just being changed (issue #742). */
+    private val namingMutex = Mutex()
 
     override val downloads: Flow<List<Download>> =
         dao.observeAll().map { list -> list.map { it.toDomain() } }
@@ -211,8 +219,11 @@ class IosDownloadRepository(
                 }
             }
             fs.atomicMove(partial, target)
-            val size = fs.metadata(target).size ?: 0L
-            mark(key, DownloadStatus.DONE, size, size, target.toString(), null)
+            val saved = if (entity.isAudiobook) namedForItsType(target) else target
+            // A copy from before, when the server had another kind of file.
+            (namesOf(entity) - saved).forEach { fs.delete(it, mustExist = false) }
+            val size = fs.metadata(saved).size ?: 0L
+            mark(key, DownloadStatus.DONE, size, size, saved.toString(), null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: ResponseException) {
@@ -348,7 +359,7 @@ class IosDownloadRepository(
         // issue #719 — an unfinished download has no localPath yet, but may have left a file.
         val target = targetFile(entity)
         val saved = (resolveLocal(entity) ?: entity.localPath)?.toPath()
-        listOfNotNull(saved, target, partialFile(target)).distinct().forEach { runCatching { fs.delete(it) } }
+        (namesOf(entity) + listOfNotNull(saved, partialFile(target))).forEach { runCatching { fs.delete(it) } }
     }
 
     /** Returns once the download has stopped, so its file can be deleted for good. */
@@ -361,23 +372,78 @@ class IosDownloadRepository(
         return booksDir(entity.serverId) / "${downloadFileStem(entity.bookId)}.${format.fileExtension}"
     }
 
+    /** issue #742 — every name a copy of the book can have: an audiobook's follows what the file is. */
+    private fun namesOf(entity: DownloadEntity): Set<Path> {
+        val target = targetFile(entity)
+        if (!entity.isAudiobook) return setOf(target)
+        return setOf(target) + ALL_AUDIO_EXTENSIONS.map { booksDir(entity.serverId) / "${downloadFileStem(entity.bookId)}.$it" }
+    }
+
+    private val DownloadEntity.isAudiobook get() = format == ContentFormat.AUDIOBOOK.name
+
+    /**
+     * issue #742 — iOS goes by a file's name, and won't play an MP3 called `.m4b`. Renames [file]
+     * if its name doesn't fit what it is, and gives where it is now. Left alone if its type isn't
+     * known, or it can't be renamed.
+     */
+    private fun namedForItsType(file: Path): Path {
+        val extensions = runCatching {
+            val header = fs.source(file).buffer().use { source ->
+                source.request(AUDIO_HEADER_BYTES.toLong())
+                source.buffer.readByteArray()
+            }
+            audioTypeOfHeader(header)?.let(::audioExtensionsOf)
+        }.getOrNull().orEmpty()
+        if (extensions.isEmpty() || file.name.substringAfterLast('.') in extensions) return file
+        val renamed = file.parent!! / "${file.name.substringBeforeLast('.')}.${extensions.first()}"
+        return runCatching { fs.atomicMove(file, renamed) }.fold({ renamed }, { file })
+    }
+
     private fun partialFile(target: Path): Path = target.parent!! / "${target.name}.part"
 
     override suspend fun localFile(serverId: String, bookId: String): String? = withContext(io) {
-        val entity = dao.find(key(serverId, bookId)) ?: return@withContext null
-        if (entity.status != DownloadStatus.DONE.name || entity.audioParts != null) return@withContext null
-        resolveLocal(entity)
+        namingMutex.withLock { findLocalFile(key(serverId, bookId)) }
+    }
+
+    private suspend fun findLocalFile(key: String): String? {
+        val entity = dao.find(key) ?: return null
+        if (entity.status != DownloadStatus.DONE.name || entity.audioParts != null) return null
+        val stored = resolveLocal(entity) ?: return null
+        if (!entity.isAudiobook) return stored
+        // issue #742 — a copy from before 2.3.0 is called .m4b, whatever it is.
+        val named = namedForItsType(stored.toPath()).toString()
+        if (named != stored) mark(key, DownloadStatus.DONE, entity.downloadedBytes, entity.totalBytes, named, null)
+        return named
     }
 
     override suspend fun localTracks(serverId: String, bookId: String): List<AudioTrack>? = withContext(io) {
-        val entity = dao.find(key(serverId, bookId)) ?: return@withContext null
-        if (entity.status != DownloadStatus.DONE.name) return@withContext null
+        namingMutex.withLock { findLocalTracks(serverId, bookId) }
+    }
+
+    private suspend fun findLocalTracks(serverId: String, bookId: String): List<AudioTrack>? {
+        val entity = dao.find(key(serverId, bookId)) ?: return null
+        if (entity.status != DownloadStatus.DONE.name) return null
         val parts = DownloadPartsCodec.decode(entity.audioParts).first.takeIf { it.isNotEmpty() }
-            ?: return@withContext null
+            ?: return null
         // Found from today's Documents directory, so a moved app container (#337) doesn't matter.
         val folder = partsFolder(serverId, bookId)
-        if (parts.indices.any { !fs.exists(folder / parts[it].fileName(it)) }) return@withContext null
-        parts.localTracks(folder.toString())
+        if (parts.indices.any { !fs.exists(folder / parts[it].fileName(it)) }) return null
+        return nameUnknownParts(entity, parts, folder).localTracks(folder.toString())
+    }
+
+    /** issue #742 — the same for the files of an audiobook whose type the server didn't give. */
+    private suspend fun nameUnknownParts(entity: DownloadEntity, parts: List<DownloadPart>, folder: Path): List<DownloadPart> {
+        val named = parts.mapIndexed { i, part ->
+            val file = folder / part.fileName(i)
+            if (!file.name.endsWith(".$UNKNOWN_AUDIO_EXTENSION")) return@mapIndexed part
+            val extension = namedForItsType(file).name.substringAfterLast('.')
+            if (extension == UNKNOWN_AUDIO_EXTENSION) part else part.copy(fileExtension = extension)
+        }
+        if (named != parts) {
+            val chapters = DownloadPartsCodec.decode(entity.audioParts).second
+            dao.upsert(entity.copy(audioParts = DownloadPartsCodec.encode(named, chapters)))
+        }
+        return named
     }
 
     private fun partsFolder(serverId: String, bookId: String): Path = booksDir(serverId) / downloadPartsFolderName(bookId)
@@ -392,8 +458,8 @@ class IosDownloadRepository(
     private suspend fun resolveLocal(entity: DownloadEntity): String? {
         val stored = entity.localPath ?: return null
         if (fs.exists(stored.toPath())) return stored
-        val moved = booksDir(entity.serverId) / stored.toPath().name
-        if (!fs.exists(moved)) return null
+        // The other names: renamed (issue #742) just before the app was closed.
+        val moved = (listOf(booksDir(entity.serverId) / stored.toPath().name) + namesOf(entity)).firstOrNull(fs::exists) ?: return null
         runCatching {
             mark(entity.key, DownloadStatus.DONE, entity.downloadedBytes, entity.totalBytes, moved.toString(), null)
         }
