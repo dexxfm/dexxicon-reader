@@ -64,7 +64,7 @@ class IosDownloadRepositoryTest {
     fun stop() = scope.cancel()
 
     @Test
-    fun `unfinished downloads carry on when the app opens`() = runBlocking {
+    fun `unfinished downloads carry on when the app opens`() = runBlocking<Unit> {
         dao.upsert(entity("half", DownloadStatus.RUNNING))
         dao.upsert(entity("waiting", DownloadStatus.QUEUED))
         dao.upsert(entity("broken", DownloadStatus.FAILED))
@@ -81,7 +81,7 @@ class IosDownloadRepositoryTest {
     }
 
     @Test
-    fun `an audiobook of several files keeps the ones it has`() = runBlocking {
+    fun `an audiobook of several files keeps the ones it has`() = runBlocking<Unit> {
         val parts = listOf("one", "two").map { DownloadPart(url = "https://books.test/$it", durationMs = 1_000, fileExtension = "mp3") }
         dao.upsert(entity("audio", DownloadStatus.RUNNING, ContentFormat.AUDIOBOOK, parts))
         val folder = file(downloadPartsFolderName("audio")).apply { mkdirs() }
@@ -96,7 +96,7 @@ class IosDownloadRepositoryTest {
     }
 
     @Test
-    fun `a download already running isn't started twice`() = runBlocking {
+    fun `a download already running isn't started twice`() = runBlocking<Unit> {
         answer = { ByteChannel() }
         dao.upsert(entity("slow", DownloadStatus.QUEUED))
         repository.resumeInterrupted()
@@ -109,7 +109,7 @@ class IosDownloadRepositoryTest {
     }
 
     @Test
-    fun `cancelling an unfinished download leaves no file behind`() = runBlocking {
+    fun `cancelling an unfinished download leaves no file behind`() = runBlocking<Unit> {
         answer = { ByteChannel(autoFlush = true).also { it.writeFully(ByteArray(10)) } }
         dao.upsert(entity("slow", DownloadStatus.QUEUED))
         repository.resumeInterrupted()
@@ -122,7 +122,7 @@ class IosDownloadRepositoryTest {
     }
 
     @Test
-    fun `a server that can't be reached is said in plain words`() = runBlocking {
+    fun `a server that can't be reached is said in plain words`() = runBlocking<Unit> {
         answer = { throw IOException("Error Domain=NSURLErrorDomain Code=-1004") }
         dao.upsert(entity("lost", DownloadStatus.RUNNING))
 
