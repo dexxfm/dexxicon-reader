@@ -14,9 +14,6 @@ import net.dexxicon.reader.feature.reader.comic.ComicReaderScreen
 @Serializable
 data class ComicReaderRoute(val serverId: String, val bookId: String)
 
-fun NavController.navigateToComicReader(serverId: String, bookId: String) =
-    navigate(ComicReaderRoute(serverId, bookId))
-
 /**
  * [onExit] is the fallback for when there's nothing left in [navController]'s own back stack
  * to pop — the case since Phase 4 Stage I (issue #146), when this became `ReaderActivity`'s

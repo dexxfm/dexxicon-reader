@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.trace.OpenBookTrace
 import net.dexxicon.reader.core.data.CatalogRepository
 import net.dexxicon.reader.core.data.detailForReader

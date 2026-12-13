@@ -351,10 +351,6 @@ class HomeState(
     fun downloadOrRemove(serverId: String, bookId: String, status: DownloadStatus?) =
         container.bookActions.downloadOrRemove(serverId, bookId, status)
 
-    fun remove(download: Download) {
-        scope.launch { container.downloadRepository.remove(download.serverId, download.bookId) }
-    }
-
     /** A tap on a Continue reading/listening card — unlike On Deck (which just opens Book
      * Detail), this needs the full [net.dexxicon.reader.core.model.BookDetail] to resolve a
      * reader launch (a [ContinueItem] only carries the lightweight metadata the shelf itself

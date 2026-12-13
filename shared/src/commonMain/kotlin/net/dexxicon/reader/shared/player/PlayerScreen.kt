@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -87,7 +86,6 @@ import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
 import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.core.designsystem.component.PillButton
-import net.dexxicon.reader.core.designsystem.theme.CoverShapeLarge
 import net.dexxicon.reader.core.designsystem.theme.CoverTheme
 import net.dexxicon.reader.core.designsystem.theme.CoverTint
 import net.dexxicon.reader.core.designsystem.theme.Pill

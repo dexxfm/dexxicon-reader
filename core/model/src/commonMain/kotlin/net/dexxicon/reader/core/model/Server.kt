@@ -150,17 +150,6 @@ enum class AuthMode {
     DIGEST,
 }
 
-/** OIDC parameters discovered from a server, needed to run the browser flow. */
-data class OidcConfig(
-    /** BookOrbit only: the provider slug (`/api/v1/auth/oidc/{slug}/state`). */
-    val providerSlug: String? = null,
-    val issuerUri: String? = null,
-    val authorizationEndpoint: String? = null,
-    val clientId: String,
-    val scopes: String,
-    val providerName: String? = null,
-)
-
 enum class ServerType {
     GENERIC,
     BOOKORBIT,
@@ -239,12 +228,6 @@ enum class ServerType {
 }
 
 enum class SyncProviderKind { KO_SYNC, KOBO, NATIVE_ANNOTATIONS }
-
-/** Plain-text credentials, held only transiently while talking to the credential store. */
-data class ServerCredentials(
-    val username: String,
-    val password: String,
-)
 
 /** Result of probing a server before it is saved. */
 sealed interface ServerProbeResult {

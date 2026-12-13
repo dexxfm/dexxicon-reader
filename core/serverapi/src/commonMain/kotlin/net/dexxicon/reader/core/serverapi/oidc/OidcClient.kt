@@ -14,15 +14,6 @@ import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.serverapi.auth.NativeSession
 
-/** How the browser step is run. */
-enum class OidcFlowKind {
-    /** System browser (Custom Tab) + custom-scheme redirect via AppAuth. */
-    CUSTOM_SCHEME,
-
-    /** In-app WebView that intercepts an https redirect (servers with no native redirect). */
-    WEBVIEW,
-}
-
 /** Everything the app needs to run the auth-code flow for one server. */
 data class OidcHandshake(
     val authorizationEndpoint: String,
@@ -32,7 +23,6 @@ data class OidcHandshake(
     val state: String,
     val exchangeUrl: String,
     val redirectUri: String,
-    val flow: OidcFlowKind,
     val serverType: ServerType,
     val providerName: String?,
     /** The sign-in page to open as it is, when the server builds it (issue #352); else the app
@@ -142,7 +132,6 @@ class OidcClient(
                 state = state,
                 exchangeUrl = server.resolve(AUDIOBOOKSHELF_CALLBACK),
                 redirectUri = AUDIOBOOKSHELF_REDIRECT_URI,
-                flow = OidcFlowKind.WEBVIEW,
                 serverType = ServerType.AUDIOBOOKSHELF,
                 providerName = null,
                 authorizeUrl = location,
@@ -190,7 +179,6 @@ class OidcClient(
                 // The server's own web callback — already whitelisted in the IdP (the web
                 // flow uses it) and BookLore accepts it when the origin matches the server.
                 redirectUri = server.normalizedBaseUrl + OAUTH2_CALLBACK_PATH,
-                flow = OidcFlowKind.WEBVIEW,
                 serverType = ServerType.GRIMMORY,
                 providerName = details.providerName,
             ),
@@ -215,7 +203,6 @@ class OidcClient(
                 exchangeUrl = server.resolve(BOOKORBIT_CALLBACK),
                 // BookOrbit hardcodes `${appUrl}/oauth2-callback`; capture it with a WebView.
                 redirectUri = server.normalizedBaseUrl + OAUTH2_CALLBACK_PATH,
-                flow = OidcFlowKind.WEBVIEW,
                 serverType = ServerType.BOOKORBIT,
                 providerName = provider.label,
             ),

@@ -243,7 +243,7 @@ class KavitaCatalogSourceTest {
     fun aRefusedSignInIsReportedAsSuch() = runTest {
         val source = source(mapOf("/api/Library/libraries" to "\"\""), status = HttpStatusCode.Unauthorized)
 
-        val result = source.shelves(server)
+        val result = source.groups(server, BookGroupKind.LIBRARY)
 
         assertThat((result as Outcome.Failure).error).isInstanceOf(DexxiconError.Unauthorized::class.java)
     }

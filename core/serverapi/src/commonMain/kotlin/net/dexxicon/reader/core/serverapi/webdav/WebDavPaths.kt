@@ -17,18 +17,6 @@ object WebDavPaths {
         return base + "/" + segments.joinToString("/") { encodeSegment(it) } + if (folder) "/" else ""
     }
 
-    /**
-     * The app's path for [href] (absolute or root-relative, as a PROPFIND answer gives it) under
-     * [baseUrl], or null when it isn't under it.
-     */
-    fun relative(baseUrl: String, href: String): String? {
-        val basePath = decode(pathOf(baseUrl)).trimEnd('/')
-        val path = decode(pathOf(href)).trimEnd('/')
-        if (path == basePath) return ""
-        if (!path.startsWith("$basePath/")) return null
-        return path.removePrefix("$basePath/").trim('/')
-    }
-
     /** [url]'s path, still encoded: everything after the host, before any query. */
     fun pathOf(url: String): String {
         val afterScheme = if ("://" in url) url.substringAfter("://").let { "/" + it.substringAfter('/', "") } else url

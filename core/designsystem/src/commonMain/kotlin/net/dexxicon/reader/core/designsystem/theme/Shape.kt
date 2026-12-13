@@ -28,7 +28,6 @@ val Pill = RoundedCornerShape(percent = 50)
  * tile" cover radius. */
 val CoverShapeSmall = RoundedCornerShape(10.dp)
 val CoverShapeMedium = RoundedCornerShape(16.dp)
-val CoverShapeLarge = RoundedCornerShape(22.dp)
 
 val DexxiconShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),

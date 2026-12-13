@@ -22,7 +22,6 @@ import net.dexxicon.reader.shared.SideColumnGap
 import net.dexxicon.reader.shared.SideColumnControls
 import net.dexxicon.reader.shared.SideColumnButton
 import net.dexxicon.reader.shared.sideControls
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -81,7 +80,6 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -114,7 +112,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -164,11 +161,6 @@ import net.dexxicon.reader.shared.reader.readaloud.PendingListen
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudController
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudOverlay
 import net.dexxicon.reader.shared.settings.SettingRow
-
-/** issue #117: grey background, unchanged from Android's original standalone screen. */
-private const val SEPIA_BACKGROUND = 0xFFF4ECD8.toInt()
-private const val GREY_BACKGROUND = 0xFF3A3A3A.toInt()
-private const val DARK_BACKGROUND = 0xFF121212.toInt()
 
 /**
  * Phase 2 of the shared-reader-chrome redesign (issue #183) — the EPUB reader's chrome,
@@ -639,7 +631,7 @@ private fun ReaderContent(
             )
             }
             // issue #615 — as at the bottom of the PDF and comic readers.
-            if (scrubber && position != null) {
+            if (scrubber) {
                 Box(Modifier.coversPage(pageBackground)) {
                     EpubScrubBar(position, positionCount, chapters, onGoToPosition, onDraggingChange = { scrubbing = it })
                 }

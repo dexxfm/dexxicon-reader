@@ -18,7 +18,6 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.CatalogFolder
 import net.dexxicon.reader.core.model.CatalogFolderLink
-import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Facet
 import net.dexxicon.reader.core.model.FacetGroup
@@ -67,10 +66,6 @@ class OpdsCatalogSource(private val client: OpdsClient) : CatalogSource {
     private val pageUrls = mutableMapOf<String, MutableList<String?>>()
     /** Books listed this session, by id — for entries with no detail URL of their own. */
     private val recent = mutableMapOf<String, OpdsPublication>()
-
-    override suspend fun shelves(server: Server): Outcome<List<CatalogShelf>> = call {
-        sections(client.feed(server.baseUrl)).map { CatalogShelf(id = it.href, title = it.title) }
-    }
 
     override suspend fun groups(server: Server, kind: BookGroupKind): Outcome<List<BookGroup>> {
         if (kind != BookGroupKind.LIBRARY) return Outcome.Success(emptyList())

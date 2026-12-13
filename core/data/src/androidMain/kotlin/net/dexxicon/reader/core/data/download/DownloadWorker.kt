@@ -63,7 +63,7 @@ class DownloadWorker(
                 if (!resp.isSuccessful) {
                     return@withContext failWith(key, partial, "Server returned HTTP ${resp.code}")
                 }
-                val body = resp.body ?: return@withContext failWith(key, partial, "Empty response")
+                val body = resp.body
                 val total = body.contentLength().takeIf { it > 0 }
 
                 body.byteStream().use { input ->
@@ -125,7 +125,7 @@ class DownloadWorker(
                 val inFlight = File(folder, "${target.name}.part").also { partial = it }
                 client.newCall(Request.Builder().url(part.url).build()).execute().use { resp ->
                     if (!resp.isSuccessful) return failParts(key, progress, inFlight, "Server returned HTTP ${resp.code}")
-                    val body = resp.body ?: return failParts(key, progress, inFlight, "Empty response")
+                    val body = resp.body
                     body.byteStream().use { input ->
                         inFlight.outputStream().use { output ->
                             val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 8)

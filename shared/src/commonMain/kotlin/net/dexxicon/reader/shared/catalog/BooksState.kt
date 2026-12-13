@@ -269,13 +269,6 @@ class BooksState(
         refresh()
     }
 
-    fun clearSearch() {
-        queryDraft = ""
-        if (activeQuery == null) return
-        activeQuery = null
-        refresh()
-    }
-
     fun retry() = refresh()
 
     fun markRead(bookId: String) = container.bookActions.markFinished(serverId, bookId, true)

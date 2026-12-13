@@ -24,7 +24,6 @@ import net.dexxicon.reader.core.serverapi.anilist.AniListEntry
 import net.dexxicon.reader.core.serverapi.anilist.AniListEntryUpdate
 import net.dexxicon.reader.core.serverapi.anilist.AniListFriendEntry
 import net.dexxicon.reader.core.serverapi.anilist.AniListListGroup
-import net.dexxicon.reader.core.serverapi.anilist.AniListOAuth
 import net.dexxicon.reader.core.serverapi.anilist.AniListStatus
 import net.dexxicon.reader.core.serverapi.anilist.AniListUserApi
 
@@ -354,8 +353,7 @@ class AniListInfo(
     private suspend fun ensureList(name: String) {
         val have = account.refreshViewer().customLists
         if (have.any { it == name }) return
-        val now = account.call { api.setCustomLists(it, have + name) }
-        account.keepCustomLists(now)
+        account.call { api.setCustomLists(it, have + name) }
     }
 
     // ---- Friends
@@ -514,7 +512,5 @@ class AniListInfo(
             "ONE_SHOT" -> "One-shot"
             else -> format.lowercase().replaceFirstChar { it.uppercase() }
         }
-
-        fun webUrl(id: Int) = AniListOAuth.mangaUrl(id)
     }
 }

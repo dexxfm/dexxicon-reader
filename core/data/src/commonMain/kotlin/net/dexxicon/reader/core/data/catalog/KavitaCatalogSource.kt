@@ -24,7 +24,6 @@ import net.dexxicon.reader.core.model.BookGroupPage
 import net.dexxicon.reader.core.model.BookPage
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
-import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.core.model.Server
@@ -63,10 +62,6 @@ class KavitaCatalogSource(
 
     /** Caps the volume lookups a page of series sets off at once. */
     private val lookups = Semaphore(PARALLEL_LOOKUPS)
-
-    override suspend fun shelves(server: Server): Outcome<List<CatalogShelf>> = call {
-        api.libraries(server.resolve("/api/Library/libraries")).map { CatalogShelf(id = it.id.toString(), title = it.name) }
-    }
 
     override suspend fun books(
         server: Server,

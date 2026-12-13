@@ -28,7 +28,6 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.CatalogFolder
-import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.SeriesPage
 import net.dexxicon.reader.core.model.seriesKey
 import net.dexxicon.reader.core.model.Server
@@ -94,11 +93,6 @@ class CatalogRepository(
     private suspend fun resolve(serverId: String): Pair<Server, CatalogSource>? {
         val server = serverRepository.get(serverId) ?: return null
         return server to sourceFor(server)
-    }
-
-    suspend fun shelves(serverId: String): Outcome<List<CatalogShelf>> = withContext(io) {
-        val (server, source) = resolve(serverId) ?: return@withContext notFound()
-        source.shelves(server)
     }
 
     suspend fun books(

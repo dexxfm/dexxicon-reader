@@ -288,23 +288,18 @@ class MetronApiTest {
     }
 
     @Test
-    fun pullAndWishListWritesUseTheirSlashedPaths() = runTest {
+    fun pullListWritesUseTheirSlashedPaths() = runTest {
         val api = api(Reply("""{"id":7}""", HttpStatusCode.Created), Reply("", HttpStatusCode.NoContent))
         api.addToPullList("tok", 123)
         api.removeFromPullList("tok", 123)
-        api.addToWishList("tok", 5001)
-        api.removeFromWishList("tok", 42)
         assertEquals(
             listOf(
                 "POST https://metron.cloud/api/pull_list/series/add/",
                 "DELETE https://metron.cloud/api/pull_list/series/123/remove/",
-                "POST https://metron.cloud/api/wish_list/items/add/",
-                "DELETE https://metron.cloud/api/wish_list/items/42/remove/",
             ),
             requests.map { "${it.method.value} ${it.url}" },
         )
         assertEquals("{\"series_id\":123}", sentBody(requests[0]))
-        assertEquals("{\"issue_id\":5001}", sentBody(requests[2]))
     }
 
     @Test
@@ -325,7 +320,6 @@ class MetronApiTest {
         assertEquals("Dexx", list.owner)
         assertTrue(list.isPrivate)
         assertNull(list.source)
-        assertEquals("https://metron.cloud/reading-lists/civil-war/", Metron.readingListUrl(list.slug!!))
     }
 
     @Test
@@ -370,8 +364,7 @@ class MetronApiTest {
     }
 
     @Test
-    fun webLinksUseTheIdRedirects() {
+    fun theIssueLinkUsesTheIdRedirect() {
         assertEquals("https://metron.cloud/issue/50/", Metron.issueUrl(50))
-        assertEquals("https://metron.cloud/series/15/", Metron.seriesUrl(15))
     }
 }

@@ -80,9 +80,9 @@ class AudiobookshelfCatalogSourceTest {
 
     @Test
     fun podcastLibrariesAreLeftOut() = runTest {
-        val shelves = source(mapOf("/api/libraries" to libraries)).shelves(server) as Outcome.Success
+        val groups = source(mapOf("/api/libraries" to libraries)).groups(server, BookGroupKind.LIBRARY) as Outcome.Success
 
-        assertThat(shelves.value.map { it.title }).containsExactly("Audiobooks")
+        assertThat(groups.value.map { it.name }).containsExactly("Audiobooks")
     }
 
     @Test

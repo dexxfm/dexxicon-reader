@@ -44,7 +44,6 @@ import net.dexxicon.reader.core.data.sites.AniListFriends
 import net.dexxicon.reader.core.serverapi.anilist.AniListOAuth
 import net.dexxicon.reader.core.data.social.SocialReader
 import net.dexxicon.reader.core.data.social.SocialRepository
-import net.dexxicon.reader.core.data.social.SocialSource
 import net.dexxicon.reader.core.data.sites.MalAccount
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverOAuth
 import net.dexxicon.reader.core.serverapi.mal.MalOAuth

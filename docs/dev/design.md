@@ -43,7 +43,6 @@ Format badges (`component/FormatBadge.kt`) keep fixed colours of their own: they
 | `Pill` | 50% | Buttons, chips, search fields, the menu, the mini player |
 | `CoverShapeSmall` | 10dp | Covers in grids and lists |
 | `CoverShapeMedium` | 16dp | Larger covers |
-| `CoverShapeLarge` | 22dp | Full-width covers |
 | `DexxiconShapes` | 10, 14, 16, 20, 28dp | Material's card, dialog and sheet slots |
 
 Use `Pill` directly for anything that must stay fully rounded at any height.

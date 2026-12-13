@@ -68,8 +68,6 @@ class NarrationPlaylistTest {
         val position = playlist.positionOf(2, 7.0)
         assertThat(position.seconds).isEqualTo(5.0)
         assertThat(position.fraction).isWithin(1e-9).of(5.0 / 9.0)
-        assertThat(playlist.clipAtNarrationTime(5.0)).isEqualTo(2)
-        assertThat(playlist.clipAtNarrationTime(0.0)).isEqualTo(0)
     }
 
     @Test

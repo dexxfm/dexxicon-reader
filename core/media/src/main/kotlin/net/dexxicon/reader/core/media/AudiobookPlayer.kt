@@ -423,8 +423,6 @@ class AudiobookPlayer @Inject constructor(
         _state.value = _state.value.copy(sleepTimerEndsAt = null, sleepAtChapterEnd = true)
     }
 
-    fun clearSleepTimer() = setSleepTimer(null)
-
     private fun currentChapterEndMs(positionMs: Long): Long? {
         val a = current ?: return null
         if (a.chapters.isEmpty()) return null

@@ -202,9 +202,6 @@ fun readAlongSelectionScript(href: String): String? {
 /** The script that says whether element [id] shows on screen. */
 fun readAlongVisibleScript(id: String): String = ReadAlongScripts.isVisible(id)
 
-/** Whether a [readAlongVisibleScript] answer says yes. */
-fun readAlongIsTrue(raw: String?): Boolean = ReadAlongScripts.isTrue(raw)
-
 /** "Read from here": plays from sentence [fragment] of document [href]. */
 fun readAlongPlayFrom(href: String, fragment: String?) {
     session.value?.controller?.playFrom(href, ReadAlongScripts.result(fragment))

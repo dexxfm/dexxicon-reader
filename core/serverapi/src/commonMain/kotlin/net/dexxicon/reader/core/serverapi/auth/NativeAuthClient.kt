@@ -245,12 +245,5 @@ class NativeAuthClient(
         }.getOrNull()
         private const val DEFAULT_TTL_SECONDS = 840L
         private const val EXPIRY_SKEW_MILLIS = 30_000L
-
-        /** Guess the server family from the shape of a login response. */
-        fun detectType(response: LoginResponse): ServerType = when {
-            response.refreshToken != null -> ServerType.GRIMMORY
-            response.user != null -> ServerType.BOOKORBIT
-            else -> ServerType.GENERIC
-        }
     }
 }
