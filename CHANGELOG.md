@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.3.0 — 2026-12-13
+
+- **New: guided view for comics** (#621, #747): each page shows whole first, then one panel at a time in reading order with the rest dimmed. Tap the sides or swipe to step. It replaces Smart zoom, and is in the reading settings, off by default.
+- **New: add books to collections** (#732, #731): put a book in a collection on your server, take it out, or create a new collection, from the book's page or by pressing and holding its cover. For BookOrbit, Grimmory, Kavita, Komga, Audiobookshelf and Storyteller.
+- **New: brightness by dragging** (#702), by RobinD42: drag two fingers up or down on the left side of the page while reading. The old brightness comes back when you close the book, and a switch turns it off.
+- **New: keep the screen on while reading** (#700), by RobinD42: in books, PDFs and comics, until 10 minutes pass without a touch. Off by default.
+- **New: four reader themes** (#704), by RobinD42: Fern, Arctic, Amber Night and Dark Moss.
+- **Faster** (#707, #709, #723, #738): downloaded books and audiobooks open without waiting for the server, comics load the page you're on first, and on iPhone a comic on the server opens page by page instead of downloading whole. The app is also smaller and starts faster on Android.
+- **iPhone: downloads** (#719, #742): a download cut off by closing the app starts again when you open it, and downloaded MP3 audiobooks play.
+- **Read aloud** (#715, #730): the small player no longer covers the last line, and "Read from here" moves the voice to the paragraph you chose.
+- **Android: text selection** (#726): the handles sit at the words you selected.
+- **Other fixes**: on tablets and small phones, the buttons on a book's page no longer squeeze their words (#751); saving a copy doesn't double the file extension (#684); removing a Kavita server also removes its readers' names (#721).
+
 ## 2.2.1 — 2026-12-12
 
 - **Reader: a middle tap keeps your place** (#699): showing or hiding the controls no longer moves the text. With the controls hidden, the same text is drawn larger; with them shown, it is drawn smaller and nothing covers it.
