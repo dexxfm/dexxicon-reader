@@ -129,6 +129,10 @@ final class AudiobookPlaybackController: NSObject {
     private var playedBeforeEnd = false
     /// issue #414 — whether the loaded book has played, or been skipped through.
     private var hasMoved = false
+    /// issue #738 — whether someone has moved through the loaded book, and how many books have been
+    /// loaded: an answer about one that came too late can tell.
+    private var hasSought = false
+    private var loadedBooks = 0
     // issue #119: CarPlay throttles how often it picks up MPNowPlayingInfoCenter updates —
     // pushing on every 1s tick (as this used to) silently exceeds that limit and leaves
     // CarPlay's Now Playing screen frozen, even though the phone's own UI/Control Center
@@ -225,6 +229,9 @@ final class AudiobookPlaybackController: NSObject {
         hasResumed = false
         playedBeforeEnd = false
         hasMoved = false
+        hasSought = false
+        loadedBooks += 1
+        let opened = loadedBooks
 
         observe(item)
         let newPlayer = player ?? AVPlayer()
@@ -253,6 +260,8 @@ final class AudiobookPlaybackController: NSObject {
                 serverId: book.serverId,
                 bookId: book.bookId,
                 durationMs: book.durationMs,
+                // issue #738 — a book on this device doesn't wait for the server.
+                downloaded: remoteURL.isFileURL,
                 // Same interop quirk as `isManga` in ContentView.swift: a primitive Kotlin `Long`
                 // crossing as a closure parameter Swift implements (Kotlin invokes this later)
                 // arrives boxed as `KotlinLong`, not a native `Int64` — real ios-ci error, not
@@ -277,9 +286,45 @@ final class AudiobookPlaybackController: NSObject {
                     }
                     self.state.isPlaying = true
                     self.updateNowPlayingInfo()
+                },
+                onServerAhead: { [weak self] serverMsBoxed in
+                    guard let self, self.isLoaded(serverId: book.serverId, bookId: book.bookId),
+                          self.loadedBooks == opened else { return }
+                    // Someone who has moved through the book meanwhile has chosen a place.
+                    if self.hasSought {
+                        self.savePosition(evenIfSaved: true)
+                    } else {
+                        self.seek(toMs: serverMsBoxed.int64Value)
+                    }
                 }
             )
         }
+        if remoteURL.isFileURL {
+            MainViewControllerKt.loadLateAudiobookInfo(serverId: book.serverId, bookId: book.bookId) { [weak self] info in
+                guard let self, self.loadedBooks == opened else { return }
+                self.fillIn(info)
+            }
+        }
+    }
+
+    /// issue #738 — the server's details for a book that started from its downloaded copy: its
+    /// chapters and narrator. What's playing isn't touched.
+    private func fillIn(_ info: AudiobookLaunchInfo) {
+        guard let book = state.book else { return }
+        state.book = Book(
+            serverId: book.serverId,
+            bookId: book.bookId,
+            title: info.title,
+            author: info.author,
+            narrator: info.narrator,
+            coverUrl: info.coverUrl ?? book.coverUrl,
+            durationMs: book.durationMs > 0 ? book.durationMs : info.durationMs,
+            chapters: info.chapters.map { ChapterInfo(title: $0.title, startMs: $0.startMs) },
+            digestUrl: book.digestUrl,
+            tracks: book.tracks
+        )
+        if state.durationMs <= 0 { state.durationMs = info.durationMs }
+        updateNowPlayingInfo()
     }
 
     private func makeItem(_ url: URL) -> AVPlayerItem {
@@ -476,6 +521,7 @@ final class AudiobookPlaybackController: NSObject {
         seekPlayer(toMs: clamped) { [weak self] _ in self?.seeksInFlight -= 1 }
         state.positionMs = clamped
         hasMoved = true
+        hasSought = true
         savePosition()
         updateNowPlayingInfo()
     }
@@ -507,6 +553,7 @@ final class AudiobookPlaybackController: NSObject {
     /// (see its own doc comment) — this is the one deliberate exception.
     func stop() {
         savePosition()
+        loadedBooks += 1
         hasResumed = false
         isChangingTrack = false
         loadGeneration += 1
@@ -628,7 +675,7 @@ final class AudiobookPlaybackController: NSObject {
     }
 
     /// Saves where the loaded book is now, on this device and then on the server.
-    private func savePosition() {
+    private func savePosition(evenIfSaved: Bool = false) {
         guard
             hasResumed,
             // issue #414 — a book that was only loaded has no position of its own to save yet.
@@ -637,7 +684,7 @@ final class AudiobookPlaybackController: NSObject {
             // A file that failed to load reports a position of its own, not the listener's.
             state.playbackError == nil,
             player?.currentItem?.status != .failed,
-            state.positionMs != lastPushedPositionMs
+            evenIfSaved || state.positionMs != lastPushedPositionMs
         else { return }
         lastPushedPositionMs = state.positionMs
         progressSync.notePosition(

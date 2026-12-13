@@ -149,20 +149,45 @@ suspend fun AppContainer.openReader(
     val isManga = detail.categories.any { it.contains("manga", ignoreCase = true) }
     // issue #114 — same metadata Android's PlayerViewModel.load() resolves from this exact
     // BookDetail/BookDetail.audio.
-    val audiobook = detail.audio
-        ?.takeIf { detail.summary.format == ContentFormat.AUDIOBOOK }
-        ?.let {
-            AudiobookLaunchInfo(
-                title = detail.summary.title,
-                author = detail.summary.authorLine.takeIf { it.isNotBlank() },
-                narrator = detail.narratorLine.takeIf { it.isNotBlank() },
-                coverUrl = detail.summary.coverUrl,
-                durationMs = keptTracks?.sumOf { t -> t.durationMs }?.takeIf { ms -> ms > 0 } ?: it.durationMs,
-                chapters = keptChapters.ifEmpty { it.chapters },
-                tracks = keptTracks ?: if (localFile != null) emptyList() else it.tracks,
-            )
-        }
+    val audiobook = audiobookLaunchInfo(detail, localFile != null, keptTracks, keptChapters)
     onOpenReader(serverId, bookId, detail.summary.format, url, header, isManga, detail.summary.title, audiobook)
+}
+
+/** [detail] as iOS's player takes it, for a copy kept as one file ([hasLocalFile]), as several
+ *  ([keptTracks], with their [keptChapters]), or not at all. Null when it isn't an audiobook. */
+private fun audiobookLaunchInfo(
+    detail: BookDetail,
+    hasLocalFile: Boolean,
+    keptTracks: List<AudioTrack>?,
+    keptChapters: List<Chapter>,
+): AudiobookLaunchInfo? = detail.audio
+    ?.takeIf { detail.summary.format == ContentFormat.AUDIOBOOK }
+    ?.let {
+        AudiobookLaunchInfo(
+            title = detail.summary.title,
+            author = detail.summary.authorLine.takeIf { it.isNotBlank() },
+            narrator = detail.narratorLine.takeIf { it.isNotBlank() },
+            coverUrl = detail.summary.coverUrl,
+            durationMs = keptTracks?.sumOf { t -> t.durationMs }?.takeIf { ms -> ms > 0 } ?: it.durationMs,
+            chapters = keptChapters.ifEmpty { it.chapters },
+            tracks = keptTracks ?: if (hasLocalFile) emptyList() else it.tracks,
+        )
+    }
+
+/**
+ * issue #738 — the server's details (chapters, narrator) for a downloaded audiobook that
+ * [openReader] has just opened from what its download remembers. Null when it was opened with them
+ * already, or the server can't give them.
+ */
+suspend fun AppContainer.lateAudiobookInfo(serverId: String, bookId: String): AudiobookLaunchInfo? {
+    if (PendingBookDetail.take(serverId, bookId)?.detail != null) return null
+    val detail = (catalogRepository.detail(serverId, bookId) as? Outcome.Success)?.value ?: return null
+    return audiobookLaunchInfo(
+        detail,
+        hasLocalFile = downloadRepository.localFile(serverId, bookId) != null,
+        keptTracks = downloadRepository.localTracks(serverId, bookId),
+        keptChapters = downloadRepository.get(serverId, bookId)?.chapters.orEmpty(),
+    )
 }
 
 /** What [detailForOpening] found: the server's answer, and the detail to open the book with. */
@@ -197,20 +222,25 @@ suspend fun AppContainer.detailForOpening(serverId: String, bookId: String): Det
 /**
  * issue #707 — the detail to start reading a book with. A downloaded EPUB or PDF opens from what
  * the download remembers, at once: the server has nothing to add that can't come once the book is
- * up. A comic still asks (which way it reads depends on its genres), and so does an audiobook
- * (its chapters), within [LOCAL_COPY_PATIENCE_MS].
+ * up. So does an audiobook (issue #738): its player asks for the chapters once it plays. A comic
+ * still asks first (which way it reads depends on its genres), within [LOCAL_COPY_PATIENCE_MS].
  */
 suspend fun AppContainer.detailForReading(serverId: String, bookId: String): DetailForOpening {
     val local = downloadRepository.get(serverId, bookId)
-    if (local?.opensWithoutServer() != true || downloadRepository.localFile(serverId, bookId) == null) {
+    if (local?.opensWithoutServer() != true) return detailForOpening(serverId, bookId)
+    if (downloadRepository.localFile(serverId, bookId) == null && downloadRepository.localTracks(serverId, bookId) == null) {
         return detailForOpening(serverId, bookId)
     }
     val detail = local.toBookDetail()
     return DetailForOpening(Outcome.Success(detail), detail)
 }
 
-internal fun Download.opensWithoutServer(): Boolean =
-    isComplete && (format == ContentFormat.EPUB || format == ContentFormat.PDF)
+internal fun Download.opensWithoutServer(): Boolean = isComplete && when (format) {
+    ContentFormat.EPUB, ContentFormat.PDF -> true
+    // The player needs the book's length; the oldest downloads didn't keep it.
+    ContentFormat.AUDIOBOOK -> toBookDetail().audio?.durationMs?.let { it > 0L } == true
+    else -> false
+}
 
 /** How long a downloaded book waits on its server before opening from the local copy. */
 const val LOCAL_COPY_PATIENCE_MS = 4_000L

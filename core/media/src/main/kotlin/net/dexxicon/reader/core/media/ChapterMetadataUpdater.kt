@@ -82,6 +82,8 @@ internal class ChapterMetadataUpdater(
     }
 
     private fun applyIfNeeded() {
+        // issue #738 — a downloaded book's chapters can be filled in after it has started.
+        if (chapters.isEmpty()) chapters = player.currentMediaItem?.mediaMetadata?.extras.getChapters()
         if (chapters.isEmpty()) return
         val index = chapters.indexOfLast { it.startMs <= player.currentPosition.coerceAtLeast(0L) }
             .coerceAtLeast(0)
