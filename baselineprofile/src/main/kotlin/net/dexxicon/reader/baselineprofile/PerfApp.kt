@@ -19,8 +19,11 @@ import java.util.regex.Pattern
 internal object PerfApp {
     const val PACKAGE_NAME = "com.dexxfm.dexxicon_reader"
 
+    /** Only ever the device's own address: no real server is measured, or signed in to. */
     private val serverUrl: String
-        get() = InstrumentationRegistry.getArguments().getString("perf.url") ?: "http://127.0.0.1:8707"
+        get() = (InstrumentationRegistry.getArguments().getString("perf.url") ?: "http://127.0.0.1:8707").also {
+            require(Regex("http://127\\.0\\.0\\.1:\\d+").matches(it)) { "Not the stand-in server: $it" }
+        }
 
     private const val WAIT_MS = 10_000L
 
@@ -64,6 +67,43 @@ internal object PerfApp {
         }
         val screen = ByteArrayOutputStream().also(device::dumpWindowHierarchy)
         error("The page of $title didn't open:\n$screen")
+    }
+
+    /** Shows every book in the Library, with their covers. */
+    fun openLibrary(device: UiDevice) {
+        device.tap(library)
+        device.need(By.desc("View: Books"))
+        device.waitForIdle()
+        SystemClock.sleep(2_000) // the covers on the first screen
+    }
+
+    /** Scrolls the Library from the top to the bottom and back, as a thumb would. */
+    fun scrollLibrary(device: UiDevice) {
+        val (low, high) = device.displayHeight * 3 / 4 to device.displayHeight / 4
+        fun fling(from: Int, to: Int) = repeat(5) {
+            device.swipe(device.displayWidth / 2, from, device.displayWidth / 2, to, 12)
+            SystemClock.sleep(600)
+        }
+        fling(low, high)
+        fling(high, low)
+    }
+
+    /** Hides the open book's controls, as they are while someone reads. */
+    fun hideControls(device: UiDevice) {
+        device.click(device.displayWidth / 2, device.displayHeight / 2)
+        check(device.wait(Until.gone(By.desc("Page slider")), WAIT_MS) == true) { "The reader's controls didn't hide" }
+        SystemClock.sleep(1_000)
+    }
+
+    /** Swipes [pages] pages on, then back to where it was, so every run reads the same pages. */
+    fun turnPages(device: UiDevice, pages: Int) {
+        val (right, left) = device.displayWidth * 4 / 5 to device.displayWidth / 5
+        fun swipe(from: Int, to: Int) = repeat(pages) {
+            device.swipe(from, device.displayHeight / 2, to, device.displayHeight / 2, 12)
+            SystemClock.sleep(700)
+        }
+        swipe(right, left)
+        swipe(left, right)
     }
 
     /** Makes sure [title] (whose page is open) is kept on the device. */
