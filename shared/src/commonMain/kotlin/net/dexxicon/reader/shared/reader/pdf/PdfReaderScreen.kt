@@ -85,6 +85,10 @@ import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.ReaderChrome
+import net.dexxicon.reader.shared.reader.ReaderBrightness
+import net.dexxicon.reader.shared.reader.ReaderBrightnessSetting
+import net.dexxicon.reader.shared.reader.rememberReaderBrightness
+import net.dexxicon.reader.shared.reader.readerBrightnessGesture
 
 /**
  * Phase 3 of the shared-reader-chrome redesign (issue #183) — the PDF reader's chrome, ported
@@ -117,6 +121,7 @@ fun PdfReaderScreen(
     onEndOfBook: (() -> Unit)? = null,
     readerContent: @Composable () -> Unit = {},
 ) {
+    val brightness = rememberReaderBrightness(preferences.brightnessGesture)
     when (state) {
         is PdfReaderUiState.Loading -> Center { CircularProgressIndicator() }
         is PdfReaderUiState.Error -> Center {
@@ -148,6 +153,7 @@ fun PdfReaderScreen(
             onGoToPage = onGoToPage,
             onUpdatePreferences = onUpdatePreferences,
             onEndOfBook = onEndOfBook?.takeIf { state.pageCount > 0 && currentPage >= state.pageCount },
+            brightness = brightness,
             readerContent = readerContent,
         )
     }
@@ -157,6 +163,7 @@ fun PdfReaderScreen(
 @Composable
 private fun ReaderContent(
     state: PdfReaderUiState.Ready,
+    brightness: ReaderBrightness,
     onBack: () -> Unit,
     preferences: ReaderDisplayPreferences,
     bookmarks: List<Bookmark>,
@@ -263,7 +270,8 @@ private fun ReaderContent(
             Modifier.fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .windowInsetsPadding(WindowInsets.displayCutout),
+                .windowInsetsPadding(WindowInsets.displayCutout)
+                .readerBrightnessGesture(brightness, preferences.brightnessGesture),
         ) {
             readerContent()
             EndOfBookPill(onEndOfBook, Modifier.align(Alignment.BottomCenter))
@@ -416,6 +424,7 @@ private fun PdfDisplaySettings(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 16.dp),
         )
+        ReaderBrightnessSetting(preferences, onChange)
         ReaderBarSettings(preferences, onChange)
     }
 }

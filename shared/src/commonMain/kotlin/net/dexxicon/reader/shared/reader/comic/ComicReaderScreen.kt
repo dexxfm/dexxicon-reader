@@ -73,6 +73,10 @@ import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
 import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.shared.reader.ReaderChrome
+import net.dexxicon.reader.shared.reader.ReaderBrightness
+import net.dexxicon.reader.shared.reader.ReaderBrightnessSetting
+import net.dexxicon.reader.shared.reader.rememberReaderBrightness
+import net.dexxicon.reader.shared.reader.readerBrightnessGesture
 
 /**
  * Phase 4 of the shared-reader-chrome redesign (issue #183) — the comic reader's chrome,
@@ -121,6 +125,7 @@ fun ComicReaderScreen(
     onSettingsShown: (Boolean) -> Unit = {},
     readerContent: @Composable () -> Unit = {},
 ) {
+    val brightness = rememberReaderBrightness(preferences.brightnessGesture)
     when (state) {
         is ComicReaderUiState.Loading -> Center { CircularProgressIndicator() }
         is ComicReaderUiState.Error -> Center {
@@ -149,6 +154,7 @@ fun ComicReaderScreen(
             lastVisiblePage = lastVisiblePage,
             onGoToPage = onGoToPage,
             onUpdatePreferences = onUpdatePreferences,
+            brightness = brightness,
             onSettingsShown = onSettingsShown,
             readerContent = readerContent,
         )
@@ -159,6 +165,7 @@ fun ComicReaderScreen(
 @Composable
 private fun ReaderContent(
     state: ComicReaderUiState.Ready,
+    brightness: ReaderBrightness,
     onBack: () -> Unit,
     chromeVisible: Boolean,
     preferences: ReaderDisplayPreferences,
@@ -255,7 +262,8 @@ private fun ReaderContent(
             Modifier.fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .windowInsetsPadding(WindowInsets.displayCutout),
+                .windowInsetsPadding(WindowInsets.displayCutout)
+                .readerBrightnessGesture(brightness, preferences.brightnessGesture),
         ) {
             readerContent()
             // issue #613 — E-ink's "Screen refresh" flash.
@@ -375,6 +383,7 @@ private fun ComicSettings(
                 onCheckedChange = { enabled -> onChange { it.copy(tapNavigation = enabled) } },
             )
         }
+        ReaderBrightnessSetting(preferences, onChange)
         Row(
             Modifier.fillMaxWidth().padding(top = 20.dp),
             verticalAlignment = Alignment.CenterVertically,

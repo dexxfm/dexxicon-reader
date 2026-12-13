@@ -24,6 +24,9 @@ is used when you have one.
   the chapter number on the left, the chapter title in the middle, and the page and book progress
   on the right. Items sharing a location appear in the order selected; a bar with no selected
   items takes no space.
+- Drag two fingers up or down on the left side of the page to change the screen's brightness. Your
+  own brightness comes back when you close the book. Turn off **Drag to change brightness** in
+  display settings or Book Defaults if you don't want it.
 - The page slider at the bottom has no page number above it; the footer shows the page.
 - Chapter information uses the book's contents when available. EPUB page numbers use Readium
   positions. Chapter boundaries use the start of each contents entry's resource, as in Readium's

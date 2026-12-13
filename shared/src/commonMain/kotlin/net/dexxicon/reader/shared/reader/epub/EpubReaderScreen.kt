@@ -10,6 +10,10 @@ import net.dexxicon.reader.shared.reader.EndOfBookPill
 
 import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderBars
+import net.dexxicon.reader.shared.reader.ReaderBrightness
+import net.dexxicon.reader.shared.reader.ReaderBrightnessSetting
+import net.dexxicon.reader.shared.reader.rememberReaderBrightness
+import net.dexxicon.reader.shared.reader.readerBrightnessGesture
 import net.dexxicon.reader.shared.reader.coversPage
 import net.dexxicon.reader.shared.reader.rememberSteadyInsets
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
@@ -242,6 +246,7 @@ fun EpubReaderScreen(
     pageKey: Any? = null,
     readerContent: @Composable (EpubMarginGeometry, EpubPageZoom) -> Unit = { _, _ -> },
 ) {
+    val brightness = rememberReaderBrightness(preferences.brightnessGesture)
     when (state) {
         is EpubReaderUiState.Loading -> Center { CircularProgressIndicator() }
         is EpubReaderUiState.Error -> Center {
@@ -296,6 +301,7 @@ fun EpubReaderScreen(
             chapters = chapters,
             onGoToPosition = onGoToPosition,
             pageKey = pageKey,
+            brightness = brightness,
             readerContent = readerContent,
         )
     }
@@ -354,6 +360,7 @@ private const val SYNC_NOTICE_MS = 4_000L
 @Composable
 private fun ReaderContent(
     state: EpubReaderUiState.Ready,
+    brightness: ReaderBrightness,
     preferences: ReaderDisplayPreferences,
     downloadedFonts: List<DownloadedFontFamily>,
     bookmarks: List<Bookmark>,
@@ -468,7 +475,8 @@ private fun ReaderContent(
         safeArea = steady.shown,
     ) {
         BoxWithConstraints(
-            Modifier.fillMaxSize().windowInsetsPadding(steady.hidden).onGloballyPositioned { pageSpan = it.span() },
+            Modifier.fillMaxSize().windowInsetsPadding(steady.hidden).onGloballyPositioned { pageSpan = it.span() }
+                .readerBrightnessGesture(brightness, preferences.brightnessGesture),
         ) {
             val geometry = epubMarginGeometry(
                 preferences, maxWidth.value, maxHeight.value, state.isReflowable, state.isVerticalText, windowIsLandscape(),
@@ -1168,6 +1176,7 @@ private fun DisplaySettings(
                     onCheckedChange = { on -> onChange { it.copy(tapNavigation = on) } },
                 )
             }
+            ReaderBrightnessSetting(preferences, onChange)
             ReaderBarSettings(preferences, onChange)
         }
 

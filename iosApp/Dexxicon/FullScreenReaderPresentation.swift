@@ -148,6 +148,16 @@ private final class EdgeSwipeDismissInteractor: NSObject, UIViewControllerTransi
         return x <= edgeWidth || x >= view.bounds.width - edgeWidth
     }
 
+    /// Only a sideways drag closes the reader: one up or down the edge is for the page
+    /// (scrolling, or the brightness drag of issue #702).
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = presentedViewController?.view else {
+            return true
+        }
+        let velocity = pan.velocity(in: view)
+        return abs(velocity.x) > abs(velocity.y)
+    }
+
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer

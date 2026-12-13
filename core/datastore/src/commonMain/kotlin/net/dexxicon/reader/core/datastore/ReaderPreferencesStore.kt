@@ -58,6 +58,8 @@ data class ReaderDisplayPreferences(
     val scrollMode: ReaderScrollMode = ReaderScrollMode.PAGED,
     /** Tap near a page edge to turn the page. */
     val tapNavigation: Boolean = true,
+    /** issue #702 — drag two fingers up or down on the left side of the page to change the brightness. */
+    val brightnessGesture: Boolean = true,
     /** How far a drag has to travel before it commits to a page turn. */
     val swipeSensitivity: ReaderSwipeSensitivity = ReaderSwipeSensitivity.MEDIUM,
     /**
@@ -409,6 +411,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         val SCROLL_MODE = stringPreferencesKey("scroll_mode")
         val SCROLL = booleanPreferencesKey("scroll")
         val TAP_NAV = booleanPreferencesKey("tap_navigation")
+        val BRIGHTNESS_GESTURE = booleanPreferencesKey("brightness_gesture")
         val SWIPE_SENSITIVITY = stringPreferencesKey("swipe_sensitivity")
         val COMIC_GUIDED_VIEW = booleanPreferencesKey("comic_smart_zoom")
         val COMIC_RIGHT_TO_LEFT = booleanPreferencesKey("comic_right_to_left")
@@ -463,6 +466,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
             prefs[Keys.SCROLL_MODE] = next.scrollMode.name
             prefs[Keys.SCROLL] = next.scroll
             prefs[Keys.TAP_NAV] = next.tapNavigation
+            prefs[Keys.BRIGHTNESS_GESTURE] = next.brightnessGesture
             prefs[Keys.SWIPE_SENSITIVITY] = next.swipeSensitivity.name
             prefs[Keys.COMIC_GUIDED_VIEW] = next.comicGuidedView
             prefs[Keys.COMIC_RIGHT_TO_LEFT] = next.comicRightToLeft
@@ -514,6 +518,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
             // Fall back to the pre-scroll-mode boolean so existing readers keep their choice.
             ?: (this[Keys.SCROLL] ?: false).let { if (it) ReaderScrollMode.SCROLL else ReaderScrollMode.PAGED },
         tapNavigation = this[Keys.TAP_NAV] ?: true,
+        brightnessGesture = this[Keys.BRIGHTNESS_GESTURE] ?: true,
         swipeSensitivity = this[Keys.SWIPE_SENSITIVITY]?.let { enumOrNull<ReaderSwipeSensitivity>(it) }
             ?: ReaderSwipeSensitivity.MEDIUM,
         comicGuidedView = this[Keys.COMIC_GUIDED_VIEW] ?: false,
