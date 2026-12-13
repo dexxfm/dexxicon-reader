@@ -106,13 +106,13 @@ internal fun PairCard(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ButtonLines(spacing = 8.dp) {
                 onReadBook?.let {
-                    FilledTonalButton(onClick = it, shape = Pill, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                    FilledTonalButton(onClick = it, shape = Pill, modifier = Modifier.heightIn(min = 44.dp)) {
                         ButtonLabel({ Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) }, "Read the book")
                     }
                 }
-                OutlinedButton(onClick = onOptions, shape = Pill, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                OutlinedButton(onClick = onOptions, shape = Pill, modifier = Modifier.heightIn(min = 44.dp)) {
                     Text(if (audio) "Audiobook options" else "Book options", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
