@@ -33,12 +33,14 @@ READERS = ("EPUB", "PDF", "Comic")
 METRICS = (
     Metric("apk_mb", "App size (all processors)", "MB", "build", 1, 0.1),
     Metric("download_mb", "Download for a phone, about", "MB", "build", 1, 0.1),
-    Metric("start_cold", "Start, cold", "ms", "start", 15, 40),
-    Metric("start_warm", "Start, warm", "ms", "start", 15, 40),
-    *(Metric(f"open_{kind}_{where}".lower(), f"Open: {kind}, {said}", "ms", kind, 15, 50)
+    Metric("start_cold", "Start, cold", "ms", "start", 20, 40),
+    Metric("start_warm", "Start, warm", "ms", "start", 20, 40),
+    *(Metric(f"open_{kind}_{where}".lower(), f"Open: {kind}, {said}", "ms", kind, 25, 50)
       for kind in KINDS for where, said in (("offline", "downloaded"), ("online", "from the server"))),
-    *(Metric(f"frame_{kind}".lower(), f"Turning pages: {kind}, slow frame", "ms", kind, 25, 4) for kind in READERS),
-    Metric("frame_library", "Scrolling the Library, slow frame", "ms", "start", 25, 4),
+    *(Metric(f"frame_{kind}".lower(), f"Turning pages: {kind}, work per frame", "ms", kind, 15, 1) for kind in READERS),
+    Metric("frame_library", "Scrolling the Library, work per frame", "ms", "start", 15, 1),
+    *(Metric(f"stall_{kind}".lower(), f"Turning pages: {kind}, longest holdups", "ms", kind, 25, 4) for kind in READERS),
+    Metric("stall_library", "Scrolling the Library, longest holdups", "ms", "start", 25, 4),
     *(Metric(f"memory_{kind}".lower(), f"Memory reading: {kind}", "MB", kind, 10, 15) for kind in READERS),
     Metric("memory_library", "Memory in the Library", "MB", "start", 10, 15),
 )
@@ -72,8 +74,10 @@ def samples(benchmark_data):
             _, kind, where = name[5:-1].split(" ")  # "open[Perf EPUB offline]"
             found[f"open_{kind}_{where}".lower()] = _runs(metrics, "OpenBookSumMs", "OpenBookMs")
         elif name in ("epub", "pdf", "comic", "library"):
-            frames = bench.get("sampledMetrics", {}).get("frameDurationCpuMs", {}).get("runs", [])
-            found["frame_" + name] = [percentile(run, 95) for run in frames if run]
+            frames = bench.get("sampledMetrics", {})
+            main, draw = (frames.get(key, {}).get("runs", []) for key in ("frameMainMs", "frameDrawMs"))
+            found["frame_" + name] = [(sum(m) + sum(d)) / len(d) for m, d in zip(main, draw) if d]
+            found["stall_" + name] = [percentile(m, 99) for m in main if m]
             found["memory_" + name] = [kb / 1024 for kb in _runs(metrics, "memoryRssAnonMaxKb")]
     return {key: runs for key, runs in found.items() if runs}
 

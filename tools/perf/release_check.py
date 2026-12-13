@@ -4,7 +4,7 @@
 
 It builds the app as it's released, starts the stand-in server and the emulator, measures, and
 prints a pass or fail for each metric against the last release's numbers (baseline.json). Exit
-code: 0 everything passed, 1 something failed, 2 it couldn't run. Takes about 35 minutes.
+code: 0 everything passed, 1 something failed, 2 it couldn't run. Takes about 40 minutes.
 
 After a release, store its numbers for the next one:
 

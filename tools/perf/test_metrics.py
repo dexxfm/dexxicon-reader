@@ -25,9 +25,10 @@ class Reading(unittest.TestCase):
             result_file("open[Perf EPUB offline]", {"OpenBookSumMs": [400], "OpenBook.pageSumMs": [90]})))
 
     def test_frames_and_memory(self):
-        frames = [list(range(1, 101)), [8.0] * 99 + [300.0]]
-        got = metrics.samples(result_file("comic", {"memoryRssAnonMaxKb": [204800, 102400]}, {"frameDurationCpuMs": frames}))
-        self.assertEqual({"frame_comic": [95, 8.0], "memory_comic": [200, 100]}, got)
+        frames = {"frameMainMs": [[1.0] * 98 + [40.0, 50.0], [2.0] * 100], "frameDrawMs": [[3.0] * 50, [4.0] * 100]}
+        got = metrics.samples(result_file("comic", {"memoryRssAnonMaxKb": [204800, 102400]}, frames))
+        # Work per frame drawn: (188 + 150) / 50 and (200 + 400) / 100.
+        self.assertEqual({"frame_comic": [6.76, 6.0], "stall_comic": [40.0, 2.0], "memory_comic": [200, 100]}, got)
 
     def test_a_benchmark_without_results_is_left_out(self):
         self.assertEqual({}, metrics.samples(result_file("pdf", {}, {})))
@@ -39,7 +40,7 @@ class Reading(unittest.TestCase):
         keys = set()
         for name in names:
             keys |= metrics.samples(result_file(name, {"timeToInitialDisplayMs": [1], "OpenBookSumMs": [1], "memoryRssAnonMaxKb": [1]},
-                                                {"frameDurationCpuMs": [[1]]})).keys()
+                                                {"frameMainMs": [[1]], "frameDrawMs": [[1]]})).keys()
         self.assertEqual({m.key for m in metrics.METRICS if m.group != "build"}, keys)
 
     def test_the_middle_run_counts_not_the_slowest(self):
@@ -93,7 +94,7 @@ class Judging(unittest.TestCase):
     def test_the_table_shows_every_metric(self):
         text = metrics.table(metrics.compare(LAST, {**LAST, "start_cold": 500}))
         self.assertEqual(len(metrics.METRICS) + 2, len(text.splitlines()))
-        self.assertRegex(text, r"Start, cold +100 ms +500 ms +\+400% +155 ms +FAIL")
+        self.assertRegex(text, r"Start, cold +100 ms +500 ms +\+400% +160 ms +FAIL")
 
 
 class Storing(unittest.TestCase):

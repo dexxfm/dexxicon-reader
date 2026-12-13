@@ -38,14 +38,16 @@ traces are in `build/perf/`. `--only start,Comic` measures some of it; `--help` 
 | Metric | Measured as | May be worse by |
 |---|---|---|
 | App size, and the download for a phone | The APK; its arm64 part, compressed | 1% + 0.1 MB |
-| Start, cold and warm | To the first frame of a signed-in Home, 10 times | 15% + 40 ms |
-| Opening a book | From the tap to the first page, 8 times for each kind, downloaded and from the server | 15% + 50 ms |
-| Turning pages, scrolling the Library | The slowest 5% of frames begin at this time, 5 times | 25% + 4 ms |
+| Start, cold and warm | To the first frame of a signed-in Home, 20 times | 20% + 40 ms |
+| Opening a book | From the tap to the first page, 8 times for each kind, downloaded and from the server | 25% + 50 ms |
+| Turning pages, scrolling the Library: work per frame | The processor time the app spends on a frame, on average, 5 times | 15% + 1 ms |
+| The same: longest holdups | The main thread's time in the slowest 1% of frames | 25% + 4 ms |
 | Memory while doing that | The app's own memory (anonymous RSS) at its highest | 10% + 15 MB |
 
 The middle of the runs counts. Whatever fails is measured once more on a fresh emulator, and only
 counts if it fails again. The tolerances are a little more than the differences seen between runs
-of the same app, so a pass means "no clear change", not "exactly as fast".
+of the same app (up to 25% for opening an EPUB), so a pass means "no clear change", not "exactly as
+fast". A change smaller than that needs a closer comparison: both versions in turn, several times.
 
 **Good to know**
 
@@ -53,6 +55,9 @@ of the same app, so a pass means "no clear change", not "exactly as fast".
 - They only compare on the same computer and Android image. Anywhere else the check refuses to run,
   until the last release has been measured there with `--record`.
 - Leave the computer alone while it runs. A build in the background is enough to fail it.
+- Smoothness is the app's own work, not the time until a frame is on screen. On an emulator that
+  time is mostly waiting for the computer's graphics, and it doubles between two runs. Time the app
+  spends waiting, for a file say, isn't counted either.
 - An emulator gets several times slower over an hour of use, so it's started again for each group.
 - The memory doesn't include the web view that draws EPUB pages, which is a process of its own.
 

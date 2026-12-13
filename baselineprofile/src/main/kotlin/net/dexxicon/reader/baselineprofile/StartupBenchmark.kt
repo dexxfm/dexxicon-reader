@@ -45,7 +45,7 @@ class StartupBenchmark {
             metrics = listOf(StartupTimingMetric()),
             compilationMode = CompilationMode.Partial(BaselineProfileMode.Require),
             startupMode = startupMode,
-            iterations = 10,
+            iterations = 20,
             setupBlock = {
                 if (!ready) {
                     startActivityAndWait()

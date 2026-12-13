@@ -51,7 +51,7 @@ class ReadingBenchmark {
     private fun measure(setup: MacrobenchmarkScope.() -> Unit, block: MacrobenchmarkScope.() -> Unit) =
         rule.measureRepeated(
             packageName = PerfApp.PACKAGE_NAME,
-            metrics = listOf(FrameTimingMetric(), MemoryUsageMetric(MemoryUsageMetric.Mode.Max)),
+            metrics = listOf(FrameWorkMetric(), FrameTimingMetric(), MemoryUsageMetric(MemoryUsageMetric.Mode.Max)),
             compilationMode = CompilationMode.Partial(BaselineProfileMode.UseIfAvailable),
             startupMode = null,
             iterations = 5,
