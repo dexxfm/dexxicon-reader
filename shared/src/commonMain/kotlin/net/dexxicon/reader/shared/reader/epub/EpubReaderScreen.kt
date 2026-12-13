@@ -188,6 +188,8 @@ fun EpubReaderScreen(
     highlights: List<Highlight> = emptyList(),
     currentBookmark: Bookmark? = null,
     chromeVisible: Boolean = true,
+    /** issue #726 — text is being selected and needs the page at its full size: nothing lies over it. */
+    selecting: Boolean = false,
     pageBackground: Color = Color.White,
     /** The highlight (if any) whose editor sheet is open — hoisted rather than owned
      * internally so a native decoration-tap listener (only it hears about a tap on a
@@ -258,6 +260,7 @@ fun EpubReaderScreen(
             highlights = highlights,
             currentBookmark = currentBookmark,
             chromeVisible = chromeVisible,
+            selecting = selecting,
             pageBackground = pageBackground,
             activeHighlightId = activeHighlightId,
             onActiveHighlightChange = onActiveHighlightChange,
@@ -357,6 +360,7 @@ private fun ReaderContent(
     highlights: List<Highlight>,
     currentBookmark: Bookmark?,
     chromeVisible: Boolean,
+    selecting: Boolean,
     pageBackground: Color,
     activeHighlightId: String?,
     onActiveHighlightChange: (String?) -> Unit,
@@ -484,7 +488,7 @@ private fun ReaderContent(
                             coveredBottom = (page.bottom - freeBottom).toDp().value,
                         )
                     }
-                    !chromeVisible && narrating && pill != null ->
+                    !chromeVisible && !selecting && narrating && pill != null ->
                         epubPageZoomAbovePill(
                             geometry, maxWidth.value, maxHeight.value,
                             pillTop = (pill - page.top).toDp().value,
@@ -649,7 +653,7 @@ private fun ReaderContent(
             }
         }
     // issue #607 — between the bars, so the narration bar sits above the footer, not on it.
-    if (readAloud != null) {
+    if (readAloud != null && !selecting) {
         ReadAloudOverlay(
             controller = readAloud,
             chromeVisible = chromeVisible,
@@ -659,7 +663,7 @@ private fun ReaderContent(
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
-    if (readAlong != null) {
+    if (readAlong != null && !selecting) {
         ReadAlongOverlay(
             controller = readAlong,
             chromeVisible = chromeVisible,

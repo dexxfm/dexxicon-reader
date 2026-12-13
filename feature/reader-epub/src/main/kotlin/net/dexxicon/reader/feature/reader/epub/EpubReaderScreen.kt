@@ -1,7 +1,9 @@
 package net.dexxicon.reader.feature.reader.epub
 
+import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Typeface
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.compose.LocalActivity
@@ -231,7 +233,15 @@ private fun ReaderContent(
     // issue #686 — a tap in the middle hides the controls, the status and navigation bars and
     // (unless always shown) the header and footer; kept across a rotation.
     var chromeVisible by rememberSaveable { mutableStateOf(true) }
-    ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(chromeVisible))
+    // issue #726 — Android places the selection's handles as if the page weren't drawn smaller
+    // (#699), so while text is selected the controls step aside and the page has its full size.
+    // It waits for the finger to lift: the text must not move under a press that is still selecting.
+    var textSelected by remember { mutableStateOf(false) }
+    var fingerDown by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    LaunchedEffect(textSelected, fingerDown) { selecting = selectionHasPage(selecting, textSelected, fingerDown) }
+    val controlsVisible = chromeVisible && !selecting
+    ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(controlsVisible))
     val tapNavEnabled by rememberUpdatedState(preferences.tapNavigation)
     // issue #613 — "Instant" turns pages without Readium's slide (its own swipe still slides).
     val slideTurns by rememberUpdatedState(!preferences.turnsInstantly)
@@ -306,6 +316,7 @@ private fun ReaderContent(
                         navigator = { navHolder[0] },
                         publication = state.publication,
                         onHighlight = { locator, cfi -> addHighlight(locator, cfi) },
+                        onSelectingChange = { textSelected = it },
                         // issue #495, #611 — the narration, or the phone's voice, from the selection.
                         readFromHere = {
                             val along = currentReadAlong
@@ -574,7 +585,8 @@ private fun ReaderContent(
         bookmarks = bookmarks,
         highlights = highlights,
         currentBookmark = currentBookmark,
-        chromeVisible = chromeVisible,
+        chromeVisible = controlsVisible,
+        selecting = selecting,
         pageBackground = Color(preferences.epubBackgroundColor(darkTheme, wideViewport)),
         activeHighlightId = activeHighlightId,
         onActiveHighlightChange = { activeHighlightId = it },
@@ -684,7 +696,7 @@ private fun ReaderContent(
                         }
                         // issue #699 — the view itself is zoomed, inside a frame that isn't, so
                         // touches and text selection land where the page is drawn.
-                        FrameLayout(ctx).apply {
+                        TouchedFrame(ctx, onTouch = { fingerDown = it }).apply {
                             clipChildren = false
                             addView(container)
                         }
@@ -704,6 +716,17 @@ private fun ReaderContent(
             }
         },
     )
+}
+
+/** Says when a finger goes down on what it holds, and when the last one lifts. */
+private class TouchedFrame(context: Context, private val onTouch: (Boolean) -> Unit) : FrameLayout(context) {
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> onTouch(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onTouch(false)
+        }
+        return super.dispatchTouchEvent(event)
+    }
 }
 
 private fun flatten(links: List<Link>, depth: Int = 0): List<Pair<Int, Link>> =
