@@ -7,13 +7,11 @@ plugins {
 }
 
 // KMP. commonMain holds the platform-agnostic pieces: AuthHeaderProvider (Ktor's Url type,
-// not OkHttp's), ConnectivityMonitor's expect declaration, and a new (not yet
-// Android-wired — :core:serverapi still uses Retrofit+OkHttp) Ktor HttpClient + auth plugin
-// ready for that module's own future port. androidMain keeps AuthInterceptor,
-// PersistentCookieJar, ReadiumHttpClient and the DexxiconHttpClient qualifier exactly as they
-// were (still real OkHttp Interceptor/CookieJar — Retrofit and Readium's own HTTP client both
-// still need them), plus ConnectivityMonitor's actual (unchanged ConnectivityManager code).
-// iosMain supplies ConnectivityMonitor's actual and the Darwin Ktor engine.
+// not OkHttp's), ConnectivityMonitor's expect declaration, and the Ktor HttpClient + auth plugin
+// every server call goes through. androidMain keeps AuthInterceptor, PersistentCookieJar,
+// ReadiumHttpClient and the DexxiconHttpClient qualifier (real OkHttp Interceptor/CookieJar:
+// Readium's own HTTP client needs them), plus ConnectivityMonitor's actual.
+// iosMain supplies ConnectivityMonitor's actual. The Ktor engines are made in :app and :shared.
 //
 // No Hilt/KSP plugin here — the Hilt Gradle plugin refuses to apply to a KMP module at all
 // ("can only be applied to an Android project"), so NetworkModule (the @Module with the
@@ -35,8 +33,6 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":core:model"))
-            implementation(project(":core:common"))
             implementation(libs.kotlinx.serialization.json)
             // api: AuthHeaderProvider's public interface exposes io.ktor.http.Url, so every
             // consumer (e.g. :core:data's AuthHeaderProviderImpl) needs this type visible too.
@@ -47,11 +43,9 @@ kotlin {
         androidMain.dependencies {
             implementation(project(":core:security"))
             api(libs.okhttp)
-            implementation(libs.okhttp.logging)
             api(libs.readium.shared)
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.hilt.android)
-            implementation(libs.ktor.client.okhttp)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -60,7 +54,6 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
         }
         iosMain.dependencies {
-            implementation(libs.ktor.client.darwin)
             implementation(libs.connectivity.core)
             implementation(libs.connectivity.apple)
         }

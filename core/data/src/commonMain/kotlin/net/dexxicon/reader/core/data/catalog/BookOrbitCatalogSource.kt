@@ -16,7 +16,6 @@ import net.dexxicon.reader.core.model.Chapter
 import net.dexxicon.reader.core.model.BookPage
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
-import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitBook
@@ -39,11 +38,6 @@ import kotlinx.io.IOException
 class BookOrbitCatalogSource(
     private val api: BookOrbitBrowseApi,
 ) : CatalogSource {
-
-    override suspend fun shelves(server: Server): Outcome<List<CatalogShelf>> = call {
-        api.libraries(server.resolve("/api/v1/libraries"))
-            .map { CatalogShelf(id = it.id.toString(), title = it.name, bookCount = it.bookCount) }
-    }
 
     override suspend fun books(
         server: Server,
@@ -219,7 +213,7 @@ class BookOrbitCatalogSource(
                 fileExtensionOf(file?.format, file?.filename)
             },
             fileSizeBytes = if (multiFile != null) {
-                manifest?.assets?.let { all -> all.mapNotNull { it.sizeBytes }.takeIf { it.size == all.size }?.sum() }
+                manifest.assets?.let { all -> all.mapNotNull { it.sizeBytes }.takeIf { it.size == all.size }?.sum() }
             } else {
                 file?.sizeBytes
             },

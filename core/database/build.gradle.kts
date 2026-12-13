@@ -35,7 +35,6 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":core:model"))
-            implementation(project(":core:common"))
             // api: DexxiconDatabase extends RoomDatabase, and :app's DatabaseModule
             // references it (and the builder type) directly.
             api(libs.androidx.room.runtime)
@@ -44,7 +43,6 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
-            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }

@@ -82,13 +82,6 @@ class StorytellerApi(private val client: HttpClient) {
         }
     }
 
-    /** The stored position, or null when there's none (a 404). */
-    suspend fun position(url: String): StorytellerPosition? = try {
-        get(url, StorytellerPosition.serializer())
-    } catch (e: ResponseException) {
-        if (e.response.status == HttpStatusCode.NotFound) null else throw e
-    }
-
     /**
      * Stores [locator] as of [timestampMillis]. False when the server already holds a later one
      * (a 409): nothing was written, and the server's is the newer.

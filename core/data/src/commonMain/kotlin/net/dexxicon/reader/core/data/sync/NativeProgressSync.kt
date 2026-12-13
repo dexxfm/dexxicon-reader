@@ -45,9 +45,6 @@ import net.dexxicon.reader.core.serverapi.browse.StorytellerApi
 import net.dexxicon.reader.core.data.catalog.StorytellerAudiobook
 import net.dexxicon.reader.core.data.catalog.StorytellerCatalogSource
 import net.dexxicon.reader.core.data.pairing.AudiobookHalf
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import net.dexxicon.reader.core.serverapi.progress.BookOrbitAudioProgressUpdate
 import net.dexxicon.reader.core.serverapi.progress.BookOrbitFileProgress
 import net.dexxicon.reader.core.serverapi.progress.BookOrbitPlaybackStateUpdate

@@ -72,7 +72,7 @@ object ServerAuthModule {
         // so this client's construction order never depends on TokenManager's.
         authHeaderProvider: Provider<AuthHeaderProvider>,
     ): HttpClient {
-        // Reuses the same OkHttpClient Retrofit and Readium already share — its cookie jar
+        // Reuses the same OkHttpClient Readium already uses — its cookie jar
         // (BookOrbit's HttpOnly refresh-token cookie) and logging interceptor apply here too,
         // with no separate wiring. Its AuthInterceptor is a no-op for every login/refresh/
         // oidc URL (same skip-list as Ktor's own auth plugin below), so nothing double-fires.

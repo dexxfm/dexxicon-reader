@@ -24,6 +24,3 @@ class DexxiconCastOptionsProvider : OptionsProvider {
 
     override fun getAdditionalSessionProviders(context: Context): List<SessionProvider>? = null
 }
-
-/** Cast selector category for the Default Media Receiver — used to discover Cast routes. */
-val CAST_RECEIVER_APP_ID: String = CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID

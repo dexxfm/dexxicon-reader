@@ -75,6 +75,15 @@ class ReaderPreferencesMigrationTest {
     }
 
     @Test
+    fun `the brightness drag is on until it is turned off`() = runBlocking {
+        val store = ReaderPreferencesStore(storageContext())
+        assertThat(store.preferences.first().brightnessGesture).isTrue()
+        store.update { it.copy(brightnessGesture = false) }
+        store.update { it.copy(theme = ReaderTheme.DARK) }
+        assertThat(store.preferences.first().brightnessGesture).isFalse()
+    }
+
+    @Test
     fun `invalid bar selections do not prevent other preferences from loading`() = runBlocking {
         val context = storageContext()
         val job = SupervisorJob()

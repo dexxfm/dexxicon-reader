@@ -25,6 +25,9 @@ path in `gradle.properties`.
 # One KMP Android host test (KMP modules use androidHostTest, not src/test)
 .\gradlew.bat :core:serverapi:testAndroidHostTest --tests "fully.qualified.TestClass"
 
+# Unused imports (-Pfix removes them); every PR build runs it
+.\gradlew.bat checkUnusedImports
+
 # Android lint
 .\gradlew.bat :app:lintDebug
 ```
@@ -45,8 +48,8 @@ with a connected API 33+ device or emulator: `./gradlew :app:generateBaselinePro
 - `core:database` is the KMP Room store; `core:datastore`, `core:network`, and
   `core:security` provide cross-platform settings, connectivity/HTTP, and credential
   primitives. `core:designsystem` centralizes shared Compose styling and reusable UI.
-- `feature:reader-epub`, `feature:reader-pdf`, `feature:reader-comic`, `feature:player`,
-  and `feature:annotations` provide format- and media-specific reader integrations used by
+- `feature:reader-epub`, `feature:reader-pdf`, `feature:reader-comic`, and `feature:player`
+  provide format- and media-specific reader integrations used by
   the Android host.
 
 ## Repository conventions

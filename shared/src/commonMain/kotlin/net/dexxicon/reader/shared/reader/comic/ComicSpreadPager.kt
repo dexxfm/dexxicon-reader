@@ -27,7 +27,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +43,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -61,11 +67,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
+import net.dexxicon.reader.core.datastore.ReaderTapZone
+import net.dexxicon.reader.core.designsystem.theme.LocalEink
 
-/** Share of the width, at each side, where a tap turns the page. */
-private const val EDGE_TAP_FRACTION = 0.28f
-
-/** A Smart zoom swipe steps to the next panel past this distance, or a quick flick. */
+/** A guided view swipe steps to the next panel past this distance, or a quick flick. */
 private val PANEL_SWIPE_DISTANCE = 48.dp
 private const val PANEL_SWIPE_VELOCITY = 450f
 
@@ -76,12 +81,13 @@ private const val PANEL_SWIPE_VELOCITY = 450f
  * page once the spread isn't zoomed in, or is panned to that edge already. Zoom resets on every
  * page turn.
  *
- * With Smart zoom on (issue #465), the panels of both pages are framed one at a time in
- * reading order; a swipe steps to the next panel, and past the last one turns the page (arriving
- * on the previous spread's last panel when going back). Double-tapping a panel frames it, and
- * stepping carries on from there; double-tapping the framed panel (or a gutter) shows the whole
- * spread again. A pinch leaves the panel view for free zoom until the next page or the next
- * double-tap on a panel.
+ * In guided view (issue #621, Smart zoom before it) a spread shows whole first, then the panels
+ * of both its pages are framed one at a time in reading order, with the rest dimmed. A swipe or a
+ * tap at the side steps to the next panel, and past the last one turns the page ([GuidedPlace]).
+ * Double-tapping a panel frames it, and stepping carries on from there; double-tapping the framed
+ * panel (or a gutter) shows the whole spread again. A pinch leaves the panel for free zoom, until
+ * it is zoomed back out, the page turns or a panel is double-tapped. A spread whose panels can't
+ * be found shows whole ([onNoPanels]) and its pages turn as usual.
  *
  * [onSpreadChanged] reports the spread showing whenever it changes (its leading page is the
  * reading position). [jumpRequest] moves straight to a page (the page slider).
@@ -100,13 +106,18 @@ fun ComicSpreadPager(
     modifier: Modifier = Modifier,
     /** issue #583 — set when the end of the book is offered: a page after the last one goes on to it. */
     onEnd: (() -> Unit)? = null,
+    /** issue #621 — the panel guided view frames now (1-based, null for none) and how many there are. */
+    onPanelChanged: (panel: Int?, panels: Int) -> Unit = { _, _ -> },
+    /** issue #621 — guided view found no panels on the pages showing, so they show whole. */
+    onNoPanels: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val hasEnd by rememberUpdatedState(onEnd != null)
     val end by rememberUpdatedState(onEnd)
     val rightToLeft = preferences.comicRightToLeft
-    val fitWidth = !twoPage && preferences.comicFitMode == ReaderFitMode.PAGE_WIDTH
-    val smartZoom = preferences.comicSmartZoom
+    val guided = preferences.comicGuidedView
+    // Guided view starts from the whole page, so it always fits the page in.
+    val fitWidth = !twoPage && !guided && preferences.comicFitMode == ReaderFitMode.PAGE_WIDTH
     val tapNavigation = preferences.tapNavigation
     val widePages = cache.widePages
     val spreads = remember(pageCount, twoPage, widePages) { comicSpreads(pageCount, twoPage, widePages) }
@@ -119,10 +130,21 @@ fun ComicSpreadPager(
     val pagerState = rememberPagerState(initialPage = spreads.indexOfPage(anchorPage)) { currentSpreads.size + if (hasEnd) 1 else 0 }
     var viewport by remember { mutableStateOf(Size.Zero) }
     val zoom = remember { SpreadZoom(scope) }
-    var arrivedForward by remember { mutableStateOf(true) }
-    var panels by remember { mutableStateOf<List<Rect>>(emptyList()) }
-    var panelIndex by remember { mutableIntStateOf(-1) }
-    val framed = smartZoom && panelIndex >= 0
+    val dim = remember { PanelDim(scope) }
+    val dimColor = if (LocalEink.current) Color.White else Color.Black
+    // The spread being read. A new one for every page turn, even back to the same spread.
+    var arrival by remember { mutableStateOf<Arrival?>(null) }
+    // Set when the slider or a layout change moves the pager: that isn't going back a page.
+    var jumped by remember { mutableStateOf(false) }
+    // The spread's panels, or null until they've been looked for.
+    var panels by remember { mutableStateOf<List<Rect>?>(null) }
+    var place by remember { mutableStateOf(GuidedPlace.Start) }
+    // A step asked for before the panels were known.
+    var pendingStep by remember { mutableStateOf<Boolean?>(null) }
+    // Zoomed by hand (a pinch, or a double-tap off the panels) rather than by guided view.
+    var zoomedByHand by remember { mutableStateOf(false) }
+    val freeZoom by remember { derivedStateOf { zoomedByHand && zoom.transform?.isZoomed == true } }
+    val instant = preferences.turnsInstantly
 
     fun visualPages(spread: ComicSpread) = if (rightToLeft) spread.pages.asReversed() else spread.pages
     fun baseOf(spread: ComicSpread) = spreadBaseRect(viewport, visualPages(spread).map(cache::aspect), fitWidth)
@@ -131,6 +153,16 @@ fun ComicSpreadPager(
         reportedSpread = spread
         anchorPage = spread.first
         onSpreadChanged(spread)
+    }
+    fun arrive(spread: ComicSpread, back: Boolean) {
+        zoom.reset()
+        dim.reset()
+        zoomedByHand = false
+        panels = null
+        place = GuidedPlace.Start
+        pendingStep = null
+        arrival = Arrival(spread, back)
+        report(spread)
     }
 
     // A new spread settled: reset zoom and report it.
@@ -142,12 +174,10 @@ fun ComicSpreadPager(
                 return@collect
             }
             val spread = currentSpreads.getOrNull(index) ?: return@collect
-            arrivedForward = index >= previous
+            val back = index < previous && !jumped
             previous = index
-            zoom.reset()
-            panelIndex = -1
-            panels = emptyList()
-            report(spread)
+            jumped = false
+            arrive(spread, back)
         }
     }
 
@@ -155,8 +185,9 @@ fun ComicSpreadPager(
     LaunchedEffect(spreads) {
         val settled = spreads.getOrNull(pagerState.settledPage)
         if (settled != null && anchorPage in settled) {
-            report(settled)
+            if (settled != arrival?.spread) arrive(settled, back = false)
         } else if (spreads.isNotEmpty()) {
+            jumped = true
             pagerState.scrollToPage(spreads.indexOfPage(anchorPage))
         }
     }
@@ -164,43 +195,59 @@ fun ComicSpreadPager(
     LaunchedEffect(jumpRequest) {
         val target = jumpRequest ?: return@LaunchedEffect
         anchorPage = target.coerceIn(1, maxOf(pageCount, 1))
-        pagerState.scrollToPage(currentSpreads.indexOfPage(anchorPage))
+        val index = currentSpreads.indexOfPage(anchorPage)
+        jumped = index != pagerState.settledPage
+        pagerState.scrollToPage(index)
         onJumpHandled()
     }
 
     // Keep the pages around the reader decoded: this spread, the next, the previous.
     val centre = pagerState.currentPage
     LaunchedEffect(centre, spreads) {
-        val offsets = if (twoPage) listOf(0, 1, -1) else listOf(0, 1, -1, 2)
-        cache.request(offsets.mapNotNull { spreads.getOrNull(centre + it) }.flatMap { it.pages })
+        fun pagesAt(offset: Int) = spreads.getOrNull(centre + offset)?.pages.orEmpty()
+        val nearby = if (twoPage) listOf(1, -1) else listOf(1, -1, 2)
+        cache.request(onScreen = pagesAt(0), nearby = nearby.flatMap(::pagesAt))
     }
 
-    // Smart zoom: find the settled spread's panels and frame the first (or, arriving backwards,
-    // the last).
-    val settledSpread = spreads.getOrNull(pagerState.settledPage)
-    LaunchedEffect(settledSpread, smartZoom, rightToLeft) {
-        if (!smartZoom || settledSpread == null) {
-            if (panelIndex >= 0) {
-                panelIndex = -1
-                settledSpread?.let { zoom.animateTo(null, baseOf(it), viewport) }
-            }
-            panels = emptyList()
+    // Guided view: find the panels of the spread showing, and start from the whole spread (or,
+    // going back, from its last panel).
+    val arrived = arrival
+    val someFailed = arrived != null && arrived.spread.pages.any(cache::hasFailed)
+    LaunchedEffect(arrived, guided, rightToLeft, someFailed) {
+        if (arrived == null) return@LaunchedEffect
+        val spread = arrived.spread
+        if (!guided) {
+            if (place.framed >= 0) zoom.animateTo(null, baseOf(spread), viewport, instant)
+            arrived.back = false
+            place = GuidedPlace.Start
+            panels = null
             return@LaunchedEffect
         }
-        val byPage = settledSpread.pages.associateWith { cache.panels(it, rightToLeft) }
-        val found = spreadPanels(settledSpread.pages, cache::aspect, { byPage[it].orEmpty() }, rightToLeft)
+        panels = null
+        val byPage = spread.pages.associateWith { cache.panels(it, rightToLeft) }
+        val found = spreadPanels(spread.pages, cache::aspect, { byPage[it].orEmpty() }, rightToLeft)
+        place = if (arrived.back) GuidedPlace.last(found.size) else GuidedPlace.Start
+        arrived.back = false
         panels = found
-        panelIndex = when {
-            found.isEmpty() -> -1
-            arrivedForward -> 0
-            else -> found.lastIndex
-        }
+        if (found.isEmpty() && spread.pages.none(cache::hasFailed)) onNoPanels()
+        // The pages either side, so a step never waits for them.
+        val index = pagerState.settledPage
+        listOf(index + 1, index - 1).mapNotNull(currentSpreads::getOrNull).flatMap { it.pages }
+            .forEach { cache.panels(it, rightToLeft) }
     }
-    LaunchedEffect(panelIndex, panels, viewport) {
-        val spread = settledSpread ?: return@LaunchedEffect
-        val target = panels.getOrNull(panelIndex) ?: return@LaunchedEffect
+    LaunchedEffect(place, panels, viewport) {
+        val spread = arrival?.spread ?: return@LaunchedEffect
+        val found = panels.orEmpty()
+        val target = found.getOrNull(place.framed)
+        onPanelChanged(target?.let { place.framed + 1 }, found.size)
+        if (target == null) {
+            dim.hide(instant)
+            return@LaunchedEffect
+        }
         val base = baseOf(spread)
-        zoom.animateTo(frameTransform(target, base, viewport), base, viewport)
+        zoomedByHand = false
+        zoom.animateTo(frameTransform(target, base, viewport), base, viewport, instant)
+        dim.show(target, instant)
     }
 
     fun turn(forward: Boolean) {
@@ -213,12 +260,43 @@ fun ComicSpreadPager(
         }
     }
 
+    fun showWhole(spread: ComicSpread) {
+        zoomedByHand = false
+        zoom.animateTo(null, baseOf(spread), viewport, instant)
+    }
+
+    // One step of guided view: the next panel (or the one before), then the page turns.
+    fun step(forward: Boolean) {
+        val spread = arrival?.spread ?: return
+        val found = panels
+        if (found == null) {
+            // Still looking: step once they're found. A page that hasn't loaded turns as usual.
+            if (spread.pages.all { cache.image(it) != null }) pendingStep = forward else turn(forward)
+            return
+        }
+        val to = if (forward) place.next(found.size) else place.previous()
+        if (to == null) return turn(forward)
+        if (to.whole) showWhole(spread)
+        place = to
+    }
+    LaunchedEffect(panels) {
+        val forward = pendingStep
+        if (panels != null && forward != null) {
+            pendingStep = null
+            step(forward)
+        }
+    }
+
+    // Whether a swipe steps through the panels; otherwise it pans a zoomed spread or turns the page.
+    val stepping = guided && !freeZoom && arrived != null &&
+        (panels?.isNotEmpty() ?: arrived.spread.pages.all { cache.image(it) != null })
+
     HorizontalPager(
         state = pagerState,
         modifier = modifier.fillMaxSize().onSizeChanged { viewport = it.toSize() },
         reverseLayout = rightToLeft,
         beyondViewportPageCount = 1,
-        userScrollEnabled = !framed,
+        userScrollEnabled = !stepping,
         flingBehavior = PagerDefaults.flingBehavior(
             state = pagerState,
             snapPositionalThreshold = preferences.swipeSensitivity.commitFraction.coerceIn(0.05f, 0.95f),
@@ -244,9 +322,16 @@ fun ComicSpreadPager(
             aspects = aspects,
             drawn = transform.drawnRect(base),
             cache = cache,
+            dim = dim.takeIf { index == pagerState.settledPage },
+            dimColor = dimColor,
+            panelLabel = if (index == pagerState.settledPage && place.framed >= 0) {
+                "panel ${place.framed + 1} of ${panels.orEmpty().size}"
+            } else {
+                null
+            },
             gestures = SpreadGestures(
                 isActive = { active },
-                isFramed = { framed },
+                isStepping = { stepping },
                 canPan = { delta ->
                     val t = zoom.current(base, viewport)
                     if (abs(delta.x) >= abs(delta.y)) {
@@ -257,41 +342,40 @@ fun ComicSpreadPager(
                 },
                 onPan = { delta -> zoom.snapTo(zoom.current(base, viewport).pannedBy(delta.x, delta.y, base, viewport)) },
                 onPinch = { factor, centroid, pan ->
-                    if (panelIndex >= 0) panelIndex = -1
+                    place = place.zoomedOut()
+                    zoomedByHand = true
                     zoom.snapTo(
                         zoom.current(base, viewport)
                             .zoomedAbout(factor, centroid, base, viewport)
                             .pannedBy(pan.x, pan.y, base, viewport),
                     )
                 },
-                onPanelSwipe = { physicallyForward ->
-                    val forward = physicallyForward != rightToLeft
-                    val next = panelIndex + if (forward) 1 else -1
-                    if (next in panels.indices) panelIndex = next else turn(forward)
-                },
+                onPanelSwipe = { physicallyForward -> step(forward = physicallyForward != rightToLeft) },
                 onTap = { position ->
                     val width = viewport.width
-                    val zoomed = zoom.current(base, viewport).isZoomed
-                    when {
-                        smartZoom || !tapNavigation || zoomed || width <= 0f -> onToggleChrome()
-                        position.x < width * EDGE_TAP_FRACTION -> turn(forward = false != rightToLeft)
-                        position.x > width * (1 - EDGE_TAP_FRACTION) -> turn(forward = true != rightToLeft)
-                        else -> onToggleChrome()
+                    val zoomed = if (guided) freeZoom else zoom.current(base, viewport).isZoomed
+                    val turns = tapNavigation && !zoomed && width > 0f
+                    val move: (Boolean) -> Unit = { forward -> if (guided) step(forward) else turn(forward) }
+                    when (if (turns) ReaderTapZone.at(position.x / width) else ReaderTapZone.MIDDLE) {
+                        ReaderTapZone.LEFT -> move(rightToLeft)
+                        ReaderTapZone.RIGHT -> move(!rightToLeft)
+                        ReaderTapZone.MIDDLE -> onToggleChrome()
                     }
                 },
                 onDoubleTap = { position ->
                     val now = zoom.current(base, viewport)
-                    val hit = if (smartZoom) panelAt(position, panels, now.drawnRect(base)) else -1
+                    val hit = if (guided) panelAt(position, panels.orEmpty(), now.drawnRect(base)) else -1
                     when {
-                        // Smart zoom: frame the panel under the finger; stepping carries on from it.
-                        hit >= 0 && hit != panelIndex -> panelIndex = hit
+                        // Guided view: frame the panel under the finger; stepping carries on from it.
+                        hit >= 0 && hit != place.framed -> place = GuidedPlace.at(hit)
                         // The framed panel again, or a gutter while framed: back to the whole spread.
-                        framed -> {
-                            panelIndex = -1
-                            zoom.animateTo(null, base, viewport)
+                        place.framed >= 0 -> {
+                            showWhole(spread)
+                            place = place.zoomedOut()
                         }
                         else -> {
                             val target = now.doubleTapped(position, base, viewport)
+                            zoomedByHand = target.isZoomed
                             zoom.animateTo(target.takeIf { it.isZoomed }, base, viewport)
                         }
                     }
@@ -323,7 +407,7 @@ private fun EndOfComicPage() {
  * the current zoom and layout. */
 private class SpreadGestures(
     val isActive: () -> Boolean,
-    val isFramed: () -> Boolean,
+    val isStepping: () -> Boolean,
     val canPan: (Offset) -> Boolean,
     val onPan: (Offset) -> Unit,
     val onPinch: (factor: Float, centroid: Offset, pan: Offset) -> Unit,
@@ -340,6 +424,10 @@ private fun SpreadSurface(
     aspects: List<Float>,
     drawn: Rect,
     cache: ComicPageCache,
+    /** issue #621 — what's around the framed panel is dimmed; null on the spreads either side. */
+    dim: PanelDim?,
+    dimColor: Color,
+    panelLabel: String?,
     gestures: SpreadGestures,
 ) {
     val current by rememberUpdatedState(gestures)
@@ -349,7 +437,9 @@ private fun SpreadSurface(
         Modifier
             .fillMaxSize()
             .clipToBounds()
-            .semantics { contentDescription = pages.joinToString(prefix = "Page ", separator = " and ") }
+            .semantics {
+                contentDescription = listOfNotNull(pages.joinToString(prefix = "Page ", separator = " and "), panelLabel).joinToString()
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { if (current.isActive()) current.onTap(it) },
@@ -389,7 +479,7 @@ private fun SpreadSurface(
                             travel += delta
                             if (travel.getDistance() < viewConfiguration.touchSlop) continue
                             mode = when {
-                                current.isFramed() -> DragMode.PANEL_SWIPE
+                                current.isStepping() -> DragMode.PANEL_SWIPE
                                 current.canPan(travel) -> DragMode.PAN
                                 else -> null
                             }
@@ -429,6 +519,14 @@ private fun SpreadSurface(
                     filterQuality = FilterQuality.Medium,
                 )
             }
+            val panel = dim?.panel ?: return@Canvas
+            clipRect(
+                left = drawn.left + panel.left * drawn.width,
+                top = drawn.top + panel.top * drawn.height,
+                right = drawn.left + panel.right * drawn.width,
+                bottom = drawn.top + panel.bottom * drawn.height,
+                clipOp = ClipOp.Difference,
+            ) { drawRect(dimColor, alpha = dim.alpha) }
         }
         pages.forEachIndexed { i, page ->
             if (cache.image(page) != null) return@forEachIndexed
@@ -451,7 +549,7 @@ private fun SpreadSurface(
 
 /**
  * The settled spread's zoom. Null means "fitted" — the default after every page turn, and
- * what follows layout changes on its own. Gestures [snapTo]; double-tap and Smart zoom
+ * what follows layout changes on its own. Gestures [snapTo]; double-tap and guided view
  * [animateTo].
  */
 @Stable
@@ -473,12 +571,16 @@ private class SpreadZoom(private val scope: CoroutineScope) {
         transform = value
     }
 
-    fun animateTo(target: SpreadTransform?, base: Rect, viewport: Size) {
+    fun animateTo(target: SpreadTransform?, base: Rect, viewport: Size, instant: Boolean = false) {
         job?.cancel()
+        if (instant) {
+            transform = target
+            return
+        }
         val start = current(base, viewport)
         val end = target ?: identityTransform(base).clamped(base, viewport)
         job = scope.launch {
-            animate(0f, 1f, animationSpec = tween(280, easing = FastOutSlowInEasing)) { progress, _ ->
+            animate(0f, 1f, animationSpec = tween(FRAME_MILLIS, easing = FastOutSlowInEasing)) { progress, _ ->
                 transform = SpreadTransform(
                     scale = start.scale + (end.scale - start.scale) * progress,
                     left = start.left + (end.left - start.left) * progress,
@@ -489,3 +591,49 @@ private class SpreadZoom(private val scope: CoroutineScope) {
         }
     }
 }
+
+/** A spread the reader came to; [back] when it was by going back a page. */
+private class Arrival(val spread: ComicSpread, var back: Boolean)
+
+/**
+ * issue #621 — the dimming around the framed panel ([panel], as fractions of the spread). It moves
+ * with the zoom: the clear area glides from panel to panel, and the dimming fades in from the
+ * whole spread and out to it.
+ */
+@Stable
+private class PanelDim(private val scope: CoroutineScope) {
+    var panel by mutableStateOf<Rect?>(null)
+        private set
+    var alpha by mutableFloatStateOf(0f)
+        private set
+    private var job: Job? = null
+
+    fun reset() {
+        job?.cancel()
+        panel = null
+        alpha = 0f
+    }
+
+    fun show(target: Rect, instant: Boolean) = moveTo(panel ?: target, target, DIM_ALPHA, instant)
+
+    fun hide(instant: Boolean) {
+        val from = panel ?: return
+        moveTo(from, from, 0f, instant)
+    }
+
+    private fun moveTo(from: Rect, to: Rect, endAlpha: Float, instant: Boolean) {
+        job?.cancel()
+        val startAlpha = alpha
+        fun set(progress: Float) {
+            panel = lerp(from, to, progress).takeIf { progress < 1f || endAlpha > 0f }
+            alpha = startAlpha + (endAlpha - startAlpha) * progress
+        }
+        if (instant) return set(1f)
+        job = scope.launch {
+            animate(0f, 1f, animationSpec = tween(FRAME_MILLIS, easing = FastOutSlowInEasing)) { progress, _ -> set(progress) }
+        }
+    }
+}
+
+private const val FRAME_MILLIS = 280
+private const val DIM_ALPHA = 0.62f

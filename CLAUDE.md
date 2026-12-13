@@ -26,7 +26,7 @@ this flow so every change stays traceable back to why it happened:
    **`release/dev` is CI-owned** (`.github/workflows/pr-build.yml`, "combine"): `main` plus every
    open PR, force-pushed on each run, for trying the open PRs together. Never branch from it,
    PR into it, or push to it.
-4. **Verify before opening the PR**: `./gradlew :app:assembleDebug testDebugUnitTest` green
+4. **Verify before opening the PR**: `./gradlew :app:assembleDebug testDebugUnitTest checkUnusedImports` green
    at minimum; a live check on-device/emulator when the bug was behavioral (gesture, UI,
    playback), not just a compile check.
    **Add unit tests whenever appropriate** — for new or fixed logic that can be tested without

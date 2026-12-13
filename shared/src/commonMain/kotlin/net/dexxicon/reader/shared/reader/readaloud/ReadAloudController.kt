@@ -135,8 +135,8 @@ class ReadAloudController(
     private fun start(locatorJson: String?) {
         if (released) return
         started = true
-        engine.start(locatorJson)
         _state.update { it.copy(active = true, playing = true, loading = true, error = null) }
+        engine.start(locatorJson)
     }
 
     override fun togglePlay() {

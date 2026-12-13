@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -44,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -93,7 +95,7 @@ internal fun ReaderBarSettings(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).navigationBarsPadding(),
             ) {
                 Text("Header and footer bars", style = MaterialTheme.typography.titleLarge)
-                // issue #686 — as the reader settings' other switches (Smart zoom, Right-to-left).
+                // issue #686 — as the reader settings' other switches (Guided view, Right-to-left).
                 Row(
                     Modifier.fillMaxWidth().padding(top = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -182,6 +184,13 @@ internal fun ReaderBars(
     visible: Boolean,
     fontFamily: FontFamily? = null,
     fontSize: TextUnit = 12.sp,
+    /** What the bars keep clear of at the top and bottom. */
+    safeArea: WindowInsets = WindowInsets.safeDrawing,
+    /**
+     * issue #699 — the bars lie over a page drawn underneath instead of taking space from it:
+     * only the bars themselves are painted, and taps between them reach the page.
+     */
+    overPage: Boolean = false,
     /** The page between the bars; bottom-aligned overlays here sit above the footer. */
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -202,42 +211,60 @@ internal fun ReaderBars(
     // issue #686 — shown bars always sit clear of the status bar, notch and home indicator, and
     // use that space up, so the toolbar under the header doesn't leave a status bar's height of
     // gap when the status bar is hidden.
-    val insets = if (ReaderChrome.barsPadSafeArea(shown)) {
-        WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
-    } else {
-        WindowInsets(0, 0, 0, 0)
-    }
+    val padded = ReaderChrome.barsPadSafeArea(shown)
+    val insets = if (padded) safeArea.only(WindowInsetsSides.Vertical) else WindowInsets(0, 0, 0, 0)
     val corners = rememberScreenCorners()
     val density = LocalDensity.current
     // How far each line's text sits from the screen's own edge, for the corners' curve.
     // issue #686 — shown bars sit inside the safe area, so their text is that far from the edge.
-    val padded = ReaderChrome.barsPadSafeArea(shown)
-    val topEdge = if (padded) with(density) { WindowInsets.safeDrawing.getTop(density).toDp() } else 0.dp
-    val bottomEdge = if (padded) with(density) { WindowInsets.safeDrawing.getBottom(density).toDp() } else 0.dp
-    Column(Modifier.fillMaxSize().background(background).windowInsetsPadding(insets)) {
+    val topEdge = if (padded) with(density) { safeArea.getTop(density).toDp() } else 0.dp
+    val bottomEdge = if (padded) with(density) { safeArea.getBottom(density).toDp() } else 0.dp
+    // Over the page, a bar that isn't there leaves its side of the safe area to the toolbar or slider.
+    val topInsets = if (top) safeArea.only(WindowInsetsSides.Top) else WindowInsets(0, 0, 0, 0)
+    val bottomInsets = if (bottom) safeArea.only(WindowInsetsSides.Bottom) else WindowInsets(0, 0, 0, 0)
+    Column(
+        if (overPage) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier.fillMaxSize().background(background).windowInsetsPadding(insets)
+        },
+    ) {
         if (top) {
-            ReaderBarLine(
-                TOP_LOCATIONS.map { readerBarText(selections, it, values, now) },
-                color, fontFamily, fontSize,
-                startInset = cornerInset(corners.topLeft, topEdge + BAR_LINE_PADDING),
-                endInset = cornerInset(corners.topRight, topEdge + BAR_LINE_PADDING),
-            )
-            HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
+            Column(if (overPage) Modifier.coversPage(background).windowInsetsPadding(topInsets) else Modifier) {
+                ReaderBarLine(
+                    TOP_LOCATIONS.map { readerBarText(selections, it, values, now) },
+                    color, fontFamily, fontSize,
+                    startInset = cornerInset(corners.topLeft, topEdge + BAR_LINE_PADDING),
+                    endInset = cornerInset(corners.topRight, topEdge + BAR_LINE_PADDING),
+                )
+                HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
+            }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+        Box(
+            Modifier.weight(1f).fillMaxWidth()
+                .then(if (overPage) Modifier.consumeWindowInsets(topInsets).consumeWindowInsets(bottomInsets) else Modifier),
+        ) { content() }
         if (bottom) {
-            HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
-            ReaderBarLine(
-                BOTTOM_LOCATIONS.map { readerBarText(selections, it, values, now) },
-                color, fontFamily, fontSize,
-                startInset = cornerInset(corners.bottomLeft, bottomEdge + BAR_LINE_PADDING),
-                endInset = cornerInset(corners.bottomRight, bottomEdge + BAR_LINE_PADDING),
-            )
+            Column(if (overPage) Modifier.coversPage(background).windowInsetsPadding(bottomInsets) else Modifier) {
+                HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
+                ReaderBarLine(
+                    BOTTOM_LOCATIONS.map { readerBarText(selections, it, values, now) },
+                    color, fontFamily, fontSize,
+                    startInset = cornerInset(corners.bottomLeft, bottomEdge + BAR_LINE_PADDING),
+                    endInset = cornerInset(corners.bottomRight, bottomEdge + BAR_LINE_PADDING),
+                )
+            }
         }
     }
 }
 
+/** issue #699 — a control lying over the page: painted, and taps on it don't reach the page. */
+internal fun Modifier.coversPage(color: Color): Modifier = background(color).pointerInput(Unit) {}
+
 private val BAR_LINE_PADDING = 4.dp
+
+/** issue #695 — the least space between two of a bar's texts. */
+private val BAR_TEXT_GAP = 12.dp
 
 private val TOP_LOCATIONS = ReaderChrome.HEADER_LOCATIONS
 private val BOTTOM_LOCATIONS = ReaderChrome.FOOTER_LOCATIONS
@@ -273,13 +300,15 @@ private fun ReaderBarLine(
             }
         },
     ) { measurables, constraints ->
-        val widths = allocateBarWidths(measurables.map { it.maxIntrinsicWidth(constraints.maxHeight) }, constraints.maxWidth)
+        val gap = BAR_TEXT_GAP.roundToPx()
+        val widths = allocateBarWidths(
+            measurables.map { it.maxIntrinsicWidth(constraints.maxHeight) }, constraints.maxWidth, gap,
+        )
         val children = measurables.mapIndexed { i, measurable ->
             measurable.measure(Constraints(maxWidth = widths[i], maxHeight = constraints.maxHeight))
         }
         val height = children.maxOf { it.height }.coerceAtLeast(constraints.minHeight)
-        val center = ((constraints.maxWidth - children[1].width) / 2)
-            .coerceIn(children[0].width, constraints.maxWidth - children[2].width - children[1].width)
+        val center = barCenterStart(children.map { it.width }, constraints.maxWidth, gap)
         layout(constraints.maxWidth, height) {
             children[0].place(0, 0)
             children[1].place(center, 0)
@@ -288,10 +317,16 @@ private fun ReaderBarLine(
     }
 }
 
-internal fun allocateBarWidths(desired: List<Int>, available: Int): List<Int> {
+/**
+ * How wide each of a bar's three texts is, sharing [available] fairly: a short one leaves its
+ * spare width to the others. issue #695 — [gap] stays free between neighbouring texts, or a long
+ * title cut short ends right against the page number.
+ */
+internal fun allocateBarWidths(desired: List<Int>, available: Int, gap: Int = 0): List<Int> {
     require(desired.size == 3 && available >= 0 && desired.all { it >= 0 })
     val result = MutableList(3) { 0 }
-    var remaining = available
+    val gaps = (desired.count { it > 0 } - 1).coerceAtLeast(0)
+    var remaining = (available - gap * gaps).coerceAtLeast(0)
     val pending = desired.indices.toMutableList()
     while (pending.isNotEmpty()) {
         val share = remaining / pending.size
@@ -302,4 +337,12 @@ internal fun allocateBarWidths(desired: List<Int>, available: Int): List<Int> {
         pending.remove(smallest)
     }
     return result
+}
+
+/** Where the middle text starts: in the middle of the bar, moved over to stay [gap] clear of its neighbours. */
+internal fun barCenterStart(widths: List<Int>, available: Int, gap: Int): Int {
+    val (left, center, right) = widths
+    val first = if (left > 0) left + gap else 0
+    val last = available - center - (if (right > 0) right + gap else 0)
+    return ((available - center) / 2).coerceIn(first, last.coerceAtLeast(first))
 }

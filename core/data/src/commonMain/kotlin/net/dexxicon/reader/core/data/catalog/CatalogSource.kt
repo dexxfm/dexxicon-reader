@@ -11,14 +11,10 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.CatalogFolder
-import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.Server
 
 /** Browsing backend for one server family. */
 interface CatalogSource {
-
-    /** Top-level groupings (libraries / navigation feeds). May be empty for a flat catalog. */
-    suspend fun shelves(server: Server): Outcome<List<CatalogShelf>>
 
     /** A page of books, optionally scoped to a shelf and/or filtered by a search query. */
     /**

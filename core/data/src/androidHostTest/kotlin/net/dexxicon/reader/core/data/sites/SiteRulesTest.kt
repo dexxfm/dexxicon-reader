@@ -113,9 +113,6 @@ class SiteRulesTest {
         assertThat(SiteRules.malScore(4.5)).isEqualTo(9)
         assertThat(SiteRules.malScore(1.0)).isEqualTo(2)
         assertThat(SiteRules.malScore(0.0)).isNull()
-        assertThat(SiteRules.starsOf(9)).isEqualTo(5)
-        assertThat(SiteRules.starsOf(8)).isEqualTo(4)
-        assertThat(SiteRules.starsOf(0)).isNull()
         assertThat(SiteRules.metronRating(3.5)).isEqualTo(4)
         assertThat(SiteRules.metronRating(4.0)).isEqualTo(4)
     }

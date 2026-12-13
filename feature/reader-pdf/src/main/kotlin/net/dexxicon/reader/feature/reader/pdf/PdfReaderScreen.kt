@@ -1,5 +1,7 @@
 package net.dexxicon.reader.feature.reader.pdf
 
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
+import androidx.compose.runtime.withFrameNanos
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -7,7 +9,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.fragment.app.commit
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.barteksc.pdfviewer.PDFView
+import net.dexxicon.reader.core.datastore.ReaderTapZone
 import net.dexxicon.reader.core.designsystem.component.pageSnapshot
 import net.dexxicon.reader.core.designsystem.component.pageTurnGesture
 import net.dexxicon.reader.core.designsystem.component.rememberPageTurnState
@@ -171,6 +173,13 @@ private fun ReaderContent(
         }
     }
 
+    // issue #707 — the book counts as open once PDFium has laid it out and draws its page.
+    LaunchedEffect(state.publication) {
+        while ((findPdfView(pageView)?.pageCount ?: 0) == 0) withFrameNanos { }
+        withFrameNanos { }
+        OpenBookTrace.firstPage()
+    }
+
     LaunchedEffect(navigator) {
         navigator?.currentLocator?.collect { locator ->
             onLocator(locator)
@@ -303,7 +312,7 @@ private fun ReaderContent(
 }
 
 internal fun isCenterTap(x: Float, width: Int): Boolean =
-    width > 0 && x >= width * 0.28f && x <= width * 0.72f
+    width > 0 && ReaderTapZone.at(x / width) == ReaderTapZone.MIDDLE
 
 /** The page a bookmark points at, from its stored Readium locator. Null for foreign ones. */
 private fun net.dexxicon.reader.core.model.Bookmark.pageNumber(): Int? = runCatching {

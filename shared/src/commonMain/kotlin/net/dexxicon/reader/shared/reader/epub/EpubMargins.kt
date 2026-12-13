@@ -2,6 +2,7 @@ package net.dexxicon.reader.shared.reader.epub
 
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
+import net.dexxicon.reader.shared.reader.windowIsLandscape
 import kotlin.math.max
 import kotlin.math.abs
 
@@ -35,11 +36,13 @@ fun epubMarginGeometry(
     height: Float,
     reflowable: Boolean,
     verticalText: Boolean = false,
+    /** issue #706 — the window's shape, which Auto follows; see [windowIsLandscape]. */
+    landscape: Boolean = width > height,
 ): EpubMarginGeometry {
     val spread = !verticalText && !preferences.scroll && when (preferences.pageLayout) {
         ReaderPageLayout.SINGLE -> false
         ReaderPageLayout.DOUBLE -> true
-        ReaderPageLayout.AUTO -> width > height
+        ReaderPageLayout.AUTO -> landscape
     }
     if (!reflowable) return EpubMarginGeometry(0f, 0f, 0f, 0f, 0.0, spread)
     val margins = preferences.epubMargins

@@ -17,7 +17,6 @@ import net.dexxicon.reader.core.model.BookPage
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.CalibreBookRef
-import net.dexxicon.reader.core.model.CatalogShelf
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.serverapi.browse.CalibreBook
@@ -32,10 +31,6 @@ import net.dexxicon.reader.core.serverapi.browse.CalibreBrowseApi
 class CalibreCatalogSource(
     private val api: CalibreBrowseApi,
 ) : CatalogSource {
-
-    override suspend fun shelves(server: Server): Outcome<List<CatalogShelf>> = call {
-        libraries(server).map { (id, name) -> CatalogShelf(id = id, title = name) }
-    }
 
     override suspend fun books(
         server: Server,

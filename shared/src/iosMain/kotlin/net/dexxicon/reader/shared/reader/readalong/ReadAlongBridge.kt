@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.currentTimeMillis
+import net.dexxicon.reader.core.data.PendingBookDetail
 import net.dexxicon.reader.core.data.PendingReadAlong
 import net.dexxicon.reader.core.data.canonicalBookFileUrl
 import net.dexxicon.reader.core.datastore.ReadAlongSentence
@@ -76,7 +77,9 @@ fun readAlongOpen(
     scope.launch {
         val autoStart = PendingReadAlong.take(serverId, bookId)
         val container = appContainer
-        val detail = (container.catalogRepository.detail(serverId, bookId) as? Outcome.Success)?.value
+        // issue #707 — the answer the book was opened with, when there was one.
+        val detail = PendingBookDetail.take(serverId, bookId)?.detail
+            ?: (container.catalogRepository.detail(serverId, bookId) as? Outcome.Success)?.value
         val info = detail?.readAlong
         val source = if (sourceUrl?.startsWith("file:") == true) {
             container.downloadRepository.get(serverId, bookId)?.sourceUrl
@@ -198,9 +201,6 @@ fun readAlongSelectionScript(href: String): String? {
 
 /** The script that says whether element [id] shows on screen. */
 fun readAlongVisibleScript(id: String): String = ReadAlongScripts.isVisible(id)
-
-/** Whether a [readAlongVisibleScript] answer says yes. */
-fun readAlongIsTrue(raw: String?): Boolean = ReadAlongScripts.isTrue(raw)
 
 /** "Read from here": plays from sentence [fragment] of document [href]. */
 fun readAlongPlayFrom(href: String, fragment: String?) {

@@ -70,9 +70,9 @@ class CalibreCatalogSourceTest {
 
     @Test
     fun theDefaultLibraryComesFirst() = runTest {
-        val result = source(mapOf("/ajax/library-info" to libraries)).shelves(server)
+        val result = source(mapOf("/ajax/library-info" to libraries)).groups(server, BookGroupKind.LIBRARY)
 
-        assertThat((result as Outcome.Success).value.map { it.id to it.title })
+        assertThat((result as Outcome.Success).value.map { it.id to it.name })
             .containsExactly("libA" to "Shelf A", "libB" to "Shelf B").inOrder()
     }
 

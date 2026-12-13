@@ -253,20 +253,18 @@ class StumpCatalogSourceTest {
     fun aGraphqlErrorWithoutDataIsAFailure() = runTest {
         val source = source { """{"data":null,"errors":[{"message":"Unknown field"}]}""" }
 
-        val result = source.shelves(server)
+        val result = source.groups(server, BookGroupKind.LIBRARY)
 
         assertThat((result as Outcome.Failure).error.message).isEqualTo("Unknown field")
     }
 
     @Test
-    fun librariesAreTheShelvesAndTheLibraryGroups() = runTest {
+    fun librariesAreTheLibraryGroups() = runTest {
         val source = source { """{"data":{"libraries":{"nodes":[{"id":"lib1","name":"Books"},{"id":"lib2","name":"Comics"}]}}}""" }
 
-        val shelves = (source.shelves(server) as Outcome.Success).value
         val groups = (source.groups(server, BookGroupKind.LIBRARY) as Outcome.Success).value
 
-        assertThat(shelves.map { it.title }).containsExactly("Books", "Comics").inOrder()
-        assertThat(groups.map { it.id }).containsExactly("lib1", "lib2").inOrder()
+        assertThat(groups.map { it.id to it.name }).containsExactly("lib1" to "Books", "lib2" to "Comics").inOrder()
         assertThat((source.groups(server, BookGroupKind.COLLECTION) as Outcome.Success).value).isEmpty()
     }
 

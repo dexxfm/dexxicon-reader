@@ -124,11 +124,6 @@ fun readAloudClose() {
     current.scope.cancel()
 }
 
-/** The car's book: closes only that one, not one the reader has open. */
-fun readAloudCloseCar() {
-    if (session.value?.inReader == false) readAloudClose()
-}
-
 /** Whether the open book is being read aloud, playing or paused mid-book (the bar is up). */
 fun readAloudActive(): Boolean = session.value?.controller?.state?.value?.active == true
 

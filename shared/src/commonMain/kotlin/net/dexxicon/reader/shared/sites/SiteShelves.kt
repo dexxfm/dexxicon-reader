@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
 import net.dexxicon.reader.core.data.sites.MalCopyPreview
@@ -62,14 +61,6 @@ private fun CoverRow(items: List<SiteItem>, brand: SiteBrand, onOpenBook: (Strin
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ShelfTitle(text: String, brand: SiteBrand) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SiteBadge(brand, 22)
-        Text(text, style = MaterialTheme.typography.labelLarge, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

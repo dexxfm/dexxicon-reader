@@ -14,17 +14,19 @@ is used when you have one.
 ## In every reader
 
 - Tap the middle of the page to hide the toolbar, the status bar and the header and footer bars.
+  While they show, an EPUB's page is drawn smaller, so nothing covers the text.
   Tap it again to bring them back. Turn on **Always show header/footer** (in the header and footer
   bar settings) to keep the bars on screen while everything else hides.
 - Turn pages by swiping. **Page-turn swipe** sets how far you have to drag.
-- Drag up or down along the left edge of the page to adjust screen brightness. Your original
-  brightness is restored when you leave the reader.
 - **Header and footer bars** in display settings or **Settings › Book Defaults › Books › General**
   lets you place book details, progress and the time at the left, centre or right of either bar.
   Both locations change the same settings. By default there is no header, and the footer shows
   the chapter number on the left, the chapter title in the middle, and the page and book progress
   on the right. Items sharing a location appear in the order selected; a bar with no selected
   items takes no space.
+- Drag two fingers up or down on the left side of the page to change the screen's brightness. Your
+  own brightness comes back when you close the book. Turn off **Drag to change brightness** in
+  display settings or Book Defaults if you don't want it.
 - The page slider at the bottom has no page number above it; the footer shows the page.
 - Chapter information uses the book's contents when available. EPUB page numbers use Readium
   positions. Chapter boundaries use the start of each contents entry's resource, as in Readium's
@@ -57,8 +59,11 @@ is used when you have one.
 - Pinch to zoom, or jump with the page slider.
 - Two pages side by side on wide screens.
 - **Right-to-left** for manga, applied automatically to comics tagged "manga".
-- Tap the edges of the page to turn it, if you like (off while Smart zoom is on).
-- **Smart zoom** (experimental) steps through a page panel by panel.
+- Tap the left or right quarter of the page to turn it, if you like.
+- **Guided view** shows each page whole, then one panel at a time in reading order with the rest
+  dimmed. Tap the sides or swipe to step. Double-tap a panel to go to it, or double-tap it again
+  for the whole page. Pages without separate panels are shown whole. Turn it on in the reader's
+  settings, or for every comic in Book Defaults.
 
 ## PDF
 

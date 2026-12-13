@@ -25,8 +25,6 @@ object WebDavFormats {
         BY_EXTENSION[fileName.substringAfterLast('.', "").lowercase()]
             ?: ContentFormat.AUDIOBOOK.takeIf { WebDavAudiobooks.isAudio(fileName) }
 
-    fun isBook(fileName: String): Boolean = !isHidden(fileName) && formatOf(fileName) != null
-
     /** Dot-files are left out: the progress files among them (see [WebDavProgressFiles]). */
     fun isHidden(name: String): Boolean = name.startsWith(".")
 

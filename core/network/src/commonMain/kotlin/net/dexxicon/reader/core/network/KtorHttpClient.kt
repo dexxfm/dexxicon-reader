@@ -18,13 +18,12 @@ import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 
 /**
- * Live for the sign-in path (`:core:serverapi`'s `NativeAuthApi`/`OidcApi`, issue #52) —
- * everything else in `:core:serverapi` still talks through Retrofit + OkHttp for now.
+ * The client every `:core:serverapi` API talks through.
  *
  * Takes an already-built [HttpClientEngine] (not a factory) rather than picking Android's
  * OkHttp engine or iOS's Darwin engine itself, so the caller keeps full control over
  * engine-specific config — on Android, `:app`'s Hilt module builds the OkHttp engine with
- * `preconfigured` set to the same [okhttp3.OkHttpClient] Retrofit and Readium share, so this
+ * `preconfigured` set to the same [okhttp3.OkHttpClient] Readium uses, so this
  * client's traffic gets the identical cookie jar (BookOrbit's HttpOnly refresh-token cookie
  * depends on this) and logging, without wiring either up twice.
  */

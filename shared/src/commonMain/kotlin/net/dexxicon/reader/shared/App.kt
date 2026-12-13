@@ -21,11 +21,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +32,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,7 +41,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -102,7 +98,6 @@ import net.dexxicon.reader.shared.social.SocialScreen
 import net.dexxicon.reader.shared.social.TrendingBookScreen
 import net.dexxicon.reader.shared.social.MalBookScreen
 import net.dexxicon.reader.shared.social.TrendingState
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -110,12 +105,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -500,7 +493,7 @@ fun App(
         LaunchedEffect(nav) {
             container.openBookRequest.filterNotNull().collect { book ->
                 container.requestOpenBook(null)
-                val detail = container.detailForOpening(book.serverId, book.bookId).detail ?: return@collect
+                val detail = container.detailForReading(book.serverId, book.bookId).detail ?: return@collect
                 container.openReader(detail, book.serverId, book.bookId, onOpenReader)
             }
         }
@@ -899,7 +892,7 @@ fun App(
                                     val id = link.bookId
                                     if (id != null) {
                                         appScope.launch {
-                                            val detail = container.detailForOpening(link.serverId, id).detail ?: return@launch
+                                            val detail = container.detailForReading(link.serverId, id).detail ?: return@launch
                                             container.openReader(detail, link.serverId, id, onOpenReader)
                                         }
                                     }

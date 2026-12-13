@@ -4,6 +4,8 @@ import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.data.PendingBookDetail
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
 import net.dexxicon.reader.core.common.DexxiconError
 import kotlinx.coroutines.withTimeoutOrNull
 import io.ktor.http.Url
@@ -104,7 +106,10 @@ suspend fun AppContainer.openReader(
     val acquisition = detail.acquisitions.firstOrNull { it.format == detail.summary.format }
         ?: detail.primaryAcquisition
         ?: return
-    bookActions.noteOpened(serverId, bookId, detail)
+    OpenBookTrace.opening()
+    // Saved before the reader opens: it compares the server's place with this row (issue #707).
+    bookActions.noteOpened(serverId, bookId, detail).join()
+    PendingBookDetail.set(serverId, bookId, detail)
     // issue #408 — towards asking for a store rating.
     appPreferences.noteBookOpened("$serverId::$bookId", currentTimeMillis())
     // issue #349 — iOS's comic pager asks for this by book (see comicPageStreamTemplate).
@@ -127,7 +132,7 @@ suspend fun AppContainer.openReader(
     val readAlong = detail.readAlong?.takeIf { detail.summary.format == ContentFormat.EPUB }
     val wantsReadAlong = readAlong != null && PendingReadAlong.isSet(serverId, bookId)
     val localFile = keptFile?.takeUnless {
-        wantsReadAlong && canonicalBookFileUrl(downloadRepository.get(serverId, bookId)?.sourceUrl) != readAlong?.href
+        wantsReadAlong && canonicalBookFileUrl(downloadRepository.get(serverId, bookId)?.sourceUrl) != readAlong.href
     }
     val remoteHref = when {
         // issue #529 — a book's own narration is inside the read-along EPUB: that file it is.
@@ -178,14 +183,34 @@ data class DetailForOpening(
  */
 suspend fun AppContainer.detailForOpening(serverId: String, bookId: String): DetailForOpening {
     val local = downloadRepository.get(serverId, bookId)?.takeIf { it.status == DownloadStatus.DONE }
-    val result = if (local == null) {
-        catalogRepository.detail(serverId, bookId)
-    } else {
-        withTimeoutOrNull(LOCAL_COPY_PATIENCE_MS) { catalogRepository.detail(serverId, bookId) }
-            ?: Outcome.Failure(DexxiconError.Network("The server didn't answer"))
+    val result = OpenBookTrace.step(OpenBookTrace.DETAIL) {
+        if (local == null) {
+            catalogRepository.detail(serverId, bookId)
+        } else {
+            withTimeoutOrNull(LOCAL_COPY_PATIENCE_MS) { catalogRepository.detail(serverId, bookId) }
+                ?: Outcome.Failure(DexxiconError.Network("The server didn't answer"))
+        }
     }
     return DetailForOpening(result, (result as? Outcome.Success)?.value ?: local?.toBookDetail())
 }
+
+/**
+ * issue #707 — the detail to start reading a book with. A downloaded EPUB or PDF opens from what
+ * the download remembers, at once: the server has nothing to add that can't come once the book is
+ * up. A comic still asks (which way it reads depends on its genres), and so does an audiobook
+ * (its chapters), within [LOCAL_COPY_PATIENCE_MS].
+ */
+suspend fun AppContainer.detailForReading(serverId: String, bookId: String): DetailForOpening {
+    val local = downloadRepository.get(serverId, bookId)
+    if (local?.opensWithoutServer() != true || downloadRepository.localFile(serverId, bookId) == null) {
+        return detailForOpening(serverId, bookId)
+    }
+    val detail = local.toBookDetail()
+    return DetailForOpening(Outcome.Success(detail), detail)
+}
+
+internal fun Download.opensWithoutServer(): Boolean =
+    isComplete && (format == ContentFormat.EPUB || format == ContentFormat.PDF)
 
 /** How long a downloaded book waits on its server before opening from the local copy. */
 const val LOCAL_COPY_PATIENCE_MS = 4_000L
@@ -214,7 +239,10 @@ fun Download.toBookDetail(): BookDetail = BookDetail(
         ?: localPath?.takeIf { !isMultiFile }?.substringAfterLast('.', "")?.lowercase()?.takeIf { it.isNotBlank() }
         ?: format.fileExtension,
     fileSizeBytes = totalBytes,
-    acquisitions = localPath?.let {
+    savedCopy = true,
+    // issue #707 — the address it was downloaded from, which is what the server's reading
+    // position goes by; the file itself is found by [AppContainer.openReader].
+    acquisitions = (canonicalBookFileUrl(sourceUrl) ?: localPath)?.let {
         listOf(
             Acquisition(
                 href = it,

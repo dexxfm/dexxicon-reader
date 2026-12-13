@@ -95,10 +95,14 @@ final class PdfReaderViewController: UIViewController {
             )
         )
 
-        // issue #329 — a Digest header signs one request (a GET of this address), so a book
-        // behind one is fetched whole instead of read in ranges.
+        // issue #707 — the server's place is asked for while the file opens, not after.
+        async let place = placeFromBridge()
+
+        // A PDF is read whole before its first page shows, so it's fetched once and opened from
+        // here (issue #707), as a book behind a Digest login already was (issue #329: its header
+        // signs a single request).
         var openURL = sourceURL
-        if authHeader?.hasPrefix("Digest ") == true {
+        if !url.isFileURL {
             guard let local = try? await RemoteFileCache.download(url: url, authHeader: authHeader, extension: "pdf"),
                   let localURL = FileURL(url: local) else {
                 showError("Couldn't open this PDF.")
@@ -137,16 +141,11 @@ final class PdfReaderViewController: UIViewController {
         // issue #183: PdfProgressBridge already resolved the local-vs-server position (PDF has
         // no remote-resume banner, so there's nothing left for this class to decide) — just
         // parse whatever it hands back and open there.
-        let initialJson = await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
-            MainViewControllerKt.pdfProgressBridge().initialLocatorJson(
-                serverId: serverId, bookId: bookId, digestUrl: digestUrl
-            ) { json in
-                continuation.resume(returning: json)
-            }
-        }
+        let initialJson = await place
         let initialLocator = initialJson.flatMap { try? Locator(jsonString: $0) }
 
         do {
+            OpenBookTraceBridgeKt.openBookFileReady()
             let nav = try PDFNavigatorViewController(
                 publication: publication,
                 initialLocation: initialLocator,
@@ -159,6 +158,17 @@ final class PdfReaderViewController: UIViewController {
         } catch {
             NSLog("[PdfReader] PDFNavigatorViewController init threw: \(error)")
             showError("Couldn't open this PDF.")
+        }
+    }
+
+    /// Where the book was left, as locator JSON (see `PdfProgressBridge`).
+    private func placeFromBridge() async -> String? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
+            MainViewControllerKt.pdfProgressBridge().initialLocatorJson(
+                serverId: serverId, bookId: bookId, digestUrl: digestUrl
+            ) { json in
+                continuation.resume(returning: json)
+            }
         }
     }
 
@@ -273,6 +283,7 @@ final class PdfReaderViewController: UIViewController {
     }
 
     private func showError(_ message: String) {
+        OpenBookTraceBridgeKt.openBookFailed()
         loadingIndicator.stopAnimating()
         loadingIndicator.removeFromSuperview()
 
@@ -310,13 +321,16 @@ extension PdfReaderViewController {
 extension PdfReaderViewController: PDFNavigatorDelegate {
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
         let width = navigator.view.bounds.width
-        guard width > 0, point.x >= width * 0.28, point.x <= width * 0.72 else { return }
+        guard width > 0,
+              MainViewControllerKt.epubTapDirection(position: Float(point.x / width), turnsPages: true) == "center"
+        else { return }
         MainViewControllerKt.pdfReaderToggleChrome()
     }
 
     /// Pushes the new position into the shared chrome and schedules a debounced (~1s, same
     /// cadence as Android's `locatorUpdates.debounce(1_000)`) save via `PdfProgressBridge`.
     func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
+        OpenBookTraceBridgeKt.openBookFirstPage()
         currentLocator = locator
         pushState()
 

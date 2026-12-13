@@ -46,14 +46,8 @@ class CrashReporter @Inject constructor(
             ?.sortedByDescending { it.lastModified() }
             .orEmpty()
 
-    fun read(file: File): String = runCatching { file.readText() }.getOrDefault("")
-
     fun discard(file: File) {
         runCatching { file.delete() }
-    }
-
-    fun discardAll() {
-        pending().forEach(::discard)
     }
 
     private fun write(thread: Thread, throwable: Throwable) {

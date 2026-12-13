@@ -1,7 +1,8 @@
 package net.dexxicon.reader.shared.home
 
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
 import androidx.compose.material3.SnackbarDuration
-import net.dexxicon.reader.shared.detailForOpening
+import net.dexxicon.reader.shared.detailForReading
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -350,10 +351,6 @@ class HomeState(
     fun downloadOrRemove(serverId: String, bookId: String, status: DownloadStatus?) =
         container.bookActions.downloadOrRemove(serverId, bookId, status)
 
-    fun remove(download: Download) {
-        scope.launch { container.downloadRepository.remove(download.serverId, download.bookId) }
-    }
-
     /** A tap on a Continue reading/listening card — unlike On Deck (which just opens Book
      * Detail), this needs the full [net.dexxicon.reader.core.model.BookDetail] to resolve a
      * reader launch (a [ContinueItem] only carries the lightweight metadata the shelf itself
@@ -379,8 +376,9 @@ class HomeState(
      * Listening card stuck showing 0:00/0:00 even though it played correctly from Book
      * Detail. */
     fun continueReading(item: ContinueItem, onOpenReader: OnOpenReader) {
+        OpenBookTrace.tapped()
         scope.launch {
-            val (result, detail) = container.detailForOpening(item.serverId, item.bookId)
+            val (result, detail) = container.detailForReading(item.serverId, item.bookId)
             if (detail != null) {
                 container.openReader(detail, item.serverId, item.bookId, onOpenReader)
                 return@launch

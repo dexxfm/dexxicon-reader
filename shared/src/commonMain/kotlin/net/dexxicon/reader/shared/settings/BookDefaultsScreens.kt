@@ -3,13 +3,13 @@ package net.dexxicon.reader.shared.settings
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
+import net.dexxicon.reader.shared.reader.ReaderBrightnessSetting
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer as LayoutSpacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -36,7 +36,6 @@ import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.core.datastore.ReaderScrollMode
 import net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity
-import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.ChoiceRow
 import net.dexxicon.reader.shared.di.AppContainer
@@ -170,8 +169,8 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeW
         LayoutSpacer(Modifier.height(12.dp))
         SettingRow(
             title = "Tap edges to turn pages",
-            subtitle = if (prefs.comicSmartZoom) {
-                "EPUB and comics — off for comics while Smart zoom is on"
+            subtitle = if (prefs.comicGuidedView) {
+                "EPUB and comics. In guided view, they go to the next or previous panel."
             } else {
                 "EPUB and comics"
             },
@@ -181,6 +180,7 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeW
                 onCheckedChange = { on -> update { it.copy(tapNavigation = on) } },
             )
         }
+        ReaderBrightnessSetting(prefs, update)
         ReaderBarSettings(prefs, update)
 
         // issue #583
@@ -275,13 +275,13 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeW
             modifier = Modifier.padding(bottom = 4.dp),
         )
         SettingRow(
-            title = "Smart zoom (Experimental)",
-            subtitle = "Step through each panel in order, like a guided view. Falls back " +
-                "to the full page when panels can't be confidently detected.",
+            title = "Guided view",
+            subtitle = "Show comics one panel at a time, in reading order. You can also turn it " +
+                "on or off in the reader's settings.",
         ) {
             Switch(
-                checked = prefs.comicSmartZoom,
-                onCheckedChange = { on -> update { it.copy(comicSmartZoom = on) } },
+                checked = prefs.comicGuidedView,
+                onCheckedChange = { on -> update { it.copy(comicGuidedView = on) } },
             )
         }
         // issue #285 — same gap as between this screen's other switch rows.

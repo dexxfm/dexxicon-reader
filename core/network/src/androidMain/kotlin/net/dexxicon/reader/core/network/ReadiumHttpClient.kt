@@ -44,7 +44,7 @@ class ReadiumHttpClient(
             val finalUrl = AbsoluteUrl(response.request.url.toString()) ?: request.url
 
             if (!response.isSuccessful) {
-                val body = response.body?.bytes()
+                val body = response.body.bytes()
                 response.close()
                 return@withContext Try.failure(
                     HttpError.ErrorResponse(HttpStatus(response.code), mediaType, body),
@@ -58,7 +58,7 @@ class ReadiumHttpClient(
                 headers = headers,
                 mediaType = mediaType,
             )
-            val stream = response.body?.byteStream() ?: java.io.ByteArrayInputStream(ByteArray(0))
+            val stream = response.body.byteStream()
             Try.success(HttpStreamResponse(httpResponse, stream))
         } catch (e: IOException) {
             Try.failure(HttpError.IO(e))

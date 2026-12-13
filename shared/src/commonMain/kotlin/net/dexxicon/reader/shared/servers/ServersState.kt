@@ -84,24 +84,8 @@ class ServersState(
         }
     }
 
-    fun moveUp(servers: List<Server>, id: String) = move(servers, id, -1)
-    fun moveDown(servers: List<Server>, id: String) = move(servers, id, +1)
-
-    private fun move(servers: List<Server>, id: String, delta: Int) {
-        val ids = servers.map { it.id }.toMutableList()
-        val index = ids.indexOf(id)
-        val target = index + delta
-        if (index < 0 || target < 0 || target >= ids.size) return
-        val moved = ids[index]
-        ids[index] = ids[target]
-        ids[target] = moved
-        scope.launch { serverRepository.reorder(ids) }
-    }
-
     /** Commit a drag-to-reorder result (Phase 4 Stage E1, issue #136) — [orderedIds]
-     * top-to-bottom, first = highest priority. Same shape as native's
-     * `ServerListViewModel.reorder`; [moveUp]/[moveDown] stay for now since nothing requires
-     * removing them. */
+     * top-to-bottom, first = highest priority. */
     fun reorder(orderedIds: List<String>) {
         scope.launch { serverRepository.reorder(orderedIds) }
     }

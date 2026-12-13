@@ -1,14 +1,15 @@
 package net.dexxicon.reader.feature.reader.epub
 
+import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Typeface
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
@@ -33,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -44,6 +47,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.dexxicon.reader.core.reader.EdgeTapNavigator
 import net.dexxicon.reader.core.designsystem.theme.ReaderSystemBars
 import net.dexxicon.reader.shared.reader.epub.EpubReaderScreen as SharedEpubReaderScreen
+import net.dexxicon.reader.shared.reader.epub.EpubMarginGeometry
+import net.dexxicon.reader.shared.reader.epub.EpubPageZoom
+import net.dexxicon.reader.shared.reader.epub.epubTapPosition
 import net.dexxicon.reader.shared.reader.epub.EpubScrub
 import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
 import net.dexxicon.reader.shared.reader.epub.epubChapterBarScript
@@ -55,9 +61,12 @@ import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderChrome
 import net.dexxicon.reader.shared.reader.withChapterPositions
+import net.dexxicon.reader.shared.reader.windowIsLandscape
 import net.dexxicon.reader.shared.reader.chapterIndexAtPosition
 import org.readium.r2.shared.publication.services.positionsByReadingOrder
 import net.dexxicon.reader.core.common.Logger
+import net.dexxicon.reader.core.common.trace.OpenBookTrace
+import net.dexxicon.reader.core.datastore.ReaderTapZone
 import net.dexxicon.reader.core.datastore.ReaderFontFamily
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -172,9 +181,8 @@ private fun ReaderContent(
     val darkTheme = (LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
     // Auto page layout: two pages in landscape, one in portrait.
-    val configuration = LocalConfiguration.current
     val context = LocalContext.current
-    val wideViewport = configuration.screenWidthDp > configuration.screenHeightDp
+    val wideViewport = windowIsLandscape()
     val isReflowable = state.publication.metadata.layout != Layout.FIXED
     // The font file is read off the main thread.
     val barFontFamily by produceState<FontFamily?>(
@@ -225,7 +233,15 @@ private fun ReaderContent(
     // issue #686 — a tap in the middle hides the controls, the status and navigation bars and
     // (unless always shown) the header and footer; kept across a rotation.
     var chromeVisible by rememberSaveable { mutableStateOf(true) }
-    ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(chromeVisible))
+    // issue #726 — Android places the selection's handles as if the page weren't drawn smaller
+    // (#699), so while text is selected the controls step aside and the page has its full size.
+    // It waits for the finger to lift: the text must not move under a press that is still selecting.
+    var textSelected by remember { mutableStateOf(false) }
+    var fingerDown by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    LaunchedEffect(textSelected, fingerDown) { selecting = selectionHasPage(selecting, textSelected, fingerDown) }
+    val controlsVisible = chromeVisible && !selecting
+    ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(controlsVisible))
     val tapNavEnabled by rememberUpdatedState(preferences.tapNavigation)
     // issue #613 — "Instant" turns pages without Readium's slide (its own swipe still slides).
     val slideTurns by rememberUpdatedState(!preferences.turnsInstantly)
@@ -274,6 +290,12 @@ private fun ReaderContent(
             .createFragmentFactory(
                 initialLocator = state.initialLocator,
                 initialPreferences = initialPrefs,
+                paginationListener = object : EpubNavigatorFragment.PaginationListener {
+                    // issue #707 — the book counts as open once its first page is drawn.
+                    override fun onPageLoaded() {
+                        activity.window.decorView.postOnAnimation { OpenBookTrace.firstPage() }
+                    }
+                },
                 configuration = EpubNavigatorFragment.Configuration().apply {
                     addDownloadedFonts(state.fonts)
                     // The shared app scaffold already keeps the reader within the safe area.
@@ -294,6 +316,7 @@ private fun ReaderContent(
                         navigator = { navHolder[0] },
                         publication = state.publication,
                         onHighlight = { locator, cfi -> addHighlight(locator, cfi) },
+                        onSelectingChange = { textSelected = it },
                         // issue #495, #611 — the narration, or the phone's voice, from the selection.
                         readFromHere = {
                             val along = currentReadAlong
@@ -524,7 +547,11 @@ private fun ReaderContent(
         nav.startNarrationHere(state.publication, controller)
     }
 
-    DisposableEffect(navigator) {
+    // issue #699 — how the page is drawn while the controls show, for the tap zones.
+    var pageZoom by remember { mutableStateOf(EpubPageZoom.None) }
+    var pageGeometry by remember { mutableStateOf(EpubMarginGeometry(0f, 0f, 0f, 0f, 0.0, spread = false)) }
+    val density = LocalDensity.current.density
+    DisposableEffect(navigator, density) {
         val nav = navigator
         val listener = nav?.let {
             EdgeTapNavigator(
@@ -534,6 +561,9 @@ private fun ReaderContent(
                 enabled = { tapNavEnabled },
                 onForward = forwardTurn,
                 animated = { slideTurns },
+                tapPosition = { x, width ->
+                    epubTapPosition(pageGeometry, pageZoom, x, width.toFloat(), density)
+                },
             ).also { l -> it.addInputListener(l) }
         }
         onDispose { if (nav != null && listener != null) nav.removeInputListener(listener) }
@@ -555,7 +585,8 @@ private fun ReaderContent(
         bookmarks = bookmarks,
         highlights = highlights,
         currentBookmark = currentBookmark,
-        chromeVisible = chromeVisible,
+        chromeVisible = controlsVisible,
+        selecting = selecting,
         pageBackground = Color(preferences.epubBackgroundColor(darkTheme, wideViewport)),
         activeHighlightId = activeHighlightId,
         onActiveHighlightChange = { activeHighlightId = it },
@@ -575,11 +606,10 @@ private fun ReaderContent(
         onUpdatePreferences = onUpdatePreferences,
         onMarginTap = { position ->
             val nav = navigator
-            when {
-                !tapNavEnabled -> chromeVisible = !chromeVisible
-                position < 0.28f -> nav?.goBackward(slideTurns)
-                position > 0.72f -> nav?.goForward(slideTurns)?.let(forwardTurn)
-                else -> chromeVisible = !chromeVisible
+            when (if (tapNavEnabled) ReaderTapZone.at(position) else ReaderTapZone.MIDDLE) {
+                ReaderTapZone.LEFT -> nav?.goBackward(slideTurns)
+                ReaderTapZone.RIGHT -> nav?.goForward(slideTurns)?.let(forwardTurn)
+                ReaderTapZone.MIDDLE -> chromeVisible = !chromeVisible
             }
         },
         onMarginSwipe = { forward ->
@@ -617,8 +647,12 @@ private fun ReaderContent(
         pageKey = currentLocator,
         chapters = chapterMarks,
         onGoToPosition = { p -> positions.getOrNull(p - 1)?.let { navigator?.go(it, false) } },
-        readerContent = { geometry ->
+        readerContent = { geometry, zoom ->
             var nudge by remember { mutableStateOf(false) }
+            SideEffect {
+                pageZoom = zoom
+                pageGeometry = geometry
+            }
             LaunchedEffect(preferences, darkTheme, geometry, navigator) {
                 val nav = navigator ?: return@LaunchedEffect
                 nav.submitPreferences(
@@ -660,13 +694,39 @@ private fun ReaderContent(
                                 add(container.id, EpubNavigatorFragment::class.java, null, NAV_FRAGMENT_TAG)
                             }
                         }
-                        container
+                        // issue #699 — the view itself is zoomed, inside a frame that isn't, so
+                        // touches and text selection land where the page is drawn.
+                        TouchedFrame(ctx, onTouch = { fingerDown = it }).apply {
+                            clipChildren = false
+                            addView(container)
+                        }
+                    },
+                    update = { frame ->
+                        frame.getChildAt(0).apply {
+                            pivotX = 0f
+                            pivotY = 0f
+                            scaleX = zoom.scale
+                            scaleY = zoom.scale
+                            translationX = zoom.left * density
+                            translationY = zoom.top * density
+                        }
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         },
     )
+}
+
+/** Says when a finger goes down on what it holds, and when the last one lifts. */
+private class TouchedFrame(context: Context, private val onTouch: (Boolean) -> Unit) : FrameLayout(context) {
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> onTouch(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onTouch(false)
+        }
+        return super.dispatchTouchEvent(event)
+    }
 }
 
 private fun flatten(links: List<Link>, depth: Int = 0): List<Pair<Int, Link>> =

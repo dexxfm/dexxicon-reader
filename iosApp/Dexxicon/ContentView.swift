@@ -42,7 +42,7 @@ struct ComposeView: UIViewControllerRepresentable {
                 // and digestUrl (the acquisition URL itself, same "remote file reference"
                 // Android's readers keep) are new — no iOS reader recorded any of this before.
                 let reader = EpubReaderViewController.presentable(
-                    url: bookUrl, authHeader: authHeader, isManga: isManga.boolValue,
+                    url: bookUrl, authHeader: authHeader,
                     serverId: serverId, bookId: bookId, digestUrl: url
                 )
                 // issue #617 — "Read the book" in the player opens this as the player closes.

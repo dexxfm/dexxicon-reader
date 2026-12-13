@@ -57,7 +57,6 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,6 +86,7 @@ import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.ReaderChrome
 import net.dexxicon.reader.shared.reader.ReaderBrightness
+import net.dexxicon.reader.shared.reader.ReaderBrightnessSetting
 import net.dexxicon.reader.shared.reader.rememberReaderBrightness
 import net.dexxicon.reader.shared.reader.readerBrightnessGesture
 
@@ -121,7 +121,7 @@ fun PdfReaderScreen(
     onEndOfBook: (() -> Unit)? = null,
     readerContent: @Composable () -> Unit = {},
 ) {
-    val brightness = rememberReaderBrightness()
+    val brightness = rememberReaderBrightness(preferences.brightnessGesture)
     when (state) {
         is PdfReaderUiState.Loading -> Center { CircularProgressIndicator() }
         is PdfReaderUiState.Error -> Center {
@@ -271,7 +271,7 @@ private fun ReaderContent(
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .windowInsetsPadding(WindowInsets.displayCutout)
-                .readerBrightnessGesture(brightness),
+                .readerBrightnessGesture(brightness, preferences.brightnessGesture),
         ) {
             readerContent()
             EndOfBookPill(onEndOfBook, Modifier.align(Alignment.BottomCenter))
@@ -424,6 +424,7 @@ private fun PdfDisplaySettings(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 16.dp),
         )
+        ReaderBrightnessSetting(preferences, onChange)
         ReaderBarSettings(preferences, onChange)
     }
 }

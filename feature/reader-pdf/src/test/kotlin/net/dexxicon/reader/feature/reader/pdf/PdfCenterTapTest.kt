@@ -6,11 +6,11 @@ import org.junit.Test
 class PdfCenterTapTest {
     @Test
     fun recognizesCenterAndExcludesEdges() {
-        assertThat(isCenterTap(279f, 1000)).isFalse()
-        assertThat(isCenterTap(280f, 1000)).isTrue()
+        assertThat(isCenterTap(249f, 1000)).isFalse()
+        assertThat(isCenterTap(250f, 1000)).isTrue()
         assertThat(isCenterTap(500f, 1000)).isTrue()
-        assertThat(isCenterTap(720f, 1000)).isTrue()
-        assertThat(isCenterTap(721f, 1000)).isFalse()
+        assertThat(isCenterTap(750f, 1000)).isTrue()
+        assertThat(isCenterTap(751f, 1000)).isFalse()
     }
 
     @Test

@@ -70,6 +70,6 @@ class WebDavProgressStoreTest {
         store.update(server, "a.epub", place(0.2, 2_000))
         store.update(server, "a.epub", WebDavProgressFile(status = Status("read", 3_000)))
         assertEquals(3, puts)
-        assertEquals(net.dexxicon.reader.core.model.ReadingStatus.READ, WebDavProgressFile.decode(file!!)?.readingStatus())
+        assertEquals("read", WebDavProgressFile.decode(file!!)?.status?.value)
     }
 }

@@ -72,8 +72,8 @@ class WebDavLibrariesTest {
         assertEquals(ContentFormat.COMIC, WebDavFormats.formatOf("a.cbz"))
         assertEquals(ContentFormat.PDF, WebDavFormats.formatOf("a.pdf"))
         assertNull(WebDavFormats.formatOf("notes.txt"))
-        assertFalse(WebDavFormats.isBook(".Dune.epub.dexxicon.json"))
-        assertFalse(WebDavFormats.isBook("._Dune.epub"), "macOS's resource forks aren't books")
+        assertTrue(WebDavFormats.isHidden(".Dune.epub.dexxicon.json"))
+        assertTrue(WebDavFormats.isHidden("._Dune.epub"), "macOS's resource forks aren't books")
         assertEquals("Dune - Frank Herbert", WebDavFormats.titleFromFileName("Dune - Frank Herbert.epub"))
     }
 

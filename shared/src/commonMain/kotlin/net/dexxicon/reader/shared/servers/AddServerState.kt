@@ -32,9 +32,7 @@ import net.dexxicon.reader.shared.sso.Pkce
 /**
  * The add/edit-server form's state + behaviour — the shared-UI equivalent of the native
  * `AddEditServerViewModel` (`feature/servers`), scoped down to what's actually needed here:
- * (issue #70) only the `WEBVIEW` SSO flow — both server families' handshakes always resolve
- * to it, `CUSTOM_SCHEME`/AppAuth is never actually produced (see [OidcAuthenticator]'s
- * callers). There's no `ViewModel`/Hilt here (see [net.dexxicon.reader.shared.di.AppContainer]'s
+ * (issue #70) SSO always runs in the in-app web view, for both server families. There's no `ViewModel`/Hilt here (see [net.dexxicon.reader.shared.di.AppContainer]'s
  * doc comment) — a plain class holding the [scope] the caller got from
  * `rememberCoroutineScope()` plays the same role.
  *

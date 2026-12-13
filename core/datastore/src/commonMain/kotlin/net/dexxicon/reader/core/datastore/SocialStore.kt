@@ -18,8 +18,8 @@ import okio.Path.Companion.toPath
  *
  * Keys are "serverId::readerId"; values the reader's name.
  */
-class SocialStore(context: PlatformStorageContext) : BackupPrefsSection {
-    private val dataStore: DataStore<Preferences> = dataStoreFor(socialFilePath(context))
+class SocialStore internal constructor(private val dataStore: DataStore<Preferences>) : BackupPrefsSection {
+    constructor(context: PlatformStorageContext) : this(dataStoreFor(socialFilePath(context)))
 
     /** issue #628 — this file's part of a backup. */
     override val backupName: String = "social"
@@ -61,10 +61,19 @@ class SocialStore(context: PlatformStorageContext) : BackupPrefsSection {
     suspend fun setMalRanking(value: String) = put(MAL_RANKING, value)
 
     /** A server was removed: forget its readers. */
-    suspend fun forgetServer(serverId: String) {
+    suspend fun forgetServer(serverId: String) = forgetReaders { it == serverId }
+
+    /**
+     * issue #721 — forgets the readers of every server not in [serverIds]: ones left behind by
+     * servers removed before the app cleared them, or brought back by an older backup.
+     */
+    suspend fun keepServers(serverIds: Set<String>) = forgetReaders { it !in serverIds }
+
+    private suspend fun forgetReaders(ofServer: (serverId: String) -> Boolean) {
         dataStore.edit { prefs ->
             prefs.asMap().keys.filter { k ->
-                k.name.startsWith("$FOLLOW$serverId::") || k.name.startsWith("$SEEN$serverId::")
+                val prefix = listOf(FOLLOW, SEEN).firstOrNull { k.name.startsWith(it) }
+                prefix != null && ofServer(k.name.removePrefix(prefix).substringBefore("::"))
             }.forEach { prefs.remove(it) }
         }
     }

@@ -8,7 +8,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -23,7 +22,7 @@ const val MAX_PAGE_PIXELS = 16_000_000L
 /**
  * Decodes a page image (JPEG, PNG, WebP, GIF…), scaled down when it's larger than
  * [MAX_PAGE_SIDE] or [MAX_PAGE_PIXELS]. Null when the bytes aren't a readable image.
- * Pixels must be readable with `ImageBitmap.readPixels` (not a GPU-only bitmap): Smart zoom's
+ * Pixels must be readable with `ImageBitmap.readPixels` (not a GPU-only bitmap): guided view's
  * panel finder reads them.
  */
 expect fun decodeComicPage(bytes: ByteArray): ImageBitmap?
@@ -47,7 +46,14 @@ class ComicPageCache(
     private val images = mutableStateMapOf<Int, ImageBitmap>()
     private val aspects = mutableStateMapOf<Int, Float>()
     private val failed = mutableStateMapOf<Int, Unit>()
-    private val jobs = HashMap<Int, Job>()
+
+    /** Pages being read or decoded, and those of them whose bytes haven't arrived yet. */
+    private val loading = HashSet<Int>()
+    private val reading = HashSet<Int>()
+
+    /** Pages to load once the ones on screen have been read, soonest wanted first. */
+    private var waiting: List<Int> = emptyList()
+
     private val panelCache = HashMap<Pair<Int, Boolean>, List<PanelRect>>()
 
     /** Pages most recently asked for, newest last — what [request] evicts by. */
@@ -65,15 +71,20 @@ class ComicPageCache(
     fun hasFailed(page: Int): Boolean = page in failed
 
     /**
-     * Makes sure [pages] are loaded (or loading), first ones first, and keeps them; anything
-     * else past [capacity] is let go, least recently wanted first.
+     * Makes sure these pages are loaded (or will be) and keeps them; anything else past
+     * [capacity] is let go, least recently wanted first. The pages [onScreen] are read at once.
+     * Those [nearby] follow one at a time, so they never hold up the page being looked at
+     * (issue #723); ones no longer nearby by then aren't read at all.
      */
-    fun request(pages: List<Int>) {
+    fun request(onScreen: List<Int>, nearby: List<Int>) {
+        val pages = onScreen + nearby
         pages.forEach { page ->
             recency.remove(page)
             recency += page
-            if (page !in images && page !in failed && jobs[page]?.isActive != true) load(page)
         }
+        onScreen.filter(::isMissing).forEach(::load)
+        waiting = nearby
+        loadNearby()
         val keep = pages.toSet()
         val iterator = recency.iterator()
         while (images.size > capacity && iterator.hasNext()) {
@@ -87,15 +98,26 @@ class ComicPageCache(
     /** Tries a page that failed to load again. */
     fun retry(page: Int) {
         failed.remove(page)
-        if (jobs[page]?.isActive != true) load(page)
+        if (isMissing(page)) load(page)
+    }
+
+    private fun isMissing(page: Int) = page !in images && page !in failed && page !in loading
+
+    private fun loadNearby() {
+        if (reading.isEmpty()) waiting.firstOrNull(::isMissing)?.let(::load)
     }
 
     private fun load(page: Int) {
-        jobs[page] = scope.launch {
-            val image = runCatching {
-                val bytes = loadBytes(page) ?: return@runCatching null
-                withContext(Dispatchers.Default) { decode(bytes) }
-            }.getOrNull()
+        loading += page
+        reading += page
+        scope.launch {
+            val bytes = runCatching { loadBytes(page) }.getOrNull()
+            reading -= page
+            loadNearby()
+            val image = bytes?.let {
+                runCatching { withContext(Dispatchers.Default) { decode(it) } }.getOrNull()
+            }
+            loading -= page
             if (image == null) {
                 failed[page] = Unit
             } else {
@@ -107,13 +129,13 @@ class ComicPageCache(
 
     /** Waits for [page] to load (or fail) and returns its image, or null if it failed. */
     suspend fun awaitImage(page: Int): ImageBitmap? {
-        if (page !in images && page !in failed && jobs[page]?.isActive != true) load(page)
+        if (isMissing(page)) load(page)
         return snapshotFlow { images[page] to (page in failed) }
             .first { (image, hasFailed) -> image != null || hasFailed }
             .first
     }
 
-    /** Smart zoom's panels on [page] (fractions of the page, in reading order), worked out
+    /** Guided view's panels on [page] (fractions of the page, in reading order), worked out
      * once per page and reading direction. Empty when it doesn't split into panels. */
     suspend fun panels(page: Int, rightToLeft: Boolean): List<PanelRect> {
         panelCache[page to rightToLeft]?.let { return it }
