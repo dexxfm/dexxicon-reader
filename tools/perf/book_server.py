@@ -19,11 +19,13 @@ import os
 import random
 import re
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import urllib.parse
+import wave
 import zipfile
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -145,6 +147,22 @@ MP3_FRAME = b"\xff\xfb\x90\x00" + bytes(413)  # One silent frame: 128 kbit/s, 44
 
 def make_audio(_title):
     return MP3_FRAME * int(AUDIO_MINUTES * 60 * 44100 / 1152)
+
+
+def make_m4b(_title):
+    """The usual kind of audiobook, which needs a Mac to make: quiet noise, as AAC."""
+    rate, rng = 22050, random.Random(740)
+    with tempfile.TemporaryDirectory() as folder:
+        wav, m4b = os.path.join(folder, "a.wav"), os.path.join(folder, "a.m4b")
+        with wave.open(wav, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(1)
+            w.setframerate(rate)
+            for _ in range(AUDIO_MINUTES * 60):
+                w.writeframes(bytes(120 + b % 16 for b in rng.randbytes(rate)))
+        subprocess.run(["afconvert", "-f", "m4bf", "-d", "aac", "-b", "48000", wav, m4b], check=True)
+        with open(m4b, "rb") as f:
+            return f.read()
 
 
 KINDS = {
@@ -277,12 +295,12 @@ class Handler(BaseHTTPRequestHandler):
                 asset = f"a{book_id}"
                 if rest == "manifest":
                     return 200, {"revision": "r1", "totalDurationMs": AUDIO_MINUTES * 60_000, "chapters": [], "assets": [
-                        {"assetId": asset, "sequence": 0, "fileId": file_id(book_id), "format": "mp3",
+                        {"assetId": asset, "sequence": 0, "fileId": file_id(book_id), "format": KINDS["Audiobook"][0],
                          "durationMs": AUDIO_MINUTES * 60_000, "sizeBytes": os.path.getsize(content(book_id, State.folder))}]}, js, []
                 if rest == "playback-state":
                     return 200, {"assetId": asset, "positionMs": 0, "percentage": 0.0, "revision": 1, "manifestRevision": "r1"}, js, []
                 if rest == "assets":
-                    return 200, ("file", content(book_id, State.folder)), "audio/mpeg", []
+                    return 200, ("file", content(book_id, State.folder)), KINDS["Audiobook"][1], []
         match = re.fullmatch(r"/api/v1/books/files/(\d+)/(progress|serve|download)", path)
         if match and int(match.group(1)) - 1000 in BOOKS:
             book_id = int(match.group(1)) - 1000
@@ -380,7 +398,10 @@ def main():
     parser.add_argument("--latency-ms", type=float, default=0.0, help="added before every answer")
     parser.add_argument("--mbit", type=float, default=0.0, help="download speed of each connection; 0 for no limit")
     parser.add_argument("--books", default=os.path.join(tempfile.gettempdir(), "dexxicon-perf-books"), help="where the books are kept")
+    parser.add_argument("--audio", choices=("mp3", "m4b"), default="mp3", help="the audiobooks' format; m4b needs a Mac")
     args = parser.parse_args()
+    if args.audio == "m4b":
+        KINDS["Audiobook"] = ("m4b", "audio/mp4", make_m4b)
     State.folder, State.latency, State.bytes_per_second = args.books, args.latency_ms / 1000, args.mbit * 1e6 / 8
     os.makedirs(args.books, exist_ok=True)
     for book_id in BOOKS:

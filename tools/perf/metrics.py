@@ -1,8 +1,12 @@
-"""What release_check.py measures, and what counts as too slow or too big (issue #710).
+"""What release_check.py and iphone_check.py measure, and what counts as too slow or too big
+(issues #710 and #740).
 
 Nothing here needs a device, so it's all covered by test_metrics.py.
 """
+from __future__ import annotations  # The Mac's own Python is 3.9.
+
 import json
+import os
 import statistics
 import zipfile
 import zlib
@@ -47,6 +51,18 @@ METRICS = (
 BY_KEY = {m.key: m for m in METRICS}
 GROUPS = ("start", *KINDS)
 
+# The same on iPhone, as far as a simulator can measure it: it has no frame times, so turning pages
+# is judged by the processor time it takes.
+IPHONE_METRICS = (
+    Metric("app_mb", "App size", "MB", "build", 1, 0.1),
+    Metric("download_mb", "Download, about", "MB", "build", 1, 0.1),
+    Metric("start_cold", "Start", "ms", "start", 20, 100),
+    *(m for m in METRICS if m.key.startswith("open_")),
+    *(Metric(f"work_{kind}".lower(), f"Turning pages: {kind}, processor time", "ms", kind, 10, 50) for kind in READERS),
+    Metric("work_library", "Scrolling the Library, processor time", "ms", "start", 10, 50),
+    *(m for m in METRICS if m.key.startswith("memory_")),
+)
+
 
 # ---- Reading the results ----------------------------------------------------------------------
 
@@ -82,6 +98,27 @@ def samples(benchmark_data):
     return {key: runs for key, runs in found.items() if runs}
 
 
+def iphone_samples(test_results):
+    """As [samples], from `xcresulttool get test-results metrics`."""
+    found = {}
+    for test in test_results:
+        suite, _, name = test["testIdentifier"].removesuffix("()").partition("/test")
+        kinds = {metric["identifier"]: metric["measurements"] for run in test["testRuns"] for metric in run["metrics"]}
+
+        def runs(ending, scale):
+            return next(([value * scale for value in values] for key, values in kinds.items() if key.endswith(ending)), [])
+
+        if suite == "StartTests":
+            found["start_cold"] = runs("ApplicationLaunch-AppLaunch.duration", 1000)
+        elif suite == "OpenBookTests":
+            where = "offline" if name.endswith("Offline") else "online"
+            found[f"open_{name[:-len(where)]}_{where}".lower()] = runs("-OpenBook.duration", 1000)
+        elif suite == "ReadingTests":
+            found[f"work_{name}".lower()] = runs(".time", 1000)
+            found[f"memory_{name}".lower()] = runs(".physical_peak", 1 / 1024)
+    return {key: values for key, values in found.items() if values}
+
+
 def medians(sampled):
     return {key: statistics.median(runs) for key, runs in sampled.items()}
 
@@ -98,6 +135,18 @@ def sizes(apk):
             stored = item.compress_type == zipfile.ZIP_STORED
             download += len(zlib.compress(z.read(item), 9)) if stored else item.compress_size
     return {"apk_mb": whole / 1e6, "download_mb": download / 1e6}
+
+
+def app_sizes(app):
+    """The size of an .app folder, and about what the App Store sends: the same, compressed."""
+    whole = download = 0
+    for folder, _, names in os.walk(app):
+        for name in names:
+            with open(os.path.join(folder, name), "rb") as f:
+                data = f.read()
+            whole += len(data)
+            download += len(zlib.compress(data, 6))
+    return {"app_mb": whole / 1e6, "download_mb": download / 1e6}
 
 
 # ---- Comparing --------------------------------------------------------------------------------
@@ -131,9 +180,9 @@ def judge(metric, before, now):
     return Verdict(metric, before, now, result)
 
 
-def compare(baseline, measured, groups=GROUPS):
-    """A verdict for every metric of the [groups] that ran (and the sizes), in a fixed order."""
-    return [judge(m, baseline.get(m.key), measured.get(m.key)) for m in METRICS if m.group in (*groups, "build")]
+def compare(baseline, measured, groups=GROUPS, wanted=METRICS):
+    """A verdict for every [wanted] metric of the [groups] that ran (and the sizes), in a fixed order."""
+    return [judge(m, baseline.get(m.key), measured.get(m.key)) for m in wanted if m.group in (*groups, "build")]
 
 
 def groups_to_repeat(verdicts):
@@ -165,10 +214,10 @@ def table(verdicts):
 
 # ---- The stored numbers -----------------------------------------------------------------------
 
-def new_baseline(version, date, measured_on, passes, provisional=False):
+def new_baseline(version, date, measured_on, passes, provisional=False, wanted=METRICS):
     """The numbers to store: the middle of each metric's passes, and the passes themselves."""
     values = {}
-    for metric in METRICS:
+    for metric in wanted:
         got = [p[metric.key] for p in passes if metric.key in p]
         if len(got) != len(passes):
             raise ValueError(f"not measured every time: {metric.label}")

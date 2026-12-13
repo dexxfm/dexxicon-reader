@@ -1,0 +1,26 @@
+# The iPhone part of the performance check (issue #740), run by ../iphone_check.py. A project of its
+# own: the tests find the installed app by its id, so the app's own project knows nothing about them.
+name: PerfTests
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  PerfTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PerfTests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.dexxicon.reader.perftests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+schemes:
+  PerfTests:
+    build:
+      targets:
+        PerfTests: [test]
+    test:
+      config: Release
+      targets: [PerfTests]
