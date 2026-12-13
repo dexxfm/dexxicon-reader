@@ -8,6 +8,8 @@ import io.ktor.http.Url
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.download.IosDownloadRepository
 import net.dexxicon.reader.core.database.finish
 import net.dexxicon.reader.core.database.getDatabaseBuilder
@@ -28,6 +30,7 @@ import net.dexxicon.reader.core.security.CredentialStore
 import platform.Foundation.NSBundle
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSCachesDirectory
+import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDomainMask
@@ -87,12 +90,18 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
     // createHttpClient every other API call uses) plus a process-lifetime scope for the
     // download coroutines themselves to run on, independent of any one screen's lifecycle.
     val deferredAuth = DeferredAuthHeaderProvider()
+    val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val downloadPreferences = AppPreferencesStore(PlatformStorageContext())
     val downloadRepository = IosDownloadRepository(
         httpClient = createHttpClient(darwinEngine(), deferredAuth),
         dao = database.downloadDao(),
-        appPreferences = AppPreferencesStore(PlatformStorageContext()),
-        appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        downloadLimitBytes = { downloadPreferences.preferences.first().downloadLimitBytes },
+        appScope = downloadScope,
         io = Dispatchers.Default,
+        documentsDir = {
+            (NSFileManager.defaultManager.URLsForDirectory(NSDocumentDirectory, NSUserDomainMask).firstOrNull() as? NSURL)
+                ?.path ?: NSFileManager.defaultManager.currentDirectoryPath
+        },
     )
     val container = AppContainer(
         engine = darwinEngine(),
@@ -148,5 +157,7 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
         backupPlatform = IosBackupPlatform(),
     )
     deferredAuth.delegate = container.authHeaderProvider
+    // issue #719 — downloads the app was closed in the middle of.
+    downloadScope.launch { downloadRepository.resumeInterrupted() }
     return container
 }
