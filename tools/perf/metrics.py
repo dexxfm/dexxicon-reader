@@ -52,16 +52,18 @@ BY_KEY = {m.key: m for m in METRICS}
 GROUPS = ("start", *KINDS)
 
 # The same on iPhone, as far as a simulator can measure it: it has no frame times, so turning pages
-# is judged by the processor time it takes.
+# is judged by the processor time it takes. Not for PDF: iOS reads the text off every page it shows,
+# which a simulator does on the processor, and that's nearly all of what would be measured.
 IPHONE_METRICS = (
     Metric("app_mb", "App size", "MB", "build", 1, 0.1),
     Metric("download_mb", "Download, about", "MB", "build", 1, 0.1),
     Metric("start_cold", "Start", "ms", "start", 20, 100),
     *(m for m in METRICS if m.key.startswith("open_")),
-    *(Metric(f"work_{kind}".lower(), f"Turning pages: {kind}, processor time", "ms", kind, 10, 50) for kind in READERS),
+    *(Metric(f"work_{kind}".lower(), f"Turning pages: {kind}, processor time", "ms", kind, 10, 50) for kind in ("EPUB", "Comic")),
     Metric("work_library", "Scrolling the Library, processor time", "ms", "start", 10, 50),
     *(m for m in METRICS if m.key.startswith("memory_")),
 )
+IPHONE_KEYS = {m.key for m in IPHONE_METRICS}
 
 
 # ---- Reading the results ----------------------------------------------------------------------
@@ -114,7 +116,8 @@ def iphone_samples(test_results):
             where = "offline" if name.endswith("Offline") else "online"
             found[f"open_{name[:-len(where)]}_{where}".lower()] = runs("-OpenBook.duration", 1000)
         elif suite == "ReadingTests":
-            found[f"work_{name}".lower()] = runs(".time", 1000)
+            if f"work_{name}".lower() in IPHONE_KEYS:
+                found[f"work_{name}".lower()] = runs(".time", 1000)
             found[f"memory_{name}".lower()] = runs(".physical_peak", 1 / 1024)
     return {key: values for key, values in found.items() if values}
 

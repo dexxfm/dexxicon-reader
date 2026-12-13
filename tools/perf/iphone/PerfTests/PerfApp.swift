@@ -93,9 +93,11 @@ struct PerfApp {
 
     /// Hides the open book's controls, as they are while someone reads.
     static func hideControls() throws {
-        point(0.5, 0.5).tap()
-        for _ in 0..<20 where one("Page slider").exists { pause(0.25) }
-        if one("Page slider").exists { throw Problem("The reader's controls didn't hide") }
+        for _ in 0..<4 where one("Page slider").exists {
+            point(0.5, 0.5).tap()  // One made while the page is still being drawn can go unheard.
+            for _ in 0..<12 where one("Page slider").exists { pause(0.25) }
+        }
+        if one("Page slider").exists { throw Problem("The reader's controls didn't hide:\n\(app.debugDescription)") }
         pause(1)
     }
 

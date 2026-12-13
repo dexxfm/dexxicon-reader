@@ -12,7 +12,7 @@ For version `$1`:
    commit `tools/perf/baseline.json`. `docs/dev/performance.md` has the details.
    If the release is also for iPhone, do the same on the Mac (issue #740), in a worktree of that
    commit and through `mac_run.py`: `python3 tools/perf/iphone_check.py`, started with `nohup` and
-   its output in a file, as it takes about TOTAL_TIME. Its numbers are in
+   its output in a file, as it takes about an hour. Its numbers are in
    `tools/perf/iphone_baseline.json`.
 1. Bump `versionName` and increment `versionCode` in `app/build.gradle.kts`.
 2. `./gradlew :app:assembleRelease` (JAVA_HOME = Android Studio JBR). Signing comes from
