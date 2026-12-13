@@ -6,6 +6,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import iphone_check
 import metrics
 import release_check
 
@@ -62,6 +63,52 @@ class Reading(unittest.TestCase):
         self.assertAlmostEqual(0.5, got["download_mb"], places=2)
 
 
+def xctest(identifier, measured):
+    return {"testIdentifier": identifier, "testRuns": [{"metrics": [
+        {"identifier": "com.apple.dt.XCTMetric_" + key, "measurements": values} for key, values in measured.items()]}]}
+
+
+class ReadingIphone(unittest.TestCase):
+    everything = {"ApplicationLaunch-AppLaunch.duration": [1.0], "OSSignpost-OpenBook.duration": [1.0],
+                  f"CPU-{iphone_check.APP_ID}.time": [1.0], f"Memory-{iphone_check.APP_ID}.physical_peak": [1.0]}
+
+    def test_times_are_in_milliseconds_and_memory_in_megabytes(self):
+        got = metrics.iphone_samples([
+            xctest("StartTests/testColdStart()", {"ApplicationLaunch-AppLaunch.duration": [1.5, 1.25]}),
+            xctest("OpenBookTests/testComicOnline()", {"OSSignpost-OpenBook.duration": [0.5]}),
+            xctest("ReadingTests/testLibrary()", {
+                f"CPU-{iphone_check.APP_ID}.time": [2.0], f"CPU-{iphone_check.APP_ID}.cycles": [9.0],
+                f"Memory-{iphone_check.APP_ID}.physical": [4.0], f"Memory-{iphone_check.APP_ID}.physical_peak": [2048.0]})])
+        self.assertEqual({"start_cold": [1500, 1250], "open_comic_online": [500], "work_library": [2000], "memory_library": [2]}, got)
+
+    def test_a_test_that_failed_is_left_out(self):
+        self.assertEqual({}, metrics.iphone_samples([xctest("OpenBookTests/testPDFOffline()", {})]))
+        self.assertEqual({}, metrics.iphone_samples([]))
+
+    def test_every_metric_has_a_test_in_its_group(self):
+        for group in metrics.GROUPS:
+            keys = metrics.iphone_samples([xctest(test + "()", self.everything) for test in iphone_check.tests_of(group)]).keys()
+            self.assertEqual({m.key for m in metrics.IPHONE_METRICS if m.group == group}, keys)
+
+    def test_the_tests_exist(self):
+        with open(os.path.join(iphone_check.HERE, "iphone", "PerfTests", "PerfTests.swift"), encoding="utf-8") as f:
+            swift = f.read()
+        for group in metrics.GROUPS:
+            for test in iphone_check.tests_of(group):
+                suite, name = test.split("/")
+                self.assertIn(f"func {name}()", swift.split(f"class {suite}:")[1].split("\nfinal class ")[0])
+
+    def test_the_size_counts_every_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.makedirs(os.path.join(folder, "Frameworks"))
+            for name, data in (("app", os.urandom(500_000)), ("Frameworks/font", bytes(1_000_000))):
+                with open(os.path.join(folder, name), "wb") as f:
+                    f.write(data)
+            got = metrics.app_sizes(folder)
+        self.assertAlmostEqual(1.5, got["app_mb"], places=2)
+        self.assertAlmostEqual(0.5, got["download_mb"], places=2)
+
+
 class Judging(unittest.TestCase):
     metric = metrics.Metric("k", "K", "ms", "start", percent=10, extra=20)  # 100 may become 130.
 
@@ -112,7 +159,16 @@ class Storing(unittest.TestCase):
         self.assertEqual(metrics.BY_KEY.keys(), metrics.load(release_check.BASELINE)["metrics"].keys())
 
 
+    def test_the_iphone_file_in_the_repo_has_every_metric(self):
+        stored = metrics.load(iphone_check.BASELINE)["metrics"]
+        self.assertEqual({m.key for m in metrics.IPHONE_METRICS}, stored.keys())
+
+
 class Options(unittest.TestCase):
+    def test_iphone_takes_the_same_groups(self):
+        self.assertEqual(metrics.GROUPS, iphone_check.options([]).groups)
+        self.assertEqual(("start", "PDF"), iphone_check.options(["--only", "PDF,start"]).groups)
+
     def test_groups(self):
         self.assertEqual(metrics.GROUPS, release_check.options(["--avd", "a"]).groups)
         self.assertEqual(("start", "PDF"), release_check.options(["--avd", "a", "--only", "PDF,start"]).groups)

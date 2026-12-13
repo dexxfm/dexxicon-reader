@@ -174,15 +174,15 @@ class Emulator:
 # ---- The stand-in server ----------------------------------------------------------------------
 
 class Server:
-    def __init__(self, port, folder):
-        self.port, self.folder, self.process = port, folder, None
+    def __init__(self, port, folder, *options):
+        self.port, self.folder, self.options, self.process = port, folder, options, None
 
     def start(self):
         with socket.socket() as s:
             if s.connect_ex(("127.0.0.1", self.port)) == 0:
                 raise CannotRun(f"Something already answers on port {self.port}. Stop it, or choose another --server-port")
         with open(os.path.join(self.folder, "server.log"), "wb") as log:
-            self.process = subprocess.Popen([sys.executable, os.path.join(HERE, "book_server.py"), "--port", str(self.port), *NETWORK],
+            self.process = subprocess.Popen([sys.executable, os.path.join(HERE, "book_server.py"), "--port", str(self.port), *NETWORK, *self.options],
                                             stdout=log, stderr=log, stdin=subprocess.DEVNULL)
         until = time.monotonic() + 180  # The first run makes the books.
         while time.monotonic() < until and self.process.poll() is None:
@@ -269,25 +269,17 @@ def machine(emulator):
 
 # ---- The command ------------------------------------------------------------------------------
 
-def options(argv):
-    parser = argparse.ArgumentParser(description="Compares the app's performance with the last release's.")
-    parser.add_argument("--avd", default=os.environ.get("DEXXICON_PERF_AVD"),
-                        help="the emulator to use, as `emulator -list-avds` names it (or set DEXXICON_PERF_AVD)")
-    parser.add_argument("--port", type=int, default=5584, help="the emulator's port: an even number from 5554 to 5584")
-    parser.add_argument("--server-port", type=int, default=8710)
-    parser.add_argument("--app", help="an app already built as benchmarkRelease, instead of building this one")
-    parser.add_argument("--tests", help="its benchmarks, with --app")
+def common_options(parser, baseline):
+    """The options this check shares with iphone_check.py."""
     parser.add_argument("--only", help=f"some of the groups, separated by commas: {', '.join(metrics.GROUPS)}")
     parser.add_argument("--record", metavar="VERSION", help="store these numbers as VERSION's, instead of comparing")
     parser.add_argument("--passes", type=int, default=2, help="how many times --record measures everything")
     parser.add_argument("--provisional", action="store_true", help="with --record: say that they're to be measured again")
-    parser.add_argument("--baseline", default=BASELINE, help="compare with (or store in) another file")
+    parser.add_argument("--baseline", default=baseline, help="compare with (or store in) another file")
     parser.add_argument("--anyway", action="store_true", help="compare even if the stored numbers come from another computer")
-    chosen = parser.parse_args(argv)
-    if not chosen.avd:
-        parser.error("say which emulator to use with --avd")
-    if bool(chosen.app) != bool(chosen.tests):
-        parser.error("--app and --tests go together")
+
+
+def choose_groups(parser, chosen):
     chosen.groups = tuple(g for g in metrics.GROUPS if not chosen.only or g in chosen.only.split(","))
     if chosen.only and len(chosen.groups) != len(chosen.only.split(",")):
         parser.error(f"--only takes {', '.join(metrics.GROUPS)}")
@@ -296,10 +288,82 @@ def options(argv):
     return chosen
 
 
-def run(chosen):
+def options(argv):
+    parser = argparse.ArgumentParser(description="Compares the app's performance with the last release's.")
+    parser.add_argument("--avd", default=os.environ.get("DEXXICON_PERF_AVD"),
+                        help="the emulator to use, as `emulator -list-avds` names it (or set DEXXICON_PERF_AVD)")
+    parser.add_argument("--port", type=int, default=5584, help="the emulator's port: an even number from 5554 to 5584")
+    parser.add_argument("--server-port", type=int, default=8710)
+    parser.add_argument("--app", help="an app already built as benchmarkRelease, instead of building this one")
+    parser.add_argument("--tests", help="its benchmarks, with --app")
+    common_options(parser, BASELINE)
+    chosen = parser.parse_args(argv)
+    if not chosen.avd:
+        parser.error("say which emulator to use with --avd")
+    if bool(chosen.app) != bool(chosen.tests):
+        parser.error("--app and --tests go together")
+    return choose_groups(parser, chosen)
+
+
+def new_folder():
     folder = os.path.join(ROOT, "build", "perf", time.strftime("%Y%m%d-%H%M%S"))
-    baseline = None if chosen.record else metrics.load(chosen.baseline)
     os.makedirs(folder)
+    return folder
+
+
+def same_machine(chosen, baseline, here):
+    """Stops a comparison with numbers that were measured somewhere else."""
+    if baseline and not chosen.anyway and baseline["measured_on"] != here:
+        raise CannotRun("The stored numbers were measured on a different computer or system version, so times can't be "
+                        "compared.\nCheck out the last release and run this with --record there first, or add --anyway.\n"
+                        f"  stored: {baseline['measured_on']}\n  here:   {here}")
+
+
+def check(chosen, baseline, wanted, sizes, measure_group, here, folder):
+    """Measures, then stores the numbers or compares them; gives the exit code.
+
+    [measure_group] takes a name for the run and a group, and gives {metric key: its middle value}."""
+    passes = []
+    for number in range(1, (chosen.passes if chosen.record else 1) + 1):
+        measured = dict(sizes)
+        for group in chosen.groups:
+            found = measure_group(number, group)
+            if chosen.record and any(m.key not in found for m in wanted if m.group == group):
+                say(f"{group}: not everything was measured; trying once more")
+                found = measure_group(f"{number}-again", group)
+            measured.update(found)
+        passes.append(measured)
+    if chosen.record:
+        today = datetime.date.today().isoformat()
+        stored = metrics.new_baseline(chosen.record, today, here, passes, chosen.provisional, wanted)
+        before = metrics.load(chosen.baseline) if os.path.exists(chosen.baseline) else {"version": "nothing", "metrics": {}}
+        print(f"\nCompared with {before['version']}, which this replaces:")
+        print(metrics.table(metrics.compare(metrics.baseline_values(before), metrics.baseline_values(stored), wanted=wanted)) + "\n")
+        metrics.save(chosen.baseline, stored)
+        say(f"Stored as {chosen.record} in {chosen.baseline}")
+        return 0
+
+    before, measured = metrics.baseline_values(baseline), passes[0]
+    verdicts = metrics.compare(before, measured, chosen.groups, wanted)
+    again = metrics.groups_to_repeat(verdicts)
+    if again:
+        print("\n" + metrics.table(verdicts) + "\n")
+        say(f"Measuring again before that counts: {', '.join(again)}")
+        for group in again:
+            measured = metrics.better_of(measured, measure_group(2, group))
+        verdicts = metrics.compare(before, measured, chosen.groups, wanted)
+
+    print(f"\nCompared with {baseline['version']}, measured {baseline['date']}"
+          + (" (provisional: measure that release again)" if baseline.get("provisional") else ""))
+    print(metrics.table(verdicts))
+    failed = [v for v in verdicts if v.failed]
+    print(f"\nFAILED: {len(failed)} of {len(verdicts)}. Details in {folder}" if failed else f"\nPASSED: all {len(verdicts)}")
+    return 1 if failed else 0
+
+
+def run(chosen):
+    baseline = None if chosen.record else metrics.load(chosen.baseline)
+    folder = new_folder()
     sdk = find_sdk()
     if not chosen.app:
         build()
@@ -308,60 +372,21 @@ def run(chosen):
         if not os.path.isfile(apk):
             raise CannotRun(f"Not found: {apk}")
     server, emulator = Server(chosen.server_port, folder), Emulator(sdk, chosen.avd, chosen.port, folder)
-    seen = {}
+    here = {}
 
     def started(running):
-        seen.update(machine(running))
-        if baseline and not chosen.anyway and baseline["measured_on"] != seen:
-            raise CannotRun("The stored numbers were measured on a different computer or Android version, so times can't be "
-                            "compared.\nCheck out the last release and run this with --record there first, or add --anyway.\n"
-                            f"  stored: {baseline['measured_on']}\n  here:   {seen}")
+        here.update(machine(running))
+        same_machine(chosen, baseline, here)
 
     def measure_group(name, group):
         return measure(emulator, server, apks, group, os.path.join(folder, f"{name}-{group}"), started)
 
     try:
         server.start()
-        passes = []
-        for number in range(1, (chosen.passes if chosen.record else 1) + 1):
-            measured = metrics.sizes(apks[0])
-            for group in chosen.groups:
-                found = measure_group(number, group)
-                if chosen.record and any(m.key not in found for m in metrics.METRICS if m.group == group):
-                    say(f"{group}: not everything was measured; trying once more")
-                    found = measure_group(f"{number}-again", group)
-                measured.update(found)
-            passes.append(measured)
-        if chosen.record:
-            today = datetime.date.today().isoformat()
-            stored = metrics.new_baseline(chosen.record, today, seen, passes, chosen.provisional)
-            before = metrics.load(chosen.baseline) if os.path.exists(chosen.baseline) else {"version": "nothing", "metrics": {}}
-            print(f"\nCompared with {before['version']}, which this replaces:")
-            print(metrics.table(metrics.compare(metrics.baseline_values(before), metrics.baseline_values(stored))) + "\n")
-            metrics.save(chosen.baseline, stored)
-            say(f"Stored as {chosen.record} in {chosen.baseline}")
-            return 0
-
-        before = metrics.baseline_values(baseline)
-        verdicts = metrics.compare(before, passes[0], chosen.groups)
-        again = metrics.groups_to_repeat(verdicts)
-        if again:
-            print("\n" + metrics.table(verdicts) + "\n")
-            say(f"Measuring again before that counts: {', '.join(again)}")
-            measured = passes[0]
-            for group in again:
-                measured = metrics.better_of(measured, measure_group(2, group))
-            verdicts = metrics.compare(before, measured, chosen.groups)
+        return check(chosen, baseline, metrics.METRICS, metrics.sizes(apks[0]), measure_group, here, folder)
     finally:
         emulator.stop()
         server.stop()
-
-    print(f"\nCompared with {baseline['version']}, measured {baseline['date']}"
-          + (" (provisional: measure that release again)" if baseline.get("provisional") else ""))
-    print(metrics.table(verdicts))
-    failed = [v for v in verdicts if v.failed]
-    print(f"\nFAILED: {len(failed)} of {len(verdicts)}. Details in {folder}" if failed else f"\nPASSED: all {len(verdicts)}")
-    return 1 if failed else 0
 
 
 def main(argv=None):

@@ -10,6 +10,10 @@ For version `$1`:
    computer alone meanwhile. If it fails, show the table and ask before going on. Once the
    release is out, store its numbers for the next one with `--record $1` on the same commit, and
    commit `tools/perf/baseline.json`. `docs/dev/performance.md` has the details.
+   If the release is also for iPhone, do the same on the Mac (issue #740), in a worktree of that
+   commit and through `mac_run.py`: `python3 tools/perf/iphone_check.py`, started with `nohup` and
+   its output in a file, as it takes about an hour. Its numbers are in
+   `tools/perf/iphone_baseline.json`.
 1. Bump `versionName` and increment `versionCode` in `app/build.gradle.kts`.
 2. `./gradlew :app:assembleRelease` (JAVA_HOME = Android Studio JBR). Signing comes from
    `keystore.properties` (untracked); it falls back to debug signing if absent.

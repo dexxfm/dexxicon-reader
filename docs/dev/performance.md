@@ -18,9 +18,10 @@ records what was measured, what changed, and what was deliberately left alone.
 - **Compose** — `-PcomposeMetrics` dumps per-module skippability reports to
   `<module>/build/compose-metrics/`.
 
-## Before a release (issue #710)
+## Before a release (issues #710 and #740)
 
-One command compares the app with the last release, and prints a pass or fail for each metric:
+One command for each platform compares the app with the last release, and prints a pass or fail for
+each metric. This one is Android's; [iPhone's](#iphone) is below, and runs on a Mac.
 
 ```
 python tools/perf/release_check.py --avd <emulator name>
@@ -70,8 +71,37 @@ python tools/perf/release_check.py --avd <emulator name> --record <version>
 This measures everything twice and stores the middle. `python -m unittest discover -s tools/perf`
 tests the arithmetic.
 
-**iPhone** isn't part of it yet. The app already marks the same steps as signposts
-(`OpenBookSignposts`), which XCTest can time.
+### iPhone
+
+```
+python3 tools/perf/iphone_check.py
+```
+
+It runs on a Mac with Xcode, XcodeGen and JDK 21, and takes about an hour, the build included. It
+builds the app as it's released, but for a simulator, and measures each group on a new simulator that
+is deleted afterwards. The Mac's other simulators aren't used. The stand-in server, the exit codes,
+the second try after a failure and the options (`--only`, `--record <version>`) are the same as on
+Android. The numbers are in `tools/perf/iphone_baseline.json`.
+
+| Metric | Measured as | May be worse by |
+|---|---|---|
+| App size, and the download | The app's folder; the same, compressed | 1% + 0.1 MB |
+| Start | To the first frame of a signed-in Home, 10 times | 20% + 100 ms |
+| Opening a book | From the tap to the first page, 6 times for each kind, downloaded and from the server | 25% + 50 ms |
+| Turning pages (EPUB, comic), scrolling the Library | The processor time the app spends on the same swipes, 4 times | 10% + 50 ms |
+| Memory while doing that | The app's own memory at its highest | 10% + 15 MB |
+
+- The measurements are UI tests (`tools/perf/iphone`), in a project of their own that finds the
+  installed app by its id. Opening a book is timed by the app's own signposts (`OpenBookSignposts`).
+- A simulator doesn't measure smoothness: Apple's metrics for it come back empty. Processor time is
+  the nearest thing, and hardly varies between runs. A hitch while the app waits doesn't show in it.
+- The sizes are the simulator's build, so they differ a little from the App Store's. A change in
+  them is real.
+- Turning PDF pages isn't measured. iOS reads the text off every page it shows; a phone has a chip
+  for that, but a simulator does it on the processor, for about 5 seconds a page.
+- As on Android, the web view that draws EPUB pages isn't included in the memory or the work.
+- The numbers only compare on the same kind of Mac and the same iOS version. After an Xcode update
+  brings a newer iOS, add `--ios <the old version>`, or record the last release again.
 
 ## Cold start (Pixel_10_Pro_Fold emulator, API 37, `benchmarkRelease`, 10 iterations)
 
