@@ -1,22 +1,29 @@
-# Readium uses reflection for some JSON models; keep its model classes.
--keep class org.readium.r2.shared.** { *; }
--keep class org.readium.r2.streamer.** { *; }
--keep class org.readium.r2.navigator.** { *; }
+# The libraries below bring their own rules (Media3, kotlinx.serialization, Room, Hilt, Compose),
+# so this file only adds what nothing else covers. Don't keep a whole library here: it stops R8
+# from removing or shortening any of it. `configanalyzer.html`, beside mapping.txt in
+# app/build/outputs/mapping/release, shows how much each rule holds on to.
 
-# kotlinx.serialization
--keepattributes *Annotation*, InnerClasses
--dontnote kotlinx.serialization.**
--keepclassmembers class **$$serializer { *; }
--keepclasseswithmembers class * {
-    kotlinx.serialization.KSerializer serializer(...);
+# Readium closes a downloaded book's file through Kotlin reflection on a lazy property
+# (`::randomAccessFile.isLazyInitialized`), which needs the class, its metadata and the
+# property's type as written.
+-keep class org.readium.r2.shared.util.file.FileResource { *; }
+-keepnames class org.readium.r2.shared.util.Try
+
+# Readium's ZIP reader makes these with Class.newInstance().
+-keepclassmembers class * implements org.readium.r2.shared.util.zip.compress.archivers.zip.ZipExtraField {
+    public <init>();
 }
 
-# Media3
--keep class androidx.media3.** { *; }
+# Android may bring the reader back after an app update from a state saved before it, which
+# names these classes. Their names have to be the same in every version.
+-keepnames class * extends androidx.fragment.app.Fragment
+-keepnames class * implements android.os.Parcelable
+
+# Some error messages depend on the name of the error ("…Timeout…"), and the log shows it.
+-keepnames class * extends java.lang.Throwable
 
 # junrar (CBR support) logs through slf4j-api with no binding bundled — that's fine.
 -dontwarn org.slf4j.**
--keep class com.github.junrar.** { *; }
 
 # issue #456 — Play in-app review (review-ktx, #408) refers to a compile-time-only Play services
 # annotation that isn't on the classpath; nothing needs it at run time.
