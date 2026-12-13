@@ -19,6 +19,13 @@ import java.io.IOException
 import java.util.UUID
 
 /**
+ * issue #726 — whether a text selection has the page to itself: once the finger that made it
+ * lifts, until nothing is selected. Later touches, such as a scroll, don't bring the controls back.
+ */
+internal fun selectionHasPage(already: Boolean, textSelected: Boolean, fingerDown: Boolean): Boolean =
+    textSelected && (already || !fingerDown)
+
+/**
  * Adds a "Highlight" item to the text-selection context menu. On tap it reads the current
  * selection from the navigator and hands the [Locator] to [onHighlight].
  *
@@ -31,11 +38,14 @@ class HighlightSelectionCallback(
     private val publication: Publication,
     private val onHighlight: (Locator, String?) -> Unit,
     private val readFromHere: () -> (suspend (EpubNavigatorFragment) -> Unit)? = { null },
+    /** issue #726 — whether text is selected: true once the menu comes up, false once it goes. */
+    private val onSelectingChange: (Boolean) -> Unit = {},
 ) : ActionMode.Callback {
 
     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
         if (readFromHere() != null) menu.add(0, MENU_READ_FROM_HERE, 0, "Read from here")
         menu.add(0, MENU_HIGHLIGHT, 1, "Highlight")
+        onSelectingChange(true)
         return true
     }
 
@@ -119,7 +129,7 @@ class HighlightSelectionCallback(
         }
     }
 
-    override fun onDestroyActionMode(mode: ActionMode) {}
+    override fun onDestroyActionMode(mode: ActionMode) = onSelectingChange(false)
 
     private companion object {
         const val MENU_HIGHLIGHT = 0x7ADD
