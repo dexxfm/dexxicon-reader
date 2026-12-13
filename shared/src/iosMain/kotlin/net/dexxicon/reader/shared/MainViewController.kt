@@ -235,6 +235,16 @@ fun readerScreenOnBridge(): ReaderScreenOnBridge = ReaderScreenOnBridge(appConta
  */
 fun audiobookProgressSync(): AudiobookProgressSync = appContainer.audiobookProgressSync
 
+/**
+ * issue #738 — the server's details for a downloaded audiobook that's already playing: called
+ * back on the main thread, and only when there's something to fill in (see [lateAudiobookInfo]).
+ */
+fun loadLateAudiobookInfo(serverId: String, bookId: String, onLoaded: (AudiobookLaunchInfo) -> Unit) {
+    CoroutineScope(Dispatchers.Main).launch {
+        appContainer.lateAudiobookInfo(serverId, bookId)?.let(onLoaded)
+    }
+}
+
 /** The audiobook settings `AudiobookPlaybackController` applies (issue #425). */
 fun audiobookOptions(): AudiobookOptionsBridge = appContainer.audiobookOptions
 

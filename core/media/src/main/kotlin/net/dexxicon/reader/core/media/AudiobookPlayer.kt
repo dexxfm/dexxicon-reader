@@ -311,6 +311,23 @@ class AudiobookPlayer @Inject constructor(
         }
     }
 
+    /**
+     * issue #738 — the details of the book that's loaded, arriving after it started: its chapters,
+     * narrator and length on the screen. What's playing isn't touched; the service fills in what
+     * the notification and the car show (see `PlaybackService`).
+     */
+    fun updateDetails(audiobook: Audiobook) {
+        if (current?.key != audiobook.key) return
+        current = audiobook
+        _state.value = _state.value.copy(
+            audiobook = audiobook,
+            durationMs = _state.value.durationMs.takeIf { it > 0L } ?: audiobook.durationMs,
+        )
+    }
+
+    /** issue #738 — pauses, where it would otherwise carry on while the screen asks a question. */
+    fun pause() = withController { if (holdsCurrent(it)) it.pause() }
+
     /** issue #216 — starts playback of whatever's already loaded, without touching position:
      *  resolves a resume conflict by keeping the current position. */
     fun resume() = withController { c ->

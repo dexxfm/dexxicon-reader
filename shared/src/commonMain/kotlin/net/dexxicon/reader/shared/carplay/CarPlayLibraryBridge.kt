@@ -14,6 +14,7 @@ import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.shared.di.AppContainer
+import net.dexxicon.reader.shared.detailForReading
 import net.dexxicon.reader.shared.openReader
 
 /**
@@ -137,7 +138,8 @@ class CarPlayLibraryBridge(
     /** Null when the book can't be resolved (not found, or no audio acquisition). */
     fun resolve(serverId: String, bookId: String, onResolved: (CarPlayPlayableAudiobook?) -> Unit) {
         scope.launch {
-            val detail = (catalogRepository.detail(serverId, bookId) as? Outcome.Success)?.value
+            // issue #738 — a downloaded one plays without waiting for the server, or without one.
+            val detail = appContainer.detailForReading(serverId, bookId).detail
             var playable: CarPlayPlayableAudiobook? = null
             if (detail != null) {
                 appContainer.openReader(detail, serverId, bookId) { _, _, format, url, authHeader, _, title, audiobook ->

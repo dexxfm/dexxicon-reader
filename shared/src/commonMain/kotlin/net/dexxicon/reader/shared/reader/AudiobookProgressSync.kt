@@ -9,10 +9,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import net.dexxicon.reader.core.data.LateServerPlace
 import net.dexxicon.reader.core.data.PendingAudiobookStart
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.ServerRepository
+import net.dexxicon.reader.core.data.lateServerPlace
 import net.dexxicon.reader.core.data.listeningProgress
+import net.dexxicon.reader.core.data.startDownloadedAudiobook
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.model.audiobookStartMs
@@ -58,12 +61,18 @@ class AudiobookProgressSync(
      * Issue #337 — and promptly: playback waits for this, so an unreachable server used to
      * hold a downloaded book silent through every network timeout in the chain. The server
      * gets [REMOTE_RESUME_PATIENCE_MS]; after that the local position wins.
+     *
+     * issue #738 — a [downloaded] book doesn't wait even that long: it resumes at the local
+     * position unless the server answers at once, and [onServerAhead] gets the server's position
+     * if that turns out to be further on. Until then nothing it plays is saved.
      */
     fun resolveResumeMs(
         serverId: String,
         bookId: String,
         durationMs: Long,
+        downloaded: Boolean,
         onResolved: (Long) -> Unit,
+        onServerAhead: (Long) -> Unit,
     ) {
         scope.launch {
             // issue #617 — opened from its paired book, at the place carried over from it.
@@ -73,10 +82,33 @@ class AudiobookProgressSync(
                 return@launch
             }
             val localMs = localPositionMs(serverId, bookId)
-            val resolved = runCatching {
-                withTimeoutOrNull(REMOTE_RESUME_PATIENCE_MS) { remoteResumeMs(serverId, bookId, durationMs, localMs) }
-            }.getOrNull() ?: localMs
-            withContext(Dispatchers.Main) { onResolved(audiobookStartMs(resolved, durationMs)) }
+            val furthest: suspend () -> Long? = {
+                runCatching {
+                    withTimeoutOrNull(REMOTE_RESUME_PATIENCE_MS) { remoteResumeMs(serverId, bookId, durationMs, localMs) }
+                }.getOrNull()
+            }
+            val resumeAt: suspend (Long?) -> Unit = {
+                withContext(Dispatchers.Main) { onResolved(audiobookStartMs(it ?: localMs, durationMs)) }
+            }
+            if (!downloaded) {
+                resumeAt(furthest())
+                return@launch
+            }
+            startDownloadedAudiobook(
+                askServer = furthest,
+                inTime = resumeAt,
+                start = {
+                    progressRepository.holdPlace(serverId, bookId)
+                    resumeAt(null)
+                },
+                late = { serverMs ->
+                    val ahead = serverMs?.takeIf {
+                        lateServerPlace(it, localMs, durationMs, canAsk = false) == LateServerPlace.GO_THERE
+                    }
+                    progressRepository.releasePlace(serverId, bookId, save = ahead == null)
+                    if (ahead != null) withContext(Dispatchers.Main) { onServerAhead(ahead) }
+                },
+            )
         }
     }
 

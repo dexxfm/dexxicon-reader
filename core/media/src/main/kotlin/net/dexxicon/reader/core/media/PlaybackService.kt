@@ -43,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.media.relay.CastRelay
@@ -757,6 +758,15 @@ private class AutoLibraryCallback(
         if (readAloudFirst(mediaItems.firstOrNull()) == true) {
             return@future MediaSession.MediaItemsWithStartPosition(mediaItems, 0, C.TIME_UNSET)
         }
+        // issue #738 — the app's own player has a downloaded book's file and place already.
+        val ready = mediaItems.singleOrNull()?.takeIf {
+            !mediaSession.isCasting() && startPositionMs != C.TIME_UNSET &&
+                controller.packageName == mediaSession.token.packageName && it.isOnThisDevice()
+        }
+        if (ready != null) {
+            fillIn(ready)
+            return@future MediaSession.MediaItemsWithStartPosition(mediaItems, 0, startPositionMs)
+        }
         val resolved = mediaItems.map { content.resolve(it.mediaId) }
         val items = resolved.mapIndexedNotNull { i, p ->
             p?.let { playableItem(it, mediaSession.isCasting()) }
@@ -773,6 +783,30 @@ private class AutoLibraryCallback(
             startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
             start,
         )
+    }
+
+    private fun MediaItem.isOnThisDevice(): Boolean = localConfiguration?.uri?.scheme == "file"
+
+    private var fillingIn: Job? = null
+
+    /**
+     * issue #738 — [started] plays as the app handed it over; its cover, for the car, and the
+     * server's chapters are looked up meanwhile and put in without interrupting it.
+     */
+    private fun fillIn(started: MediaItem) {
+        fillingIn?.cancel()
+        fillingIn = scope.launch {
+            val playable = content.resolve(started.mediaId) ?: return@launch
+            val phone = player ?: return@launch
+            // Nothing slow to look up: the player may not have been given the book yet.
+            if (phone.currentMediaItem?.mediaId != started.mediaId) delay(FILL_IN_RETRY_MS)
+            // The chapter shown is the one playing now, not the one the book was left in.
+            val full = playableItem(playable.copy(startPositionMs = phone.currentPosition.coerceAtLeast(0L)))
+            val now = phone.currentMediaItem ?: return@launch
+            val uri = now.localConfiguration?.uri ?: return@launch
+            if (now.mediaId != started.mediaId || uri != full.localConfiguration?.uri) return@launch
+            phone.replaceMediaItem(phone.currentMediaItemIndex, full)
+        }
     }
 
     /**
@@ -983,6 +1017,9 @@ private class AutoLibraryCallback(
     private fun LibraryNode.serverId(): String = id.removePrefix(LIB_PREFIX)
 
     private companion object {
+        /** issue #738 — how long a book just handed over gets to be on the player. */
+        const val FILL_IN_RETRY_MS = 1_000L
+
         const val TAG = "PlaybackService"
         const val ROOT_ID = "root"
         const val RECENT_ROOT_ID = "root_recent"

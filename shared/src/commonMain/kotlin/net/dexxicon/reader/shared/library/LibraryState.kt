@@ -1,6 +1,6 @@
 package net.dexxicon.reader.shared.library
 
-import net.dexxicon.reader.shared.detailForOpening
+import net.dexxicon.reader.shared.detailForReading
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -304,7 +304,7 @@ class LibraryState(
         val serverId = book.primary.serverId
         val bookId = book.primary.bookId
         scope.launch {
-            val detail = container.detailForOpening(serverId, bookId).detail ?: return@launch
+            val detail = container.detailForReading(serverId, bookId).detail ?: return@launch
             container.openReader(detail, serverId, bookId, onOpenReader)
         }
     }

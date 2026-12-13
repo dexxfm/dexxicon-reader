@@ -112,8 +112,8 @@ internal fun mergedRow(
 /** Times this close are the same spot: servers round them. */
 private const val SAME_AUDIO_SPOT_MS = 1_000L
 
-/** issue #462 — how long opening an EPUB waits for its server's position. */
-internal const val OPEN_SYNC_TIMEOUT_MS = 4_000L
+/** issue #462 — how long opening a book waits for its server. */
+const val OPEN_SYNC_TIMEOUT_MS = 4_000L
 
 /** This server position when it's meaningfully past [localPercent], else null. */
 fun NativeProgress.aheadOf(localPercent: Double?): NativeProgress? =
@@ -310,6 +310,7 @@ class ReadingProgressRepository(
     private val io: CoroutineDispatcher,
 ) : ProgressSeeder {
     private val saves = Mutex()
+    private val heldPlaces = HeldPlaces()
     private val pushes = LatestPerKey(appScope)
 
     fun observe(serverId: String, bookId: String): Flow<ReadingProgress?> =
@@ -430,7 +431,21 @@ class ReadingProgressRepository(
      * written in the order of the calls, and a push still waiting when the same book has a newer
      * one is dropped, so an older position never lands last.
      */
-    suspend fun save(progress: ReadingProgress): Unit = saves.withLock { write(progress) }
+    suspend fun save(progress: ReadingProgress): Unit = saves.withLock {
+        if (!heldPlaces.keeps(progress)) write(progress)
+    }
+
+    /**
+     * issue #738 — this book's place isn't saved, or sent, until [releasePlace]: it's playing
+     * from its downloaded copy, and its server hasn't said yet whether it has a later place.
+     */
+    suspend fun holdPlace(serverId: String, bookId: String) = saves.withLock { heldPlaces.hold(key(serverId, bookId)) }
+
+    /** Ends [holdPlace]. The last place kept meanwhile is saved now, or dropped unless [save]. */
+    suspend fun releasePlace(serverId: String, bookId: String, save: Boolean) = saves.withLock {
+        val last = heldPlaces.release(key(serverId, bookId))
+        if (save && last != null) write(last)
+    }
 
     private suspend fun write(progress: ReadingProgress): Unit = withContext(io) {
         val merged = mergedRow(dao.find(progress.key), progress, currentTimeMillis())
@@ -621,20 +636,31 @@ class ReadingProgressRepository(
         digestUrl: String?,
         durationMs: Long,
         localMs: Long,
-    ): Long = withContext(io) {
-        if (durationMs <= 0L || keepsPlaceOnDevice(bookId)) return@withContext localMs
-        val server = activeServer(serverId) ?: return@withContext localMs
+    ): Long = serverAudiobookPositionMs(serverId, bookId, digestUrl, durationMs) ?: localMs
 
+    /**
+     * Where the book's server, or the sync server it uses, has an audiobook (ms): null when it
+     * has no place, or can't be reached.
+     */
+    suspend fun serverAudiobookPositionMs(
+        serverId: String,
+        bookId: String,
+        digestUrl: String?,
+        durationMs: Long,
+    ): Long? = withContext(io) {
+        if (durationMs <= 0L || keepsPlaceOnDevice(bookId)) return@withContext null
+        val server = activeServer(serverId) ?: return@withContext null
         if (usesNative(server)) {
-            nativeAudiobookPositionMs(serverId, bookId, digestUrl, durationMs)?.let { return@withContext it }
+            nativeAudiobookPositionMs(serverId, bookId, digestUrl, durationMs)
         } else if (usesKoSync(server)) {
-            digestSourceFor(serverId, bookId, digestUrl)?.let { source ->
-                runCatching { koSync.pull(server, key(serverId, bookId), source) }.getOrNull()?.let {
-                    return@withContext (it.percentage.coerceIn(0.0, 1.0) * durationMs).toLong()
+            withTimeoutOrNull(OPEN_SYNC_TIMEOUT_MS) {
+                digestSourceFor(serverId, bookId, digestUrl)?.let { source ->
+                    runCatching { koSync.pull(server, key(serverId, bookId), source) }.getOrNull()
                 }
-            }
+            }?.let { (it.percentage.coerceIn(0.0, 1.0) * durationMs).toLong() }
+        } else {
+            null
         }
-        localMs
     }
 
     /**
