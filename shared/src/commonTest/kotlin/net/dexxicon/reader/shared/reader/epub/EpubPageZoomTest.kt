@@ -68,6 +68,8 @@ class EpubPageZoomTest {
     fun aPlayerInTheMarginUnderTheTextLeavesThePageAlone() {
         val tall = margins.copy(bottom = 120f)
         assertEquals(EpubPageZoom.None, epubPageZoomAbovePill(tall, 800f, 1000f, pillTop = 910f))
+        // An iPhone's page also leaves the home indicator's space free: the text ends at 916.
+        near(902f, 916f * epubPageZoomAbovePill(margins, 800f, 1000f, pillTop = 910f, underText = 34f).scale)
     }
 
     @Test

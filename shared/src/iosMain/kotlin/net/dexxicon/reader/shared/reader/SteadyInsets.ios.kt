@@ -29,6 +29,8 @@ internal actual fun rememberSteadyInsets(): SteadyInsets {
     return SteadyInsets(
         hidden = safe.only(WindowInsetsSides.Horizontal).union(WindowInsets(top = notch)),
         shown = safe.union(WindowInsets(top = tallest[0])),
+        // `navigatorContentInset` in EpubReaderViewController keeps the home indicator's space free.
+        underText = safe.getBottom(density),
     )
 }
 

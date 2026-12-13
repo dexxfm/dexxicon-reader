@@ -45,11 +45,18 @@ private const val PILL_GAP = 8f
 
 /**
  * issue #715 — the zoom while the controls are hidden and the small narration player starts
- * [pillTop] down the page. The player may lie over the empty margin under the text, so the page
- * only gets as much smaller as it takes to lift the last line clear of it.
+ * [pillTop] down the page. The player may lie over the empty space under the text (the page's
+ * margin, and [underText] more), so the page only gets as much smaller as it takes to lift the
+ * last line clear of it.
  */
-fun epubPageZoomAbovePill(geometry: EpubMarginGeometry, width: Float, height: Float, pillTop: Float): EpubPageZoom {
-    val textBottom = height - geometry.bottom
+fun epubPageZoomAbovePill(
+    geometry: EpubMarginGeometry,
+    width: Float,
+    height: Float,
+    pillTop: Float,
+    underText: Float = 0f,
+): EpubPageZoom {
+    val textBottom = height - geometry.bottom - underText
     val free = pillTop - PILL_GAP
     if (textBottom <= 0f || free >= textBottom) return EpubPageZoom.None
     return epubPageZoom(geometry, width, height, coveredTop = 0f, coveredBottom = height * (1f - free / textBottom))

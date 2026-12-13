@@ -485,7 +485,11 @@ private fun ReaderContent(
                         )
                     }
                     !chromeVisible && narrating && pill != null ->
-                        epubPageZoomAbovePill(geometry, maxWidth.value, maxHeight.value, (pill - page.top).toDp().value)
+                        epubPageZoomAbovePill(
+                            geometry, maxWidth.value, maxHeight.value,
+                            pillTop = (pill - page.top).toDp().value,
+                            underText = if (state.isReflowable) steady.underText.toDp().value else 0f,
+                        )
                     else -> EpubPageZoom.None
                 }
             }
