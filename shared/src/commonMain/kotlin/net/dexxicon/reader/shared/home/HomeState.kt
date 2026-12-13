@@ -227,6 +227,10 @@ class HomeState(
                 .drop(1)
                 .collect { requestPinned(it) }
         }
+        // issue #732 — so does a book put in a pinned collection, or taken out of one.
+        scope.launch {
+            container.collections.changed.collect { requestPinned(container.shownHomeLayout().first().pinned) }
+        }
     }
 
     /** issue #251 — shown once by HomeContent's snackbar, then cleared via [messageShown]. */

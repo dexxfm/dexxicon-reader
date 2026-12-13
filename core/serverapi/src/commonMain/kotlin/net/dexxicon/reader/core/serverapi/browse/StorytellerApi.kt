@@ -2,6 +2,7 @@ package net.dexxicon.reader.core.serverapi.browse
 
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.ResponseException
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -18,7 +19,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -45,6 +48,9 @@ import net.dexxicon.reader.core.network.NO_AUTH_HEADER
  *   PUT  /api/v2/books/{uuid}/status      `{status: <status uuid>}`
  *   GET  /api/v2/statuses                 the statuses: "To read" (every book's default), "Reading", "Read"
  *   GET  /api/v2/collections              the collections the account can see
+ *   POST /api/v2/collections              a new one (`collectionCreate`)
+ *   POST/DELETE /api/v2/collections/books   `{collections, books}`: add, take out (`bookUpdate`)
+ *   GET  /api/v2/user                     the account and its permissions
  *
  * Traps:
  *  - The token is a session id that lasts 30 days. There is no refresh; the app signs in again.
@@ -72,6 +78,44 @@ class StorytellerApi(private val client: HttpClient) {
 
     suspend fun collections(url: String): List<StorytellerCollection> =
         get(url, ListSerializer(StorytellerCollection.serializer()))
+
+    /** issue #732 — the signed-in account, for what it may change. */
+    suspend fun user(url: String): StorytellerUser = get(url, StorytellerUser.serializer())
+
+    /** issue #732 — `POST` / `DELETE /api/v2/collections/books`: puts a book in a collection, or takes it out. */
+    suspend fun addToCollection(url: String, collectionUuid: String, bookUuid: String) {
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(membership(collectionUuid, bookUuid))
+        }
+    }
+
+    suspend fun removeFromCollection(url: String, collectionUuid: String, bookUuid: String) {
+        client.delete(url) {
+            contentType(ContentType.Application.Json)
+            setBody(membership(collectionUuid, bookUuid))
+        }
+    }
+
+    private fun membership(collectionUuid: String, bookUuid: String): String = buildJsonObject {
+        put("collections", buildJsonArray { add(collectionUuid) })
+        put("books", buildJsonArray { add(bookUuid) })
+    }.toString()
+
+    /** issue #731 — a new collection only this account sees; a name already used is a 409. */
+    suspend fun createCollection(url: String, name: String): StorytellerCollection {
+        val response = client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("name", name)
+                    put("description", "")
+                    put("public", false)
+                }.toString(),
+            )
+        }
+        return LENIENT.decodeFromString(StorytellerCollection.serializer(), response.bodyAsText())
+    }
 
     suspend fun statuses(url: String): List<StorytellerStatus> = get(url, ListSerializer(StorytellerStatus.serializer()))
 
@@ -111,6 +155,8 @@ class StorytellerApi(private val client: HttpClient) {
         const val AUTH_DOCUMENT_PATH = "/opds/auth/auth.json"
         const val BOOKS_PATH = "/api/v2/books"
         const val COLLECTIONS_PATH = "/api/v2/collections"
+        const val COLLECTION_BOOKS_PATH = "/api/v2/collections/books"
+        const val USER_PATH = "/api/v2/user"
         const val STATUSES_PATH = "/api/v2/statuses"
 
         /** The logo Storyteller's sign-in document links: what tells it apart from other OPDS servers. */
@@ -202,6 +248,13 @@ data class StorytellerCollection(
     val name: String = "",
     val description: String? = null,
 )
+
+@Serializable
+data class StorytellerUser(val permissions: Map<String, JsonElement> = emptyMap()) {
+    /** Whether the account has [permission]; true and false may come as 1 and 0. */
+    fun may(permission: String): Boolean =
+        (permissions[permission] as? JsonPrimitive)?.contentOrNull.let { it == "true" || it == "1" }
+}
 
 @Serializable
 data class StorytellerStatus(val uuid: String, val name: String = "")

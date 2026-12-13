@@ -4,9 +4,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -42,11 +44,36 @@ fun BookContextMenu(
     onRemoveFromContinue: (() -> Unit)? = null,
     /** issue #298 — an OPDS catalog's book: no status, marking or offline copy to offer. */
     catalogOnly: Boolean = false,
+    /** issue #732 — only for a book on a server whose collections the app can change. */
+    onAddToCollection: (() -> Unit)? = null,
+    /** issue #732 — only inside a collection that can be changed. */
+    onRemoveFromCollection: (() -> Unit)? = null,
+    removeFromCollectionLabel: String = "Remove from this collection",
 ) {
     var showStatuses by remember(expanded) { mutableStateOf(false) }
 
+    val addToCollection: @Composable () -> Unit = {
+        onAddToCollection?.let { add ->
+            DropdownMenuItem(
+                text = { Text("Add to collection") },
+                leadingIcon = { Icon(Icons.Filled.CollectionsBookmark, contentDescription = null) },
+                onClick = { onDismiss(); add() },
+            )
+        }
+    }
+    val removeFromCollection: @Composable () -> Unit = {
+        onRemoveFromCollection?.let { remove ->
+            DropdownMenuItem(
+                text = { Text(removeFromCollectionLabel) },
+                leadingIcon = { Icon(Icons.Filled.BookmarkRemove, contentDescription = null) },
+                onClick = { onDismiss(); remove() },
+            )
+        }
+    }
+
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (catalogOnly) {
+            addToCollection()
             DropdownMenuItem(
                 text = { Text("Book details") },
                 leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
@@ -59,6 +86,7 @@ fun BookContextMenu(
                     onClick = { onDismiss(); onRemoveFromContinue() },
                 )
             }
+            removeFromCollection()
         } else if (!showStatuses) {
             DropdownMenuItem(
                 text = { Text("Mark as read") },
@@ -76,6 +104,7 @@ fun BookContextMenu(
                 trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
                 onClick = { showStatuses = true },
             )
+            addToCollection()
             DropdownMenuItem(
                 text = { Text("Book details") },
                 leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
@@ -98,6 +127,7 @@ fun BookContextMenu(
                     onClick = { onDismiss(); onRemoveFromContinue() },
                 )
             }
+            removeFromCollection()
         } else {
             DropdownMenuItem(
                 text = { Text("Reading status") },

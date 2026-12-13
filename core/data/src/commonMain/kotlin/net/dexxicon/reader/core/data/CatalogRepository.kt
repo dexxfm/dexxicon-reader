@@ -15,6 +15,7 @@ import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.catalog.BookOrbitCatalogSource
 import net.dexxicon.reader.core.data.catalog.CatalogSource
+import net.dexxicon.reader.core.data.catalog.CollectionEditor
 import net.dexxicon.reader.core.data.catalog.GrimmoryCatalogSource
 import net.dexxicon.reader.core.data.catalog.OpdsCatalogSource
 import net.dexxicon.reader.core.data.catalog.mergeAggregated
@@ -75,6 +76,9 @@ class CatalogRepository(
     /** The configured server ids — Browse re-queries whenever this changes (add / remove). */
     val serverIds: Flow<Set<String>> =
         serverRepository.servers.map { list -> list.map { it.id }.toSet() }
+
+    /** issue #732 — what changes [server]'s collections, or null where the app can't. */
+    fun collectionEditor(server: Server): CollectionEditor? = sourceFor(server).collectionEditor
 
     private fun sourceFor(server: Server): CatalogSource = when (server.type) {
         ServerType.GRIMMORY -> grimmorySource

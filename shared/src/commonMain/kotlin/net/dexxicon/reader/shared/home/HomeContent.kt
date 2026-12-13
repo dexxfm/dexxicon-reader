@@ -66,6 +66,7 @@ import net.dexxicon.reader.core.model.HomeSection
 import net.dexxicon.reader.core.model.HomeShelf
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.shared.OnOpenReader
+import net.dexxicon.reader.shared.collections.LocalCollections
 
 /** What the long-press menu on a Home card needs. */
 private data class HomeItemActions(
@@ -79,6 +80,8 @@ private data class HomeItemActions(
     val onRemoveFromContinue: (() -> Unit)? = null,
     /** issue #298 — the book comes from an OPDS catalog. */
     val catalogOnly: Boolean = false,
+    /** issue #732 */
+    val onAddToCollection: (() -> Unit)? = null,
 )
 
 /**
@@ -105,6 +108,11 @@ fun HomeContent(
     val pinned by state.pinnedShelves.collectAsState()
     val catalogServers by state.catalogServerIds.collectAsState()
 
+    val collections = LocalCollections.current
+    val collectionServers = collections?.serverIds?.collectAsState()?.value.orEmpty()
+    fun addToCollection(title: String, serverId: String, bookId: String): (() -> Unit)? =
+        collections?.takeIf { serverId in collectionServers }?.let { host -> { host.add(title, listOf(serverId to bookId)) } }
+
     fun continueActions(entry: ContinueItem) = HomeItemActions(
         downloadStatus = entry.downloadStatus,
         onMarkRead = { state.markRead(entry.serverId, entry.bookId) },
@@ -114,6 +122,7 @@ fun HomeContent(
         onDownloadOrRemove = { state.downloadOrRemove(entry.serverId, entry.bookId, entry.downloadStatus) },
         onRemoveFromContinue = { state.hideFromContinue(entry) },
         catalogOnly = entry.serverId in catalogServers,
+        onAddToCollection = addToCollection(entry.title, entry.serverId, entry.bookId),
     )
 
     fun onDeckActions(entry: OnDeckItem) = HomeItemActions(
@@ -124,6 +133,7 @@ fun HomeContent(
         onDetails = { onOpenBook(entry.serverId, entry.bookId) },
         onDownloadOrRemove = { state.downloadOrRemove(entry.serverId, entry.bookId, entry.downloadStatus) },
         catalogOnly = entry.serverId in catalogServers,
+        onAddToCollection = addToCollection(entry.title, entry.serverId, entry.bookId),
     )
 
     fun downloadActions(download: Download): HomeItemActions {
@@ -135,6 +145,7 @@ fun HomeContent(
             onSetStatus = { state.setReadingStatus(download.serverId, download.bookId, it) },
             onDetails = { onOpenBook(download.serverId, download.bookId) },
             onDownloadOrRemove = { state.downloadOrRemove(download.serverId, download.bookId, status) },
+            onAddToCollection = addToCollection(download.title, download.serverId, download.bookId),
         )
     }
 
@@ -656,5 +667,6 @@ private fun HomeMenu(expanded: Boolean, onDismiss: () -> Unit, actions: HomeItem
         onDownloadOrRemove = actions.onDownloadOrRemove,
         onRemoveFromContinue = actions.onRemoveFromContinue,
         catalogOnly = actions.catalogOnly,
+        onAddToCollection = actions.onAddToCollection,
     )
 }

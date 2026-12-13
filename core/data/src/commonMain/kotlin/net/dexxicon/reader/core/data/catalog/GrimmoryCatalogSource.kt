@@ -35,6 +35,8 @@ class GrimmoryCatalogSource(
     private val api: GrimmoryBrowseApi,
 ) : CatalogSource {
 
+    override val collectionEditor: CollectionEditor = GrimmoryCollections(api)
+
     override suspend fun books(
         server: Server,
         shelfId: String?,

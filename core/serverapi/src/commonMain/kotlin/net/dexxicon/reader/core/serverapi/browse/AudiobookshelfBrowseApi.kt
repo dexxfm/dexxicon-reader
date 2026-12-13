@@ -2,10 +2,19 @@ package net.dexxicon.reader.core.serverapi.browse
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * issue #352 — Audiobookshelf's REST API (a bearer token, which the auth plugin adds for a
@@ -19,6 +28,8 @@ import kotlinx.serialization.json.JsonPrimitive
  *   GET /api/libraries/{id}/series?limit=&page=&sort=name   series with their books
  *   GET /api/libraries/{id}/collections           collections of books
  *   GET /api/collections/{id}                     one collection
+ *   POST /api/collections                         a new one, with its first book (issue #731)
+ *   POST /api/collections/{id}/book, DELETE /api/collections/{id}/book/{itemId}   add, take out (issue #732)
  *   GET /api/items/{id}?expanded=1&include=progress   full detail: tracks, chapters, ebook file
  *   GET /api/me                                   the account, with all its media progress
  *   GET /api/me/items-in-progress?limit=          what "Continue" shows
@@ -42,6 +53,31 @@ class AudiobookshelfBrowseApi(private val client: HttpClient) {
     suspend fun collections(url: String): AbsCollectionPage = client.get(url).body()
 
     suspend fun collection(url: String): AbsCollection = client.get(url).body()
+
+    /** issue #732 — puts a library item in a collection (a 400 if it's there already). */
+    suspend fun addToCollection(url: String, itemId: String) {
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("id", itemId) })
+        }
+    }
+
+    suspend fun removeFromCollection(url: String) {
+        client.delete(url)
+    }
+
+    /** issue #731 — a new collection in one library, with its first book: the server makes no empty one. */
+    suspend fun createCollection(url: String, name: String, libraryId: String, itemId: String): AbsCollection =
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("name", name)
+                    put("libraryId", libraryId)
+                    put("books", buildJsonArray { add(itemId) })
+                },
+            )
+        }.body()
 
     suspend fun me(url: String): AbsMe = client.get(url).body()
 
@@ -224,8 +260,13 @@ data class AbsCollection(
 @Serializable
 data class AbsMe(
     val username: String? = null,
+    val permissions: AbsPermissions = AbsPermissions(),
     val mediaProgress: List<AbsMediaProgress> = emptyList(),
 )
+
+/** What the account may do; [update] covers changing collections, which everyone in a library shares. */
+@Serializable
+data class AbsPermissions(val update: Boolean = false)
 
 @Serializable
 data class AbsItemsInProgress(val libraryItems: List<AbsItem> = emptyList())

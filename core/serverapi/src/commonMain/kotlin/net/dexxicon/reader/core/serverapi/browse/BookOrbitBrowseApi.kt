@@ -3,6 +3,7 @@ package net.dexxicon.reader.core.serverapi.browse
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ResponseException
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -60,6 +61,28 @@ class BookOrbitBrowseApi(private val client: HttpClient) {
     /** `GET /api/v1/collections` (issue #254) — book *and* podcast collections; callers keep
      *  [BookOrbitCollection.isBooks] ones only. */
     suspend fun collections(url: String): List<BookOrbitCollection> = client.get(url).body()
+
+    /** issue #732 — `POST` / `DELETE /api/v1/collections/{id}/books`: puts a book in, or takes it out. */
+    suspend fun addToCollection(url: String, bookId: Long) {
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(BookOrbitBookIds(listOf(bookId)))
+        }
+    }
+
+    suspend fun removeFromCollection(url: String, bookId: Long) {
+        client.delete(url) {
+            contentType(ContentType.Application.Json)
+            setBody(BookOrbitBookIds(listOf(bookId)))
+        }
+    }
+
+    /** issue #731 — `POST /api/v1/collections`; a name already used is a 409. */
+    suspend fun createCollection(url: String, body: BookOrbitNewCollection): BookOrbitCollection =
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }.body()
 
     /** `GET /api/v1/smart-scopes` (issue #254) — same book/podcast split as [collections]. */
     suspend fun smartScopes(url: String): List<BookOrbitSmartScope> = client.get(url).body()
@@ -212,9 +235,20 @@ data class BookOrbitCollection(
     val name: String,
     val mediaType: String? = null,
     val bookCount: Int? = null,
+    /** Whether it's this account's own; the others are shared with it. */
+    val isOwner: Boolean? = null,
+    /** Asked with `?bookIds=`: how many of those books are in it. */
+    val memberCount: Int? = null,
 ) {
     val isBooks: Boolean get() = mediaType == null || mediaType.equals("books", ignoreCase = true)
 }
+
+@Serializable
+data class BookOrbitBookIds(val bookIds: List<Long>)
+
+/** Private unless `isPublic` is sent. The server refuses one without an icon. */
+@Serializable
+data class BookOrbitNewCollection(val name: String, val icon: String)
 
 /** `SmartScope` (server `packages/types/src/smart-scope.ts`). `bookCount` is null when the
  *  scope's saved filter failed to validate server-side. */

@@ -1,13 +1,19 @@
 package net.dexxicon.reader.shared.catalog
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.datetime.TimeZone
+import net.dexxicon.reader.core.designsystem.theme.CoverTheme
 import net.dexxicon.reader.shared.OnOpenReader
+import net.dexxicon.reader.shared.collections.AddToCollectionSheet
+import net.dexxicon.reader.shared.collections.BookCollectionsState
+import net.dexxicon.reader.shared.collections.LocalCollections
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.share.ShareSheet
 import net.dexxicon.reader.shared.share.bookShareSubject
@@ -48,6 +54,14 @@ fun BookDetailScreen(
         BookDetailState(container, serverId, bookId, copyIds = emptyList(), scope)
     }
     var sharing by remember { mutableStateOf(false) }
+    // issue #732 — the count on the chip loads behind the page; the sheet starts from it.
+    val offered = serverId in LocalCollections.current?.serverIds?.collectAsState()?.value.orEmpty()
+    val title = state.detail?.summary?.title
+    val collections = remember(state, title, offered) {
+        title?.takeIf { offered }?.let { BookCollectionsState(container.collections, it, listOf(serverId to bookId), scope) }
+    }
+    LaunchedEffect(collections) { collections?.load() }
+    var addingToCollection by remember { mutableStateOf(false) }
     BookDetailContent(
         state = state,
         onBack = onBack,
@@ -61,10 +75,17 @@ fun BookDetailScreen(
         onOpenSeriesReview = onOpenSeriesReview,
         onWriteSeriesReview = onWriteSeriesReview,
         onShare = { sharing = true },
+        collections = collections?.let { CollectionsSlot(it.count) { addingToCollection = true } },
         siteArea = { detail ->
             net.dexxicon.reader.shared.sites.ReadingSitesBookArea(container, serverId, detail, onOpenArc)
         },
     )
+    if (addingToCollection && collections != null) {
+        // In the page's own colours.
+        CoverTheme(state.detail?.summary?.coverUrl) {
+            AddToCollectionSheet(container.collections, collections, container.isOffline, onDismiss = { addingToCollection = false })
+        }
+    }
     // issue #567 — what's shared is read when the sheet opens, so it's the page as it is now.
     if (sharing) {
         ShareSheet(

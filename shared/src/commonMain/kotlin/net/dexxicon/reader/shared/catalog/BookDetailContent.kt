@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.PaddingValues
@@ -107,6 +109,7 @@ import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.shared.OnOpenReader
+import net.dexxicon.reader.shared.collections.CollectionTexts
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.CompositionLocalProvider
@@ -175,6 +178,8 @@ fun BookDetailContent(
     onShare: (() -> Unit)? = null,
     /** issues #585–#587 — MyAnimeList, Comic Vine and Metron, after Hardcover. */
     siteArea: (@Composable (BookDetail) -> Unit)? = null,
+    /** issue #732 — the chip beside the reading status; null where the server's collections can't be changed. */
+    collections: CollectionsSlot? = null,
 ) {
     val download by state.download.collectAsState()
     val progress by state.progress.collectAsState()
@@ -282,6 +287,7 @@ fun BookDetailContent(
                             siteArea = siteArea?.let { area -> { area(detail) } },
                             onCoverClick = { if (detail.summary.coverUrl != null) showCover = true },
                             onShare = onShare,
+                            collections = collections,
                             modifier = Modifier.padding(padding),
                         )
                     }
@@ -381,6 +387,7 @@ private fun DetailContent(
     siteArea: (@Composable () -> Unit)?,
     onCoverClick: () -> Unit,
     onShare: (() -> Unit)?,
+    collections: CollectionsSlot?,
     modifier: Modifier = Modifier,
 ) {
     // issue #567 — Back on the left, Share on the right.
@@ -440,7 +447,7 @@ private fun DetailContent(
                 ) {
                     topBar()
                     Spacer(Modifier.height(12.dp))
-                    HeroBlock(detail, copies, onSetStatus, onSetRating, onOpenSeries, stacked = true, onCoverClick = onCoverClick)
+                    HeroBlock(detail, copies, onSetStatus, onSetRating, onOpenSeries, collections, stacked = true, onCoverClick = onCoverClick)
                     Spacer(Modifier.height(16.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
@@ -472,7 +479,7 @@ private fun DetailContent(
                 ) {
                     topBar()
                     Spacer(Modifier.height(12.dp))
-                    HeroBlock(detail, copies, onSetStatus, onSetRating, onOpenSeries, stacked = false, onCoverClick = onCoverClick)
+                    HeroBlock(detail, copies, onSetStatus, onSetRating, onOpenSeries, collections, stacked = false, onCoverClick = onCoverClick)
                     Spacer(Modifier.height(20.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
@@ -574,6 +581,7 @@ private fun HeroBlock(
     onSetStatus: (ReadingStatus) -> Unit,
     onSetRating: (Int) -> Unit,
     onOpenSeries: (String) -> Unit,
+    collections: CollectionsSlot?,
     stacked: Boolean,
     onCoverClick: () -> Unit,
 ) {
@@ -680,9 +688,10 @@ private fun HeroBlock(
             // knows read and unread only. With copies on several servers, the richest wins.
             val statuses = copies.maxByOrNull { it.statuses.size }?.statuses ?: ReadingStatus.entries
             val rates = copies.isEmpty() || copies.any { it.hasRating }
-            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap, alignment)) {
                 AssistChip(onClick = {}, shape = Pill, label = { Text(formatLabel(detail)) })
                 if (!catalogOnly && statuses.isNotEmpty()) ReadingStatusChip(detail.readingStatus, statuses, onSetStatus)
+                collections?.let { CollectionsChip(it) }
             }
             // issue #495
             detail.readAlong?.takeIf { !catalogOnly }?.let { info ->
@@ -739,6 +748,32 @@ private fun ServerChip(name: String) {
         )
         Text(name, style = MaterialTheme.typography.labelMedium)
     }
+}
+
+/** issue #732 — how many collections the book is in, and what opens the sheet. */
+class CollectionsSlot(val count: Int, val onClick: () -> Unit)
+
+@Composable
+private fun CollectionsChip(slot: CollectionsSlot) {
+    val isIn = slot.count > 0
+    AssistChip(
+        onClick = slot.onClick,
+        shape = Pill,
+        label = { Text(CollectionTexts.chip(slot.count)) },
+        leadingIcon = {
+            Icon(Icons.Filled.CollectionsBookmark, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize))
+        },
+        colors = if (isIn) {
+            AssistChipDefaults.assistChipColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                leadingIconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        } else {
+            AssistChipDefaults.assistChipColors()
+        },
+        border = if (isIn) null else AssistChipDefaults.assistChipBorder(enabled = true),
+    )
 }
 
 @Composable

@@ -72,6 +72,7 @@ import net.dexxicon.reader.core.data.ReadAlongRepository
 import net.dexxicon.reader.core.data.canonicalBookFileUrl
 import net.dexxicon.reader.core.data.BookmarkRepository
 import net.dexxicon.reader.core.data.CatalogRepository
+import net.dexxicon.reader.core.data.CollectionsRepository
 import net.dexxicon.reader.core.data.HighlightRepository
 import net.dexxicon.reader.core.model.HighlightColor
 import net.dexxicon.reader.core.data.ProgressSeeder
@@ -538,6 +539,13 @@ class AppContainer(
         webDavSource = webDavSource,
     )
     private val bookOrbitStatsApi = BookOrbitStatsApi(httpClient)
+
+    /** issues #731, #732 — changing your servers' collections. */
+    val collections: CollectionsRepository =
+        CollectionsRepository(serverRepository.servers, catalogRepository::collectionEditor, io)
+
+    /** This device has no connection at all. */
+    val isOffline: () -> Boolean = { networkStatus() == NetworkStatus.UNAVAILABLE }
 
     /** issue #617 — a book's audiobook, or an audiobook's book, on any of your servers. */
     val audiobookPairs: AudiobookPairs = AudiobookPairs(catalogRepository, pairingStore)

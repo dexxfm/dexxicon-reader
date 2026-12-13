@@ -79,6 +79,7 @@ import net.dexxicon.reader.core.model.CatalogFolderLink
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.shared.OnOpenReader
+import net.dexxicon.reader.shared.collections.LocalCollections
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.library.BookOverlays
 
@@ -91,6 +92,8 @@ private data class BooksItemActions(
     val onDetails: () -> Unit,
     val onDownloadOrRemove: () -> Unit,
     val catalogOnly: Boolean = false,
+    /** issue #732 */
+    val onAddToCollection: (() -> Unit)? = null,
 )
 
 /**
@@ -150,10 +153,15 @@ private fun BooksBody(
         CoverTapAction.OPEN_BOOK -> state.openBook(book, onOpenReader)
     }
 
+    val collections = LocalCollections.current
+    val collectionServers = collections?.serverIds?.collectAsState()?.value.orEmpty()
+
     fun actionsFor(book: BookSummary): BooksItemActions {
         val key = "${book.serverId}::${book.id}"
         return BooksItemActions(
             catalogOnly = isCatalog,
+            onAddToCollection = collections?.takeIf { book.serverId in collectionServers }
+                ?.let { host -> { host.add(book.title, listOf(book.serverId to book.id)) } },
             downloadStatus = if (key in overlays.downloaded) DownloadStatus.DONE else null,
             onMarkRead = { state.markRead(book.id) },
             onMarkUnread = { state.markUnread(book.id) },
@@ -550,5 +558,6 @@ private fun BooksMenu(expanded: Boolean, onDismiss: () -> Unit, actions: BooksIt
         onDetails = actions.onDetails,
         onDownloadOrRemove = actions.onDownloadOrRemove,
         catalogOnly = actions.catalogOnly,
+        onAddToCollection = actions.onAddToCollection,
     )
 }
