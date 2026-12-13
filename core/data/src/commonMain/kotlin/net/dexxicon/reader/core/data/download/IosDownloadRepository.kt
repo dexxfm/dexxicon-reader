@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import net.dexxicon.reader.core.data.unreachableMessage
 import net.dexxicon.reader.core.database.dao.DownloadDao
 import net.dexxicon.reader.core.database.entity.DownloadEntity
 import net.dexxicon.reader.core.model.AudioTrack
@@ -36,6 +37,7 @@ import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.downloadParts
 import net.dexxicon.reader.core.model.localTracks
 import net.dexxicon.reader.core.model.fileExtension
+import kotlinx.io.IOException
 import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toPath
@@ -216,7 +218,7 @@ class IosDownloadRepository(
         } catch (e: ResponseException) {
             fail(key, partial, "Server returned HTTP ${e.response.status.value}")
         } catch (e: Exception) {
-            fail(key, partial, e.message ?: "Download failed")
+            fail(key, partial, reason(e))
         }
     }
 
@@ -274,7 +276,7 @@ class IosDownloadRepository(
         } catch (e: ResponseException) {
             failParts(key, progress, partial, "Server returned HTTP ${e.response.status.value}")
         } catch (e: Exception) {
-            failParts(key, progress, partial, e.message ?: "Download failed")
+            failParts(key, progress, partial, reason(e))
         }
     }
 
@@ -288,6 +290,12 @@ class IosDownloadRepository(
     private suspend fun fail(key: String, partial: Path, message: String) {
         runCatching { fs.delete(partial) }
         mark(key, DownloadStatus.FAILED, 0L, null, null, message)
+    }
+
+    /** Plain words for the book's page: iOS's own text for a lost connection is a page long. */
+    private fun reason(e: Exception): String = when (e) {
+        is IOException -> unreachableMessage(emptyList())
+        else -> e.message ?: "Download failed"
     }
 
     @OptIn(ExperimentalTime::class)

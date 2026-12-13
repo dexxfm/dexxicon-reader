@@ -8,6 +8,7 @@ import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.writeFully
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -118,6 +119,17 @@ class IosDownloadRepositoryTest {
 
         assertThat(file("slow.epub.part").exists()).isFalse()
         assertThat(dao.status("slow")).isNull()
+    }
+
+    @Test
+    fun `a server that can't be reached is said in plain words`() = runBlocking {
+        answer = { throw IOException("Error Domain=NSURLErrorDomain Code=-1004") }
+        dao.upsert(entity("lost", DownloadStatus.RUNNING))
+
+        repository.resumeInterrupted()
+
+        until { dao.status("lost") == DownloadStatus.FAILED }
+        assertThat(dao.find("server::lost")?.error).isEqualTo("Couldn't reach your server")
     }
 
     private suspend fun until(condition: suspend () -> Boolean) = withTimeout(10_000) {
