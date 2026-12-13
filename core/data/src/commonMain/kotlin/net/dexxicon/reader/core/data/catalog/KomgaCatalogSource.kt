@@ -38,6 +38,8 @@ class KomgaCatalogSource(
     private val api: KomgaBrowseApi,
 ) : CatalogSource {
 
+    override val collectionEditor: CollectionEditor = KomgaCollections(api)
+
     override suspend fun books(
         server: Server,
         shelfId: String?,

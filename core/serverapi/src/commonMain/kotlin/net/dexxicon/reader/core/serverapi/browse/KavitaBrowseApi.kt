@@ -10,6 +10,9 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * issue #328 — Kavita's REST API (a JWT from `POST /api/Account/login`, which the auth plugin
@@ -29,6 +32,9 @@ import kotlinx.serialization.json.Json
  *   GET  /api/Reader/continue-point?seriesId=            the chapter to carry on with
  *   GET  /api/Collection                                 collections of series
  *   POST /api/ReadingList/lists, GET /api/ReadingList/items?readingListId=   reading lists of chapters
+ *   GET  /api/Collection/all-series?seriesId=, GET /api/ReadingList/lists-for-series?seriesId=   the ones a series is in
+ *   POST /api/Collection/update-for-series, /api/Collection/update-series   add series (id 0 makes a collection), take series out
+ *   POST /api/ReadingList/create, /update-by-chapter, /delete-item   a new list, add a chapter, take an item out
  * Covers: /api/Image/series-cover?seriesId=, /api/Image/chapter-cover?chapterId=. The file is
  * /api/Download/chapter?chapterId= (the user needs Kavita's Download role); it answers GET
  * only — a HEAD is a 404 — so readers fetch it whole. `/api/Reader/chapter-info` is avoided: it unpacks the whole archive first.
@@ -76,6 +82,24 @@ class KavitaBrowseApi(private val client: HttpClient) {
             setBody(EMPTY_OBJECT)
         }.body()
 
+    /** issue #732 — the lists holding anything of a series (`/api/ReadingList/lists-for-series`). */
+    suspend fun readingListsOfSeries(url: String): List<KavitaReadingList> = client.get(url).body()
+
+    /** issue #731 — a new, empty reading list. */
+    suspend fun createReadingList(url: String, title: String): KavitaReadingList =
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("title", title) })
+        }.body()
+
+    /** issue #732 — the writes whose answer is only a message: reading list and collection changes. */
+    suspend fun change(url: String, body: JsonObject) {
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
     suspend fun readingListItems(url: String): List<KavitaReadingListItem> = client.get(url).body()
 
     /**
@@ -90,7 +114,7 @@ class KavitaBrowseApi(private val client: HttpClient) {
 
     private companion object {
         val lenient = Json { ignoreUnknownKeys = true }
-        val EMPTY_OBJECT = kotlinx.serialization.json.JsonObject(emptyMap())
+        val EMPTY_OBJECT = JsonObject(emptyMap())
     }
 }
 
@@ -239,6 +263,10 @@ data class KavitaCollection(
     val id: Int,
     val title: String,
     val itemCount: Int = 0,
+    /** The user name of whoever made it. */
+    val owner: String? = null,
+    /** Shown to every user, not only its owner. */
+    val promoted: Boolean = false,
 )
 
 @Serializable
@@ -246,6 +274,9 @@ data class KavitaReadingList(
     val id: Int,
     val title: String,
     val itemCount: Int = 0,
+    val ownerUserName: String? = null,
+    /** Shown to every user, not only its owner. */
+    val promoted: Boolean = false,
 )
 
 @Serializable
@@ -271,6 +302,8 @@ data class KavitaReadingListItem(
 data class KavitaUser(
     val username: String? = null,
     val email: String? = null,
+    /** "Admin", "Read Only", "Download" and so on. */
+    val roles: List<String> = emptyList(),
     /** The account's own key; page images (`/api/Reader/image`) need one in their URL. */
     val apiKey: String? = null,
     /** Named keys, e.g. "opds" and "image-only" (good for images and nothing else). */

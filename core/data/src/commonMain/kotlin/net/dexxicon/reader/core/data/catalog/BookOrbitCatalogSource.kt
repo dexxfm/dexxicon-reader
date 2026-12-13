@@ -39,6 +39,8 @@ class BookOrbitCatalogSource(
     private val api: BookOrbitBrowseApi,
 ) : CatalogSource {
 
+    override val collectionEditor: CollectionEditor = BookOrbitCollections(api)
+
     override suspend fun books(
         server: Server,
         shelfId: String?,

@@ -83,6 +83,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.produceState
@@ -139,6 +140,8 @@ import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import net.dexxicon.reader.core.designsystem.component.CoverBadges
 import net.dexxicon.reader.core.designsystem.nav.FloatingPillNavBar
 import net.dexxicon.reader.core.designsystem.nav.LocalFloatingBarsHeight
+import net.dexxicon.reader.shared.collections.CollectionsHost
+import net.dexxicon.reader.shared.collections.LocalCollections
 import net.dexxicon.reader.core.designsystem.nav.PillNavigationRail
 import net.dexxicon.reader.core.designsystem.theme.DexxiconTheme
 import net.dexxicon.reader.core.model.AggregatedBook
@@ -464,7 +467,14 @@ fun App(
         }
         // issue #569 — a friend's entry, from Social, book details or a series.
         val openSocialEntry: (SocialEntry) -> Unit = { entry -> nav.navigate(FriendEntryRoute(entry.key)) }
-        CompositionLocalProvider(LocalOpenSocialEntry provides openSocialEntry) {
+        // issues #731, #732 — a book's menu on any screen opens the collection sheets from here.
+        val appSnackbar = remember { SnackbarHostState() }
+        val currentOpenGroup by rememberUpdatedState(openGroup)
+        val collections = remember {
+            CollectionsHost(container.collections, appScope, appSnackbar, container.isOffline) { currentOpenGroup(it) }
+        }
+        CompositionLocalProvider(LocalOpenSocialEntry provides openSocialEntry, LocalCollections provides collections) {
+        collections.Sheets()
         val backStackEntry by nav.currentBackStackEntryAsState()
         val currentDestination: NavDestination? = backStackEntry?.destination
         val currentTopLevel = TopLevelDestination.entries.firstOrNull { destination ->
@@ -1161,7 +1171,6 @@ fun App(
                         }
                     }
                     // issue #641 — the platform's notices, above the floating group too.
-                    val appSnackbar = remember { SnackbarHostState() }
                     LaunchedEffect(messages) { messages.collect { appSnackbar.showSnackbar(it) } }
                     SnackbarHost(
                         appSnackbar,

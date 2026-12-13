@@ -51,6 +51,9 @@ class StorytellerCatalogSource(
     private val cacheMutex = Mutex()
     private val cache = mutableMapOf<String, Cached>()
 
+    override val collectionEditor: CollectionEditor =
+        StorytellerCollections(api) { server -> cacheMutex.withLock { cache.remove(cacheKey(server)) } }
+
     override suspend fun books(
         server: Server,
         shelfId: String?,
@@ -211,9 +214,11 @@ class StorytellerCatalogSource(
         }
     }
 
+    private fun cacheKey(server: Server) = "${server.id}::${server.normalizedBaseUrl}"
+
     /** The books the app can open, from the list fetched within the last minute. */
     private suspend fun readable(server: Server): List<StorytellerBook> {
-        val key = "${server.id}::${server.normalizedBaseUrl}"
+        val key = cacheKey(server)
         cacheMutex.withLock { cache[key] }?.takeIf { it.at.elapsedNow() < CACHE_FOR }?.let { return it.books }
         val books = fetch(server).filter { formatOf(it) != null }.flatMap { listOfNotNull(it, it.audiobookHalf()) }
         cacheMutex.withLock { cache[key] = Cached(books, TimeSource.Monotonic.markNow()) }

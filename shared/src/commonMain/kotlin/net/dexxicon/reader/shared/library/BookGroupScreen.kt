@@ -22,13 +22,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.LocalCoverBadges
 import net.dexxicon.reader.core.model.AggregatedBook
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
+import net.dexxicon.reader.core.model.CollectionHolds
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.catalog.ReviewTarget
+import net.dexxicon.reader.shared.collections.LocalCollections
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.HomeState
 import net.dexxicon.reader.shared.share.ShareButton
@@ -150,6 +153,29 @@ fun BookGroupScreen(
         )
     }
 
+    // issue #732 — books can be taken out of a collection this account may change.
+    val collections = LocalCollections.current
+    val collectionGroup = pinnable?.takeIf { it.kind == BookGroupKind.COLLECTION }
+    var holds by remember(scope) { mutableStateOf<CollectionHolds?>(null) }
+    LaunchedEffect(scope, collections) {
+        holds = collectionGroup?.let { (collections?.repository?.changeable(it) as? Outcome.Success)?.value }
+    }
+    val removal = if (holds == null || collectionGroup == null || collections == null) null else {
+        // A collection of series may list single books: taking one out takes the whole series.
+        fun wholeSeries(book: AggregatedBook) = holds == CollectionHolds.SERIES && book.opensGroup == null
+        CollectionRemoval(if (books.any(::wholeSeries)) "Remove series from this collection" else "Remove from this collection") { book ->
+            val copy = book.copies.firstOrNull { it.serverId == collectionGroup.serverId } ?: return@CollectionRemoval
+            var putBack: () -> Unit = state::reload
+            collections.remove(
+                collection = collectionGroup,
+                bookId = copy.bookId,
+                onTakenOut = { if (!wholeSeries(book)) putBack = state.takeOut(book) },
+                onPutBack = { putBack() },
+                onRemoved = { if (wholeSeries(book)) state.reload() },
+            )
+        }
+    }
+
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(
@@ -182,6 +208,7 @@ fun BookGroupScreen(
                     state = state,
                     onOpenBook = onOpenBook,
                     onOpenReader = onOpenReader,
+                    removal = removal,
                     header = series?.let { s ->
                         {
                             SeriesHeader(

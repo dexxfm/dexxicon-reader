@@ -280,6 +280,18 @@ class LibraryState(
         scope.launch { container.appPreferences.setBrowseView(next) }
     }
 
+    /** issue #732 — a book taken out of the collection on screen goes at once; the call returned puts it back. */
+    fun takeOut(book: AggregatedBook): () -> Unit {
+        val at = _uiState.value.books.indexOfFirst { it.key == book.key }
+        _uiState.update { s -> s.copy(books = s.books.filterNot { it.key == book.key }) }
+        return {
+            _uiState.update { s ->
+                if (at < 0 || s.books.any { it.key == book.key }) return@update s
+                s.copy(books = s.books.take(at) + book + s.books.drop(at))
+            }
+        }
+    }
+
     fun markRead(copies: List<Pair<String, String>>) = container.bookActions.markFinished(copies, true)
     fun markUnread(copies: List<Pair<String, String>>) = container.bookActions.markFinished(copies, false)
     fun setReadingStatus(copies: List<Pair<String, String>>, status: ReadingStatus) =

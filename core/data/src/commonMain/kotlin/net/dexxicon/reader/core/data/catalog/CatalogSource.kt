@@ -16,6 +16,12 @@ import net.dexxicon.reader.core.model.Server
 /** Browsing backend for one server family. */
 interface CatalogSource {
 
+    /**
+     * issue #732 — changes this server's collections; null where they can't be changed from here
+     * (no collections, or no way to change them).
+     */
+    val collectionEditor: CollectionEditor? get() = null
+
     /** A page of books, optionally scoped to a shelf and/or filtered by a search query. */
     /**
      * [formats] (issue #287): only these content formats, null = all. A source that can filter

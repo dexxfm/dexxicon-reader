@@ -54,6 +54,8 @@ class KavitaCatalogSource(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : CatalogSource {
 
+    override val collectionEditor: CollectionEditor = KavitaCollections(api)
+
     private val cacheLock = Mutex()
     private val volumesCache = mutableMapOf<String, Pair<Long, List<KavitaVolume>>>()
     private val seriesCache = mutableMapOf<String, KavitaSeries>()

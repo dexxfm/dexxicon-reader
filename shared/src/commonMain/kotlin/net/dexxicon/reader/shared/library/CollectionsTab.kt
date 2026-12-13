@@ -1,6 +1,9 @@
 package net.dexxicon.reader.shared.library
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
@@ -15,10 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +59,8 @@ import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.core.model.HomeLayout
+import net.dexxicon.reader.shared.collections.LocalCollections
+import net.dexxicon.reader.shared.collections.SheetMessage
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.liveHomeLayout
 
@@ -100,6 +108,8 @@ class CollectionsState(
     init {
         load()
         scope.launch { container.catalogRepository.serverIds.distinctUntilChanged().drop(1).collect { load() } }
+        // issue #732 — a collection made, or a book put in or taken out, from the app.
+        scope.launch { container.collections.changed.collect { load() } }
     }
 
     fun refresh() {
@@ -159,10 +169,19 @@ internal fun CollectionsPane(
     val askHardcover by state.sites.askToAllowHardcoverLists.collectAsState()
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val layout by state.pins.layout.collectAsState()
+    // issue #731 — offered while any server lets the app make one.
+    val collections = LocalCollections.current
+    val canCreate = collections?.serverIds?.collectAsState()?.value.orEmpty().isNotEmpty()
     val multiServer = (uiState.collections + uiState.smart).map { it.serverId }.distinct().size > 1
 
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
-        LibraryControlRow { lead() }
+        LibraryControlRow {
+            lead()
+            if (canCreate) {
+                Spacer(Modifier.weight(1f))
+                NewCollectionButton { collections?.create() }
+            }
+        }
         PullToRefreshBox(
             isRefreshing = uiState.refreshing,
             onRefresh = state::refresh,
@@ -174,12 +193,23 @@ internal fun CollectionsPane(
                     LoadFailed(uiState.error ?: "", onRetry = state::retry)
                 }
                 uiState.collections.isEmpty() && uiState.smart.isEmpty() && siteSections.isEmpty() -> PaneMessage {
-                    Text(
-                        "No collections or smart shelves on your servers yet. Create them in your " +
-                            "server's web app and they'll show up here.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
+                    if (canCreate) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            SheetMessage(
+                                Icons.Filled.CollectionsBookmark,
+                                "No collections yet",
+                                "A collection is a list of books you put together yourself. It is kept on your server.",
+                            )
+                            NewCollectionButton { collections?.create() }
+                        }
+                    } else {
+                        Text(
+                            "No collections or smart shelves on your servers yet. Create them in your " +
+                                "server's web app and they'll show up here.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -196,6 +226,16 @@ internal fun CollectionsPane(
                 }
             }
         }
+    }
+}
+
+/** issue #731 */
+@Composable
+private fun NewCollectionButton(onClick: () -> Unit) {
+    Button(onClick = onClick, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
+        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Text("New collection")
     }
 }
 
@@ -313,7 +353,7 @@ private fun AllowHardcoverListsCard(onAllow: () -> Unit, onNotNow: () -> Unit) {
             )
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
                 androidx.compose.material3.TextButton(onClick = onNotNow) { Text("Not now") }
-                androidx.compose.material3.Button(onClick = onAllow, modifier = Modifier.padding(start = 8.dp)) { Text("Allow lists") }
+                Button(onClick = onAllow, modifier = Modifier.padding(start = 8.dp)) { Text("Allow lists") }
             }
         }
     }

@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -24,6 +25,8 @@ import kotlinx.serialization.json.JsonObject
  *   GET  /api/v1/series/{id}                    one series: publisher, language, genres
  *   GET  /api/v1/collections, /api/v1/collections/{id}   collections of series
  *   GET  /api/v1/readlists, /api/v1/readlists/{id}/books  read lists of books, in list order
+ *   POST /api/v1/collections, /api/v1/readlists   a new one, with its first series or book (issue #731)
+ *   PATCH /api/v1/collections/{id}, /api/v1/readlists/{id}   its name, or everything in it (issue #732)
  *   GET  /api/v2/users/me                       the signed-in account
  * Covers: /api/v1/books/{id}/thumbnail and /api/v1/series/{id}/thumbnail. The book file is
  * /api/v1/books/{id}/file, which ignores HTTP range requests (it always sends the whole file).
@@ -53,6 +56,26 @@ class KomgaBrowseApi(private val client: HttpClient) {
     suspend fun collection(url: String): KomgaCollection = client.get(url).body()
 
     suspend fun readLists(url: String): KomgaPage<KomgaReadList> = client.get(url).body()
+
+    suspend fun readList(url: String): KomgaReadList = client.get(url).body()
+
+    /** issue #732 — a new read list or collection (`{"name": …, "bookIds": […]}` / `"seriesIds"`); administrators only. */
+    suspend fun createReadList(url: String, body: JsonObject): KomgaReadList = send(url, body).body()
+
+    suspend fun createCollection(url: String, body: JsonObject): KomgaCollection = send(url, body).body()
+
+    /** issue #732 — changes a read list or collection: the books or series sent replace the ones in it. */
+    suspend fun updateList(url: String, body: JsonObject) {
+        client.patch(url) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    private suspend fun send(url: String, body: JsonObject) = client.post(url) {
+        contentType(ContentType.Application.Json)
+        setBody(body)
+    }
 
     /**
      * The signed-in account. [authorization] is sent as-is when given: Add server checks an
@@ -174,6 +197,8 @@ data class KomgaCollection(
     val id: String,
     val name: String,
     val seriesIds: List<String> = emptyList(),
+    /** Series this account can't see were left out of [seriesIds]. */
+    val filtered: Boolean = false,
 )
 
 /** A read list orders books. */
@@ -182,6 +207,8 @@ data class KomgaReadList(
     val id: String,
     val name: String,
     val bookIds: List<String> = emptyList(),
+    /** Books this account can't see were left out of [bookIds]. */
+    val filtered: Boolean = false,
 )
 
 @Serializable

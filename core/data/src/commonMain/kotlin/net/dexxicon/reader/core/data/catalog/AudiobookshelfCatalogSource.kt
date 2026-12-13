@@ -50,6 +50,8 @@ class AudiobookshelfCatalogSource(
     private val api: AudiobookshelfBrowseApi,
 ) : CatalogSource {
 
+    override val collectionEditor: CollectionEditor = AudiobookshelfCollections(api)
+
     override suspend fun books(
         server: Server,
         shelfId: String?,

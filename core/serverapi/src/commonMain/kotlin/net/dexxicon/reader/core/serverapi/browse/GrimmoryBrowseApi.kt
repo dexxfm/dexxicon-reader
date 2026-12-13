@@ -4,6 +4,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
@@ -23,6 +25,8 @@ import net.dexxicon.reader.core.serverapi.progress.GrimmoryPagedProgress
  *
  *   GET /api/v1/libraries                       libraries
  *   GET /api/v1/shelves                         hand-made shelves (own + public)
+ *   POST /api/v1/shelves                        a new shelf (issue #731)
+ *   POST /api/v1/books/shelves                  puts books on shelves, takes them off others (issue #732)
  *   GET /api/magic-shelves                      rule-based shelves — note: no `/v1`
  *   GET /api/v1/books/page?page=&size=&sort=&query=&facet=&facet_logic=
  *       every book list: facets `library:{id}`, `shelf:{id}`, `shelf:magic:{id}`,
@@ -40,6 +44,24 @@ class GrimmoryBrowseApi(private val client: HttpClient) {
     suspend fun libraries(url: String): List<GrimmoryLibrary> = client.get(url).body()
 
     suspend fun shelves(url: String): List<GrimmoryShelf> = client.get(url).body()
+
+    /** issue #732 — the signed-in account, to tell its own shelves from the shared ones. */
+    suspend fun me(url: String): GrimmoryAccount = client.get(url).body()
+
+    /** issue #732 — puts a book on shelves and takes it off others; only the account's own shelves. */
+    suspend fun assignShelves(url: String, body: GrimmoryShelvesAssignment) {
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    /** issue #731 — a new private shelf; a name already used is a 409. */
+    suspend fun createShelf(url: String, name: String): GrimmoryShelf =
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(GrimmoryNewShelf(name))
+        }.body()
 
     suspend fun magicShelves(url: String): List<GrimmoryShelf> = client.get(url).body()
 
@@ -68,7 +90,24 @@ data class GrimmoryShelf(
     val id: Long,
     val name: String,
     val bookCount: Int? = null,
+    /** Whose it is; other people's shared shelves are listed too. */
+    val userId: Long? = null,
+    val publicShelf: Boolean = false,
 )
+
+@Serializable
+data class GrimmoryAccount(val id: Long? = null)
+
+/** `ShelvesAssignmentRequest`; the server takes neither list as missing. */
+@Serializable
+data class GrimmoryShelvesAssignment(
+    val bookIds: List<Long>,
+    val shelvesToAssign: List<Long>,
+    val shelvesToUnassign: List<Long>,
+)
+
+@Serializable
+data class GrimmoryNewShelf(val name: String)
 
 /** `FacetGroupsResponse` — `/books/facets` and (unreleased Grimmory) `/books/facets/{name}`. */
 @Serializable
@@ -157,6 +196,8 @@ data class GrimmoryBook(
     val dateFinished: String? = null,
     val metadata: GrimmoryMetadata = GrimmoryMetadata(),
     val primaryFile: GrimmoryFile? = null,
+    /** The shelves it's on. */
+    val shelves: List<GrimmoryShelf> = emptyList(),
     /** The book's other files (another format of the same book), each with its own id. */
     val alternativeFormats: List<GrimmoryFile> = emptyList(),
     /** The current user's own rating (issue #264), 1–5 on the wire despite the `Double` type —

@@ -28,6 +28,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import net.dexxicon.reader.shared.collections.LocalCollections
 import net.dexxicon.reader.shared.tour.LibraryTip
 import net.dexxicon.reader.shared.tour.tourTarget
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -100,7 +101,14 @@ private data class LibraryItemActions(
     val onDetails: () -> Unit,
     val onDownloadOrRemove: () -> Unit,
     val catalogOnly: Boolean = false,
+    /** issue #732 */
+    val onAddToCollection: (() -> Unit)? = null,
+    val onRemoveFromCollection: (() -> Unit)? = null,
+    val removeLabel: String = "",
 )
+
+/** issue #732 — taking books out of the collection on screen: the menu's words, and what it does. */
+class CollectionRemoval(val label: String, val onRemove: (AggregatedBook) -> Unit)
 
 /**
  * Phase 4 Stage D (issue #133) — the one Library composable, ported as-is from native's
@@ -162,8 +170,12 @@ fun LibraryBooksPane(
     trailing: @Composable () -> Unit = {},
     /** issue #553 — scrolls above the books (a Kavita series' About and your review). */
     header: (@Composable () -> Unit)? = null,
+    /** issue #732 — set while the books are those of a collection this account can change. */
+    removal: CollectionRemoval? = null,
 ) {
     val uiState by state.uiState.collectAsState()
+    val collections = LocalCollections.current
+    val collectionServers = collections?.serverIds?.collectAsState()?.value.orEmpty()
     val overlays by state.overlays.collectAsState()
     // issue #617 — books whose audiobook is here too; the audiobooks folded in, when set so.
     val pairingSettings by state.pairingSettings.collectAsState()
@@ -210,6 +222,10 @@ fun LibraryBooksPane(
     }
 
     fun actionsFor(book: AggregatedBook): LibraryItemActions {
+        val targets = book.copies.map { it.serverId to it.bookId }
+        val addToCollection = collections?.takeIf { targets.any { it.first in collectionServers } }
+            ?.let { host -> { host.add(book.title, targets) } }
+        val removeFromCollection = removal?.let { r -> { r.onRemove(book) } }
         if (book.opensGroup != null) {
             // A series card: nothing to mark or download as one book, only to open.
             return LibraryItemActions(
@@ -220,12 +236,17 @@ fun LibraryBooksPane(
                 onDetails = { onOpenBook(book) },
                 onDownloadOrRemove = {},
                 catalogOnly = true,
+                onAddToCollection = addToCollection,
+                onRemoveFromCollection = removeFromCollection,
+                removeLabel = removal?.label.orEmpty(),
             )
         }
         val c = book.primary
         // Status/mark-read applies to every copy so the servers don't disagree.
-        val targets = book.copies.map { it.serverId to it.bookId }
         return LibraryItemActions(
+            onAddToCollection = addToCollection,
+            onRemoveFromCollection = removeFromCollection,
+            removeLabel = removal?.label.orEmpty(),
             catalogOnly = book.copies.isNotEmpty() && book.copies.all { it.isCatalog },
             downloadStatus = if (book.downloadedIn(overlays)) DownloadStatus.DONE else null,
             onMarkRead = { state.markRead(targets) },
@@ -572,6 +593,9 @@ private fun LibraryMenu(expanded: Boolean, onDismiss: () -> Unit, actions: Libra
         onDetails = actions.onDetails,
         onDownloadOrRemove = actions.onDownloadOrRemove,
         catalogOnly = actions.catalogOnly,
+        onAddToCollection = actions.onAddToCollection,
+        onRemoveFromCollection = actions.onRemoveFromCollection,
+        removeFromCollectionLabel = actions.removeLabel,
     )
 }
 
