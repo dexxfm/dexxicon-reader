@@ -43,6 +43,17 @@ class ReaderPreferencesMigrationTest {
     val temporaryFolder = TemporaryFolder()
 
     @Test
+    fun `keep screen on defaults off and persists when other settings change`() = runBlocking {
+        val store = ReaderPreferencesStore(storageContext())
+        assertThat(store.preferences.first().keepScreenOnWhileReading).isFalse()
+        store.update { it.copy(keepScreenOnWhileReading = true) }
+        store.update { it.copy(theme = ReaderTheme.DARK) }
+        assertThat(store.preferences.first().keepScreenOnWhileReading).isTrue()
+        store.update { it.copy(keepScreenOnWhileReading = false) }
+        assertThat(store.preferences.first().keepScreenOnWhileReading).isFalse()
+    }
+
+    @Test
     fun `bar selections persist in selection order and can be moved or removed`() = runBlocking {
         val store = ReaderPreferencesStore(storageContext())
 

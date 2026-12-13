@@ -9,6 +9,7 @@ import net.dexxicon.reader.shared.reader.ReaderBars
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
+import net.dexxicon.reader.shared.reader.ReaderScreenOnSetting
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import net.dexxicon.reader.shared.sideControls
 import net.dexxicon.reader.shared.SideColumnGap
@@ -313,6 +314,7 @@ private fun ComicSettings(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        ReaderScreenOnSetting(preferences, onChange)
 
         // Same two-option reduction as PDF's own "Page fit" — the underlying engines don't
         // distinguish anything finer than fit-page vs. fit-width.
