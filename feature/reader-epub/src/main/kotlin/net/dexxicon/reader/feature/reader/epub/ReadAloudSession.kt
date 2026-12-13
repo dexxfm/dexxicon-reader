@@ -70,8 +70,13 @@ class ReadAloudSession @Inject internal constructor(
     private var carBook: CarBook? = null
     private var service: ListenableFuture<MediaController>? = null
 
+    internal val voices = object : VoiceSession {
+        override fun lend(reader: ReadAloudPlayer, voice: Player) = this@ReadAloudSession.lend(reader, voice)
+        override fun giveBack(reader: ReadAloudPlayer) = this@ReadAloudSession.giveBack(reader)
+    }
+
     /** [reader] starts reading: its [voice] takes the session, and any other voice stops. */
-    internal fun lend(reader: ReadAloudPlayer, voice: Player) {
+    private fun lend(reader: ReadAloudPlayer, voice: Player) {
         val previous = owner
         if (previous != null && previous !== reader) {
             owner = null
@@ -83,7 +88,7 @@ class ReadAloudSession @Inject internal constructor(
     }
 
     /** [reader] stopped reading; the session goes back to audiobooks. */
-    internal fun giveBack(reader: ReadAloudPlayer) {
+    private fun giveBack(reader: ReadAloudPlayer) {
         if (owner !== reader) return
         owner = null
         _player.value = null
@@ -110,7 +115,7 @@ class ReadAloudSession @Inject internal constructor(
         val reader = ReadAloudPlayer(
             application = application,
             publication = publication,
-            session = this,
+            session = voices,
             scope = scope,
             locateHere = { start },
             onSentence = { sentence ->

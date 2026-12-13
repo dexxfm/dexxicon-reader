@@ -3,6 +3,7 @@ package net.dexxicon.reader.feature.reader.epub
 import android.app.Application
 import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -24,6 +25,12 @@ import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.Language
 import java.util.Locale
 
+/** Where a voice's player goes while it reads: the app's media session ([ReadAloudSession.voices]). */
+internal interface VoiceSession {
+    fun lend(reader: ReadAloudPlayer, voice: Player)
+    fun giveBack(reader: ReadAloudPlayer)
+}
+
 /**
  * issue #611 — read aloud on Android: Readium's text-to-speech navigator over the open book, the
  * phone's own engine speaking it. It reports each sentence to the [ReadAloudController] (which
@@ -37,7 +44,7 @@ import java.util.Locale
 internal class ReadAloudPlayer(
     private val application: Application,
     private val publication: Publication,
-    private val session: ReadAloudSession,
+    private val session: VoiceSession,
     private val scope: CoroutineScope,
     /** Where "from the page on screen" is: the first thing showing, else the page's own place. */
     private val locateHere: suspend () -> Locator?,
@@ -47,6 +54,7 @@ internal class ReadAloudPlayer(
     lateinit var controller: ReadAloudController
 
     private var navigator: AndroidTtsNavigator? = null
+    private var watching: Job? = null
     private var creating = false
     private var preferences = AndroidTtsPreferences()
     private var released = false
@@ -79,29 +87,35 @@ internal class ReadAloudPlayer(
     private suspend fun start(json: String?) {
         if (released) return
         val locator = json?.let { runCatching { Locator.fromJSON(JSONObject(it)) }.getOrNull() } ?: locateHere()
-        val existing = navigator
-        if (existing != null) {
-            locator?.let(existing::go)
-            lend()
-            existing.play()
-            return
-        }
         if (creating) return
         creating = true
+        // issue #730 — a new voice for every start. Readium's `go` moves the one there is, but
+        // doesn't say where to: the page and the saved place stay on the old sentence until the
+        // next one.
+        val previous = navigator
+        watching?.cancel()
+        previous?.pause()
         val nav = try {
             create(locator)
         } finally {
             creating = false
-        } ?: return
+        }
+        if (nav == null) {
+            previous?.let(::watch)
+            return
+        }
         if (released) {
             nav.close()
             return
         }
         navigator = nav
         controller.onVoices(nav.voices.map(::voiceOf))
+        // Stopped or paused while the voice was getting ready: it waits.
+        val state = controller.state.value
+        if (state.active) lend() else giveBack()
+        if (state.playing) nav.play()
         watch(nav)
-        lend()
-        nav.play()
+        previous?.close()
     }
 
     private suspend fun create(locator: Locator?): AndroidTtsNavigator? {
@@ -132,7 +146,11 @@ internal class ReadAloudPlayer(
     }
 
     private fun watch(nav: AndroidTtsNavigator) {
-        scope.launch {
+        watching = scope.launch { watchVoice(nav) }
+    }
+
+    private fun CoroutineScope.watchVoice(nav: AndroidTtsNavigator) {
+        launch {
             nav.location.collectLatest { location ->
                 val utterance = location.utteranceLocator
                 controller.onUtterance(
@@ -143,7 +161,7 @@ internal class ReadAloudPlayer(
                 onSentence(utterance)
             }
         }
-        scope.launch {
+        launch {
             nav.playback
                 .map { it.state to it.playWhenReady }
                 .distinctUntilChanged()
@@ -156,7 +174,7 @@ internal class ReadAloudPlayer(
                 }
         }
         // Stopped (the Listen button, or the notification): the session goes back to audiobooks.
-        scope.launch {
+        launch {
             controller.state.map { it.active }.distinctUntilChanged().collectLatest { active ->
                 if (!active) giveBack()
             }
