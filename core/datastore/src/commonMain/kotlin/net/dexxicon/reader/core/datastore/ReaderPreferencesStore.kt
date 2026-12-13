@@ -162,15 +162,19 @@ data class ReaderDisplayPreferences(
     )
 
     /**
-     * issue #261 — the page and text colours of a theme the readers paint on themselves (Sepia
-     * Dark, Midnight, Nord and the two custom ones), so Android, iOS and the PDF/comic surfaces
+     * issue #261 — the page and text colours of a theme the readers paint on themselves (the
+     * built-in palettes and the two custom ones), so Android, iOS and the PDF/comic surfaces
      * all use the same palette. Null for the themes each reader draws its own way.
      */
     val paintedColors: ReaderPageColors?
         get() = when (theme) {
             ReaderTheme.SEPIA_DARK -> ReaderPageColors(SEPIA_DARK_BACKGROUND, SEPIA_DARK_TEXT)
+            ReaderTheme.FERN -> ReaderPageColors(FERN_BACKGROUND, FERN_TEXT)
+            ReaderTheme.ARCTIC -> ReaderPageColors(ARCTIC_BACKGROUND, ARCTIC_TEXT)
             ReaderTheme.MIDNIGHT -> ReaderPageColors(MIDNIGHT_BACKGROUND, MIDNIGHT_TEXT)
             ReaderTheme.NORD -> ReaderPageColors(NORD_BACKGROUND, NORD_TEXT)
+            ReaderTheme.AMBER_NIGHT -> ReaderPageColors(AMBER_NIGHT_BACKGROUND, AMBER_NIGHT_TEXT)
+            ReaderTheme.DARK_MOSS -> ReaderPageColors(DARK_MOSS_BACKGROUND, DARK_MOSS_TEXT)
             ReaderTheme.CUSTOM_1 -> ReaderPageColors(custom1Background, custom1Foreground)
             ReaderTheme.CUSTOM_2 -> ReaderPageColors(custom2Background, custom2Foreground)
             ReaderTheme.EINK -> ReaderPageColors(EINK_BACKGROUND, EINK_TEXT)
@@ -197,10 +201,18 @@ data class ReaderDisplayPreferences(
         const val DEFAULT_CUSTOM_2_FOREGROUND = 0xFFFFFFFF.toInt()
         const val SEPIA_DARK_BACKGROUND = 0xFFC4B090.toInt()
         const val SEPIA_DARK_TEXT = 0xFF2E2014.toInt()
+        const val FERN_BACKGROUND = 0xFFDFF0E0.toInt()
+        const val FERN_TEXT = 0xFF0F2A14.toInt()
+        const val ARCTIC_BACKGROUND = 0xFFE8F0F8.toInt()
+        const val ARCTIC_TEXT = 0xFF0D1B2A.toInt()
         const val MIDNIGHT_BACKGROUND = 0xFF0F172A.toInt()
         const val MIDNIGHT_TEXT = 0xFFEDF4FC.toInt()
         const val NORD_BACKGROUND = 0xFF2E3440.toInt()
         const val NORD_TEXT = 0xFFE3E9F5.toInt()
+        const val AMBER_NIGHT_BACKGROUND = 0xFF14100A.toInt()
+        const val AMBER_NIGHT_TEXT = 0xFFFAD08A.toInt()
+        const val DARK_MOSS_BACKGROUND = 0xFF0A1A0A.toInt()
+        const val DARK_MOSS_TEXT = 0xFF90C090.toInt()
         /** issue #613 — pure white and pure black: the most contrast an e-ink panel has. */
         const val EINK_BACKGROUND = 0xFFFFFFFF.toInt()
         const val EINK_TEXT = 0xFF000000.toInt()
@@ -258,7 +270,10 @@ enum class ReaderFontFamily(val label: String) {
  * Reader page colours. Doubles as the EPUB reading theme. Saved by name, so the order is
  * only the picker's: issue #613 puts E-ink just before the custom themes.
  */
-enum class ReaderTheme { SYSTEM, LIGHT, SEPIA, SEPIA_DARK, GREY, DARK, MIDNIGHT, NORD, EINK, CUSTOM_1, CUSTOM_2 }
+enum class ReaderTheme {
+    SYSTEM, LIGHT, SEPIA, SEPIA_DARK, FERN, ARCTIC, GREY, DARK, MIDNIGHT, NORD, AMBER_NIGHT, DARK_MOSS,
+    EINK, CUSTOM_1, CUSTOM_2,
+}
 
 /** issue #613 — how a page turn looks: the usual slide, or the next page instantly. */
 enum class ReaderPageTurn(val label: String) {
