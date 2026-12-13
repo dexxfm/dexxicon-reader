@@ -28,8 +28,6 @@ import org.readium.r2.shared.publication.services.content.DefaultContentService
 import org.readium.r2.shared.publication.services.content.contentServiceFactory
 import org.readium.r2.shared.publication.services.content.iterators.HtmlResourceContentIterator
 import org.readium.r2.shared.util.Url
-import org.readium.r2.shared.util.data.ReadError
-import org.readium.r2.shared.util.Try
 import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.resource.SingleResourceContainer
 import org.readium.r2.shared.util.resource.StringResource
