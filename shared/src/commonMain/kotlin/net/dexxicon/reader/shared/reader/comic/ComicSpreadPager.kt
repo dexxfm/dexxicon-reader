@@ -204,8 +204,9 @@ fun ComicSpreadPager(
     // Keep the pages around the reader decoded: this spread, the next, the previous.
     val centre = pagerState.currentPage
     LaunchedEffect(centre, spreads) {
-        val offsets = if (twoPage) listOf(0, 1, -1) else listOf(0, 1, -1, 2)
-        cache.request(offsets.mapNotNull { spreads.getOrNull(centre + it) }.flatMap { it.pages })
+        fun pagesAt(offset: Int) = spreads.getOrNull(centre + offset)?.pages.orEmpty()
+        val nearby = if (twoPage) listOf(1, -1) else listOf(1, -1, 2)
+        cache.request(onScreen = pagesAt(0), nearby = nearby.flatMap(::pagesAt))
     }
 
     // Guided view: find the panels of the spread showing, and start from the whole spread (or,
