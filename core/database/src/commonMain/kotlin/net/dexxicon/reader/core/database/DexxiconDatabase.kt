@@ -9,6 +9,7 @@ import net.dexxicon.reader.core.database.dao.DownloadDao
 import net.dexxicon.reader.core.database.dao.HighlightDao
 import net.dexxicon.reader.core.database.dao.ReadingProgressDao
 import net.dexxicon.reader.core.database.dao.ReadingSessionDao
+import net.dexxicon.reader.core.database.dao.SavedWordDao
 import net.dexxicon.reader.core.database.dao.ServerDao
 import net.dexxicon.reader.core.database.dao.SyncServerDao
 import net.dexxicon.reader.core.database.entity.BookmarkEntity
@@ -16,6 +17,7 @@ import net.dexxicon.reader.core.database.entity.DownloadEntity
 import net.dexxicon.reader.core.database.entity.HighlightEntity
 import net.dexxicon.reader.core.database.entity.ReadingProgressEntity
 import net.dexxicon.reader.core.database.entity.ReadingSessionEntity
+import net.dexxicon.reader.core.database.entity.SavedWordEntity
 import net.dexxicon.reader.core.database.entity.ServerEntity
 import net.dexxicon.reader.core.database.entity.SyncServerEntity
 
@@ -28,8 +30,9 @@ import net.dexxicon.reader.core.database.entity.SyncServerEntity
         BookmarkEntity::class,
         ReadingSessionEntity::class,
         SyncServerEntity::class,
+        SavedWordEntity::class,
     ],
-    version = 26,
+    version = 27,
     exportSchema = true,
 )
 @ConstructedBy(DexxiconDatabaseConstructor::class)
@@ -45,6 +48,9 @@ abstract class DexxiconDatabase : RoomDatabase() {
 
     /** issue #542 */
     abstract fun syncServerDao(): SyncServerDao
+
+    /** issue #619 */
+    abstract fun savedWordDao(): SavedWordDao
 
     companion object {
         const val NAME = "dexxicon.db"

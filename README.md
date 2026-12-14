@@ -106,4 +106,5 @@ credit the original project (`github.com/dexxfm/dexxicon-reader`).
 Bundled third-party components keep their own licences, among them the Readium toolkit
 (BSD-3-Clause), Media3 and AndroidX (Apache-2.0), the
 [Figtree](docs/licenses/FIGTREE_OFL.txt) typeface (OFL) and junrar (UnRar licence, free for
-reading archives).
+reading archives). The English dictionary the reader can download is the
+[Open English WordNet](docs/licenses/OPEN_ENGLISH_WORDNET.md) (CC BY 4.0).

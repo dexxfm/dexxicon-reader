@@ -14,6 +14,7 @@ import net.dexxicon.reader.core.database.dao.BookmarkDao
 import net.dexxicon.reader.core.database.dao.DownloadDao
 import net.dexxicon.reader.core.database.dao.HighlightDao
 import net.dexxicon.reader.core.database.dao.ReadingProgressDao
+import net.dexxicon.reader.core.database.dao.SavedWordDao
 import net.dexxicon.reader.core.database.dao.ServerDao
 import net.dexxicon.reader.core.database.dao.SyncServerDao
 import net.dexxicon.reader.core.database.finish
@@ -54,6 +55,9 @@ object DatabaseModule {
 
     @Provides
     fun provideHighlightDao(database: DexxiconDatabase): HighlightDao = database.highlightDao()
+
+    @Provides
+    fun provideSavedWordDao(database: DexxiconDatabase): SavedWordDao = database.savedWordDao()
 
     @Provides
     fun provideBookmarkDao(database: DexxiconDatabase): BookmarkDao = database.bookmarkDao()

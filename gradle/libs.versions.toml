@@ -43,6 +43,7 @@ media3 = "1.11.1"
 playServicesCast = "23.0.0"
 # issue #628 — Google Drive backups: Google Identity Services authorization (Drive app data scope).
 playServicesAuth = "21.3.0"
+mlkitTranslate = "17.0.3"
 mediarouter = "1.9.0"
 appcompat = "1.8.0"
 readium = "3.4.0"
@@ -168,6 +169,7 @@ media3-common = { module = "androidx.media3:media3-common", version.ref = "media
 media3-cast = { module = "androidx.media3:media3-cast", version.ref = "media3" }
 play-services-cast-framework = { module = "com.google.android.gms:play-services-cast-framework", version.ref = "playServicesCast" }
 play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
+mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkitTranslate" }
 androidx-mediarouter = { module = "androidx.mediarouter:mediarouter", version.ref = "mediarouter" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 

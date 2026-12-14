@@ -74,9 +74,11 @@ data class RestorePlan(
     val progressToSave: List<BackupProgress>,
     val highlightsToSave: List<BackupHighlight>,
     val bookmarksToSave: List<BackupBookmark>,
+    /** issue #619 */
+    val savedWordsToSave: List<BackupSavedWord>,
     /** Replace: clear reading places first. */
     val clearProgress: Boolean,
-    /** Replace: clear highlights and bookmarks first. */
+    /** Replace: clear highlights, bookmarks and saved words first. */
     val clearAnnotations: Boolean,
     /** Null when the backup left settings out: then they aren't touched, even by Replace. */
     val settings: Map<String, List<BackupPref>>?,
@@ -97,7 +99,7 @@ data class RestoreSummary(val servers: Int, val positions: Int, val highlights: 
  *    highlights for it are moved onto the one that's here.
  *  - Other servers are added, signed out.
  *  - Per book, the further-on reading place wins (ties go to the newer one).
- *  - Highlights and bookmarks are added; one that's on both sides keeps its newer edit.
+ *  - Highlights, bookmarks and saved words are added; one that's on both sides keeps its newer edit.
  *  - Settings this device has already set stay; the backup fills in the rest.
  *
  * Replace: the device ends up with exactly the backup's servers, places, highlights,
@@ -133,6 +135,7 @@ object BackupRestore {
             progressToSave = if (BackupPart.READING in parts) backup.progress else emptyList(),
             highlightsToSave = if (BackupPart.HIGHLIGHTS in parts) backup.highlights else emptyList(),
             bookmarksToSave = if (BackupPart.HIGHLIGHTS in parts) backup.bookmarks else emptyList(),
+            savedWordsToSave = if (BackupPart.HIGHLIGHTS in parts) backup.savedWords else emptyList(),
             clearProgress = BackupPart.READING in parts,
             clearAnnotations = BackupPart.HIGHLIGHTS in parts,
             settings = backup.settings.takeIf { BackupPart.SETTINGS in parts },
@@ -171,6 +174,12 @@ object BackupRestore {
         val localBookmarks = local.bookmarks.map { it.id }.toSet()
         val bookmarks = backup.bookmarks.map { it.copy(serverId = move(it.serverId)) }.filter { it.id !in localBookmarks }
 
+        val localWords = local.savedWords.associateBy { it.key }
+        val words = backup.savedWords.map { it.copy(serverId = move(it.serverId)) }.filter { w ->
+            val here = localWords[w.key]
+            here == null || w.createdAt > here.createdAt
+        }
+
         return RestorePlan(
             mode = RestoreMode.MERGE,
             serversToSave = newServers.map { s -> s.copy(syncServerId = s.syncServerId?.let { syncMap[it] ?: it }) },
@@ -180,6 +189,7 @@ object BackupRestore {
             progressToSave = progressToSave,
             highlightsToSave = highlights,
             bookmarksToSave = bookmarks,
+            savedWordsToSave = words,
             clearProgress = false,
             clearAnnotations = false,
             settings = backup.settings.takeIf { BackupPart.SETTINGS in BackupPart.of(backup.parts) },

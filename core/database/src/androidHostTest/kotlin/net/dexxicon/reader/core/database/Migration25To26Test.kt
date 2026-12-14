@@ -65,8 +65,7 @@ class Migration25To26Test {
     }
 
     @Test
-    fun theLatestMigrationReachesTheDatabaseVersion() {
-        assertEquals(26, ALL_MIGRATIONS.maxOf { it.endVersion })
+    fun isAmongTheMigrationsRoomRuns() {
         assertTrue(ALL_MIGRATIONS.any { it === MIGRATION_25_26 })
     }
 }

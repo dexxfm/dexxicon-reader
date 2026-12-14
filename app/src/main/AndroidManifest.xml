@@ -63,6 +63,12 @@
                 tools:node="remove" />
         </provider>
 
+        <!-- issue #619 — translation starts the first time it's used, not with the app. -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+
         <!-- WorkManager's foreground service needs the dataSync type for download progress. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

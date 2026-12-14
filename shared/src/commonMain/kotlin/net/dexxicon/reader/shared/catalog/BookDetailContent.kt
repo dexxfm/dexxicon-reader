@@ -955,7 +955,7 @@ private fun ActionButtons(
             shape = Pill,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
-            ButtonLabel({ Icon(Icons.Filled.FormatQuote, contentDescription = null) }, "Highlights")
+            ButtonLabel({ Icon(Icons.Filled.FormatQuote, contentDescription = null) }, "Highlights and words")
         }
     }
 
