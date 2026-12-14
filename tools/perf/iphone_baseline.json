@@ -1,136 +1,136 @@
 {
-  "version": "2.3.0 so far",
+  "version": "2.3.0",
   "date": "2026-12-13",
-  "provisional": true,
+  "provisional": false,
   "measured_on": {
     "processor": "Apple M1, 8 cores",
     "simulator": "iPhone 18 Pro, iOS 27.0 (24A434)"
   },
   "metrics": {
     "app_mb": {
-      "value": 115.75,
+      "value": 117.04,
       "passes": [
-        115.75,
-        115.75
+        117.04,
+        117.04
       ]
     },
     "download_mb": {
-      "value": 31.43,
+      "value": 31.72,
       "passes": [
-        31.43,
-        31.43
+        31.72,
+        31.72
       ]
     },
     "start_cold": {
-      "value": 2210.92,
+      "value": 2212.86,
       "passes": [
-        2189.79,
-        2232.06
+        2197.92,
+        2227.81
       ]
     },
     "open_epub_offline": {
-      "value": 2860.04,
+      "value": 2840.21,
       "passes": [
-        2859.94,
-        2860.14
+        2842.52,
+        2837.89
       ]
     },
     "open_epub_online": {
-      "value": 3435.6,
+      "value": 3441.43,
       "passes": [
-        3416.57,
-        3454.62
+        3432.14,
+        3450.72
       ]
     },
     "open_pdf_offline": {
-      "value": 232.95,
+      "value": 233.9,
       "passes": [
-        235.24,
-        230.66
+        234.81,
+        232.99
       ]
     },
     "open_pdf_online": {
-      "value": 375.83,
+      "value": 374.94,
       "passes": [
-        375.36,
-        376.3
+        374.66,
+        375.22
       ]
     },
     "open_comic_offline": {
-      "value": 200.47,
+      "value": 200.41,
       "passes": [
-        200.5,
-        200.44
+        200.48,
+        200.33
       ]
     },
     "open_comic_online": {
-      "value": 1051.27,
+      "value": 1072.24,
       "passes": [
-        1034.61,
-        1067.93
+        1059.78,
+        1084.71
       ]
     },
     "open_audiobook_offline": {
-      "value": 315.06,
+      "value": 335.49,
       "passes": [
-        311.07,
-        319.05
+        340.92,
+        330.05
       ]
     },
     "open_audiobook_online": {
-      "value": 881.53,
+      "value": 888.69,
       "passes": [
-        878.16,
-        884.9
+        894.31,
+        883.07
       ]
     },
     "work_epub": {
-      "value": 7139.07,
+      "value": 7086.71,
       "passes": [
-        7120.94,
-        7157.21
+        7065.47,
+        7107.95
       ]
     },
     "work_comic": {
-      "value": 7369.85,
+      "value": 7344.14,
       "passes": [
-        7372.14,
-        7367.55
+        7309.16,
+        7379.11
       ]
     },
     "work_library": {
-      "value": 8290.58,
+      "value": 8224.88,
       "passes": [
-        8247.05,
-        8334.1
+        8052.43,
+        8397.33
       ]
     },
     "memory_epub": {
-      "value": 87.72,
+      "value": 88.79,
       "passes": [
-        86.14,
-        89.31
+        86.67,
+        90.91
       ]
     },
     "memory_pdf": {
-      "value": 226.78,
+      "value": 227.47,
       "passes": [
-        225.47,
-        228.09
+        226.26,
+        228.69
       ]
     },
     "memory_comic": {
-      "value": 183.48,
+      "value": 188.55,
       "passes": [
-        184.27,
-        182.69
+        186.99,
+        190.1
       ]
     },
     "memory_library": {
-      "value": 78.94,
+      "value": 78.77,
       "passes": [
-        77.83,
-        80.06
+        78.95,
+        78.59
       ]
     }
   }
