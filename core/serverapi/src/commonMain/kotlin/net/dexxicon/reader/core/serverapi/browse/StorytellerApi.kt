@@ -13,6 +13,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -50,6 +51,8 @@ import net.dexxicon.reader.core.network.NO_AUTH_HEADER
  *   GET  /api/v2/collections              the collections the account can see
  *   POST /api/v2/collections              a new one (`collectionCreate`)
  *   POST/DELETE /api/v2/collections/books   `{collections, books}`: add, take out (`bookUpdate`)
+ *   GET/PUT/DELETE /api/v2/collections/{uuid}   one collection with its `users`; change; delete
+ *                                         (`bookUpdate`, issue #743)
  *   GET  /api/v2/user                     the account and its permissions
  *
  * Traps:
@@ -115,6 +118,31 @@ class StorytellerApi(private val client: HttpClient) {
             )
         }
         return LENIENT.decodeFromString(StorytellerCollection.serializer(), response.bodyAsText())
+    }
+
+    /** issue #743 — one collection, with the accounts it's shared with (`users`). */
+    suspend fun collection(url: String): StorytellerCollection = get(url, StorytellerCollection.serializer())
+
+    /**
+     * issue #743 — `PUT /api/v2/collections/{uuid}`. The server sets who shares a private one to
+     * [users] plus this account, so they're sent as they were; a public one is left alone.
+     * A name already used is a 409 (2.14 doesn't catch it, and answers 500).
+     */
+    suspend fun renameCollection(url: String, name: String, users: List<String>?) {
+        client.put(url) {
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("name", name)
+                    users?.let { ids -> put("users", buildJsonArray { ids.forEach { add(it) } }) }
+                }.toString(),
+            )
+        }
+    }
+
+    /** issue #743 — `DELETE /api/v2/collections/{uuid}` (a 204): the books stay. */
+    suspend fun deleteCollection(url: String) {
+        client.delete(url)
     }
 
     suspend fun statuses(url: String): List<StorytellerStatus> = get(url, ListSerializer(StorytellerStatus.serializer()))
@@ -247,10 +275,23 @@ data class StorytellerCollection(
     val uuid: String,
     val name: String = "",
     val description: String? = null,
-)
+    /** issue #743 — seen by every account; SQLite sends it as 0 or 1. */
+    @SerialName("public") val publicFlag: JsonPrimitive? = null,
+    /** issue #743 — who it's shared with, in the answer about one collection. */
+    val users: List<StorytellerUserRef> = emptyList(),
+) {
+    val isPublic: Boolean get() = publicFlag?.contentOrNull.let { it == "true" || it == "1" }
+}
 
 @Serializable
-data class StorytellerUser(val permissions: Map<String, JsonElement> = emptyMap()) {
+data class StorytellerUserRef(val id: String)
+
+@Serializable
+data class StorytellerUser(
+    /** issue #743 — the account's own id, left out of a collection's `users` (the server adds it). */
+    val id: String? = null,
+    val permissions: Map<String, JsonElement> = emptyMap(),
+) {
     /** Whether the account has [permission]; true and false may come as 1 and 0. */
     fun may(permission: String): Boolean =
         (permissions[permission] as? JsonPrimitive)?.contentOrNull.let { it == "true" || it == "1" }

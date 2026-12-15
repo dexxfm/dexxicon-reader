@@ -5,6 +5,7 @@ import io.ktor.client.call.body
 import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -83,6 +84,19 @@ class BookOrbitBrowseApi(private val client: HttpClient) {
             contentType(ContentType.Application.Json)
             setBody(body)
         }.body()
+
+    /** issue #743 — `PATCH /api/v1/collections/{id}` `{name}`: the owner's (or a superuser's); a name already used is a 409. */
+    suspend fun renameCollection(url: String, name: String) {
+        client.patch(url) {
+            contentType(ContentType.Application.Json)
+            setBody(BookOrbitCollectionName(name))
+        }
+    }
+
+    /** issue #743 — `DELETE /api/v1/collections/{id}` (a 204): the books in it stay. */
+    suspend fun deleteCollection(url: String) {
+        client.delete(url)
+    }
 
     /** `GET /api/v1/smart-scopes` (issue #254) — same book/podcast split as [collections]. */
     suspend fun smartScopes(url: String): List<BookOrbitSmartScope> = client.get(url).body()
@@ -239,12 +253,18 @@ data class BookOrbitCollection(
     val isOwner: Boolean? = null,
     /** Asked with `?bookIds=`: how many of those books are in it. */
     val memberCount: Int? = null,
+    /** issue #743 — every account on the server sees it. */
+    val isPublic: Boolean? = null,
 ) {
     val isBooks: Boolean get() = mediaType == null || mediaType.equals("books", ignoreCase = true)
 }
 
 @Serializable
 data class BookOrbitBookIds(val bookIds: List<Long>)
+
+/** issue #743 — `UpdateCollectionDto`: only what's sent changes. */
+@Serializable
+data class BookOrbitCollectionName(val name: String)
 
 /** Private unless `isPublic` is sent. The server refuses one without an icon. */
 @Serializable

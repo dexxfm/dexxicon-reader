@@ -185,6 +185,7 @@ import net.dexxicon.reader.core.serverapi.oidc.OidcApi
 import net.dexxicon.reader.core.serverapi.oidc.OidcClient
 import net.dexxicon.reader.core.serverapi.progress.NativeProgressApi
 import net.dexxicon.reader.core.serverapi.user.NativeUserApi
+import net.dexxicon.reader.shared.home.liveHomeLayout
 import net.dexxicon.reader.shared.servers.ServerCheck
 import net.dexxicon.reader.shared.endofbook.EndOfBookSessions
 import net.dexxicon.reader.shared.seriesstream.SeriesStream
@@ -540,9 +541,11 @@ class AppContainer(
     )
     private val bookOrbitStatsApi = BookOrbitStatsApi(httpClient)
 
-    /** issues #731, #732 — changing your servers' collections. */
+    /** issues #731, #732, #743 — changing your servers' collections; a pinned one follows a rename or a delete. */
     val collections: CollectionsRepository =
-        CollectionsRepository(serverRepository.servers, catalogRepository::collectionEditor, io)
+        CollectionsRepository(serverRepository.servers, catalogRepository::collectionEditor, io) { change ->
+            appPreferences.setHomeLayout(change(liveHomeLayout().first()))
+        }
 
     /** This device has no connection at all. */
     val isOffline: () -> Boolean = { networkStatus() == NetworkStatus.UNAVAILABLE }

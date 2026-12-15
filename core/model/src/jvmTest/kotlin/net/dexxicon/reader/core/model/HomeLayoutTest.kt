@@ -102,4 +102,35 @@ class HomeLayoutTest {
         assertThat(kept.hidden).isEmpty()
         assertThat(layout.forServers(setOf("srv1", "srv2"))).isSameInstanceAs(layout)
     }
+
+    // --- issue #743: a pinned collection renamed or deleted on its server ------------------
+
+    @Test
+    fun `a renamed pin keeps its place and visibility under the new name`() {
+        val other = BookGroup("srv1", BookGroupKind.COLLECTION, "13", "Classics")
+        val layout = HomeLayout().pinned(favourites).pinned(other).moved(from = 4, to = 0)
+            .withVisibility(HomeShelf.Pinned(favourites).key, visible = false)
+
+        val renamed = layout.renamedPin(favourites, "Summer reading 2027")
+
+        assertThat(renamed.order.map { it.key }).isEqualTo(layout.order.map { it.key })
+        assertThat(renamed.pinned.map { it.name }).containsExactly("Summer reading 2027", "Classics").inOrder()
+        assertThat(renamed.hidden).containsExactly(HomeShelf.Pinned(favourites).key)
+        assertThat(HomeLayout.decode(renamed.encode()).pinned.first().name).isEqualTo("Summer reading 2027")
+    }
+
+    @Test
+    fun `renaming a group that isn't pinned changes nothing`() {
+        val layout = HomeLayout().pinned(favourites)
+        val other = BookGroup("srv1", BookGroupKind.COLLECTION, "99", "Classics")
+        assertThat(layout.renamedPin(other, "New")).isSameInstanceAs(layout)
+    }
+
+    @Test
+    fun `a deleted collection's pin goes, hidden or not`() {
+        val layout = HomeLayout().pinned(favourites).withVisibility(HomeShelf.Pinned(favourites).key, visible = false)
+        val gone = layout.unpinned(favourites.copy(name = "Whatever it's called now"))
+        assertThat(gone.isPinned(favourites)).isFalse()
+        assertThat(gone.hidden).isEmpty()
+    }
 }
