@@ -127,6 +127,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import androidx.compose.runtime.produceState
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One process-lifetime [AppContainer] — hoisted out of `MainViewController`'s Compose content
@@ -1085,6 +1087,11 @@ fun ComicReaderViewController(
         }
     }
     val notice by stream.notice.collectAsState()
+    // issue #622 — the picture settings: the comic's own, its series' or all comics'.
+    val series = comicSeries(serverId, bookId)
+    val picture by remember(series) {
+        series?.let { appContainer.readerPreferences.comicPicture(serverId, bookId, it.name) } ?: emptyFlow()
+    }.collectAsState(null)
 
     // issue #460 — the toolbar in the app's theme, as on Android.
     AppThemed(reader = true) {
@@ -1124,8 +1131,34 @@ fun ComicReaderViewController(
             notice = notice?.takeIf { it.over == IssueRef(serverId, bookId) }?.text,
             onNoticeUndo = stream::undoNotice,
             onNoticeDone = stream::noticeDone,
+            picture = picture,
+            onPictureChange = { filters, use ->
+                scope.launch {
+                    appContainer.readerPreferences.setComicPicture(serverId, bookId, series?.name, filters, use)
+                }
+            },
         )
     }
+}
+
+/** issue #622 — a comic's series name (null name for none), once known: null until then. */
+private class ComicSeries(val name: String?)
+
+/**
+ * issue #622 — the series a comic belongs to, for its picture settings: from its download, else
+ * from its server (given a few seconds; a comic whose server doesn't answer counts as having none).
+ */
+@Composable
+private fun comicSeries(serverId: String, bookId: String): ComicSeries? {
+    val series by produceState<ComicSeries?>(null, serverId, bookId) {
+        val downloaded = appContainer.downloadRepository.get(serverId, bookId)?.series
+        value = ComicSeries(
+            downloaded?.takeIf { it.isNotBlank() } ?: withTimeoutOrNull(4_000) {
+                (appContainer.catalogRepository.detail(serverId, bookId) as? Outcome.Success)?.value?.summary?.series
+            },
+        )
+    }
+    return series
 }
 
 /** Copies an `NSData`'s bytes into a Kotlin array. */

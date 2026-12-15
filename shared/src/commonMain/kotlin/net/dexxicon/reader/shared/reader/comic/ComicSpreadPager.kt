@@ -213,7 +213,8 @@ fun ComicSpreadPager(
     // going back, from its last panel).
     val arrived = arrival
     val someFailed = arrived != null && arrived.spread.pages.any(cache::hasFailed)
-    LaunchedEffect(arrived, guided, rightToLeft, someFailed) {
+    // issue #622 — and again when the picture filters change the page (trimming moves its panels).
+    LaunchedEffect(arrived, guided, rightToLeft, someFailed, cache.version) {
         if (arrived == null) return@LaunchedEffect
         val spread = arrived.spread
         if (!guided) {

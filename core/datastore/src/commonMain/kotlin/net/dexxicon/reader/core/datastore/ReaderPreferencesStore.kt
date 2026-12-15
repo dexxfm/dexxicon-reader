@@ -491,6 +491,51 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         }
     }
 
+    /**
+     * issue #622 — the picture settings for one comic ([serverId], [bookId]), resolved from its
+     * own, its [series]' (null or blank for none) and all comics' ([resolveComicPicture]).
+     */
+    fun comicPicture(serverId: String, bookId: String, series: String?): Flow<ComicPictureChoice> =
+        dataStore.data.map { prefs ->
+            val seriesKey = series?.let { comicPictureSeriesKey(serverId, it) }
+            resolveComicPicture(
+                comic = prefs[comicPictureBookKey(serverId, bookId)]?.let(ComicPicture::decode),
+                series = seriesKey?.let { prefs[it] }?.let(ComicPicture::decode),
+                all = prefs[COMIC_PICTURE_ALL]?.let(ComicPicture::decode),
+                hasSeries = seriesKey != null,
+            )
+        }
+
+    /** issue #622 — saves [picture] for [scope] while reading one comic ([comicPictureEdit]). */
+    suspend fun setComicPicture(
+        serverId: String,
+        bookId: String,
+        series: String?,
+        picture: ComicPicture,
+        scope: ComicPictureScope,
+    ) {
+        val seriesKey = series?.let { comicPictureSeriesKey(serverId, it) }
+        val edit = comicPictureEdit(picture, scope, hasSeries = seriesKey != null)
+        val bookKey = comicPictureBookKey(serverId, bookId)
+        dataStore.edit { prefs ->
+            edit.writeComic?.let { prefs[bookKey] = it.encode() }
+            edit.writeAll?.let { prefs[COMIC_PICTURE_ALL] = it.encode() }
+            if (seriesKey != null) {
+                edit.writeSeries?.let { prefs[seriesKey] = it.encode() }
+                if (edit.removeSeries) prefs.remove(seriesKey)
+            }
+            if (edit.removeComic) prefs.remove(bookKey)
+        }
+    }
+
+    /** issue #622 — the picture settings for all comics (Settings → Books → Comics → Picture). */
+    val allComicsPicture: Flow<ComicPicture> =
+        dataStore.data.map { prefs -> prefs[COMIC_PICTURE_ALL]?.let(ComicPicture::decode) ?: ComicPicture.ORIGINAL }
+
+    suspend fun setAllComicsPicture(picture: ComicPicture) {
+        dataStore.edit { it[COMIC_PICTURE_ALL] = picture.encode() }
+    }
+
     private fun Preferences.toPrefs() = ReaderDisplayPreferences(
         fontScale = (this[Keys.FONT_SCALE] ?: ReaderDisplayPreferences.DEFAULT_FONT_SCALE).let(::normalizeFontScale),
         lineSpacing = this[Keys.LINE_SPACING_OVERRIDE]?.let(::normalizeLineSpacing),
@@ -543,6 +588,19 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         )
 
     private companion object {
+        /**
+         * issue #622 — picture settings: one key for all comics, and one per comic and per series
+         * that has its own (named by server and book, or server and series name, case ignored).
+         */
+        val COMIC_PICTURE_ALL = stringPreferencesKey("comic_picture_all")
+
+        fun comicPictureBookKey(serverId: String, bookId: String) =
+            stringPreferencesKey("comic_picture_book|$serverId|$bookId")
+
+        fun comicPictureSeriesKey(serverId: String, series: String): Preferences.Key<String>? =
+            series.trim().lowercase().takeIf { it.isNotEmpty() }
+                ?.let { stringPreferencesKey("comic_picture_series|$serverId|$it") }
+
         /** Same reasoning as [SyncStateStore]'s own `dataStores` cache. */
         private val dataStores = mutableMapOf<String, DataStore<Preferences>>()
 
