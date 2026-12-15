@@ -1,6 +1,7 @@
 package net.dexxicon.reader.core.data
 
 import net.dexxicon.reader.core.data.pairing.keepsPlaceOnDevice
+import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +56,21 @@ private const val PROGRESS_SYNC_CONCURRENCY = 8
 internal const val MAX_PRUNE_CHECKS = 10
 
 /**
+ * issue #755 — [row], an audiobook's place kept under a merged BookOrbit book's own id, as its
+ * audiobook half's row ([halfKey]); null when the half has a place already ([existing]), which
+ * is newer: the old row is only dropped then. Pure, so it's unit-tested on its own.
+ */
+internal fun movedAudiobookRow(
+    row: ReadingProgressEntity,
+    halfKey: String,
+    existing: ReadingProgressEntity?,
+): ReadingProgressEntity? = if (existing != null) {
+    null
+} else {
+    row.copy(key = halfKey, bookId = halfKey.substringAfter("::"))
+}
+
+/**
  * issue #251 — which of [serverId]'s rows [ReadingProgressRepository.pruneGone] should check:
  * in progress, not in the server's own continue lists ([seen]), no unconfirmed local change
  * (`dirty`), and not downloaded ([downloadedKeys]). Pure, so it's unit-tested on its own.
@@ -64,10 +80,12 @@ internal fun pruneCandidates(
     serverId: String,
     seen: Set<String>,
     downloadedKeys: Set<String>,
+    serverType: ServerType? = null,
 ): List<ReadingProgressEntity> = rows
     .filter { it.serverId == serverId && !it.dirty && it.bookId !in seen && it.key !in downloadedKeys }
-    // issue #617 — a book's narration, and an audiobook half, keep their place on this device only.
-    .filter { !keepsPlaceOnDevice(it.bookId) }
+    // issue #617 — a book's narration, and an audiobook half, keep their place on this device only
+    // (issue #755 — but BookOrbit's audiobook halves sync).
+    .filter { !keepsPlaceOnDevice(it.bookId, serverType) }
     .filter { row -> (row.percent ?: 0.0).let { it > 0.0 && it < 0.985 } }
     .take(MAX_PRUNE_CHECKS)
 
@@ -511,13 +529,37 @@ class ReadingProgressRepository(
             .map { it.key }
             .toSet()
         var removed = 0
-        for (row in pruneCandidates(rows, serverId, seen, downloaded)) {
+        val serverType = serverRepository.get(serverId)?.type
+        for (row in pruneCandidates(rows, serverId, seen, downloaded, serverType)) {
             if (isGone(row.bookId)) {
                 dao.deleteByKey(row.key)
                 removed++
             }
         }
         removed
+    }
+
+    /**
+     * issue #755 — [bookIds] (on [serverId]) are BookOrbit books merged with their audiobook. The
+     * app listed some as audiobooks under the book's own id, which is now the text's; their place
+     * moves to the audiobook half ([AudiobookHalf]) unless the half has one already, and a copy
+     * kept offline as an audiobook is removed (the half can be downloaded again).
+     */
+    suspend fun moveAudiobooksToHalves(serverId: String, bookIds: List<String>) = withContext(io) {
+        for (bookId in bookIds) {
+            if (AudiobookHalf.isHalf(bookId)) continue
+            val halfKey = key(serverId, AudiobookHalf.idOf(bookId))
+            saves.withLock {
+                val row = dao.find(key(serverId, bookId))
+                if (row != null && row.format == ContentFormat.AUDIOBOOK.name) {
+                    movedAudiobookRow(row, halfKey, dao.find(halfKey))?.let { dao.upsert(it) }
+                    dao.deleteByKey(row.key)
+                }
+            }
+            if (downloadRepository.get(serverId, bookId)?.format == ContentFormat.AUDIOBOOK) {
+                downloadRepository.remove(serverId, bookId)
+            }
+        }
     }
 
     suspend fun clear(serverId: String, bookId: String) = withContext(io) {
@@ -558,6 +600,11 @@ class ReadingProgressRepository(
      * for #211) — its rows keep the local-seed-time fallback.
      */
     private suspend fun persistSeeded(server: Server, rows: List<ReadingProgress>) {
+        // issue #755 — a merged BookOrbit book's audiobook, listed on its own: what was kept for it
+        // under the book's id moves to its half first, so it isn't seeded a second time.
+        if (AudiobookHalf.syncsPlace(server.type)) {
+            moveAudiobooksToHalves(server.id, rows.mapNotNull { AudiobookHalf.bookIdOf(it.bookId) })
+        }
         val now = currentTimeMillis()
         backfillSeries(rows)
         val eligible = rows.filter { it.percent != null && dao.find(it.key) == null }
@@ -648,8 +695,9 @@ class ReadingProgressRepository(
         digestUrl: String?,
         durationMs: Long,
     ): Long? = withContext(io) {
-        if (durationMs <= 0L || keepsPlaceOnDevice(bookId)) return@withContext null
+        if (durationMs <= 0L) return@withContext null
         val server = activeServer(serverId) ?: return@withContext null
+        if (keepsPlaceOnDevice(bookId, server.type)) return@withContext null
         if (usesNative(server)) {
             nativeAudiobookPositionMs(serverId, bookId, digestUrl, durationMs)
         } else if (usesKoSync(server)) {
@@ -676,8 +724,9 @@ class ReadingProgressRepository(
         digestUrl: String?,
         durationMs: Long,
     ): Long? = withContext(io) {
-        if (durationMs <= 0L || keepsPlaceOnDevice(bookId)) return@withContext null
+        if (durationMs <= 0L) return@withContext null
         val server = activeServer(serverId)?.takeIf { usesNative(it) } ?: return@withContext null
+        if (keepsPlaceOnDevice(bookId, server.type)) return@withContext null
         val pulled = withTimeoutOrNull(OPEN_SYNC_TIMEOUT_MS) { nativeSync.pull(server, bookId, ContentFormat.AUDIOBOOK, digestUrl) }
         pulled?.let { np ->
             np.positionMs ?: (np.percent.coerceIn(0.0, 1.0) * durationMs).toLong()
@@ -710,7 +759,7 @@ class ReadingProgressRepository(
         digestUrl: String?,
     ): NativeProgress? = withContext(io) {
         val server = activeServer(serverId) ?: return@withContext null
-        if (!usesNative(server) || keepsPlaceOnDevice(bookId)) return@withContext null
+        if (!usesNative(server) || keepsPlaceOnDevice(bookId, server.type)) return@withContext null
         withTimeoutOrNull(OPEN_SYNC_TIMEOUT_MS) {
             nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, digestUrl))
         }
@@ -781,8 +830,9 @@ class ReadingProgressRepository(
         failedIds: Set<String>,
     ) {
         if (server == null || server.id in failedIds) return
-        // issue #617 — a book's narration, and an audiobook half, are kept on this device only.
-        if (keepsPlaceOnDevice(row.bookId)) return
+        // issue #617 — a book's narration, and an audiobook half, are kept on this device only
+        // (issue #755 — but BookOrbit's audiobook halves sync).
+        if (keepsPlaceOnDevice(row.bookId, server.type)) return
         val localPercent = row.percent ?: return
         val format = row.format?.let { runCatching { ContentFormat.valueOf(it) }.getOrNull() }
             ?: ContentFormat.EPUB
@@ -852,7 +902,9 @@ class ReadingProgressRepository(
         val percent = progress.percent ?: return
         // issue #617 — a book's narration played on its own, and an audiobook half, are kept on
         // this device only: the server knows no narration, and an audiobook half is the book.
-        if (keepsPlaceOnDevice(progress.bookId)) {
+        // issue #755 — except on BookOrbit, which keeps the audiobook's place apart from the text's.
+        val serverType = serverRepository.get(progress.serverId)?.type
+        if (keepsPlaceOnDevice(progress.bookId, serverType)) {
             confirmPushed(progress)
             return
         }

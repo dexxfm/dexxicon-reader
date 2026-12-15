@@ -5,6 +5,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.dexxicon.reader.core.common.Logger
+import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import net.dexxicon.reader.core.database.entity.ReadingSessionEntity
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Server
@@ -80,7 +81,8 @@ class BookOrbitFileIds(
         val key = "${server.id}::${row.bookId}::${if (listening) "audio" else row.format}"
         lock.withLock { cache[key] }?.let { return it }
         val format = if (listening) ContentFormat.AUDIOBOOK else runCatching { ContentFormat.valueOf(row.format) }.getOrNull()
-        return book(server, row.bookId).sessionFileId(format)
+        // issue #755 — a merged book's audiobook half is the book, on the server.
+        return book(server, AudiobookHalf.serverBookId(row.bookId)).sessionFileId(format)
             ?.also { id -> lock.withLock { cache[key] = id } }
     }
 }

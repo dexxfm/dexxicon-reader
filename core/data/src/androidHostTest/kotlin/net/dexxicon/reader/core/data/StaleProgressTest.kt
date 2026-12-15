@@ -15,6 +15,7 @@ import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.catalog.BookOrbitCatalogSource
 import net.dexxicon.reader.core.data.catalog.GrimmoryCatalogSource
+import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import net.dexxicon.reader.core.database.entity.ReadingProgressEntity
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
@@ -83,5 +84,28 @@ class StaleProgressTest {
 
         val down = BookOrbitCatalogSource(BookOrbitBrowseApi(client(HttpStatusCode.BadGateway))).detail(bookOrbit, "9")
         assertThat((down as Outcome.Failure).error).isInstanceOf(DexxiconError.Network::class.java)
+    }
+
+    @Test
+    fun `a BookOrbit audiobook half is checked like any book, elsewhere it stays on the device`() {
+        // issue #755 — BookOrbit lists it in Continue listening and keeps its place.
+        val half = row(AudiobookHalf.idOf("7"))
+        assertThat(pruneCandidates(listOf(half), "s1", emptySet(), emptySet(), ServerType.BOOKORBIT)).containsExactly(half)
+        assertThat(pruneCandidates(listOf(half), "s1", emptySet(), emptySet(), ServerType.STORYTELLER)).isEmpty()
+    }
+
+    @Test
+    fun `an audiobook kept under a merged book's own id moves to its half, unless the half has a place`() {
+        // issue #755
+        val old = row("7", percent = 0.3).copy(format = "AUDIOBOOK", locator = "{\"position\":5000}")
+        val halfKey = "s1::" + AudiobookHalf.idOf("7")
+        val moved = movedAudiobookRow(old, halfKey, existing = null)!!
+        assertThat(moved.key).isEqualTo(halfKey)
+        assertThat(moved.bookId).isEqualTo(AudiobookHalf.idOf("7"))
+        assertThat(moved.serverId).isEqualTo("s1")
+        assertThat(moved.locator).isEqualTo(old.locator)
+        assertThat(moved.percent).isEqualTo(0.3)
+
+        assertThat(movedAudiobookRow(old, halfKey, existing = row(AudiobookHalf.idOf("7")))).isNull()
     }
 }

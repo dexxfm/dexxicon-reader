@@ -12,6 +12,7 @@ import net.dexxicon.reader.core.model.NarrationClip
 import net.dexxicon.reader.core.model.NarrationPlaylist
 import net.dexxicon.reader.core.model.NarrationSection
 import net.dexxicon.reader.core.model.ReadAlongInfo
+import net.dexxicon.reader.core.model.ServerType
 import org.junit.Test
 
 /** issue #617 — Listen on a book with only a read-along, and Settings' Paired books. */
@@ -62,9 +63,19 @@ class NarrationAudioTest {
 
     @Test
     fun `a narration and an audiobook half keep their place on the device, a book doesn't`() {
-        assertThat(keepsPlaceOnDevice(NarrationAudio.idOf("41"))).isTrue()
-        assertThat(keepsPlaceOnDevice(AudiobookHalf.idOf("b6"))).isTrue()
-        assertThat(keepsPlaceOnDevice("b6")).isFalse()
+        assertThat(keepsPlaceOnDevice(NarrationAudio.idOf("41"), ServerType.STORYTELLER)).isTrue()
+        assertThat(keepsPlaceOnDevice(AudiobookHalf.idOf("b6"), ServerType.STORYTELLER)).isTrue()
+        assertThat(keepsPlaceOnDevice("b6", ServerType.STORYTELLER)).isFalse()
+        assertThat(keepsPlaceOnDevice(AudiobookHalf.idOf("b6"), null)).isTrue()
+    }
+
+    @Test
+    fun `a BookOrbit audiobook half syncs its place, as its book, and a narration still doesn't`() {
+        // issue #755 — BookOrbit keeps a merged book's audiobook place apart from its text's.
+        assertThat(keepsPlaceOnDevice(AudiobookHalf.idOf("42"), ServerType.BOOKORBIT)).isFalse()
+        assertThat(keepsPlaceOnDevice(NarrationAudio.idOf("42"), ServerType.BOOKORBIT)).isTrue()
+        assertThat(AudiobookHalf.serverBookId(AudiobookHalf.idOf("42"))).isEqualTo("42")
+        assertThat(AudiobookHalf.serverBookId("42")).isEqualTo("42")
     }
 
     @Test

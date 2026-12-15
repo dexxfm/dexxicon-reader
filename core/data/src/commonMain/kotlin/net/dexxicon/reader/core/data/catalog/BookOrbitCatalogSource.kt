@@ -1,6 +1,7 @@
 package net.dexxicon.reader.core.data.catalog
 
 import net.dexxicon.reader.core.data.bookOrbitReview
+import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.htmlToPlainText
@@ -34,9 +35,20 @@ import kotlinx.io.IOException
  * Browses BookOrbit via its native REST API (JWT bearer) — no OPDS user required.
  * The book list comes from `POST /api/v1/books/query` (whole catalogue) or
  * `POST /api/v1/libraries/{id}/books` (one library); both share the request/response shape.
+ *
+ * issue #755 — BookOrbit can merge a book and its audiobook into one book with both files. Such
+ * a book is listed twice, as Storyteller's are (issue #617): its text under the book's own id,
+ * and its audiobook as an [AudiobookHalf] that pairs with it. Unlike Storyteller's, the half's
+ * place syncs: BookOrbit keeps the audiobook's place (`playback-state`) apart from the text's.
  */
 class BookOrbitCatalogSource(
     private val api: BookOrbitBrowseApi,
+    /**
+     * issue #755 — merged books (on [serverId]) whose primary file is the audiobook. The app
+     * listed them as audiobooks under the book's own id before, which is now the text's; what it
+     * kept for them as audiobooks moves to the [AudiobookHalf].
+     */
+    private val onMergedAudiobooks: suspend (serverId: String, bookIds: List<String>) -> Unit = { _, _ -> },
 ) : CatalogSource {
 
     override val collectionEditor: CollectionEditor = BookOrbitCollections(api)
@@ -64,12 +76,30 @@ class BookOrbitCatalogSource(
                 filter = formatFilter(formats),
             ),
         )
-        BookPage(
-            books = response.items.map { it.toSummary(server) },
-            page = response.page,
-            hasMore = (response.page + 1) * pageSize < response.total,
-            total = response.total,
+        pageOf(server, response.items, response.page, response.total, pageSize, formats)
+    }
+
+    /** One page of [items], each merged book as its text and its audiobook (issue #755). */
+    private suspend fun pageOf(
+        server: Server,
+        items: List<BookOrbitBook>,
+        page: Int,
+        total: Int,
+        pageSize: Int,
+        formats: Set<ContentFormat>?,
+    ): BookPage {
+        noteMergedAudiobooks(server, items)
+        return BookPage(
+            books = items.flatMap { it.summaries(server, formats) },
+            page = page,
+            hasMore = (page + 1) * pageSize < total,
+            total = total,
         )
+    }
+
+    private suspend fun noteMergedAudiobooks(server: Server, books: List<BookOrbitBook>) {
+        val ids = books.filter { it.isMerged() && it.primaryFile?.isAudio() == true }.map { it.id.toString() }
+        if (ids.isNotEmpty()) runCatching { onMergedAudiobooks(server.id, ids) }
     }
 
     override suspend fun groups(server: Server, kind: BookGroupKind): Outcome<List<BookGroup>> = call {
@@ -159,12 +189,7 @@ class BookOrbitCatalogSource(
                     }.buildString(),
                 )
             }
-            BookPage(
-                books = response.items.map { it.toSummary(server) },
-                page = response.page,
-                hasMore = (response.page + 1) * pageSize < response.total,
-                total = response.total,
-            )
+            pageOf(server, response.items, response.page, response.total, pageSize, formats)
         }
     }
 
@@ -175,15 +200,25 @@ class BookOrbitCatalogSource(
     }
 
     override suspend fun detail(server: Server, bookId: String): Outcome<BookDetail> = call {
-        val book = api.book(server.resolve("/api/v1/books/$bookId"))
-        val summary = book.toSummary(server)
-        val file = book.primaryFile
+        // issue #755 — a merged book's audiobook: the book, as its audio file.
+        val half = AudiobookHalf.bookIdOf(bookId)
+        val serverBookId = half ?: bookId
+        val book = api.book(server.resolve("/api/v1/books/$serverBookId"))
+        val merged = book.isMerged()
+        if (half != null && !merged) throw MissingHalfException()
+        if (half == null) noteMergedAudiobooks(server, listOf(book))
+        val summary = if (half != null) book.audiobookHalfSummary(server) else book.toSummary(server)
+        val file = when {
+            half != null -> book.audioFile()
+            merged -> book.textFile()
+            else -> book.primaryFile
+        }
         // issue #192 — server 2.10.0 404s `files/{id}/serve` for audio formats; audiobooks
         // stream from a dedicated per-asset route instead, discovered via the manifest. Null
         // on a pre-2.10 server (no manifest at all) — falls through to the old `file`-based
         // acquisition below, which still works there since only 2.10+ 404s it for audio.
         val manifest = if (summary.format == ContentFormat.AUDIOBOOK) {
-            api.audiobookManifestOrNull(server.resolve("/api/v1/audiobooks/$bookId/manifest"))
+            api.audiobookManifestOrNull(server.resolve("/api/v1/audiobooks/$serverBookId/manifest"))
         } else {
             null
         }
@@ -193,7 +228,7 @@ class BookOrbitCatalogSource(
         }
         // issue #640 — every file of a book made of several, not just the first.
         val multiFile = manifest?.let {
-            bookOrbitMultiFileAudio(server::resolve, bookId, it, book.files, metadataChapters)
+            bookOrbitMultiFileAudio(server::resolve, serverBookId, it, book.files, metadataChapters)
         }
         val firstAssetFile = audiobookAsset?.fileId?.let { id -> book.files.firstOrNull { it.id == id } }
         BookDetail(
@@ -228,7 +263,7 @@ class BookOrbitCatalogSource(
             acquisitions = listOfNotNull(
                 when {
                     audiobookAsset != null -> Acquisition(
-                        href = server.resolve("/api/v1/audiobooks/$bookId/assets/${audiobookAsset.assetId}/content"),
+                        href = server.resolve("/api/v1/audiobooks/$serverBookId/assets/${audiobookAsset.assetId}/content"),
                         mediaType = summary.format.name,
                         format = summary.format,
                         relation = AcquisitionRelation.ACQUIRE,
@@ -244,7 +279,7 @@ class BookOrbitCatalogSource(
                     else -> null
                 },
             ),
-            readAlong = book.readAlongFile()?.let { f ->
+            readAlong = book.takeIf { half == null }?.readAlongFile()?.let { f ->
                 ReadAlongInfo(
                     fileId = f.id,
                     durationSeconds = f.mediaOverlay?.durationSeconds,
@@ -273,12 +308,35 @@ class BookOrbitCatalogSource(
         series = seriesName,
         seriesIndex = seriesIndex?.toDoubleOrNull(),
         // Detail responses omit `hasCover`; the endpoint 404s cleanly when there is none.
-        coverUrl = server.resolve("/api/v1/books/$id/cover"),
-        format = formatOf(primaryFile?.format),
+        coverUrl = coverUrl(server),
+        format = format(),
         shelfId = libraryId?.toString(),
         seriesId = seriesId?.toString(),
-        coverAspect = if (coverAspectRatio == "1/1") 1f else if (coverAspectRatio != null) 0.66f else null,
+        // The server's frame follows the primary file, which may be a merged book's audiobook.
+        coverAspect = when {
+            isMerged() -> BOOK_COVER_ASPECT
+            coverAspectRatio == "1/1" -> 1f
+            coverAspectRatio != null -> BOOK_COVER_ASPECT
+            else -> null
+        },
     )
+
+    /** issue #755 — a merged book's audiobook, listed beside its text. */
+    private fun BookOrbitBook.audiobookHalfSummary(server: Server) = toSummary(server).copy(
+        id = AudiobookHalf.idOf(id.toString()),
+        coverUrl = audiobookCoverUrl(server),
+        format = ContentFormat.AUDIOBOOK,
+        coverAspect = 1f,
+    )
+
+    /**
+     * The titles [this] book is listed as: itself, or a merged book's text and audiobook. Asked
+     * for [formats], a merged book (which the server returns for either) lists only those.
+     */
+    private fun BookOrbitBook.summaries(server: Server, formats: Set<ContentFormat>?): List<BookSummary> {
+        if (!isMerged()) return listOf(toSummary(server))
+        return listOf(toSummary(server), audiobookHalfSummary(server)).filter { formats == null || it.format in formats }
+    }
 
     // BookOrbit's sort fields (packages/types SortField): author, title, series, seriesIndex,
     // addedAt, … — NOT `seriesName`, which the query pipe rejects with a 400.
@@ -296,7 +354,7 @@ class BookOrbitCatalogSource(
 
     /**
      * issue #287 — [formats] as a server-side `format includesAny [...]` rule: the file formats
-     * [formatOf] maps to each. Filtering only the returned page left "All libraries" + Comics
+     * [bookOrbitFormatOf] maps to each. Filtering only the returned page left "All libraries" + Comics
      * paging through a large library's other books (thousands, on a big server) before any
      * comic turned up. Null (no filter) for all formats, or none BookOrbit can name.
      */
@@ -309,22 +367,14 @@ class BookOrbitCatalogSource(
         )
     }
 
-    private fun formatOf(format: String?): ContentFormat = when (format?.lowercase()) {
-        "epub", "kepub" -> ContentFormat.EPUB
-        "pdf" -> ContentFormat.PDF
-        "cbz", "cbr" -> ContentFormat.COMIC // cb7 deliberately excluded — issue #110
-        "m4b", "mp3", "m4a", "opus", "ogg", "flac", "aac" -> ContentFormat.AUDIOBOOK
-        "mobi", "prc" -> ContentFormat.MOBI
-        "azw3", "azw" -> ContentFormat.AZW3
-        "fb2" -> ContentFormat.FB2
-        else -> ContentFormat.UNKNOWN
-    }
-
     private companion object {
         /** The series endpoints' own `@Max(100)` page-size cap. */
         const val MAX_SERIES_PAGE = 100
 
-        /** The server's file format names per content format — [formatOf] in reverse. */
+        /** The frame of a book's cover, as the app draws a BookOrbit `2/3` one. */
+        const val BOOK_COVER_ASPECT = 0.66f
+
+        /** The server's file format names per content format — [bookOrbitFormatOf] in reverse. */
         val FILE_FORMATS: Map<ContentFormat, List<String>> = mapOf(
             ContentFormat.EPUB to listOf("epub", "kepub"),
             ContentFormat.PDF to listOf("pdf"),
@@ -336,8 +386,13 @@ class BookOrbitCatalogSource(
         )
     }
 
+    /** An audiobook half asked for, of a book that no longer holds both a text and an audiobook. */
+    private class MissingHalfException : RuntimeException()
+
     private suspend inline fun <T> call(block: () -> T): Outcome<T> = try {
         Outcome.Success(block())
+    } catch (e: MissingHalfException) {
+        Outcome.Failure(DexxiconError.NotFound("That book has no audiobook on the server any more"))
     } catch (e: ResponseException) {
         val status = e.response.status.value
         if (status == 401 || status == 403) {

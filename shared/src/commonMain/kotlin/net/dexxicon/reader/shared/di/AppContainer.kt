@@ -525,7 +525,10 @@ class AppContainer(
     val catalogRepository: CatalogRepository = CatalogRepository(
         serverRepository = serverRepository,
         grimmorySource = GrimmoryCatalogSource(grimmoryBrowseApi),
-        bookOrbitSource = BookOrbitCatalogSource(bookOrbitBrowseApi),
+        bookOrbitSource = BookOrbitCatalogSource(bookOrbitBrowseApi) { serverId, bookIds ->
+            // issue #755 — what was kept for a merged book as an audiobook moves to its half.
+            progressRepository.moveAudiobooksToHalves(serverId, bookIds)
+        },
         komgaSource = KomgaCatalogSource(komgaBrowseApi),
         kavitaSource = kavitaSource,
         audiobookshelfSource = audiobookshelfSource,

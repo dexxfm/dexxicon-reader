@@ -20,7 +20,14 @@ import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
+import net.dexxicon.reader.core.serverapi.browse.BookOrbitBook
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitBrowseApi
+import net.dexxicon.reader.core.data.catalog.audioFile
+import net.dexxicon.reader.core.data.catalog.audiobookCoverUrl
+import net.dexxicon.reader.core.data.catalog.coverUrl
+import net.dexxicon.reader.core.data.catalog.isMerged
+import net.dexxicon.reader.core.data.catalog.textFile
+import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import io.ktor.http.URLBuilder
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryBook
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryBrowseApi
@@ -265,43 +272,55 @@ class LibrarySeeder(
     }
 
     private suspend fun bookOrbitRows(server: Server): List<ReadingProgress> {
-        val rows = buildList {
-            addAll(bookOrbit.dashboardScroller(server.resolve("/api/v1/dashboard/scrollers/continue-reading?limit=50")))
-            addAll(bookOrbit.dashboardScroller(server.resolve("/api/v1/dashboard/scrollers/continue-listening?limit=50")))
-        }
+        val reading = bookOrbit.dashboardScroller(server.resolve("/api/v1/dashboard/scrollers/continue-reading?limit=50"))
+        val listening = bookOrbit.dashboardScroller(server.resolve("/api/v1/dashboard/scrollers/continue-listening?limit=50"))
         runCatching {
             onCoverShapes(
-                rows.mapNotNull { card ->
+                (reading + listening).flatMap { card ->
+                    // issue #755 — a merged book's two covers: its text's and its audiobook's.
+                    if (card.isMerged()) {
+                        return@flatMap listOf(card.coverUrl(server) to 0.66f, card.audiobookCoverUrl(server) to 1f)
+                    }
                     val shape = when (card.coverAspectRatio) {
-                        null -> return@mapNotNull null
+                        null -> return@flatMap emptyList()
                         "1/1" -> 1f
                         else -> 0.66f
                     }
-                    server.resolve("/api/v1/books/${card.id}/cover") to shape
+                    listOf(card.coverUrl(server) to shape)
                 }.toMap(),
             )
         }
-        return rows.distinctBy { it.id }.mapNotNull { card ->
-            val name = card.title?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val file = card.files.firstOrNull { it.role.equals("primary", ignoreCase = true) }
-                ?: card.files.firstOrNull()
-            val format = formatOf(file?.format)
-            // BookCard.readingProgress is the file's percentage on a 0–100 scale, same as
-            // /books/files/{id}/progress.
-            val pct = card.readingProgress?.let { (it / 100.0).coerceIn(0.0, 1.0) }
-            ReadingProgress(
-                serverId = server.id,
-                bookId = card.id.toString(),
-                percent = pct,
-                title = name,
-                author = card.authors.joinToString(", ").takeIf { it.isNotBlank() },
-                coverUrl = server.resolve("/api/v1/books/${card.id}/cover"),
-                format = format,
-                digestUrl = file?.let { server.resolve("/api/v1/books/files/${it.id}/serve") },
-                series = card.seriesName?.takeIf { it.isNotBlank() },
-                seriesIndex = card.seriesIndex?.toDoubleOrNull(),
-            )
+        // issue #755 — a book merged with its audiobook is two titles: Continue reading holds
+        // its text, Continue listening its audiobook half.
+        return (reading.map { it to false } + listening.map { it to it.isMerged() })
+            .mapNotNull { (card, audiobookHalf) -> bookOrbitRow(server, card, audiobookHalf) }
+            .distinctBy { it.bookId }
+    }
+
+    private fun bookOrbitRow(server: Server, card: BookOrbitBook, audiobookHalf: Boolean): ReadingProgress? {
+        val name = card.title?.takeIf { it.isNotBlank() } ?: return null
+        val file = when {
+            audiobookHalf -> card.audioFile()
+            card.isMerged() -> card.textFile()
+            else -> card.files.firstOrNull { it.role.equals("primary", ignoreCase = true) } ?: card.files.firstOrNull()
         }
+        val format = if (audiobookHalf) ContentFormat.AUDIOBOOK else formatOf(file?.format)
+        // BookCard.readingProgress is the file's percentage on a 0–100 scale, same as
+        // /books/files/{id}/progress. A merged book's is the text's or the audiobook's, whichever
+        // moved last; the sync that follows asks each half for its own.
+        val pct = card.readingProgress?.let { (it / 100.0).coerceIn(0.0, 1.0) }
+        return ReadingProgress(
+            serverId = server.id,
+            bookId = if (audiobookHalf) AudiobookHalf.idOf(card.id.toString()) else card.id.toString(),
+            percent = pct,
+            title = name,
+            author = card.authors.joinToString(", ").takeIf { it.isNotBlank() },
+            coverUrl = if (audiobookHalf) card.audiobookCoverUrl(server) else card.coverUrl(server),
+            format = format,
+            digestUrl = file?.let { server.resolve("/api/v1/books/files/${it.id}/serve") },
+            series = card.seriesName?.takeIf { it.isNotBlank() },
+            seriesIndex = card.seriesIndex?.toDoubleOrNull(),
+        )
     }
 
     private fun formatOf(raw: String?): ContentFormat = when (raw?.lowercase()) {
