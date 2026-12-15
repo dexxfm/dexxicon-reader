@@ -174,4 +174,4 @@ class EnglishDictionary(
 }
 
 /** What the sites asked are told about who's asking: the app's name, and nothing about the reader. */
-internal const val LOOKUP_USER_AGENT = "DexxiconReader"
+const val LOOKUP_USER_AGENT = "DexxiconReader"

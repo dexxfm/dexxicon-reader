@@ -87,9 +87,9 @@ internal class DictionarySettingsState(private val ports: LookUpPorts, private v
 
     fun name(language: String): String = ports.device.languageName(language)
 
-    /** "English, this phone's language", or the language chosen. */
+    /** "English, this device's language", or the language chosen. */
     fun translateInto(settings: LookUpSettings): String =
-        settings.translateInto?.let(::name) ?: "${name(ports.device.language())}, this phone's language"
+        settings.translateInto?.let(::name) ?: "${name(ports.device.language())}, this device's language"
 
     fun setOpenOnSelect(on: Boolean) = act { ports.setOpenOnSelect(on) }
     fun setOnline(on: Boolean) = act { ports.setOnline(on) }
@@ -164,7 +164,7 @@ internal fun DictionarySettingsScreen(ports: LookUpPorts, onBack: () -> Unit) {
                 }
             }
             HorizontalDivider()
-            Text("On this phone", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp))
+            Text("On this device", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp))
             when (val here = dictionary) {
                 DictionaryState.Absent -> SettingRow("English dictionary", "About 10 MB to download") {
                     FilledTonalButton(onClick = state::downloadDictionary, shape = Pill) { Text("Download") }
@@ -189,7 +189,7 @@ internal fun DictionarySettingsScreen(ports: LookUpPorts, onBack: () -> Unit) {
                     }
                 }
             } else if (state.canTranslate) {
-                SettingDescription("Translation languages are kept by the phone itself. To remove one, open the Settings app, then Apps, then Translate.")
+                SettingDescription("Translation languages are kept by the device itself. To remove one, open the Settings app, then Apps, then Translate.")
             }
             problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             if (kept != null) {

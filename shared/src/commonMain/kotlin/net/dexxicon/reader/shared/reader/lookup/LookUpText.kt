@@ -6,9 +6,17 @@ import net.dexxicon.reader.core.data.lookup.WordDefinition
 import net.dexxicon.reader.core.data.lookup.WordEntry
 
 /** A heading, a line under it and what to do about it, when there's nothing to show. */
-data class LookUpNotice(val title: String, val text: String, val button: String? = null, val action: LookUpAction? = null)
+data class LookUpNotice(
+    val title: String,
+    val text: String,
+    val button: String? = null,
+    val action: LookUpAction? = null,
+    /** A second way on, beside the first. */
+    val otherButton: String? = null,
+    val otherAction: LookUpAction? = null,
+)
 
-enum class LookUpAction { TRY_AGAIN, OPEN_WIKIPEDIA, OPEN_DICTIONARY, DOWNLOAD_LANGUAGES }
+enum class LookUpAction { TRY_AGAIN, OPEN_WIKIPEDIA, LOOK_ON_WIKTIONARY, OPEN_DICTIONARY, DOWNLOAD_LANGUAGES }
 
 /** issue #619 — the sheet's wording, where it depends on what happened. */
 object LookUpText {
@@ -19,7 +27,7 @@ object LookUpText {
     const val LANGUAGE_MB = 30
 
     const val OFFER = "It's about 10 MB and downloads once. After that, looking up a word works without internet, and the " +
-        "words you look up stay on this phone."
+        "words you look up stay on this device."
     const val OFFER_LATER = "You can change this in Settings, under Book Defaults."
 
     fun offerProblem(failure: LookUpFailure): String = when (failure) {
@@ -28,7 +36,7 @@ object LookUpText {
     }
 
     fun source(definition: WordDefinition): String = when (definition.source) {
-        DictionarySource.ON_DEVICE -> "Open English WordNet, on this phone"
+        DictionarySource.ON_DEVICE -> "Open English WordNet, on this device"
         DictionarySource.WIKTIONARY -> "From Wiktionary. Needs internet."
     }
 
@@ -41,14 +49,16 @@ object LookUpText {
     fun showAll(entry: WordEntry): String = "Show all ${entry.meanings.size} meanings"
 
     fun dictionary(pane: DictionaryPane, word: String, languageName: String?): LookUpNotice? = when (pane) {
-        DictionaryPane.NoEntry -> LookUpNotice(
+        is DictionaryPane.NoEntry -> LookUpNotice(
             "No entry for “$word”",
             "Names of people and places are often on Wikipedia.",
             "Look on Wikipedia",
             LookUpAction.OPEN_WIKIPEDIA,
+            "Look on Wiktionary".takeIf { pane.onWiktionary },
+            LookUpAction.LOOK_ON_WIKTIONARY.takeIf { pane.onWiktionary },
         )
         DictionaryPane.EnglishOnly -> LookUpNotice(
-            "The dictionary on this phone is English only",
+            "The dictionary on this device is English only",
             "Words in ${languageName ?: "other languages"} are looked up on Wiktionary, which is turned off. You can turn it on in " +
                 "Settings, under Book Defaults.",
         )
@@ -72,7 +82,10 @@ object LookUpText {
         languageName: (String) -> String,
         languageMb: Int? = LANGUAGE_MB,
     ): LookUpNotice? = when (step) {
-        TranslateStep.ChooseLanguage -> LookUpNotice("Choose the languages", "Pick the language to translate from and the one to translate into.")
+        is TranslateStep.ChooseLanguage -> LookUpNotice(
+            "Choose a language",
+            if (step.from) "The book doesn't say which language it's in. Choose it above." else "Choose the language to translate into, above.",
+        )
         is TranslateStep.NeedsDownload -> {
             val names = names(step.languages, languageName)
             val size = languageMb?.let { " of about ${step.languages.size * it} MB" }.orEmpty()
@@ -82,7 +95,7 @@ object LookUpText {
                 LookUpFailure.UNAVAILABLE -> "Translating needs a download$size, and it didn't work this time. Try again later."
             }
             val verb = if (step.languages.size == 1) "isn't" else "aren't"
-            LookUpNotice("$names $verb on this phone yet", text, if (step.failed == null) "Download" else "Try again", LookUpAction.DOWNLOAD_LANGUAGES)
+            LookUpNotice("$names $verb on this device yet", text, if (step.failed == null) "Download" else "Try again", LookUpAction.DOWNLOAD_LANGUAGES)
         }
         is TranslateStep.Unsupported -> LookUpNotice(
             "${languageName(step.language)} can't be translated here",
@@ -102,7 +115,7 @@ object LookUpText {
     fun downloading(languages: List<String>, languageName: (String) -> String): String =
         "Downloading ${names(languages, languageName)}…"
 
-    fun translatedBy(name: String): String = "Translated by $name, on this phone. The text isn't sent."
+    fun translatedBy(name: String): String = "Translated by $name, on this device. The text isn't sent."
 
     private fun names(languages: List<String>, languageName: (String) -> String) = languages.joinToString(" and ") { languageName(it) }
 

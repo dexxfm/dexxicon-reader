@@ -52,7 +52,9 @@ sealed interface DictionaryPane {
     data class Offer(val failed: LookUpFailure? = null) : DictionaryPane
     data class Downloading(val fraction: Float) : DictionaryPane
     data class Entries(val definition: WordDefinition) : DictionaryPane
-    data object NoEntry : DictionaryPane
+
+    /** [onWiktionary] when only this phone's dictionary was asked, and Wiktionary can be. */
+    data class NoEntry(val onWiktionary: Boolean = false) : DictionaryPane
 
     /** The book isn't in English, and Wiktionary is switched off. */
     data object EnglishOnly : DictionaryPane
@@ -72,8 +74,8 @@ sealed interface WikiPane {
 }
 
 sealed interface TranslateStep {
-    /** One of the two languages isn't chosen yet. */
-    data object ChooseLanguage : TranslateStep
+    /** A language isn't chosen yet: the one to translate [from], or the one to translate into. */
+    data class ChooseLanguage(val from: Boolean) : TranslateStep
     data object Working : TranslateStep
     data class Downloading(val languages: List<String>) : TranslateStep
     data class Done(val text: String) : TranslateStep
@@ -231,11 +233,11 @@ class LookUpController(
             DictionaryChoice.WIKTIONARY -> onWiktionary(selection)
             DictionaryChoice.ON_DEVICE -> {
                 val entries = ports.onPhone(selection.text)
-                when {
-                    entries.isNotEmpty() -> DictionaryPane.Entries(WordDefinition(entries, DictionarySource.ON_DEVICE))
-                    // "The" and "whom" aren't in it, nor are most names.
-                    settings.online -> onWiktionary(selection).takeIf { it is DictionaryPane.Entries } ?: DictionaryPane.NoEntry
-                    else -> DictionaryPane.NoEntry
+                if (entries.isNotEmpty()) {
+                    DictionaryPane.Entries(WordDefinition(entries, DictionarySource.ON_DEVICE))
+                } else {
+                    // The words looked up in it stay on this phone, so it's the reader who sends this one.
+                    DictionaryPane.NoEntry(onWiktionary = settings.online)
                 }
             }
         }
@@ -244,9 +246,20 @@ class LookUpController(
     private suspend fun onWiktionary(selection: LookUpSelection): DictionaryPane =
         when (val result = ports.onWiktionary(selection.text, book.language)) {
             is LookUpResult.Found -> DictionaryPane.Entries(result.value)
-            LookUpResult.Missing -> DictionaryPane.NoEntry
+            LookUpResult.Missing -> DictionaryPane.NoEntry()
             is LookUpResult.Failed -> DictionaryPane.Failed(result.failure)
         }
+
+    /** Asks Wiktionary for a word this phone's dictionary doesn't have. */
+    fun lookOnWiktionary() {
+        val selection = _state.value?.selection ?: return
+        jobs[LookUpTab.DICTIONARY]?.cancel()
+        jobs[LookUpTab.DICTIONARY] = scope.launch {
+            set { it.copy(dictionary = DictionaryPane.Loading) }
+            val pane = onWiktionary(selection)
+            set { it.copy(dictionary = pane) }
+        }
+    }
 
     fun downloadDictionary() {
         set { it.copy(dictionary = DictionaryPane.Downloading(0f)) }
@@ -290,7 +303,7 @@ class LookUpController(
         val to = (pickedTo ?: usual.to)?.takeIf { it != from && it in languages }
         val step = when {
             from != null && from !in languages -> TranslateStep.Unsupported(from)
-            from == null || to == null -> TranslateStep.ChooseLanguage
+            from == null || to == null -> TranslateStep.ChooseLanguage(from = from == null)
             else -> null
         }
         val wait = (_state.value?.translate?.step as? TranslateStep.NeedsDownload)?.takeIf { download }

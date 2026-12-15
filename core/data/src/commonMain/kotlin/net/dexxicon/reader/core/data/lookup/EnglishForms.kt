@@ -24,6 +24,15 @@ object EnglishForms {
     )
     private val ADJECTIVE_ENDINGS = listOf("ier" to "y", "iest" to "y", "er" to "", "est" to "", "er" to "e", "est" to "e")
 
+    /**
+     * WordNet has no pronouns, articles or "or", but it has things spelled like them: "his" would be
+     * found as the plural of "hi", "he" as helium and "who" as the World Health Organization.
+     */
+    private val LEFT_OUT = setOf("a", "an", "he", "his", "i", "it", "its", "or", "thou", "who")
+
+    /** Whether [word] is one WordNet only has something else for. In capitals it's that something: "WHO". */
+    fun isLeftOut(word: String): Boolean = key(word) in LEFT_OUT && (word.length == 1 || word != word.uppercase())
+
     /** As WordNet's files have it: lower case, "_" for spaces, a plain apostrophe and hyphen. */
     fun key(word: String): String =
         word.lowercase().replace('’', '\'').replace('‘', '\'').replace('‐', '-').replace('‑', '-').replace(' ', '_')

@@ -93,6 +93,12 @@ class WordNetDictionaryTest {
     }
 
     @Test
+    fun `a pronoun isn't found as something else spelled like it`() {
+        listOf("his", "He", "it", "Who", "I").forEach { assertThat(EnglishForms.isLeftOut(it)).isTrue() }
+        listOf("WHO", "IT", "hi", "her", "mine").forEach { assertThat(EnglishForms.isLeftOut(it)).isFalse() }
+    }
+
+    @Test
     fun `a word's meanings, examples and similar words`() {
         val entry = dictionary().lookUp("delineate").single()
         assertThat(entry.partOfSpeech).isEqualTo("verb")

@@ -33,12 +33,22 @@ class OnlineLookUp(
     suspend fun define(word: String, language: String?): LookUpResult<WordDefinition> {
         for (title in titles(word)) {
             when (val page = fetch("$wiktionary/api/rest_v1/page/definition/${path(title)}")) {
-                is LookUpResult.Found -> WiktionaryPage.definition(page.value, title, language)?.let { return LookUpResult.Found(it) }
+                is LookUpResult.Found -> WiktionaryPage.definition(page.value, title, language)?.let {
+                    return LookUpResult.Found(withBaseForm(it, page.value, language))
+                }
                 is LookUpResult.Failed -> return page
                 LookUpResult.Missing -> Unit
             }
         }
         return LookUpResult.Missing
+    }
+
+    /** [found], and what the word it's a form of means, when it only says which word that is. */
+    private suspend fun withBaseForm(found: WordDefinition, page: JsonObject, language: String?): WordDefinition {
+        val base = WiktionaryPage.baseForm(page, found, language) ?: return found
+        val answer = fetch("$wiktionary/api/rest_v1/page/definition/${path(base)}") as? LookUpResult.Found ?: return found
+        val meant = WiktionaryPage.definition(answer.value, base, language)?.takeIf { it.otherLanguage == found.otherLanguage }
+        return found.copy(entries = found.entries + meant?.entries.orEmpty())
     }
 
     /** The article called [word] on the first of [languages]' Wikipedias that has one. */
@@ -85,6 +95,7 @@ class OnlineLookUp(
 object WiktionaryPage {
     private val HIDDEN = Regex("<(style|script)\\b[^>]*>.*?</(style|script)>", RegexOption.IGNORE_CASE)
     private val NESTED_LIST = Regex("<(ol|ul|dl)\\b.*$", RegexOption.IGNORE_CASE)
+    private val FORM_OF = Regex("form-of-definition-link\".*?<a [^>]*title=\"([^\"]+)\"")
     private val TAG = Regex("<[^>]+>")
     private val SPACES = Regex("\\s+")
     private val ENTITY = Regex("&(#x?[0-9a-fA-F]+|[a-zA-Z]+);")
@@ -92,8 +103,7 @@ object WiktionaryPage {
 
     /** The entries for [language] (a base code, "de"), else English, else whichever come first; null for none. */
     fun definition(page: JsonObject, word: String, language: String?): WordDefinition? {
-        val codes = (listOfNotNull(language, "en") + page.keys.sortedBy { it == "other" }).distinct()
-        val code = codes.firstOrNull { entries(page[it], word).isNotEmpty() } ?: return null
+        val code = code(page, word, language) ?: return null
         val name = (page[code] as? JsonArray).orEmpty()
             .firstNotNullOfOrNull { (it as? JsonObject)?.string("language")?.takeIf { l -> l != SHARED } }
         return WordDefinition(
@@ -102,6 +112,24 @@ object WiktionaryPage {
             otherLanguage = name.takeIf { code != (language ?: "en") },
         )
     }
+
+    /**
+     * The word [found] is a form of ("signala" is one of "signaler"), when that's all its
+     * meanings say; null once any of them explains the word itself.
+     */
+    internal fun baseForm(page: JsonObject, found: WordDefinition, language: String?): String? {
+        val word = found.entries.firstOrNull()?.headword ?: return null
+        val meanings = (page[code(page, word, language)] as? JsonArray).orEmpty()
+            .mapNotNull { it as? JsonObject }.filter { it.string("language") != SHARED }
+            .flatMap { (it["definitions"] as? JsonArray).orEmpty() }
+            .mapNotNull { (it as? JsonObject)?.string("definition") }.filter { plain(it).isNotEmpty() }
+        val bases = meanings.map { FORM_OF.find(it)?.groupValues?.get(1)?.let(::decode) }
+        return bases.firstOrNull()?.takeIf { it != word && null !in bases }
+    }
+
+    private fun code(page: JsonObject, word: String, language: String?): String? =
+        (listOfNotNull(language, "en") + page.keys.sortedBy { it == "other" }).distinct()
+            .firstOrNull { entries(page[it], word).isNotEmpty() }
 
     private fun entries(language: JsonElement?, word: String): List<WordEntry> {
         val all = (language as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }

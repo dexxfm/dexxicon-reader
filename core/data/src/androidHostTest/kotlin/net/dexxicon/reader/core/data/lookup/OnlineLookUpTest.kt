@@ -65,6 +65,19 @@ class OnlineLookUpTest {
     }
 
     @Test
+    fun `a word that's only a form of another is explained by that one too`() = runBlocking<Unit> {
+        fun entry(html: String) = """{"fr":[{"partOfSpeech":"Verb","language":"French","definitions":[{"definition":"$html"}]}]}"""
+        val form = "third-person of <span class=\\\"form-of-definition-link\\\"><i><a rel=\\\"x\\\" href=\\\"/wiki/signaler\\\" title=\\\"signaler\\\">signaler</a></i></span>"
+        val pages = mapOf("$definition/signala" to entry(form), "$definition/signaler" to entry("to signal"))
+        val found = site(pages).define("signala", "fr") as LookUpResult.Found
+        assertThat(found.value.entries.map { it.headword to it.meanings.single().text })
+            .containsExactly("signala" to "third-person of signaler", "signaler" to "to signal").inOrder()
+        // Without the other word's page, what the first said still stands.
+        val alone = site(pages - "$definition/signaler").define("signala", "fr") as LookUpResult.Found
+        assertThat(alone.value.entries.map { it.headword }).containsExactly("signala")
+    }
+
+    @Test
     fun `a capital from the start of a sentence is tried without it`() = runBlocking<Unit> {
         val found = site(mapOf("$definition/bank" to bank)).define("Bank", "en")
         assertThat(found).isInstanceOf(LookUpResult.Found::class.java)

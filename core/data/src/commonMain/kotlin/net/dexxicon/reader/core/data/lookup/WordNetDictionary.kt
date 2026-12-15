@@ -16,6 +16,7 @@ class WordNetDictionary(private val folder: Path, private val fs: FileSystem) {
 
     /** Every entry for [word], under its own form or the ones it comes from; the one with most meanings first. */
     fun lookUp(word: String): List<WordEntry> {
+        if (EnglishForms.isLeftOut(word)) return emptyList()
         val spellings = EnglishForms.spellings(EnglishForms.key(word))
         return WordNetPart.entries
             .flatMap { part -> entries(spellings, part) }

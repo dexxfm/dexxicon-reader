@@ -6,6 +6,7 @@ import android.view.MenuItem
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.serverapi.annotation.EpubPackage
@@ -62,23 +63,33 @@ class HighlightSelectionCallback(
         menu.add(0, MENU_COPY, 2, "Copy")
         if (readFromHere() != null) menu.add(0, MENU_READ_FROM_HERE, 3, "Read from here")
         onSelectingChange(true)
+        activity.lifecycleScope.launch { followSelection(mode) }
         return true
     }
 
-    /** Comes again as the selection's handles move: a word is looked up, a passage translated. */
     override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
         val item = menu.findItem(MENU_LOOK_UP) ?: return false
         val shown = lookUpLabel
-        activity.lifecycleScope.launch {
-            val label = lookUp.menuLabel(selectedText()) ?: return@launch
-            if (label != lookUpLabel && this@HighlightSelectionCallback.mode === mode) {
+        if (shown == null || item.title == shown) return false
+        // A new item: the phone's menu doesn't notice the old one's title changing.
+        menu.removeItem(MENU_LOOK_UP)
+        menu.add(0, MENU_LOOK_UP, 0, shown)
+        return true
+    }
+
+    /**
+     * A word is looked up and a passage translated, so the item is renamed as the selection's
+     * handles move. The page moves the menu by itself then and tells nobody, so it's asked.
+     */
+    private suspend fun followSelection(mode: ActionMode) {
+        while (this.mode === mode) {
+            val label = lookUp.menuLabel(selectedText())
+            if (label != null && label != lookUpLabel && this.mode === mode) {
                 lookUpLabel = label
                 mode.invalidate()
             }
+            delay(SELECTION_CHECK_MS)
         }
-        if (shown == null || item.title == shown) return false
-        item.title = shown
-        return true
     }
 
     private suspend fun selectedText(): String? = navigator()?.currentSelection()?.locator?.text?.highlight
@@ -223,6 +234,7 @@ class HighlightSelectionCallback(
     }
 
     private companion object {
+        const val SELECTION_CHECK_MS = 300L
         const val MENU_HIGHLIGHT = 0x7ADD
         const val MENU_READ_FROM_HERE = 0x7ADE
         const val MENU_LOOK_UP = 0x7ADF

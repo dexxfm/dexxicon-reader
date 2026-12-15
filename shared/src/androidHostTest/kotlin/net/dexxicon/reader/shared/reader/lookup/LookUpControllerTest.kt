@@ -89,16 +89,20 @@ class LookUpControllerTest {
     }
 
     @Test
-    fun `a word the phone's dictionary doesn't have is tried on Wiktionary only when that's on`() {
+    fun `a word the phone's dictionary doesn't have goes to Wiktionary only when asked`() {
         ports.installed()
         ports.entries = emptyList()
         val controller = controller()
         controller.open(word)
+        assertThat(controller.dictionary()).isEqualTo(DictionaryPane.NoEntry(onWiktionary = true))
+        assertThat(ports.sent).isEmpty()
+        controller.lookOnWiktionary()
         assertThat(controller.dictionary()).isInstanceOf(DictionaryPane.Entries::class.java)
+        assertThat(ports.sent).hasSize(1)
         ports.settings.value = LookUpSettings(online = false)
         ports.sent.clear()
         controller.tryAgain()
-        assertThat(controller.dictionary()).isEqualTo(DictionaryPane.NoEntry)
+        assertThat(controller.dictionary()).isEqualTo(DictionaryPane.NoEntry(onWiktionary = false))
         assertThat(ports.sent).isEmpty()
     }
 
@@ -131,7 +135,7 @@ class LookUpControllerTest {
         val controller = controller()
         controller.open(word)
         controller.show(LookUpTab.TRANSLATE)
-        assertThat(controller.step()).isEqualTo(TranslateStep.ChooseLanguage)
+        assertThat(controller.step()).isEqualTo(TranslateStep.ChooseLanguage(from = false))
         controller.translateInto("fr")
         assertThat(controller.step()).isEqualTo(TranslateStep.Done("[en>fr]"))
         assertThat(ports.settings.value.lastOther).isEqualTo("fr")
@@ -232,11 +236,11 @@ class LookUpControllerTest {
     fun `the wording names the languages and the size`() {
         val name = ports.device::languageName
         val one = LookUpText.translate(TranslateStep.NeedsDownload(listOf("fr")), isWord = false, name)!!
-        assertThat(one.title).isEqualTo("French isn't on this phone yet")
+        assertThat(one.title).isEqualTo("French isn't on this device yet")
         assertThat(one.text).contains("about 30 MB")
         assertThat(one.button).isEqualTo("Download")
         val two = LookUpText.translate(TranslateStep.NeedsDownload(listOf("fr", "de"), LookUpFailure.NO_CONNECTION), false, name)!!
-        assertThat(two.title).isEqualTo("French and German aren't on this phone yet")
+        assertThat(two.title).isEqualTo("French and German aren't on this device yet")
         assertThat(two.text).isEqualTo("Translating needs a download of about 60 MB. Connect to the internet to get it.")
         assertThat(two.button).isEqualTo("Try again")
         assertThat(LookUpText.translate(TranslateStep.Done("x"), false, name)).isNull()

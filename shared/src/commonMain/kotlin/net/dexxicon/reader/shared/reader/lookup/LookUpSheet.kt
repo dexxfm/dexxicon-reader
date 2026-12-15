@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,7 +68,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.ImageRequest
 import net.dexxicon.reader.core.data.lookup.DictionarySource
+import net.dexxicon.reader.core.data.lookup.LOOKUP_USER_AGENT
 import net.dexxicon.reader.core.data.lookup.OnlineLookUp
 import net.dexxicon.reader.core.data.lookup.WordDefinition
 import net.dexxicon.reader.core.data.lookup.WordEntry
@@ -146,6 +153,7 @@ private fun SheetHeader(state: LookUpState, controller: LookUpController) {
                 colors = IconButtonDefaults.filledIconToggleButtonColors(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
             ) {
                 Icon(if (saved) Icons.Filled.Star else Icons.Filled.StarBorder, contentDescription = "Save this word")
@@ -234,7 +242,7 @@ private fun Entry(word: String, entry: WordEntry, language: String?) {
             }
         }
         if (shown.size < entry.meanings.size) {
-            TextButton(onClick = { all = true }) { Text(LookUpText.showAll(entry)) }
+            TextButton(onClick = { all = true }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(LookUpText.showAll(entry)) }
         }
         if (entry.similar.isNotEmpty()) {
             Text(
@@ -355,10 +363,16 @@ private fun WikipediaTab(state: LookUpState, controller: LookUpController) {
         is WikiPane.Article -> {
             val article = pane.summary
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                article.imageUrl?.let {
+                var missing by remember(article) { mutableStateOf(article.imageUrl == null) }
+                if (!missing) {
                     AsyncImage(
-                        model = it,
+                        // Wikimedia refuses a picture to a network library's own name.
+                        model = ImageRequest.Builder(LocalPlatformContext.current)
+                            .data(article.imageUrl)
+                            .httpHeaders(NetworkHeaders.Builder().set("User-Agent", LOOKUP_USER_AGENT).build())
+                            .build(),
                         contentDescription = null,
+                        onError = { missing = true },
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(width = 96.dp, height = 124.dp)
@@ -411,20 +425,23 @@ private fun Notice(notice: LookUpNotice, controller: LookUpController) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(notice.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(notice.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val action = notice.action
-        if (notice.button != null && action != null) {
-            FilledTonalButton(
-                onClick = {
-                    when (action) {
-                        LookUpAction.TRY_AGAIN -> controller.tryAgain()
-                        LookUpAction.OPEN_WIKIPEDIA -> controller.show(LookUpTab.WIKIPEDIA)
-                        LookUpAction.OPEN_DICTIONARY -> controller.show(LookUpTab.DICTIONARY)
-                        LookUpAction.DOWNLOAD_LANGUAGES -> controller.downloadLanguages()
-                    }
-                },
-                shape = Pill,
-                modifier = Modifier.padding(top = 4.dp).heightIn(min = 44.dp),
-            ) { Text(notice.button) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(notice.button to notice.action, notice.otherButton to notice.otherAction).forEach { (button, action) ->
+                if (button == null || action == null) return@forEach
+                FilledTonalButton(
+                    onClick = {
+                        when (action) {
+                            LookUpAction.TRY_AGAIN -> controller.tryAgain()
+                            LookUpAction.OPEN_WIKIPEDIA -> controller.show(LookUpTab.WIKIPEDIA)
+                            LookUpAction.LOOK_ON_WIKTIONARY -> controller.lookOnWiktionary()
+                            LookUpAction.OPEN_DICTIONARY -> controller.show(LookUpTab.DICTIONARY)
+                            LookUpAction.DOWNLOAD_LANGUAGES -> controller.downloadLanguages()
+                        }
+                    },
+                    shape = Pill,
+                    modifier = Modifier.padding(top = 4.dp).heightIn(min = 44.dp),
+                ) { Text(button) }
+            }
         }
     }
 }
