@@ -23,7 +23,10 @@ final class ReadAloudSpeaker: NSObject {
     private var speed: Float = 1
     /// A language chosen in the voice picker for this listen; nil reads in the book's.
     private var language: String?
-    private var picks: [String: String] = [:]
+    /// The voice that reads each language, by base code: the one picked, else the best there is.
+    private var voices: [String: String] = [:]
+    /// The sentence is being started again in another voice: its pause isn't one.
+    private var changingVoice = false
     private var lastSentence: Locator?
     private var started = false
     /// Stopped on purpose (closing, a restart): the synthesizer's stop isn't the end of the book.
@@ -42,6 +45,12 @@ final class ReadAloudSpeaker: NSObject {
         self.title = title
         self.author = author
         super.init()
+        // A better voice may have been downloaded in Settings while the book is open.
+        var changes = [UIApplication.didBecomeActiveNotification]
+        if #available(iOS 17.0, *) { changes.append(AVSpeechSynthesizer.availableVoicesDidChangeNotification) }
+        for change in changes {
+            NotificationCenter.default.addObserver(self, selector: #selector(voicesMayHaveChanged), name: change, object: nil)
+        }
         Task { [weak self] in
             if case let .success(image) = await publication.cover(), let image {
                 await MainActor.run { self?.cover = image }
@@ -69,7 +78,11 @@ final class ReadAloudSpeaker: NSObject {
         },
         release: { [weak self] in DispatchQueue.main.async { self?.release() } },
         // iOS has no way into its voice settings from an app: the picker says where they are.
-        getMoreVoices: nil
+        getMoreVoices: nil,
+        phoneLanguage: AVSpeechSynthesisVoice.currentLanguageCode(),
+        refreshVoices: { [weak self] in DispatchQueue.main.async { self?.listVoices() } },
+        // Every voice iOS lists is on the phone.
+        downloadVoice: nil
     )
 
     /// The book's language, as BCP 47.
@@ -77,12 +90,21 @@ final class ReadAloudSpeaker: NSObject {
 
     /// Hands `:shared` the phone's voices and the book's positions (for the time left).
     func describe() {
-        ReadAloudBridgeKt.readAloudVoices(voices: Self.voices())
+        listVoices()
         Task { [publication] in
             if case let .success(positions) = await publication.positions() {
                 await MainActor.run { ReadAloudBridgeKt.readAloudPositions(hrefs: positions.map { $0.href.string }) }
             }
         }
+    }
+
+    private func listVoices() {
+        guard !released else { return }
+        ReadAloudBridgeKt.readAloudVoices(voices: Self.voices())
+    }
+
+    @objc private func voicesMayHaveChanged() {
+        DispatchQueue.main.async { [weak self] in self?.listVoices() }
     }
 
     /// `:shared`'s controller says what the lock screen shows.
@@ -142,19 +164,32 @@ final class ReadAloudSpeaker: NSObject {
     }
 
     private func configuration() -> PublicationSpeechSynthesizer.Configuration {
-        let reading = language ?? bookLanguage
-        let base = ReadAloudVoices.shared.baseLanguage(language: reading)
-        return PublicationSpeechSynthesizer.Configuration(
-            defaultLanguage: language.map { Language(code: .bcp47($0)) },
-            voiceIdentifier: base.flatMap { picks[$0] }
+        // No voice here: `voice(for:)` chooses it. Readium drops the language, and any voice for it,
+        // when the page's own language isn't written exactly as the book's ("en-US" and "en").
+        PublicationSpeechSynthesizer.Configuration(
+            defaultLanguage: language.map { Language(code: .bcp47($0)) }
         )
     }
 
     private func setVoices(language: String?, picks: [String: String]) {
+        guard language != self.language || picks != voices else { return }
         self.language = language
-        self.picks = picks
-        // Applied from the next sentence.
-        synthesizer?.config = configuration()
+        voices = picks
+        guard let synthesizer else { return }
+        synthesizer.config = configuration()
+        // Heard at once: the sentence starts again in the new voice.
+        if case .playing = synthesizer.state {
+            changingVoice = true
+            synthesizer.pause()
+            synthesizer.resume()
+        }
+    }
+
+    /// The voice for a sentence Readium would read with `resolved`, its own choice by language.
+    private func voice(for resolved: AVSpeechSynthesisVoice?) -> AVSpeechSynthesisVoice? {
+        let spoken = ReadAloudVoices.shared.baseLanguage(language: language ?? resolved?.language ?? bookLanguage)
+        if let id = spoken.flatMap({ voices[$0] }), let voice = AVSpeechSynthesisVoice(identifier: id) { return voice }
+        return language.flatMap { AVSpeechSynthesisVoice(language: $0) } ?? resolved
     }
 
     /// Stops at once (the reader or the car is closing).
@@ -210,7 +245,8 @@ final class ReadAloudSpeaker: NSObject {
 
     /// The phone's voices, for the picker: iOS's are all on the phone; better ones first.
     static func voices() -> [ReadAloudVoice] {
-        AVSpeechSynthesisVoice.speechVoices()
+        var defaults: [String: String] = [:]
+        return AVSpeechSynthesisVoice.speechVoices()
             .filter { voice in
                 // As Readium's own engine does: no novelty, personal or "classic" voices.
                 if #available(iOS 17.0, *),
@@ -225,8 +261,13 @@ final class ReadAloudSpeaker: NSObject {
                 switch voice.quality {
                 case .premium: quality = ("Premium", 4)
                 case .enhanced: quality = ("Enhanced", 3)
-                default: quality = (nil, 2)
+                // What comes with the phone: the smallest ("super-compact") sound the worst.
+                default:
+                    quality = voice.identifier.contains(".super-compact.") ? ("Basic", 0)
+                        : voice.identifier.contains(".compact.") ? ("Basic", 1) : (nil, 2)
                 }
+                let phoneDefault = defaults[voice.language] ?? AVSpeechSynthesisVoice(language: voice.language)?.identifier ?? ""
+                defaults[voice.language] = phoneDefault
                 let gender: String?
                 switch voice.gender {
                 case .female: gender = "Female"
@@ -241,7 +282,9 @@ final class ReadAloudSpeaker: NSObject {
                     gender: gender,
                     quality: quality.label,
                     rank: quality.rank,
-                    needsInternet: false
+                    needsInternet: false,
+                    installed: true,
+                    phoneDefault: voice.identifier == phoneDefault
                 )
             }
     }
@@ -324,6 +367,7 @@ extension ReadAloudSpeaker: PublicationSpeechSynthesizerDelegate {
         guard synthesizer === self.synthesizer, !released else { return }
         switch state {
         case let .playing(utterance, _):
+            changingVoice = false
             if utterance.locator != lastSentence {
                 lastSentence = utterance.locator
                 ReadAloudBridgeKt.readAloudUtterance(
@@ -333,6 +377,8 @@ extension ReadAloudSpeaker: PublicationSpeechSynthesizerDelegate {
                 )
             }
             ReadAloudBridgeKt.readAloudPlayback(playing: true)
+        case .paused where changingVoice:
+            break
         case .paused:
             ReadAloudBridgeKt.readAloudPlayback(playing: false)
         case .stopped:
@@ -350,8 +396,10 @@ extension ReadAloudSpeaker: PublicationSpeechSynthesizerDelegate {
 }
 
 extension ReadAloudSpeaker: AVTTSEngineDelegate {
-    /// The options' speed: Apple's rate runs from its minimum to its maximum, 0.5 being normal.
+    /// The chosen voice, and the options' speed: Apple's rate runs from its minimum to its maximum,
+    /// 0.5 being normal.
     func avTTSEngine(_ engine: AVTTSEngine, didCreateUtterance utterance: AVSpeechUtterance) {
+        utterance.voice = voice(for: utterance.voice)
         let rate = AVSpeechUtteranceDefaultSpeechRate * speed
         utterance.rate = min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
     }

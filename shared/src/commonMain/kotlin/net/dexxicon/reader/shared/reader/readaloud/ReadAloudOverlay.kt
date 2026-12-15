@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,7 +26,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,12 +50,16 @@ import net.dexxicon.reader.shared.reader.readalong.readAlongDuration
 internal fun readAloudLeft(state: ReadAlongUiState): String =
     "about ${readAlongDuration(state.chapterLeftSeconds)} left in this chapter"
 
-/** The voice being used, for the bar: "English (UK) · Voice 1", else the phone's default. */
-internal fun readAloudVoiceLabel(controller: ReadAloudController, voices: List<ReadAloudVoice>, picks: Map<String, String>): String? {
-    val language = controller.readingLanguage
-    val chosen = ReadAloudVoices.chosen(voices, picks, language)
-    val groups = ReadAloudVoices.groups(voices, language)
-    val row = (groups.onThisPhone + groups.needsInternet).firstOrNull { it.voice.id == chosen?.id }
+/** The voice being used, for the bar: "English (UK) · Voice 1", else the language. */
+internal fun readAloudVoiceLabel(
+    voices: List<ReadAloudVoice>,
+    picks: Map<String, String>,
+    language: String?,
+    phoneLanguage: String?,
+    online: Boolean,
+): String? {
+    val speaking = ReadAloudVoices.speaking(voices, picks, language, phoneLanguage, online)
+    val row = ReadAloudVoices.groups(voices, language).all.firstOrNull { it.voice.id == speaking?.id }
     return row?.title ?: ReadAloudVoices.languages(voices)
         .firstOrNull { it.first == ReadAloudVoices.baseLanguage(language) }
         ?.second
@@ -73,8 +80,10 @@ fun ReadAloudOverlay(
 ) {
     val voices by controller.voices.collectAsState()
     val picks by controller.picks.collectAsState()
+    val online by controller.online.collectAsState()
+    val asking by controller.asking.collectAsState()
     controller.chosenLanguage.collectAsState().value
-    val voiceLabel = readAloudVoiceLabel(controller, voices, picks)
+    val voiceLabel = readAloudVoiceLabel(voices, picks, controller.readingLanguage, controller.phoneLanguage, online == true)
     var showVoices by remember { mutableStateOf(false) }
     NarrationOverlay(
         controller = controller,
@@ -130,6 +139,33 @@ fun ReadAloudOverlay(
     if (showVoices) {
         ReadAloudVoiceSheet(controller, onDismiss = { showVoices = false })
     }
+    if (asking) {
+        OnlineVoicesDialog(onAnswer = controller::answerOnline, onDismiss = controller::dismissOnline)
+    }
+}
+
+/**
+ * issue #758 — asked once, the first time a book is read aloud on a phone with online voices: they
+ * sound the best, but the book's text leaves the phone.
+ */
+@Composable
+internal fun OnlineVoicesDialog(onAnswer: (online: Boolean) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose how it sounds") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(
+                    "Online voices sound the most natural. To make the sound, each sentence of the book is sent to your " +
+                        "phone's speech service, and it uses data.",
+                )
+                Text("Voices on this phone work offline, and nothing leaves your phone.")
+                Text("You can change this later under Voice.")
+            }
+        },
+        confirmButton = { TextButton(onClick = { onAnswer(true) }) { Text("Use online voices") } },
+        dismissButton = { TextButton(onClick = { onAnswer(false) }) { Text("Use this phone's voices") } },
+    )
 }
 
 /**
@@ -144,8 +180,14 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
     val picks by controller.picks.collectAsState()
     val chosenLanguage by controller.chosenLanguage.collectAsState()
     val language = chosenLanguage ?: controller.readingLanguage
+    val online by controller.online.collectAsState()
+    val downloading by controller.downloading.collectAsState()
+    val note by controller.voiceNote.collectAsState()
+    LaunchedEffect(controller) { controller.refreshVoices() }
     val groups = ReadAloudVoices.groups(voices, language)
     val chosen = ReadAloudVoices.chosen(voices, picks, language)
+    fun best(online: Boolean) = ReadAloudVoices.best(voices, language, controller.phoneLanguage, online)
+    fun titleOf(voice: ReadAloudVoice?) = groups.all.firstOrNull { it.voice.id == voice?.id }?.title
     val languages = ReadAloudVoices.languages(voices)
     val languageName = languages.firstOrNull { it.first == ReadAloudVoices.baseLanguage(language) }?.second
         ?: language ?: "Your phone's language"
@@ -186,12 +228,31 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
                 }
             }
             HorizontalDivider()
+            note?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            }
+            if (groups.needsInternet.isNotEmpty()) {
+                VoiceRow(
+                    title = "Best online voice",
+                    subtitle = listOfNotNull(titleOf(best(online = true)), "uses data").joinToString(" · "),
+                    selected = chosen == null && online == true,
+                    onClick = { controller.chooseBest(online = true) },
+                )
+            }
             VoiceRow(
-                title = "Phone's default",
-                subtitle = "The voice your phone's settings pick for this language",
-                selected = chosen == null,
-                onClick = { controller.clearVoice(language) },
+                title = "Best voice on this phone",
+                subtitle = titleOf(best(online = false)) ?: "None for this language yet",
+                selected = chosen == null && online != true,
+                onClick = { controller.chooseBest(online = false) },
             )
+            // issue #758 — iOS only lets its own Settings download voices, and comes with poor ones.
+            if (!controller.canGetMoreVoices && best(online = false).let { it != null && it.rank < GOOD_RANK }) {
+                Text(
+                    "Your device only has basic voices for this language. Better ones are free. In $VOICE_SETTINGS, " +
+                        "download one marked Enhanced or Premium, and it's used here automatically.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             if (groups.onThisPhone.isNotEmpty()) {
                 GroupLabel("On this phone")
                 groups.onThisPhone.forEach { row ->
@@ -202,6 +263,21 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
                 GroupLabel("Needs internet")
                 groups.needsInternet.forEach { row ->
                     VoiceRow(row.title, row.subtitle, selected = row.voice.id == chosen?.id) { controller.chooseVoice(row.voice) }
+                }
+            }
+            if (groups.toDownload.isNotEmpty()) {
+                GroupLabel("Not on this phone yet")
+                Text(
+                    "Choosing one downloads it. Another voice reads until it's ready.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                groups.toDownload.forEach { row ->
+                    VoiceRow(
+                        row.title,
+                        if (row.voice.id == downloading) "Downloading…" else row.subtitle,
+                        selected = row.voice.id == chosen?.id,
+                    ) { controller.chooseVoice(row.voice) }
                 }
             }
             if (voices.isEmpty()) {
@@ -226,7 +302,7 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
                 }
             } else {
                 Text(
-                    "Get more voices in Settings › Accessibility › Spoken Content › Voices.",
+                    "Get more voices in $VOICE_SETTINGS.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -234,6 +310,11 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
         }
     }
 }
+
+private const val VOICE_SETTINGS = "Settings › Accessibility › Spoken Content › Voices"
+
+/** [ReadAloudVoice.rank] of the voices worth listening to a book in: iOS's Enhanced and Premium. */
+private const val GOOD_RANK = 3
 
 @Composable
 private fun GroupLabel(text: String) {

@@ -1,0 +1,91 @@
+package net.dexxicon.reader.feature.reader.epub
+
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import net.dexxicon.reader.core.common.Logger
+import net.dexxicon.reader.shared.reader.readaloud.ReadAloudVoice
+
+/**
+ * issue #757 — the phone's text-to-speech voices, with what Readium's list leaves out: whether
+ * each one is downloaded. Android's engine takes a voice that isn't without an error and reads
+ * with its default one, which is how picking a voice seemed to do nothing.
+ */
+internal class PhoneVoices(private val context: Context) {
+    private val mutex = Mutex()
+    private var engine: TextToSpeech? = null
+
+    private suspend fun connect(): TextToSpeech? = mutex.withLock {
+        engine ?: run {
+            val ready = CompletableDeferred<Boolean>()
+            val tts = TextToSpeech(context) { status -> ready.complete(status == TextToSpeech.SUCCESS) }
+            if (ready.await()) tts.also { engine = it } else null.also { tts.shutdown() }
+        }
+    }
+
+    /** Every voice the engine lists; empty when it can't be reached. */
+    suspend fun list(): List<ReadAloudVoice> {
+        val tts = connect() ?: return emptyList()
+        return withContext(Dispatchers.Default) { voicesOf(tts).map(::voiceOf) }
+    }
+
+    /** Asks the engine for voice [id] and waits for its download; false when it didn't come. */
+    suspend fun download(id: String): Boolean {
+        val tts = connect() ?: return false
+        val voice = withContext(Dispatchers.Default) { voicesOf(tts).firstOrNull { it.name == id } } ?: return false
+        // Choosing it is what starts the download (Voice.KEY_FEATURE_NOT_INSTALLED).
+        if (tts.setVoice(voice) != TextToSpeech.SUCCESS) return false
+        repeat(DOWNLOAD_CHECKS) {
+            delay(CHECK_EVERY_MS)
+            if (withContext(Dispatchers.Default) { voicesOf(tts).any { it.name == id && it.installed } }) return true
+        }
+        Logger.w("ReadAloud", "Voice $id wasn't downloaded in time")
+        return false
+    }
+
+    fun close() {
+        engine?.shutdown()
+        engine = null
+    }
+
+    private companion object {
+        const val CHECK_EVERY_MS = 2_000L
+        const val DOWNLOAD_CHECKS = 90
+
+        /** The voice for a language alone: whichever the phone's settings use for it. */
+        const val PHONE_DEFAULT = "legacySetLanguageVoice"
+
+        // Some engines throw instead of answering.
+        fun voicesOf(tts: TextToSpeech): Set<Voice> = runCatching { tts.voices }.getOrNull().orEmpty()
+
+        val Voice.installed: Boolean
+            get() = TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in features.orEmpty()
+
+        fun voiceOf(voice: Voice): ReadAloudVoice {
+            val code = voice.locale.toLanguageTag()
+            val phoneDefault = PHONE_DEFAULT in voice.features.orEmpty()
+            return ReadAloudVoice(
+                id = voice.name,
+                language = code,
+                languageName = voice.locale.getDisplayName(Locale.getDefault()).ifBlank { code },
+                name = "Phone's default".takeIf { phoneDefault },
+                quality = when {
+                    voice.isNetworkConnectionRequired && voice.quality >= Voice.QUALITY_HIGH -> "Best quality"
+                    voice.quality > Voice.QUALITY_HIGH -> "Higher quality"
+                    else -> null
+                },
+                rank = (voice.quality / 100 - 1).coerceIn(0, 4),
+                needsInternet = voice.isNetworkConnectionRequired,
+                installed = voice.installed,
+                phoneDefault = phoneDefault,
+            )
+        }
+    }
+}

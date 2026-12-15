@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudController
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudEngine
-import net.dexxicon.reader.shared.reader.readaloud.ReadAloudVoice
+import net.dexxicon.reader.shared.reader.readaloud.ReadAloudVoices
 import org.json.JSONObject
 import org.readium.navigator.media.common.MediaNavigator
 import org.readium.navigator.media.tts.AndroidTtsNavigator
@@ -60,6 +60,9 @@ internal class ReadAloudPlayer(
     private var released = false
     private var lent = false
 
+    /** issue #757 — lists and downloads the voices; Readium's engine only speaks with them. */
+    private val phoneVoices = PhoneVoices(application)
+
     val engine = ReadAloudEngine(
         start = { json -> scope.launch { start(json) } },
         play = { navigator?.play() },
@@ -73,16 +76,33 @@ internal class ReadAloudPlayer(
         setVoices = { language, picks ->
             preferences = preferences.copy(
                 language = language?.let(::Language),
-                voices = picks.map { (code, id) -> Language(code) to AndroidTtsEngine.Voice.Id(id) }.toMap(),
+                // Under every code a book may use for the language: Readium looks for an exact match.
+                voices = picks.flatMap { (base, id) ->
+                    ReadAloudVoices.codesFor(base).map { Language(it) to AndroidTtsEngine.Voice.Id(id) }
+                }.toMap(),
             )
             navigator?.submitPreferences(preferences)
         },
         release = { release() },
         getMoreVoices = { AndroidTtsEngine.requestInstallVoice(application) },
+        phoneLanguage = Locale.getDefault().toLanguageTag(),
+        refreshVoices = { scope.launch { listVoices() } },
+        downloadVoice = { id -> scope.launch { download(id) } },
     )
 
     /** The voice's player, while it's lent to the media session. */
     val player: Player? get() = navigator?.asMedia3Player()
+
+    private suspend fun listVoices() {
+        val voices = phoneVoices.list()
+        if (!released && voices.isNotEmpty()) controller.onVoices(voices)
+    }
+
+    private suspend fun download(id: String) {
+        val done = phoneVoices.download(id)
+        if (released) return
+        if (done) listVoices() else controller.onVoiceFailed(id, "The voice couldn't be downloaded. Check your internet connection.")
+    }
 
     private suspend fun start(json: String?) {
         if (released) return
@@ -96,6 +116,8 @@ internal class ReadAloudPlayer(
         watching?.cancel()
         previous?.pause()
         val nav = try {
+            // Before the first word, so it's read by the right voice.
+            listVoices()
             create(locator)
         } finally {
             creating = false
@@ -109,11 +131,12 @@ internal class ReadAloudPlayer(
             return
         }
         navigator = nav
-        controller.onVoices(nav.voices.map(::voiceOf))
-        // Stopped or paused while the voice was getting ready: it waits.
+        // The voice may have been changed while this was being made.
+        nav.submitPreferences(preferences)
+        // Stopped or paused while the voice was getting ready, or there's a question to answer: it waits.
         val state = controller.state.value
         if (state.active) lend() else giveBack()
-        if (state.playing) nav.play()
+        if (state.playing && !controller.held) nav.play()
         watch(nav)
         previous?.close()
     }
@@ -206,6 +229,7 @@ internal class ReadAloudPlayer(
         giveBack()
         navigator?.close()
         navigator = null
+        phoneVoices.close()
     }
 
     private fun errorText(error: TtsNavigator.Error): String {
@@ -215,22 +239,6 @@ internal class ReadAloudPlayer(
             AndroidTtsEngine.Error.Network, AndroidTtsEngine.Error.NetworkTimeout -> "This voice needs internet"
             null -> "Couldn't read this part of the book"
             else -> "Your phone's voice stopped"
-        }
-    }
-
-    private companion object {
-        fun voiceOf(voice: AndroidTtsEngine.Voice): ReadAloudVoice {
-            val locale = voice.language.locale
-            return ReadAloudVoice(
-                id = voice.id.value,
-                language = voice.language.code,
-                languageName = locale.getDisplayName(Locale.getDefault()).ifBlank { voice.language.code },
-                quality = "Higher quality".takeIf {
-                    voice.quality >= AndroidTtsEngine.Voice.Quality.High
-                },
-                rank = voice.quality.ordinal,
-                needsInternet = voice.requiresNetwork,
-            )
         }
     }
 }

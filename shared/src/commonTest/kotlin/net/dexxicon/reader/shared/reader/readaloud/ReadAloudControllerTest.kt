@@ -31,6 +31,8 @@ class ReadAloudControllerTest {
         setSpeed = { calls += "speed $it" },
         setVoices = { language, picks -> calls += "voices $language $picks" },
         release = { calls += "release" },
+        phoneLanguage = "en-US",
+        downloadVoice = { calls += "download $it" },
     )
 
     // Unconfined: everything the controller launches runs straight away.
@@ -163,8 +165,125 @@ class ReadAloudControllerTest {
         controller.chooseVoice(ReadAloudVoice("en-gb-x-1", "en-GB", "English (UK)"))
         assertEquals(mapOf("en" to "en-gb-x-1"), preferences.value.voices)
         assertEquals("voices null {en=en-gb-x-1}", calls.last())
-        controller.clearVoice("en-US")
+        controller.chooseBest(online = false)
         assertEquals(emptyMap(), preferences.value.voices)
+        assertEquals(false, preferences.value.onlineVoices)
+    }
+
+    private val us = ReadAloudVoice("us", "en-US", "English (US)", rank = 3, phoneDefault = true)
+    private val usOnline = ReadAloudVoice("us-net", "en-US", "English (US)", rank = 3, needsInternet = true)
+    private val ukMissing = ReadAloudVoice("uk", "en-GB", "English (UK)", rank = 3, installed = false)
+    private val frMissing = ReadAloudVoice("fr", "fr-FR", "French (France)", rank = 3, installed = false)
+
+    @Test
+    fun onlineVoicesAreAskedAboutOnceBeforeAnythingIsRead() {
+        controller.startHere()
+        controller.onVoices(listOf(us, usOnline))
+        assertTrue(controller.asking.value)
+        assertTrue(controller.held)
+        assertFalse(controller.state.value.playing)
+        // The engine getting ready doesn't start it.
+        controller.onPlayback(playing = true, loading = false)
+        assertFalse(controller.state.value.playing)
+
+        controller.answerOnline(true)
+        assertEquals(listOf("voices null {en=us-net}", "play"), calls.takeLast(2))
+        assertEquals(true, preferences.value.onlineVoices)
+        controller.stop()
+        controller.startHere()
+        assertFalse(controller.asking.value)
+    }
+
+    @Test
+    fun notAnsweringReadsNothingAndAsksAgain() {
+        controller.startHere()
+        controller.onVoices(listOf(us, usOnline))
+        controller.dismissOnline()
+        assertFalse(controller.state.value.active)
+        assertNull(preferences.value.onlineVoices)
+        controller.startHere()
+        assertTrue(controller.asking.value)
+    }
+
+    @Test
+    fun aPickedVoiceOrAPhoneWithNoOnlineOnesIsNotAskedAbout() {
+        controller.startHere()
+        controller.onVoices(listOf(us))
+        assertFalse(controller.asking.value)
+        controller.stop()
+        controller.chooseVoice(us)
+        controller.onVoices(listOf(us, usOnline))
+        controller.startHere()
+        assertFalse(controller.asking.value)
+    }
+
+    @Test
+    fun aVoiceThatIsNotDownloadedIsFetchedWhileAnotherReads() {
+        controller.startHere()
+        controller.onVoices(listOf(us, ukMissing))
+        controller.chooseVoice(ukMissing)
+        // Never asked for by name until it's there: the phone would read with its default, silently.
+        assertEquals(listOf("voices null {en=us}", "download uk"), calls.takeLast(2))
+        assertEquals("uk", controller.downloading.value)
+        assertTrue(controller.state.value.playing)
+
+        controller.onVoices(listOf(us, ukMissing.copy(installed = true)))
+        assertEquals("voices null {en=uk}", calls.last())
+        assertNull(controller.downloading.value)
+    }
+
+    @Test
+    fun aFailedDownloadGoesBackToTheVoiceBefore() {
+        controller.onVoices(listOf(us, ukMissing))
+        controller.chooseVoice(us)
+        controller.chooseVoice(ukMissing)
+        controller.onVoiceFailed("uk", "No internet")
+        assertEquals(mapOf("en" to "us"), preferences.value.voices)
+        assertEquals("No internet", controller.voiceNote.value)
+        assertEquals("us", controller.speakingVoice()?.id)
+    }
+
+    @Test
+    fun aLanguageWithNoVoiceIsDownloadedBeforeItIsUsed() {
+        controller.startHere()
+        controller.onVoices(listOf(us, frMissing))
+        controller.chooseLanguage("fr")
+        assertEquals(listOf("voices null {en=us}", "download fr"), calls.takeLast(2))
+        controller.onVoices(listOf(us, frMissing.copy(installed = true)))
+        assertEquals("voices fr {en=us, fr=fr}", calls.last())
+    }
+
+    @Test
+    fun aBookInALanguageThePhoneLacksWaitsForItsVoice() {
+        controller.startHere()
+        controller.onVoices(listOf(ukMissing))
+        assertTrue(controller.held)
+        assertTrue(controller.state.value.loading)
+        controller.onVoices(listOf(ukMissing.copy(installed = true)))
+        assertFalse(controller.held)
+        assertEquals("play", calls.last())
+    }
+
+    @Test
+    fun aBookWhoseVoiceCannotBeHadSaysSo() {
+        controller.startHere()
+        controller.onVoices(listOf(ukMissing))
+        controller.onVoiceFailed("uk", "No internet")
+        assertEquals("No internet", controller.state.value.error)
+        assertFalse(controller.state.value.playing)
+        // Trying again asks for it again.
+        controller.play()
+        assertEquals(2, calls.count { it == "download uk" })
+    }
+
+    @Test
+    fun anotherVoiceCarriesOnAfterOneThatStopped() {
+        controller.startHere()
+        controller.onVoices(listOf(us, ukMissing.copy(installed = true)))
+        controller.onError("This voice needs internet")
+        controller.chooseVoice(ukMissing.copy(installed = true))
+        assertEquals("play", calls.last())
+        assertNull(controller.state.value.error)
     }
 
     @Test
