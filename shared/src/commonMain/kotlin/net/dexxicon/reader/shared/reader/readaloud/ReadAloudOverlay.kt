@@ -311,7 +311,8 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
     }
 }
 
-private const val VOICE_SETTINGS = "Settings › Accessibility › Spoken Content › Voices"
+// iOS 26 renamed Spoken Content to Read & Speak.
+private const val VOICE_SETTINGS = "Settings › Accessibility › Read & Speak (Spoken Content before iOS 26) › Voices"
 
 /** [ReadAloudVoice.rank] of the voices worth listening to a book in: iOS's Enhanced and Premium. */
 private const val GOOD_RANK = 3
