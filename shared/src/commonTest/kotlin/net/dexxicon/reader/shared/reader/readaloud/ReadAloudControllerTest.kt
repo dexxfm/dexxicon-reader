@@ -287,6 +287,22 @@ class ReadAloudControllerTest {
     }
 
     @Test
+    fun aVoiceOfAnotherLanguageMakesTheBookReadInIt() {
+        val fr = frMissing.copy(installed = true)
+        controller.onVoices(listOf(us, fr))
+        controller.chooseVoice(fr)
+        assertEquals("fr-FR", controller.readingLanguage)
+        assertEquals("fr", controller.speakingVoice()?.id)
+        // An English voice goes back to the book's own language.
+        controller.chooseVoice(us)
+        assertNull(controller.chosenLanguage.value)
+        // The best of another language: automatic, in that language.
+        controller.chooseBest(online = false, language = "fr-FR")
+        assertEquals("fr-FR", controller.readingLanguage)
+        assertNull(controller.picks.value["fr"])
+    }
+
+    @Test
     fun aLanguageChoiceLastsForThisListenOnly() {
         controller.chooseLanguage("fr")
         assertEquals("fr", controller.readingLanguage)

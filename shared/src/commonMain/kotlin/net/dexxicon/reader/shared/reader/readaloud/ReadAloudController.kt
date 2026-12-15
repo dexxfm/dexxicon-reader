@@ -106,6 +106,9 @@ class ReadAloudController(
     /** The language being read in: the one chosen, else the book's. */
     val readingLanguage: String? get() = _language.value ?: book.language
 
+    /** The book's own language, as it gives it. */
+    val bookLanguage: String? get() = book.language
+
     val canGetMoreVoices: Boolean get() = engine.getMoreVoices != null
     val phoneLanguage: String? get() = engine.phoneLanguage
 
@@ -271,16 +274,24 @@ class ReadAloudController(
         _state.update { it.copy(sleep = ReadAlongSleep.EndOfChapter) }
     }
 
-    /** The voice picker's choice for the language being read. */
+    /**
+     * The voice picker's choice. A voice of another language makes the book read in that one
+     * (issue #757: the picker's language menu only shows voices, choosing one is what counts).
+     */
     fun chooseVoice(voice: ReadAloudVoice) {
         val base = ReadAloudVoices.baseLanguage(voice.language) ?: return
+        setLanguage(voice.language)
         pickBefore = _picks.value[base].takeIf { it != voice.id }
         setPick(base, voice.id)
         changeVoice()
     }
 
-    /** No voice picked for the language: the best one, [online] or on the phone. */
-    fun chooseBest(online: Boolean) {
+    /**
+     * No voice picked for [language] (the one being read, unless another is given): the best
+     * one, [online] or on the phone.
+     */
+    fun chooseBest(online: Boolean, language: String? = readingLanguage) {
+        setLanguage(language)
         val base = ReadAloudVoices.baseLanguage(readingLanguage)
         _online.value = online
         _picks.value = _picks.value.with(base, null)
@@ -298,8 +309,12 @@ class ReadAloudController(
 
     /** Reads in [language] (a base code) for this listen; null goes back to the book's. */
     fun chooseLanguage(language: String?) {
-        _language.value = language?.takeUnless { ReadAloudVoices.baseLanguage(it) == ReadAloudVoices.baseLanguage(book.language) }
+        setLanguage(language)
         changeVoice()
+    }
+
+    private fun setLanguage(language: String?) {
+        _language.value = language?.takeUnless { ReadAloudVoices.baseLanguage(it) == ReadAloudVoices.baseLanguage(book.language) }
     }
 
     /** issue #758 — the answer to [asking]: reading starts with that voice. */

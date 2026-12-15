@@ -4,7 +4,6 @@ import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
 import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,9 +16,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -169,9 +172,10 @@ internal fun OnlineVoicesDialog(onAnswer: (online: Boolean) -> Unit, onDismiss: 
 }
 
 /**
- * issue #611 — the voice picker: the language (the book's, unless another is chosen), then every
- * voice the phone has for it — the ones on the phone, then the ones that need internet — and a
- * way to get more.
+ * issue #611 — the voice picker. issue #757 — one menu picks a language and country ("English
+ * (United States)"); below it the best voices of that entry, then all of its voices: the ones on
+ * the phone, the ones that need internet, the ones still to download. Looking through the menu
+ * changes nothing; choosing a voice of another language makes the book read in that language.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -184,97 +188,107 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
     val downloading by controller.downloading.collectAsState()
     val note by controller.voiceNote.collectAsState()
     LaunchedEffect(controller) { controller.refreshVoices() }
-    val groups = ReadAloudVoices.groups(voices, language)
     val chosen = ReadAloudVoices.chosen(voices, picks, language)
-    fun best(online: Boolean) = ReadAloudVoices.best(voices, language, controller.phoneLanguage, online)
-    fun titleOf(voice: ReadAloudVoice?) = groups.all.firstOrNull { it.voice.id == voice?.id }?.title
-    val languages = ReadAloudVoices.languages(voices)
-    val languageName = languages.firstOrNull { it.first == ReadAloudVoices.baseLanguage(language) }?.second
-        ?: language ?: "Your phone's language"
+    val bookBase = ReadAloudVoices.baseLanguage(controller.bookLanguage)
+    val locales = ReadAloudVoices.locales(voices, controller.bookLanguage)
+    // Opens on the voice picked (or heard, when none is); then it's wherever the menu was set.
+    var shown by remember { mutableStateOf<String?>(null) }
+    val locale = shown?.takeIf { code -> locales.any { it.code == code } }
+        ?: ReadAloudVoices.localeOf((chosen ?: controller.speakingVoice())?.language)?.takeIf { code -> locales.any { it.code == code } }
+        ?: locales.firstOrNull { ReadAloudVoices.baseLanguage(it.code) == ReadAloudVoices.baseLanguage(language) }?.code
+        ?: locales.firstOrNull()?.code
+    val rows = ReadAloudVoices.groups(voices, locale)
+        .let { g ->
+            fun List<ReadAloudVoiceRow>.here() = filter { ReadAloudVoices.localeOf(it.voice.language) == locale }
+            ReadAloudVoiceGroups(g.onThisPhone.here(), g.needsInternet.here(), g.toDownload.here())
+        }
+    fun titleOf(voice: ReadAloudVoice?) = rows.all.firstOrNull { it.voice.id == voice?.id }?.let(ReadAloudVoices::shortTitle)
     ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Voice", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
-            var languageOpen by remember { mutableStateOf(false) }
-            Box {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                        .clickable(enabled = languages.size > 1, onClickLabel = "Choose a language") { languageOpen = true },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text("Language", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        languageName + if (chosenLanguage == null) ", from the book" else "",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (locales.isNotEmpty()) {
+                var menuOpen by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(expanded = menuOpen, onExpandedChange = { menuOpen = it }) {
+                    OutlinedTextField(
+                        value = locales.firstOrNull { it.code == locale }?.name.orEmpty(),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Language and country") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuOpen) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                     )
-                    if (languages.size > 1) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                }
-                DropdownMenu(expanded = languageOpen, onDismissRequest = { languageOpen = false }) {
-                    languages.forEach { (code, name) ->
-                        DropdownMenuItem(
-                            text = { Text(name) },
-                            onClick = {
-                                controller.chooseLanguage(code)
-                                languageOpen = false
-                            },
-                        )
+                    ExposedDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        val (book, others) = locales.partition { ReadAloudVoices.baseLanguage(it.code) == bookBase }
+                        listOf("This book's language" to book, "Other languages" to others).forEach { (heading, entries) ->
+                            if (entries.isEmpty()) return@forEach
+                            if (book.isNotEmpty()) MenuHeading(heading)
+                            entries.forEach { entry ->
+                                DropdownMenuItem(
+                                    text = { Text(entry.name) },
+                                    trailingIcon = if (entry.code == locale) {
+                                        { Icon(Icons.Filled.Check, contentDescription = "Showing") }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        shown = entry.code
+                                        menuOpen = false
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
-            HorizontalDivider()
             note?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }
-            if (groups.needsInternet.isNotEmpty()) {
-                VoiceRow(
-                    title = "Best online voice",
-                    subtitle = listOfNotNull(titleOf(best(online = true)), "uses data").joinToString(" · "),
-                    selected = chosen == null && online == true,
-                    onClick = { controller.chooseBest(online = true) },
-                )
+            if (locale != null) {
+                GroupLabel("Best")
+                BestRow(controller, voices, locale, online = true, chosen, titleOf(ReadAloudVoices.bestIn(voices, locale, online = true)))
+                BestRow(controller, voices, locale, online = false, chosen, titleOf(ReadAloudVoices.bestIn(voices, locale, online = false)))
+                // issue #758 — iOS only lets its own Settings download voices, and comes with poor ones.
+                if (!controller.canGetMoreVoices &&
+                    ReadAloudVoices.bestIn(voices, locale, online = false).let { it != null && it.rank < GOOD_RANK }
+                ) {
+                    Text(
+                        "Your device only has basic voices for this language. Better ones are free. In $VOICE_SETTINGS, " +
+                            "download one marked Enhanced or Premium, and it's used here automatically.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                HorizontalDivider()
             }
-            VoiceRow(
-                title = "Best voice on this phone",
-                subtitle = titleOf(best(online = false)) ?: "None for this language yet",
-                selected = chosen == null && online != true,
-                onClick = { controller.chooseBest(online = false) },
-            )
-            // issue #758 — iOS only lets its own Settings download voices, and comes with poor ones.
-            if (!controller.canGetMoreVoices && best(online = false).let { it != null && it.rank < GOOD_RANK }) {
-                Text(
-                    "Your device only has basic voices for this language. Better ones are free. In $VOICE_SETTINGS, " +
-                        "download one marked Enhanced or Premium, and it's used here automatically.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            if (groups.onThisPhone.isNotEmpty()) {
+            if (rows.onThisPhone.isNotEmpty()) {
                 GroupLabel("On this phone")
-                groups.onThisPhone.forEach { row ->
-                    VoiceRow(row.title, row.subtitle, selected = row.voice.id == chosen?.id) { controller.chooseVoice(row.voice) }
+                rows.onThisPhone.forEach { row ->
+                    VoiceRow(ReadAloudVoices.shortTitle(row), row.subtitle, selected = row.voice.id == chosen?.id) {
+                        controller.chooseVoice(row.voice)
+                    }
                 }
             }
-            if (groups.needsInternet.isNotEmpty()) {
+            if (rows.needsInternet.isNotEmpty()) {
                 GroupLabel("Needs internet")
-                groups.needsInternet.forEach { row ->
-                    VoiceRow(row.title, row.subtitle, selected = row.voice.id == chosen?.id) { controller.chooseVoice(row.voice) }
+                rows.needsInternet.forEach { row ->
+                    VoiceRow(ReadAloudVoices.shortTitle(row), row.subtitle, selected = row.voice.id == chosen?.id) {
+                        controller.chooseVoice(row.voice)
+                    }
                 }
             }
-            if (groups.toDownload.isNotEmpty()) {
+            if (rows.toDownload.isNotEmpty()) {
                 GroupLabel("Not on this phone yet")
                 Text(
                     "Choosing one downloads it. Another voice reads until it's ready.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                groups.toDownload.forEach { row ->
+                rows.toDownload.forEach { row ->
                     VoiceRow(
-                        row.title,
+                        ReadAloudVoices.shortTitle(row),
                         if (row.voice.id == downloading) "Downloading…" else row.subtitle,
                         selected = row.voice.id == chosen?.id,
                     ) { controller.chooseVoice(row.voice) }
@@ -309,6 +323,52 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
             }
         }
     }
+}
+
+/**
+ * "Best online voice" or "Best voice on this phone" of menu entry [locale]. When that's the voice
+ * the app would pick by itself, choosing it keeps the choice automatic (a better voice later is
+ * used too); otherwise it picks that voice.
+ */
+@Composable
+private fun BestRow(
+    controller: ReadAloudController,
+    voices: List<ReadAloudVoice>,
+    locale: String,
+    online: Boolean,
+    chosen: ReadAloudVoice?,
+    title: String?,
+) {
+    val voice = ReadAloudVoices.bestIn(voices, locale, online)
+    if (online && (voice == null || !voice.needsInternet)) return
+    val automatic = ReadAloudVoices.best(voices, locale, controller.phoneLanguage, online)
+    val heard = controller.online.collectAsState().value == true
+    VoiceRow(
+        title = if (online) "Best online voice" else "Best voice on this phone",
+        subtitle = when {
+            voice == null -> "None here yet"
+            online -> listOfNotNull(title, "uses data").joinToString(" · ")
+            else -> title.orEmpty()
+        },
+        selected = voice != null && chosen == null && heard == online &&
+            ReadAloudVoices.speaking(voices, emptyMap(), controller.readingLanguage, controller.phoneLanguage, heard)?.id == voice.id,
+    ) {
+        when {
+            voice == null -> Unit
+            automatic?.id == voice.id -> controller.chooseBest(online, locale)
+            else -> controller.chooseVoice(voice)
+        }
+    }
+}
+
+@Composable
+private fun MenuHeading(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+    )
 }
 
 // iOS 26 renamed Spoken Content to Read & Speak.

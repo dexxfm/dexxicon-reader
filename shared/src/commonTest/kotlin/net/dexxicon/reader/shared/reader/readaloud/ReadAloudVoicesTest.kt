@@ -35,6 +35,28 @@ class ReadAloudVoicesTest {
     }
 
     @Test
+    fun theMenuHasOneEntryPerLanguageAndCountryWithTheBooksFirst() {
+        assertEquals("en-GB", ReadAloudVoices.localeOf("en_gb"))
+        assertEquals("en", ReadAloudVoices.localeOf("eng"))
+        assertEquals(
+            listOf("fr-FR" to "French (France)", "en-GB" to "English (UK)", "en-US" to "English (US)"),
+            ReadAloudVoices.locales(voices, "fra").map { it.code to it.name },
+        )
+        assertEquals(listOf("en-GB", "en-US", "fr-FR"), ReadAloudVoices.locales(voices, "en").map { it.code })
+    }
+
+    @Test
+    fun theBestVoicesAreThoseOfTheEntryShown() {
+        assertEquals("en-us-x-net", ReadAloudVoices.bestIn(voices, "en-US", online = true)?.id)
+        assertEquals("en-us-x-b", ReadAloudVoices.bestIn(voices, "en-US", online = false)?.id)
+        // No online voice in the UK entry: the best one on the phone.
+        assertEquals("en-gb-x-a", ReadAloudVoices.bestIn(voices, "en-GB", online = true)?.id)
+        assertNull(ReadAloudVoices.bestIn(voices, "de-DE", online = false))
+        val row = ReadAloudVoices.groups(voices, "en").onThisPhone.first()
+        assertEquals("Voice 1", ReadAloudVoices.shortTitle(row))
+    }
+
+    @Test
     fun aVoiceIsDescribed() {
         assertEquals("Male · Enhanced · works offline", ReadAloudVoices.subtitle(voices[4]))
         assertEquals("Works offline", ReadAloudVoices.subtitle(voices[5]))

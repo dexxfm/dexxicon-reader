@@ -39,6 +39,9 @@ data class ReadAloudVoiceRow(
     val subtitle: String,
 )
 
+/** One entry of the picker's menu: code "en-GB", name "English (United Kingdom)". */
+data class ReadAloudLocale(val code: String, val name: String)
+
 /** The picker's groups for the language being read. */
 data class ReadAloudVoiceGroups(
     val onThisPhone: List<ReadAloudVoiceRow>,
@@ -188,6 +191,33 @@ object ReadAloudVoices {
         val id = baseLanguage(language)?.let(picks::get) ?: return null
         return voices.firstOrNull { it.id == id }
     }
+
+    /** "en-GB", "en_gb" → "en-GB"; "en" → "en": a voice's language and country, the picker's menu entry. */
+    fun localeOf(language: String?): String? {
+        val base = baseLanguage(language) ?: return null
+        return region(language)?.let { "$base-$it" } ?: base
+    }
+
+    /**
+     * issue #757 — the picker's language-and-country menu: "English (United States)", one entry
+     * per language and country the phone has voices for. [readingLanguage]'s entries come first.
+     */
+    fun locales(voices: List<ReadAloudVoice>, readingLanguage: String?): List<ReadAloudLocale> {
+        val reading = baseLanguage(readingLanguage)
+        return voices
+            .filter { it.usable || !it.phoneDefault }
+            .mapNotNull { voice -> localeOf(voice.language)?.let { ReadAloudLocale(it, voice.languageName) } }
+            .distinctBy { it.code }
+            .sortedWith(compareBy<ReadAloudLocale>({ baseLanguage(it.code) != reading }, { it.name }, { it.code }))
+    }
+
+    /** The best voice of one menu entry, [locale]: with [online], online voices first. */
+    fun bestIn(voices: List<ReadAloudVoice>, locale: String, online: Boolean): ReadAloudVoice? = voices
+        .filter { it.usable && (online || !it.needsInternet) && localeOf(it.language) == locale }
+        .minWithOrNull(compareBy({ !it.needsInternet }, { -it.rank }, { !it.phoneDefault }, { it.id }))
+
+    /** "English (UK) · Voice 1" → "Voice 1": inside its own menu entry the language goes without saying. */
+    fun shortTitle(row: ReadAloudVoiceRow): String = row.title.removePrefix("${row.voice.languageName} · ")
 
     /** The languages the phone can read in, one per base language, by name. */
     fun languages(voices: List<ReadAloudVoice>): List<Pair<String, String>> =
