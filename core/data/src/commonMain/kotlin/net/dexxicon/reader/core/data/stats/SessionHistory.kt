@@ -20,6 +20,7 @@ import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.model.stats.BookReading
@@ -74,7 +75,7 @@ fun BookOrbitBookSession.toSession(server: Server, bookId: String, title: String
         serverId = server.id,
         bookId = bookId,
         title = title,
-        coverUrl = server.resolve("/api/v1/books/$bookId/cover"),
+        coverUrl = server.resolve("/api/v1/books/${AudiobookHalf.serverBookId(bookId)}/cover"),
         startedAt = started,
         durationSeconds = durationSeconds.coerceAtLeast(0),
         startProgress = if (end != null && delta != null) (end - delta).coerceIn(0.0, 100.0) else null,
@@ -154,7 +155,8 @@ class BookOrbitSessionHistory(
         var sittings = 0
         var firstAt: Long? = null
         for (page in 1..MAX_PAGES) {
-            val response = api.bookSessions(page(server, bookId, page, PAGE_SIZE, since = null))
+            // issue #755 — a merged book's audiobook half is the same server book: one list for both.
+            val response = api.bookSessions(page(server, AudiobookHalf.serverBookId(bookId), page, PAGE_SIZE, since = null))
             if (page == 1) {
                 totalSeconds = response.stats.totalSeconds
                 sittings = maxOf(response.stats.totalSessions, response.total)
