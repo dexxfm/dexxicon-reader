@@ -53,6 +53,11 @@ data class ReadAlongPreferences(
 data class ReadAloudPreferences(
     val options: ReadAlongPreferences = ReadAlongPreferences(),
     val voices: Map<String, String> = emptyMap(),
+    /**
+     * issue #758 — for a language with no voice picked: the best online voice (true) or the best
+     * one on the phone (false). Null until it's been asked.
+     */
+    val onlineVoices: Boolean? = null,
 )
 
 /** issue #611 — the voices map as one stored string: a line per language, "en<tab>voice id". */
@@ -111,6 +116,7 @@ class PlayerPreferencesStore(
         val READ_ALOUD_FOLLOW = booleanPreferencesKey("read_aloud_follow")
         val READ_ALOUD_SCREEN_ON = booleanPreferencesKey("read_aloud_screen_on")
         val READ_ALOUD_VOICES = stringPreferencesKey("read_aloud_voices")
+        val READ_ALOUD_ONLINE = booleanPreferencesKey("read_aloud_online")
     }
 
     val preferences: Flow<PlayerPreferences> = dataStore.data.map { p ->
@@ -164,6 +170,7 @@ class PlayerPreferencesStore(
             p[Keys.READ_ALOUD_FOLLOW] = next.options.followVoice
             p[Keys.READ_ALOUD_SCREEN_ON] = next.options.keepScreenOn
             p[Keys.READ_ALOUD_VOICES] = encodeReadAloudVoices(next.voices)
+            next.onlineVoices?.let { p[Keys.READ_ALOUD_ONLINE] = it }
         }
     }
 
@@ -177,6 +184,7 @@ class PlayerPreferencesStore(
             keepScreenOn = p[Keys.READ_ALOUD_SCREEN_ON] ?: true,
         ),
         voices = decodeReadAloudVoices(p[Keys.READ_ALOUD_VOICES]),
+        onlineVoices = p[Keys.READ_ALOUD_ONLINE],
     )
 
     suspend fun setSkipSilence(enabled: Boolean) {

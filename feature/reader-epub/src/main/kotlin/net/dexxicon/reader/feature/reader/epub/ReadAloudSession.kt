@@ -137,6 +137,8 @@ class ReadAloudSession @Inject internal constructor(
             scope = scope,
             preferences = playerPreferences.readAloud,
             updatePreferences = playerPreferences::updateReadAloud,
+            // No questions in a car: the phone's own voice until it's been answered in the reader.
+            canAsk = false,
             now = ::currentTimeMillis,
         )
         reader.controller = controller

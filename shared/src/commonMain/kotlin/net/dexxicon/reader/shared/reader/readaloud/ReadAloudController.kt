@@ -40,6 +40,15 @@ class ReadAloudEngine(
     val release: () -> Unit,
     /** Opens the phone's page for getting more voices; null where there's none to open (iOS). */
     val getMoreVoices: (() -> Unit)? = null,
+    /** The phone's own language, "en-GB": the region to read in when the book gives none. */
+    val phoneLanguage: String? = null,
+    /** Lists the phone's voices again, through [ReadAloudController.onVoices]. */
+    val refreshVoices: () -> Unit = {},
+    /**
+     * issue #757 — downloads a voice the phone lists but hasn't got, then lists them again, or
+     * says [ReadAloudController.onVoiceFailed]. Null where every voice listed is there (iOS).
+     */
+    val downloadVoice: ((id: String) -> Unit)? = null,
 )
 
 /** issue #611 — the reader page, as read aloud drives it. Implemented by each platform's reader. */
@@ -70,6 +79,8 @@ class ReadAloudController(
     private val scope: CoroutineScope,
     preferences: Flow<ReadAloudPreferences>,
     private val updatePreferences: suspend ((ReadAloudPreferences) -> ReadAloudPreferences) -> Unit,
+    /** issue #758 — whether there's a screen to ask on: online voices, or the phone's own. */
+    private val canAsk: Boolean = true,
     /** The end of the book was read: the reader goes on to the end-of-book page, if it shows one. */
     private val onFinished: () -> Unit = {},
     private val now: () -> Long,
@@ -95,7 +106,41 @@ class ReadAloudController(
     /** The language being read in: the one chosen, else the book's. */
     val readingLanguage: String? get() = _language.value ?: book.language
 
+    /** The book's own language, as it gives it. */
+    val bookLanguage: String? get() = book.language
+
     val canGetMoreVoices: Boolean get() = engine.getMoreVoices != null
+    val phoneLanguage: String? get() = engine.phoneLanguage
+
+    private val _online = MutableStateFlow<Boolean?>(null)
+    /** Whether the best online voice reads when none is picked; null until it's been asked. */
+    val online: StateFlow<Boolean?> = _online.asStateFlow()
+
+    private val _asking = MutableStateFlow(false)
+    /** issue #758 — waiting for the choice between online voices and the phone's own. */
+    val asking: StateFlow<Boolean> = _asking.asStateFlow()
+
+    private val _downloading = MutableStateFlow<String?>(null)
+    /** issue #757 — the voice being downloaded. */
+    val downloading: StateFlow<String?> = _downloading.asStateFlow()
+
+    private val _voiceNote = MutableStateFlow<String?>(null)
+    /** Why the last voice asked for couldn't be had, for the picker. */
+    val voiceNote: StateFlow<String?> = _voiceNote.asStateFlow()
+
+    /** The phone has no voice for the language yet, and reading starts once one is downloaded. */
+    private var waiting = false
+    /** The pick a download replaces, to go back to if it fails. */
+    private var pickBefore: String? = null
+
+    /** The voice isn't to start yet: there's a question to answer, or no voice for the language. */
+    val held: Boolean get() = _asking.value || waiting
+
+    /** The voice reading now; null when the phone hasn't listed them, or has none. */
+    fun speakingVoice(): ReadAloudVoice? = speaking(readingLanguage)
+
+    private fun speaking(language: String?) =
+        ReadAloudVoices.speaking(_voices.value, _picks.value, language, engine.phoneLanguage, _online.value == true)
 
     private var started = false
     private var released = false
@@ -114,9 +159,10 @@ class ReadAloudController(
                 val old = _preferences.value
                 _preferences.value = prefs.options
                 if (prefs.options.speed != old.speed || !loadedPreferences) engine.setSpeed(prefs.options.speed)
-                if (prefs.voices != _picks.value || !loadedPreferences) {
+                if (prefs.voices != _picks.value || prefs.onlineVoices != _online.value || !loadedPreferences) {
                     _picks.value = prefs.voices
-                    engine.setVoices(_language.value, prefs.voices)
+                    _online.value = prefs.onlineVoices
+                    applyVoices()
                 }
                 loadedPreferences = true
                 _state.update { it.copy(speed = prefs.options.speed) }
@@ -136,6 +182,7 @@ class ReadAloudController(
         if (released) return
         started = true
         _state.update { it.copy(active = true, playing = true, loading = true, error = null) }
+        settleVoice()
         engine.start(locatorJson)
     }
 
@@ -144,19 +191,22 @@ class ReadAloudController(
     }
 
     override fun play() {
-        if (released) return
+        if (released || _asking.value) return
         if (!started) return startHere()
-        engine.play()
         _state.update { it.copy(active = true, playing = true, error = null) }
+        settleVoice()
+        if (!held) engine.play()
     }
 
     override fun pause() {
+        waiting = false
         engine.pause()
         _state.update { it.copy(playing = false, loading = false) }
     }
 
     override fun stop() {
         if (!_state.value.active) return
+        _asking.value = false
         pause()
         _state.update { it.copy(active = false) }
         showSentence()
@@ -224,29 +274,126 @@ class ReadAloudController(
         _state.update { it.copy(sleep = ReadAlongSleep.EndOfChapter) }
     }
 
-    /** The voice picker's choice for the language being read. */
+    /**
+     * The voice picker's choice. A voice of another language makes the book read in that one
+     * (issue #757: the picker's language menu only shows voices, choosing one is what counts).
+     */
     fun chooseVoice(voice: ReadAloudVoice) {
         val base = ReadAloudVoices.baseLanguage(voice.language) ?: return
-        val picks = _picks.value + (base to voice.id)
-        _picks.value = picks
-        engine.setVoices(_language.value, picks)
-        scope.launch { updatePreferences { it.copy(voices = it.voices + (base to voice.id)) } }
+        setLanguage(voice.language)
+        pickBefore = _picks.value[base].takeIf { it != voice.id }
+        setPick(base, voice.id)
+        changeVoice()
     }
 
-    /** The phone's default voice for [language] again. */
-    fun clearVoice(language: String?) {
-        val base = ReadAloudVoices.baseLanguage(language) ?: return
-        val picks = _picks.value - base
-        _picks.value = picks
-        engine.setVoices(_language.value, picks)
-        scope.launch { updatePreferences { it.copy(voices = it.voices - base) } }
+    /**
+     * No voice picked for [language] (the one being read, unless another is given): the best
+     * one, [online] or on the phone.
+     */
+    fun chooseBest(online: Boolean, language: String? = readingLanguage) {
+        setLanguage(language)
+        val base = ReadAloudVoices.baseLanguage(readingLanguage)
+        _online.value = online
+        _picks.value = _picks.value.with(base, null)
+        scope.launch { updatePreferences { it.copy(voices = it.voices.with(base, null), onlineVoices = online) } }
+        changeVoice()
     }
+
+    private fun setPick(base: String, id: String?) {
+        _picks.value = _picks.value.with(base, id)
+        scope.launch { updatePreferences { it.copy(voices = it.voices.with(base, id)) } }
+    }
+
+    private fun Map<String, String>.with(base: String?, id: String?): Map<String, String> =
+        if (base == null) this else if (id == null) this - base else this + (base to id)
 
     /** Reads in [language] (a base code) for this listen; null goes back to the book's. */
     fun chooseLanguage(language: String?) {
-        val chosen = language?.takeUnless { ReadAloudVoices.baseLanguage(it) == ReadAloudVoices.baseLanguage(book.language) }
-        _language.value = chosen
-        engine.setVoices(chosen, _picks.value)
+        setLanguage(language)
+        changeVoice()
+    }
+
+    private fun setLanguage(language: String?) {
+        _language.value = language?.takeUnless { ReadAloudVoices.baseLanguage(it) == ReadAloudVoices.baseLanguage(book.language) }
+    }
+
+    /** issue #758 — the answer to [asking]: reading starts with that voice. */
+    fun answerOnline(online: Boolean) {
+        if (!_asking.value) return
+        _asking.value = false
+        _online.value = online
+        scope.launch { updatePreferences { it.copy(onlineVoices = online) } }
+        applyVoices()
+        play()
+    }
+
+    /** The question was left unanswered: nothing is read, and it's asked again next time. */
+    fun dismissOnline() {
+        if (_asking.value) stop()
+    }
+
+    /** The voice, or the language, was changed: the engine has it at once, or it's downloaded first. */
+    private fun changeVoice() {
+        _voiceNote.value = null
+        applyVoices()
+        fetchMissingVoice()
+        val state = _state.value
+        // The old voice had stopped on an error (no internet, no data for its language): the new one carries on.
+        if (state.active && state.error != null && !held) play()
+    }
+
+    /** Tells the engine which voice reads each language. */
+    private fun applyVoices() {
+        val voices = _voices.value
+        if (voices.isEmpty()) return engine.setVoices(_language.value, _picks.value)
+        // A language with no voice yet isn't asked for: the engine would read it with another's.
+        val language = _language.value?.takeIf { speaking(it) != null }
+        engine.setVoices(
+            language,
+            ReadAloudVoices.inUse(voices, _picks.value, book.language, engine.phoneLanguage, _online.value == true),
+        )
+    }
+
+    /** Before the voice starts: asks, or waits for a voice, when it has to. */
+    private fun settleVoice() {
+        val voices = _voices.value
+        val state = _state.value
+        if (voices.isEmpty() || !state.active || !state.playing) return
+        val language = readingLanguage
+        if (canAsk && _online.value == null && ReadAloudVoices.chosen(voices, _picks.value, language) == null &&
+            ReadAloudVoices.groups(voices, language).needsInternet.isNotEmpty()
+        ) {
+            _asking.value = true
+            engine.pause()
+            _state.update { it.copy(playing = false, loading = false) }
+            return
+        }
+        fetchMissingVoice()
+        waiting = _downloading.value != null && speaking(language) == null
+        if (waiting) {
+            engine.pause()
+            _state.update { it.copy(playing = true, loading = true) }
+        }
+    }
+
+    private fun fetchMissingVoice() {
+        val download = engine.downloadVoice ?: return
+        val missing = ReadAloudVoices.toDownload(
+            _voices.value,
+            _picks.value,
+            readingLanguage,
+            engine.phoneLanguage,
+            _online.value == true,
+        ) ?: return
+        if (_downloading.value == missing.id) return
+        _downloading.value = missing.id
+        download(missing.id)
+    }
+
+    /** The picker is opening: voices may have been added or removed since they were listed. */
+    fun refreshVoices() {
+        _voiceNote.value = null
+        engine.refreshVoices()
     }
 
     fun getMoreVoices() {
@@ -257,7 +404,29 @@ class ReadAloudController(
 
     /** The engine has listed the phone's voices. */
     fun onVoices(voices: List<ReadAloudVoice>) {
+        if (released) return
         _voices.value = voices
+        if (voices.any { it.id == _downloading.value && it.usable }) _downloading.value = null
+        applyVoices()
+        if (waiting && speakingVoice() != null) {
+            waiting = false
+            play()
+        } else if (!held) {
+            settleVoice()
+        }
+    }
+
+    /** The voice [id] couldn't be downloaded; [message] says why. */
+    fun onVoiceFailed(id: String, message: String) {
+        if (released || _downloading.value != id) return
+        _downloading.value = null
+        _voiceNote.value = message
+        _picks.value.entries.firstOrNull { it.value == id }?.let { setPick(it.key, pickBefore) }
+        applyVoices()
+        if (waiting) {
+            waiting = false
+            onError(message)
+        }
     }
 
     /** Each Readium position's file, once the reader has counted them. */
@@ -292,7 +461,7 @@ class ReadAloudController(
 
     /** Whether the engine is speaking, and whether it's still getting ready (a voice loading). */
     fun onPlayback(playing: Boolean, loading: Boolean) {
-        if (released || !started) return
+        if (released || !started || held) return
         _state.update { it.copy(playing = playing || loading, loading = loading) }
     }
 
