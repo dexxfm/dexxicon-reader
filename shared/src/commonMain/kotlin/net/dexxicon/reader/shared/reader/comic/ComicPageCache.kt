@@ -98,8 +98,15 @@ class ComicPageCache(
     private val originalAspects = mutableStateMapOf<Int, Float>()
     private val originals = mutableStateMapOf<Int, ImageBitmap>()
 
-    /** issue #622 — each kept page's encoded bytes, to filter it again without reading it. */
+    /**
+     * issue #622 — each kept filtered page's encoded bytes, to filter it again without reading it.
+     * issue #771 — only filtered pages keep them: a page shown as the original already is its
+     * original, and keeping bytes for every page cost about 47 MB with picture settings off.
+     */
     private val encoded = HashMap<Int, ByteArray>()
+
+    /** issue #771 — the pages whose encoded bytes are kept, for tests. */
+    internal val pagesWithBytes: Set<Int> get() = encoded.keys.toSet()
 
     /** issue #622 — the picture each shown page was filtered with. */
     private val shownWith = HashMap<Int, ComicPicture>()
@@ -271,6 +278,8 @@ class ComicPageCache(
         if (replacing && page !in images) return
         images[page] = shown
         shownWith[page] = wanted
+        // issue #771 — the original needs no bytes beside it; a filtered page keeps them.
+        if (wanted.isOriginal) encoded.remove(page)
         if (shown.height > 0) aspects[page] = shown.width.toFloat() / shown.height
         if (shown !== original && editing && page in onScreen) originals[page] = original else originals.remove(page)
         panelCache.keys.removeAll { it.first == page }
