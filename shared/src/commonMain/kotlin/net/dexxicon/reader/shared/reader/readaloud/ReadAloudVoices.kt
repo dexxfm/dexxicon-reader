@@ -39,6 +39,12 @@ data class ReadAloudVoiceRow(
     val subtitle: String,
 )
 
+/**
+ * issue #764 — what the engine is told: the [language] to read in, and the voice for it by base
+ * code ("en" to its id). The voice's language is [language]'s, or there's no voice.
+ */
+data class ReadAloudSpeech(val language: String?, val voices: Map<String, String>)
+
 /** One entry of the picker's menu: code "en-GB", name "English (United Kingdom)". */
 data class ReadAloudLocale(val code: String, val name: String)
 
@@ -77,10 +83,11 @@ object ReadAloudVoices {
     }
 
     /**
-     * issue #758 — the best voice for [language] when none is picked. With [online], the engine's
-     * online voices come first (they're recorded at twice the rate); otherwise only ones on the
-     * phone count. Then the better quality, then the book's own region, then the voice the phone's
-     * settings use. Null when the phone has none ready.
+     * issue #758 — the best voice for [language] when none is picked. issue #764 — first one of its
+     * own country, the one the listener chose ("en-GB" gets a British voice even when an American one
+     * sounds better). Then, with [online], the engine's online voices (they're recorded at twice the
+     * rate); otherwise only ones on the phone count. Then the better quality, then the voice the
+     * phone's settings use. Null when the phone has none ready.
      */
     fun best(
         voices: List<ReadAloudVoice>,
@@ -97,9 +104,9 @@ object ReadAloudVoices {
         return filter { baseLanguage(it.language) == base }
             .minWithOrNull(
                 compareBy<ReadAloudVoice>(
+                    { region(it.language) != region },
                     { !it.needsInternet },
                     { -it.rank },
-                    { region(it.language) != region },
                     { !it.phoneDefault },
                     { it.language },
                     { it.id },
@@ -117,7 +124,11 @@ object ReadAloudVoices {
     ): ReadAloudVoice? =
         chosen(voices, picks, language)?.takeIf { it.usable } ?: best(voices, language, phoneLanguage, online)
 
-    /** The voice to download for [language]: the one picked, or the best when the phone has none. */
+    /**
+     * The voice to download for [language]: the one picked, or the best when the phone has none.
+     * issue #764 — or the best of [language]'s own country, when one of another country is all
+     * there is to read it ("en-GB" chosen, only American voices downloaded).
+     */
     fun toDownload(
         voices: List<ReadAloudVoice>,
         picks: Map<String, String>,
@@ -125,23 +136,65 @@ object ReadAloudVoices {
         phoneLanguage: String?,
         online: Boolean,
     ): ReadAloudVoice? {
-        chosen(voices, picks, language)?.let { if (!it.usable) return it }
-        if (speaking(voices, picks, language, phoneLanguage, online) != null) return null
-        return voices.filter { !it.usable }.bestFor(language, phoneLanguage)
+        chosen(voices, picks, language)?.let { return it.takeUnless { voice -> voice.usable } }
+        val speaking = speaking(voices, picks, language, phoneLanguage, online)
+            ?: return voices.filter { !it.usable }.bestFor(language, phoneLanguage)
+        val locale = localeOf(language)?.takeIf { region(language) != null }
+        if (locale == null || localeOf(speaking.language) == locale) return null
+        return voices.filter { !it.usable && localeOf(it.language) == locale }.bestFor(language, phoneLanguage)
     }
 
-    /** The voice for every language the phone can read, by base code: a book may quote others. */
-    fun inUse(
+    /**
+     * issue #764 — what the engine is told to read [language] with: the voice that speaks it and
+     * that voice's own language, so the two always agree (never an English voice with an Italian
+     * language). The language alone only when the engine has no voice ready for it.
+     */
+    fun speech(
         voices: List<ReadAloudVoice>,
         picks: Map<String, String>,
-        bookLanguage: String?,
+        language: String?,
         phoneLanguage: String?,
         online: Boolean,
-    ): Map<String, String> =
-        voices.mapNotNull { baseLanguage(it.language) }.distinct().mapNotNull { base ->
-            val language = bookLanguage?.takeIf { baseLanguage(it) == base } ?: base
-            speaking(voices, picks, language, phoneLanguage, online)?.let { base to it.id }
-        }.toMap()
+    ): ReadAloudSpeech {
+        val voice = speaking(voices, picks, language, phoneLanguage, online)
+        val base = baseLanguage(voice?.language)
+        return if (voice == null || base == null) ReadAloudSpeech(language, emptyMap()) else ReadAloudSpeech(voice.language, mapOf(base to voice.id))
+    }
+
+    /**
+     * issue #764 — the saved picks that belong to the phone's speech [engine] (an Android package,
+     * "com.samsung.SMT"), by base code. Each is saved under "engine/base"; one saved before engines
+     * were told apart ("base" alone) counts when [engine] lists its voice. Another engine's picks
+     * are left alone, for when it's the phone's engine again. With no engine (iOS has one), the
+     * ones saved under the base alone.
+     */
+    fun picksFor(saved: Map<String, String>, engine: String?, voices: List<ReadAloudVoice>): Map<String, String> {
+        val old = saved.filterKeys { ENGINE_SEPARATOR !in it }
+        if (engine == null) return old
+        val listed = voices.mapTo(HashSet()) { it.id }
+        val own = saved.mapNotNull { (key, id) -> baseOf(key, engine)?.let { it to id } }.toMap()
+        return (old.filterValues { it in listed } + own).filterValues { it in listed }
+    }
+
+    /** issue #764 — where a pick for [base] is saved: under [engine] when there is one. */
+    fun pickKey(engine: String?, base: String): String = if (engine == null) base else "$engine$ENGINE_SEPARATOR$base"
+
+    /**
+     * issue #764 — [saved] with the picks saved before engines were told apart moved under
+     * [engine], when it lists their voices; the others are kept as they are.
+     */
+    fun adopt(saved: Map<String, String>, engine: String, voices: List<ReadAloudVoice>): Map<String, String> {
+        val listed = voices.mapTo(HashSet()) { it.id }
+        val moving = saved.filter { (key, id) -> ENGINE_SEPARATOR !in key && id in listed }
+        if (moving.isEmpty()) return saved
+        val moved = moving.mapKeys { pickKey(engine, it.key) }.filterKeys { it !in saved }
+        return saved - moving.keys + moved
+    }
+
+    private fun baseOf(key: String, engine: String): String? =
+        key.takeIf { it.startsWith("$engine$ENGINE_SEPARATOR") }?.substringAfter(ENGINE_SEPARATOR)?.takeIf { it.isNotEmpty() }
+
+    private const val ENGINE_SEPARATOR = '/'
 
     /**
      * Every voice for [language] (by its base, so a British voice can read an American book),
@@ -186,7 +239,7 @@ object ReadAloudVoices {
             .joinToString(" · ")
             .replaceFirstChar { it.uppercase() }
 
-    /** The voice picked for [language], when it's still on the phone. */
+    /** The voice picked for [language], when it's still on the phone (by base: any of its countries). */
     fun chosen(voices: List<ReadAloudVoice>, picks: Map<String, String>, language: String?): ReadAloudVoice? {
         val id = baseLanguage(language)?.let(picks::get) ?: return null
         return voices.firstOrNull { it.id == id }
@@ -200,10 +253,11 @@ object ReadAloudVoices {
 
     /**
      * issue #757 — the picker's language-and-country menu: "English (United States)", one entry
-     * per language and country the phone has voices for. [readingLanguage]'s entries come first.
+     * per language and country the phone has voices for. [firstLanguage]'s entries come first
+     * (issue #764: the phone's own language).
      */
-    fun locales(voices: List<ReadAloudVoice>, readingLanguage: String?): List<ReadAloudLocale> {
-        val reading = baseLanguage(readingLanguage)
+    fun locales(voices: List<ReadAloudVoice>, firstLanguage: String?): List<ReadAloudLocale> {
+        val reading = baseLanguage(firstLanguage)
         return voices
             .filter { it.usable || !it.phoneDefault }
             .mapNotNull { voice -> localeOf(voice.language)?.let { ReadAloudLocale(it, voice.languageName) } }

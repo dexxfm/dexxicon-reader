@@ -14,7 +14,9 @@
          already saved, or when the Cast button is first tapped. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
-    <!-- issue #619 — Android 11 and later hide the phone's voice from an app that doesn't ask. -->
+    <!-- issues #619 and #764 — lets the app see every text-to-speech engine on the phone. Without it,
+         Android 11 and later hide engines such as Samsung's, so the phone's preferred engine looked
+         uninstalled and Android fell back to Google's. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />

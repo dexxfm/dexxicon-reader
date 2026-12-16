@@ -81,12 +81,14 @@ class ReadAloudVoicesTest {
     }
 
     @Test
-    fun theBestVoiceIsTheBestQualityThenTheBooksRegion() {
+    fun theBestVoiceIsOfTheChosenCountryThenTheBestQuality() {
         fun best(language: String?, phone: String? = null, online: Boolean = false, from: List<ReadAloudVoice> = voices) =
             ReadAloudVoices.best(from, language, phone, online)?.id
-        // Higher quality wins over the region; online ones only when they're wanted.
-        assertEquals("en-us-x-b", best("en-GB"))
-        assertEquals("en-us-x-net", best("en-GB", online = true))
+        // issue #764 — the country chosen wins over a better voice of another; online ones only when they're wanted.
+        assertEquals("en-gb-x-a", best("en-GB"))
+        assertEquals("en-gb-x-a", best("en-GB", online = true))
+        assertEquals("en-us-x-b", best("en-US"))
+        assertEquals("en-us-x-net", best("en-US", online = true))
         assertNull(best("de"))
         val same = voices.map { it.copy(rank = 3, needsInternet = false) }
         assertEquals("Daniel", best("en-GB", from = same))
@@ -109,11 +111,106 @@ class ReadAloudVoicesTest {
     }
 
     @Test
-    fun everyLanguageHasItsVoice() {
-        assertEquals(
-            mapOf("en" to "Daniel", "fr" to "fr-fr-x-a"),
-            ReadAloudVoices.inUse(voices, mapOf("en" to "Daniel"), "en-US", "en-US", online = false),
+    fun theLanguageSentIsAlwaysTheVoices() {
+        fun speech(picks: Map<String, String>, language: String?, online: Boolean = false) =
+            ReadAloudVoices.speech(voices, picks, language, "en-US", online)
+        // A British voice picked for English: it's read as British English, never as American.
+        assertEquals(ReadAloudSpeech("en-GB", mapOf("en" to "Daniel")), speech(mapOf("en" to "Daniel"), "en-US"))
+        assertEquals(ReadAloudSpeech("en-US", mapOf("en" to "en-us-x-b")), speech(emptyMap(), "en-US"))
+        assertEquals(ReadAloudSpeech("fr-FR", mapOf("fr" to "fr-fr-x-a")), speech(mapOf("en" to "Daniel"), "fr"))
+        // Only the language being read: no other language's voice to be read with.
+        assertEquals(setOf("fr"), speech(mapOf("en" to "Daniel"), "fra").voices.keys)
+        // No voice for it at all: the language alone, still the one chosen.
+        assertEquals(ReadAloudSpeech("de-DE", emptyMap()), speech(emptyMap(), "de-DE"))
+        for (language in listOf("en", "en-GB", "en-US", "fr-FR", "it")) {
+            for (online in listOf(true, false)) {
+                val sent = speech(mapOf("en" to "en-gb-x-a"), language, online)
+                val voice = voices.firstOrNull { it.id == sent.voices.values.singleOrNull() } ?: continue
+                assertEquals(voice.language, sent.language, "$language, online $online")
+            }
+        }
+    }
+
+    // issue #764 — as Samsung's engine lists them: no online voices, every one on the phone.
+    private val samsung = listOf(
+        ReadAloudVoice("SMTl01", "en-US", "English (United States)", rank = 3),
+        ReadAloudVoice("SMTl02", "en-US", "English (United States)", rank = 3),
+        ReadAloudVoice("SMTl03", "es-US", "Spanish (United States)", rank = 3),
+        ReadAloudVoice("SMTl04", "en-GB", "English (United Kingdom)", rank = 3),
+    )
+
+    // As Google's: online "-network" voices and "-local" ones, some not downloaded.
+    private val google = listOf(
+        ReadAloudVoice("en-us-x-iol-network", "en-US", "English (United States)", rank = 4, needsInternet = true),
+        ReadAloudVoice("en-us-x-iol-local", "en-US", "English (United States)", rank = 4),
+        ReadAloudVoice("en-us-x-sfg-local", "en-US", "English (United States)", rank = 3),
+        ReadAloudVoice("en-gb-x-rjs-network", "en-GB", "English (United Kingdom)", rank = 4, needsInternet = true),
+        ReadAloudVoice("en-gb-x-rjs-local", "en-GB", "English (United Kingdom)", rank = 4, installed = false),
+        ReadAloudVoice("it-it-x-itb-network", "it-IT", "Italian (Italy)", rank = 4, needsInternet = true),
+    )
+
+    @Test
+    fun aPickOfAnotherEnginesVoiceIsIgnoredAndItsBestReads() {
+        // The owner's Fold: a Google voice saved before engines were told apart, Samsung's engine reading.
+        val saved = mapOf("en" to "en-gb-x-rjs-network")
+        val picks = ReadAloudVoices.picksFor(saved, SAMSUNG, samsung)
+        assertEquals(emptyMap(), picks)
+        assertEquals(ReadAloudSpeech("en-US", mapOf("en" to "SMTl01")), ReadAloudVoices.speech(samsung, picks, "en-US", "en-US", online = false))
+        // Not taken over by Samsung, so it's still there for Google.
+        assertEquals(saved, ReadAloudVoices.adopt(saved, SAMSUNG, samsung))
+        // Back on Google's engine: it's taken over, and reads again.
+        val adopted = ReadAloudVoices.adopt(saved, GOOGLE, google)
+        assertEquals(mapOf("$GOOGLE/en" to "en-gb-x-rjs-network"), adopted)
+        val googlePicks = ReadAloudVoices.picksFor(adopted, GOOGLE, google)
+        assertEquals(mapOf("en" to "en-gb-x-rjs-network"), googlePicks)
+        assertEquals(ReadAloudSpeech("en-GB", mapOf("en" to "en-gb-x-rjs-network")), ReadAloudVoices.speech(google, googlePicks, "en-US", "en-US", online = false))
+        // An old pick counts with no taking over too, when the engine lists it.
+        assertEquals(mapOf("en" to "en-gb-x-rjs-network"), ReadAloudVoices.picksFor(saved, GOOGLE, google))
+    }
+
+    @Test
+    fun eachEngineKeepsItsOwnPicks() {
+        val saved = mapOf(
+            ReadAloudVoices.pickKey(SAMSUNG, "en") to "SMTl04",
+            ReadAloudVoices.pickKey(GOOGLE, "en") to "en-us-x-sfg-local",
+            "fr" to "Thomas",
         )
+        assertEquals("$SAMSUNG/en", ReadAloudVoices.pickKey(SAMSUNG, "en"))
+        assertEquals("en", ReadAloudVoices.pickKey(null, "en"))
+        assertEquals(mapOf("en" to "SMTl04"), ReadAloudVoices.picksFor(saved, SAMSUNG, samsung))
+        assertEquals(mapOf("en" to "en-us-x-sfg-local"), ReadAloudVoices.picksFor(saved, GOOGLE, google))
+        // A pick whose voice the engine no longer lists is ignored, not lost.
+        assertEquals(emptyMap(), ReadAloudVoices.picksFor(saved, SAMSUNG, samsung.take(3)))
+        // iOS has one engine: its picks are saved under the language alone.
+        assertEquals(mapOf("fr" to "Thomas"), ReadAloudVoices.picksFor(saved, null, emptyList()))
+        // Already taken over: the engine's own pick stays.
+        assertEquals(saved - "fr", ReadAloudVoices.adopt(saved - "fr" + ("en" to "en-us-x-iol-local"), GOOGLE, google))
+    }
+
+    @Test
+    fun samsungAndGoogleListsGiveAConcreteVoice() {
+        // Samsung: no online voices; Spanish (United States) isn't English.
+        assertEquals("SMTl01", ReadAloudVoices.best(samsung, "en-US", "en-US", online = true)?.id)
+        assertEquals("SMTl04", ReadAloudVoices.best(samsung, "en-GB", "en-US", online = false)?.id)
+        assertEquals("SMTl03", ReadAloudVoices.best(samsung, "es-US", "en-US", online = false)?.id)
+        assertEquals(listOf("en-GB", "en-US", "es-US"), ReadAloudVoices.locales(samsung, "en-US").map { it.code })
+        // Google: online first when wanted; a voice still to download never reads.
+        assertEquals("en-us-x-iol-network", ReadAloudVoices.best(google, "en-US", "en-US", online = true)?.id)
+        assertEquals("en-us-x-iol-local", ReadAloudVoices.best(google, "en-US", "en-US", online = false)?.id)
+        assertEquals("en-gb-x-rjs-network", ReadAloudVoices.best(google, "en-GB", "en-US", online = true)?.id)
+        // No British voice on the phone: an American one reads, and is said to.
+        assertEquals(
+            ReadAloudSpeech("en-US", mapOf("en" to "en-us-x-iol-local")),
+            ReadAloudVoices.speech(google, emptyMap(), "en-GB", "en-US", online = false),
+        )
+        // British English chosen, its voice not downloaded: an American one reads while it's fetched.
+        assertEquals("en-gb-x-rjs-local", ReadAloudVoices.toDownload(google, emptyMap(), "en-GB", "en-US", online = false)?.id)
+        assertNull(ReadAloudVoices.toDownload(google, emptyMap(), "en-US", "en-US", online = false))
+        assertNull(ReadAloudVoices.toDownload(google, emptyMap(), "en", "en-US", online = false))
+        // Online wanted: the British online voice reads, nothing to fetch.
+        assertNull(ReadAloudVoices.toDownload(google, emptyMap(), "en-GB", "en-US", online = true))
+        // Italian only online, and online isn't wanted: the language alone.
+        assertEquals(ReadAloudSpeech("it-IT", emptyMap()), ReadAloudVoices.speech(google, emptyMap(), "it-IT", "en-US", online = false))
     }
 
     @Test
@@ -159,6 +256,11 @@ class ReadAloudVoicesTest {
         assertEquals(ListenAction.ASK, Listen.action(along, aloud, narrating = false))
         assertEquals(ListenAction.STOP, Listen.action(along, aloud, narrating = true))
         assertEquals(ListenAction.STOP, Listen.action(null, aloud, narrating = true))
+    }
+
+    private companion object {
+        const val SAMSUNG = "com.samsung.SMT"
+        const val GOOGLE = "com.google.android.tts"
     }
 
     private fun controls(): NarrationControls = ReadAloudController(
