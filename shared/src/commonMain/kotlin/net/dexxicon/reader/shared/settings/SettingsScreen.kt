@@ -119,6 +119,8 @@ fun SettingsScreen(
     onOpenBookDefaults: () -> Unit,
     /** PR #374 — BookOrbit font families for EPUB books. */
     onOpenFonts: () -> Unit,
+    /** issue #619 — the EPUB reader's dictionary and translation. */
+    onOpenDictionary: () -> Unit,
     onOpenHomeLayout: () -> Unit,
     /** issue #567 — Settings › Sharing: the hashtags added to every post. */
     onOpenSharing: () -> Unit = {},
@@ -249,6 +251,11 @@ fun SettingsScreen(
                     title = "Fonts",
                     subtitle = "Download BookOrbit font families for EPUB books",
                     onClick = onOpenFonts,
+                )
+                NavRow(
+                    title = "Dictionary and translation",
+                    subtitle = "Look up words while reading, and translate them",
+                    onClick = onOpenDictionary,
                 )
             }
         }
@@ -452,6 +459,12 @@ fun SettingsScreen(
             SettingsSection("About", first) {
                 SettingRow(title = "Dexxicon Reader", subtitle = "Version ${state.versionName}") {}
                 SettingRow(title = "Source code", subtitle = "github.com/dexxfm/dexxicon-reader") {}
+                // issue #619 — the credit its licence asks for.
+                SettingRow(
+                    title = "English dictionary",
+                    subtitle = "Open English WordNet, 2026 edition, by the Open English WordNet team (en-word.net), " +
+                        "under the CC BY 4.0 licence. Based on Princeton WordNet.",
+                ) {}
             }
         }
 

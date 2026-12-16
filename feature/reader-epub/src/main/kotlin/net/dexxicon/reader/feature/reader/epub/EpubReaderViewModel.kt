@@ -60,6 +60,7 @@ import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.data.font.BookOrbitFontLibrary
 import net.dexxicon.reader.core.data.font.DownloadedFontFamily
+import net.dexxicon.reader.core.data.lookup.LanguageChoice
 import net.dexxicon.reader.core.data.sync.DigestSource
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.ContentFormat
@@ -75,6 +76,9 @@ import net.dexxicon.reader.core.reader.RemoteBookCache
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 
 import net.dexxicon.reader.feature.reader.epub.navigation.EpubReaderRoute
+import net.dexxicon.reader.shared.reader.lookup.LookUpBook
+import net.dexxicon.reader.shared.reader.lookup.LookUpController
+import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
@@ -104,6 +108,8 @@ sealed interface EpubReaderState {
         val syncNotice: String? = null,
         /** issue #495 — the narration bar's colour comes from the cover. */
         val coverUrl: String? = null,
+        /** issue #619 — the dictionary and translation sheet for this book. */
+        val lookUp: LookUpController,
     ) : EpubReaderState
 }
 
@@ -119,6 +125,7 @@ class EpubReaderViewModel @Inject constructor(
     private val bookmarkRepository: BookmarkRepository,
     private val remoteBookCache: RemoteBookCache,
     private val fontLibrary: BookOrbitFontLibrary,
+    private val lookUpPorts: LookUpPorts,
     preferencesStore: ReaderPreferencesStore,
     private val playerPreferencesStore: PlayerPreferencesStore,
     private val readAlongRepository: ReadAlongRepository,
@@ -419,10 +426,18 @@ class EpubReaderViewModel @Inject constructor(
                 }
                 OpenBookTrace.endStep(OpenBookTrace.POSITION, whereTrace)
                 OpenBookTrace.fileReady()
+                val title = detail?.summary?.title ?: downloadTitle ?: ""
+                val lookUp = LookUpController(
+                    scope = viewModelScope,
+                    ports = lookUpPorts,
+                    book = LookUpBook(
+                        route.serverId, route.bookId, title, LanguageChoice.base(opened.value.metadata.language?.code),
+                    ),
+                )
                 _state.value = EpubReaderState.Ready(
                     publication = opened.value,
                     initialLocator = initial,
-                    title = detail?.summary?.title ?: downloadTitle ?: "",
+                    title = title,
                     fonts = fonts,
                     authors = detail?.summary?.authors ?: download?.authors.orEmpty(),
                     series = detail?.summary?.series ?: download?.series,
@@ -430,6 +445,7 @@ class EpubReaderViewModel @Inject constructor(
                     remoteResumeLocator = remoteLocator,
                     syncNotice = syncNoticeText(noticed),
                     coverUrl = detail?.summary?.coverUrl ?: download?.coverUrl,
+                    lookUp = lookUp,
                 )
                 // issue #534 — the reading session starts with the book on screen.
                 readingSessions.bookOpened(
@@ -558,7 +574,7 @@ class EpubReaderViewModel @Inject constructor(
         )
     }
 
-    fun addHighlight(locator: Locator, cfi: String?) {
+    fun addHighlight(locator: Locator, cfi: String?, note: String?) {
         val text = locator.text.highlight ?: return
         if (text.isBlank()) return
         viewModelScope.launch {
@@ -572,6 +588,7 @@ class EpubReaderViewModel @Inject constructor(
                 chapterTitle = locator.title,
                 cfi = cfi,
                 sourceUrl = highlightSourceUrl,
+                note = note,
             )
         }
     }
@@ -618,6 +635,7 @@ class EpubReaderViewModel @Inject constructor(
         readAlongPlayer?.release()
         _readAloud.value?.release()
         readAloudPlayer?.release()
+        (_state.value as? EpubReaderState.Ready)?.lookUp?.device?.stopSpeaking()
         runCatching { publication?.close() }
         publication = null
     }

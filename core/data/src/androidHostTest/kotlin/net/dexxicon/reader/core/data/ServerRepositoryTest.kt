@@ -15,6 +15,7 @@ import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.database.dao.BookmarkDao
 import net.dexxicon.reader.core.database.dao.HighlightDao
 import net.dexxicon.reader.core.database.dao.ReadingProgressDao
+import net.dexxicon.reader.core.database.dao.SavedWordDao
 import net.dexxicon.reader.core.database.dao.ServerDao
 import net.dexxicon.reader.core.database.entity.ServerEntity
 import net.dexxicon.reader.core.model.AuthMode
@@ -57,6 +58,7 @@ class ServerRepositoryTest {
         bookmarkDao = fake<BookmarkDao>(),
         highlightDao = fake<HighlightDao>(),
         readingProgressDao = fake<ReadingProgressDao>(),
+        savedWordDao = fake<SavedWordDao>(),
         downloadRepository = fake<DownloadRepository>(),
         onDeleted = { deleted += it },
         onSweep = { swept += it },

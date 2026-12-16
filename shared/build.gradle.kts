@@ -91,6 +91,8 @@ kotlin {
             // issue #628 — automatic backups, and Google Drive sign-in through Play services.
             implementation(libs.androidx.work.runtime.ktx)
             implementation(libs.play.services.auth)
+            // issue #619 — translation on the phone, in the EPUB reader's look-up sheet.
+            implementation(libs.mlkit.translate)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)

@@ -4,6 +4,7 @@ import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.database.entity.BookmarkEntity
 import net.dexxicon.reader.core.database.entity.HighlightEntity
 import net.dexxicon.reader.core.database.entity.ReadingProgressEntity
+import net.dexxicon.reader.core.database.entity.SavedWordEntity
 import net.dexxicon.reader.core.database.entity.ServerEntity
 import net.dexxicon.reader.core.database.entity.SyncServerEntity
 import net.dexxicon.reader.core.datastore.BackupPrefsSection
@@ -39,6 +40,7 @@ class RoomBackupLocalData(
         progress = database.readingProgressDao().all().map { it.toBackup() },
         highlights = database.highlightDao().allKept().map { it.toBackup() },
         bookmarks = database.bookmarkDao().allKept().map { it.toBackup() },
+        savedWords = database.savedWordDao().all().map { it.toBackup() },
     )
 
     override suspend fun apply(plan: RestorePlan) {
@@ -56,6 +58,7 @@ class RoomBackupLocalData(
         if (plan.clearAnnotations) {
             database.highlightDao().deleteAll()
             database.bookmarkDao().deleteAll()
+            database.savedWordDao().deleteAll()
         }
         val progressDao = database.readingProgressDao()
         plan.progressToSave.forEach { progressDao.upsert(it.toEntity()) }
@@ -63,6 +66,8 @@ class RoomBackupLocalData(
         plan.highlightsToSave.forEach { highlightDao.upsert(it.toEntity()) }
         val bookmarkDao = database.bookmarkDao()
         plan.bookmarksToSave.forEach { bookmarkDao.upsert(it.toEntity()) }
+        val savedWordDao = database.savedWordDao()
+        plan.savedWordsToSave.forEach { savedWordDao.upsert(it.toEntity()) }
         val replace = plan.mode == RestoreMode.REPLACE
         val settings = plan.settings ?: return
         sections.forEach { section ->
@@ -234,3 +239,9 @@ internal fun BackupBookmark.toEntity() = BookmarkEntity(
     dirty = dirty,
     deleted = false,
 )
+
+internal fun SavedWordEntity.toBackup() =
+    BackupSavedWord(serverId, bookId, word, language, meaning, sentence, bookTitle, createdAt)
+
+internal fun BackupSavedWord.toEntity() =
+    SavedWordEntity(serverId, bookId, word, language, meaning, sentence, bookTitle, createdAt)

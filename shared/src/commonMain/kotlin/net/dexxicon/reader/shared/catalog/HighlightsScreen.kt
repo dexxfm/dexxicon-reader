@@ -23,10 +23,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,11 +67,15 @@ import kotlinx.serialization.json.jsonPrimitive
 import net.dexxicon.reader.core.data.PendingReaderJump
 import net.dexxicon.reader.core.data.ReaderJumpTarget
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.ChoiceRow
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.Highlight
+import net.dexxicon.reader.core.model.SavedWord
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.openReader
+
+enum class HighlightsTab(val label: String) { HIGHLIGHTS("Highlights"), WORDS("Words") }
 
 /**
  * issue #266 — every highlight in one EPUB, like BookLore's own web Highlights tab: search
@@ -85,6 +92,13 @@ class HighlightsState(
     val highlights: StateFlow<List<Highlight>?> = container.highlightRepository.observe(serverId, bookId)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** issue #619 — the words kept while reading this book, newest first. */
+    val words: StateFlow<List<SavedWord>?> = container.lookUp.savedWords(serverId, bookId)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+
+    var tab by mutableStateOf(HighlightsTab.HIGHLIGHTS)
+
+    /** One search for both lists, so it's still there when the other one is chosen. */
     var query by mutableStateOf("")
     var syncing by mutableStateOf(true)
         private set
@@ -94,6 +108,10 @@ class HighlightsState(
             runCatching { container.highlightRepository.syncFromServer(serverId, bookId) }
             syncing = false
         }
+    }
+
+    fun remove(word: SavedWord) {
+        scope.launch { container.lookUp.removeWord(word) }
     }
 
     /** Opens the reader at [highlight] — see [PendingReaderJump] for why it's a one-off jump
@@ -127,6 +145,13 @@ internal fun List<Highlight>.matching(query: String): List<Highlight> {
     }
 }
 
+/** Search matches the word, its meaning, and the sentence it was in. */
+internal fun List<SavedWord>.matchingWords(query: String): List<SavedWord> {
+    val q = query.trim()
+    if (q.isEmpty()) return this
+    return filter { w -> listOf(w.word, w.meaning, w.sentence).any { it.contains(q, ignoreCase = true) } }
+}
+
 /** The page to show for [highlight]: the server's own page number (KOReader), else the
  *  Readium position in its locator — close to a printed page in Readium's paginated EPUBs. */
 internal fun pageOf(highlight: Highlight): Int? = highlight.pageNumber ?: runCatching {
@@ -154,6 +179,8 @@ fun HighlightsScreen(
     val scope = rememberCoroutineScope()
     val state = remember(serverId, bookId) { HighlightsState(container, serverId, bookId, scope) }
     val all by state.highlights.collectAsState()
+    val words by state.words.collectAsState()
+    val wordsShown = state.tab == HighlightsTab.WORDS
 
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -163,21 +190,25 @@ fun HighlightsScreen(
             ) {
                 BackPill(onBack)
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Highlights", style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        bookTitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    bookTitle,
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             }
+            ChoiceRow(
+                options = HighlightsTab.entries,
+                selected = state.tab,
+                label = { it.label },
+                onSelect = { state.tab = it },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            )
             TextField(
                 value = state.query,
                 onValueChange = { state.query = it },
-                placeholder = { Text("Search highlights and notes…") },
+                placeholder = { Text(if (wordsShown) "Search words…" else "Search highlights and notes…") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 colors = TextFieldDefaults.colors(
@@ -187,6 +218,10 @@ fun HighlightsScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
 
+            if (wordsShown) {
+                WordList(words, state.query, onRemove = state::remove)
+                return@Column
+            }
             val list = all
             val shown = list?.matching(state.query).orEmpty()
             when {
@@ -276,6 +311,61 @@ private fun HighlightCard(highlight: Highlight, onClick: () -> Unit) {
                     Text(details, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+    }
+}
+
+/** issue #619 — the words kept in this book: the word, its meaning and the sentence it was in. */
+@Composable
+private fun WordList(words: List<SavedWord>?, query: String, onRemove: (SavedWord) -> Unit) {
+    val shown = words?.matchingWords(query).orEmpty()
+    when {
+        words == null -> Message { CircularProgressIndicator() }
+        shown.isEmpty() -> Message {
+            Text(
+                if (words.isEmpty()) {
+                    "No words saved in this book yet. Look up a word while reading and tap the star to keep it here."
+                } else {
+                    "No words match “${query.trim()}”."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        else -> LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(shown, key = { "${it.language} ${it.word}" }) { word -> WordCard(word, onRemove = { onRemove(word) }) }
+        }
+    }
+}
+
+@Composable
+private fun WordCard(word: SavedWord, onRemove: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 14.dp, end = 4.dp)) {
+            Column(
+                Modifier.weight(1f).semantics(mergeDescendants = true) {},
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(word.word, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (word.meaning.isNotBlank()) {
+                    Text(word.meaning, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+                if (word.sentence.isNotBlank()) {
+                    Text(
+                        word.sentence,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontStyle = FontStyle.Italic,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(onClick = onRemove) { Icon(Icons.Filled.Delete, contentDescription = "Remove ${word.word}") }
         }
     }
 }

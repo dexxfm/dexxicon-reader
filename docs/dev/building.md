@@ -35,7 +35,7 @@ key. For a local build you won't distribute, add `-PallowUnsignedRelease`, which
 debug key.
 
 ```bash
-./gradlew :app:assembleRelease   # signed APK
+./gradlew :app:assembleRelease   # signed APK for 64-bit ARM phones: app-arm64-v8a-release.apk
 ./gradlew :app:bundleRelease     # app bundle for Play Console
 ```
 

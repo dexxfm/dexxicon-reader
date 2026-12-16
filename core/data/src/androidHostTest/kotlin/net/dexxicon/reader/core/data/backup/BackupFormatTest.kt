@@ -18,6 +18,7 @@ class BackupFormatTest {
         progress = listOf(BackupProgress("s1", "b1", percent = 0.42, updatedAt = 10)),
         highlights = listOf(BackupHighlight("h1", "s1", "b1", "{}", text = "A line", note = "Mine")),
         bookmarks = listOf(BackupBookmark("m1", "s1", "b1", "{}", title = "Chapter 2")),
+        savedWords = listOf(BackupSavedWord("s1", "b1", "delineate", "en", "describe in vivid detail", "… how delineate …", "Frankenstein", 7)),
     )
 
     @Test
@@ -40,6 +41,7 @@ class BackupFormatTest {
         assertThat(file.servers.single().enabled).isTrue()
         assertThat(file.progress.single().percent).isEqualTo(0.5)
         assertThat(file.highlights).isEmpty()
+        assertThat(file.savedWords).isEmpty()
         assertThat(file.syncServers).isEmpty()
         assertThat(file.settings).isEmpty()
     }

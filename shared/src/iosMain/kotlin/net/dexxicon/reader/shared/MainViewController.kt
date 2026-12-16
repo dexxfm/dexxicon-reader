@@ -90,6 +90,7 @@ import net.dexxicon.reader.shared.reader.comic.ComicReader
 import net.dexxicon.reader.core.data.series.IssueRef
 import net.dexxicon.reader.core.data.series.SeriesStreamRules
 import net.dexxicon.reader.shared.reader.epub.EpubProgressBridge
+import net.dexxicon.reader.shared.reader.lookup.lookUpSession
 import net.dexxicon.reader.shared.reader.readalong.readAlongSession
 import net.dexxicon.reader.shared.reader.readaloud.readAloudSession
 import net.dexxicon.reader.shared.reader.readaloud.readAloudFinished
@@ -595,8 +596,10 @@ fun epubReaderAddHighlight(
     chapterTitle: String?,
     cfi: String?,
     sourceUrl: String?,
+    /** issue #619 — a translation kept with it; null for none. */
+    note: String?,
 ) {
-    appContainer.addEpubHighlight(serverId, bookId, locatorJson, progression, text, chapterTitle, cfi, sourceUrl)
+    appContainer.addEpubHighlight(serverId, bookId, locatorJson, progression, text, chapterTitle, cfi, sourceUrl, note)
 }
 
 fun epubRootFilePath(containerXml: String): String? = EpubPackage.rootFilePath(containerXml)
@@ -654,6 +657,8 @@ fun EpubReaderViewController(
     val readAloud by readAloudSession.collectAsState()
     val readAloudHere = readAloud?.takeIf { it.inReader }
     val pendingListen by readAloudPendingListen.collectAsState()
+    // issue #619 — the dictionary and translation sheet.
+    val lookUp by lookUpSession.collectAsState()
     val bookmarks by appContainer.bookmarkRepository.observe(serverId, bookId).collectAsState(emptyList())
     val highlights by appContainer.highlightRepository.observe(serverId, bookId).collectAsState(emptyList())
     val highlightColors by produceState(HighlightColor.palette(null), serverId) {
@@ -826,6 +831,7 @@ fun EpubReaderViewController(
                 readAloud = readAloudHere?.controller,
                 pendingListen = pendingListen,
                 onPendingListenHandled = ::readAloudAskHandled,
+                lookUp = lookUp,
                 coverUrl = readAlong?.coverUrl ?: readAloudHere?.coverUrl,
                 bookTitle = readAlong?.title ?: readAloudHere?.title.orEmpty(),
                 onEndOfBook = endOfBook,

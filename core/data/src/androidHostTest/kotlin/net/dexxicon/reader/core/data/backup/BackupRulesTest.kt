@@ -98,6 +98,42 @@ class BackupRulesTest {
     }
 
     @Test
+    fun `merge adds saved words, moved onto the server that's here, and keeps the newer of one on both sides`() {
+        val local = BackupFile(
+            servers = listOf(server("here", url = "https://books.example.org")),
+            savedWords = listOf(
+                BackupSavedWord("here", "b", "lustrous", meaning = "here", createdAt = 9),
+                BackupSavedWord("here", "b", "wretch", meaning = "here", createdAt = 1),
+            ),
+        )
+        val backup = BackupFile(
+            servers = listOf(server("there", url = "https://books.example.org")),
+            savedWords = listOf(
+                BackupSavedWord("there", "b", "lustrous", meaning = "there", createdAt = 5),
+                BackupSavedWord("there", "b", "wretch", meaning = "there", createdAt = 5),
+                BackupSavedWord("there", "b", "delineate"),
+                // The same word looked up in another language is another word.
+                BackupSavedWord("there", "b", "lustrous", language = "fr"),
+            ),
+        )
+        val plan = BackupRestore.plan(local, backup, RestoreMode.MERGE)
+        assertThat(plan.savedWordsToSave.map { it.word to it.language })
+            .containsExactly("wretch" to "", "delineate" to "", "lustrous" to "fr")
+        assertThat(plan.savedWordsToSave.map { it.serverId }.distinct()).containsExactly("here")
+    }
+
+    @Test
+    fun `replace takes saved words with the highlights, or leaves them with a backup without any`() {
+        val words = listOf(BackupSavedWord("s", "b", "delineate"))
+        val local = BackupFile(servers = listOf(server("s")))
+        val full = BackupRestore.plan(local, BackupFile(servers = listOf(server("s")), savedWords = words), RestoreMode.REPLACE)
+        assertThat(full.savedWordsToSave).isEqualTo(words)
+        assertThat(full.clearAnnotations).isTrue()
+        val without = BackupFile(servers = listOf(server("s")), savedWords = words, parts = listOf("SERVERS"))
+        assertThat(BackupRestore.plan(local, without, RestoreMode.REPLACE).savedWordsToSave).isEmpty()
+    }
+
+    @Test
     fun `merge matches sync servers by address too`() {
         val local = BackupFile(syncServers = listOf(BackupSyncServer("k-here", "KOSync", "https://sync.example.org", "me")))
         val backup = BackupFile(

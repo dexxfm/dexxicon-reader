@@ -192,6 +192,7 @@ import net.dexxicon.reader.shared.endofbook.EndOfBookScreen
 import net.dexxicon.reader.shared.seriesstream.BetweenExit
 import net.dexxicon.reader.shared.seriesstream.SeriesBetweenScreen
 import net.dexxicon.reader.shared.seriesstream.SeriesRunReviewScreen
+import net.dexxicon.reader.shared.settings.DictionarySettingsScreen
 import net.dexxicon.reader.shared.settings.FontsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
 import net.dexxicon.reader.shared.hardcover.BookOrbitQuestion
@@ -272,6 +273,7 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private object AudiobookDefaultsRoute
 @Serializable private object BookDefaultsRoute
 @Serializable private object FontsRoute
+@Serializable private object DictionaryRoute
 @Serializable private object HomeLayoutRoute
 @Serializable private object SharingRoute
 @Serializable private object BackupRoute
@@ -834,6 +836,7 @@ fun App(
                                 onOpenAudiobookDefaults = { nav.navigate(AudiobookDefaultsRoute) },
                                 onOpenBookDefaults = { nav.navigate(BookDefaultsRoute) },
                                 onOpenFonts = { nav.navigate(FontsRoute) },
+                                onOpenDictionary = { nav.navigate(DictionaryRoute) },
                                 onOpenHomeLayout = { nav.navigate(HomeLayoutRoute) },
                                 onOpenSharing = { nav.navigate(SharingRoute) },
                                 onOpenHardcover = { nav.navigate(ReadingSitesRoute) },
@@ -940,6 +943,9 @@ fun App(
                         }
                         composable<FontsRoute> {
                             FontsScreen(container = container, onBack = { nav.popBackStack() })
+                        }
+                        composable<DictionaryRoute> {
+                            DictionarySettingsScreen(container.lookUp, onBack = { nav.popBackStack() })
                         }
                         composable<HomeLayoutRoute> {
                             HomeLayoutScreen(container = container, onBack = { nav.popBackStack() })

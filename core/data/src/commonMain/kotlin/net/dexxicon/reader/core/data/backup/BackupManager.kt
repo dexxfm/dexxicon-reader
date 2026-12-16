@@ -193,6 +193,7 @@ class BackupManager(
                 progress = if (BackupPart.READING in parts) all.progress else emptyList(),
                 highlights = if (BackupPart.HIGHLIGHTS in parts) all.highlights else emptyList(),
                 bookmarks = if (BackupPart.HIGHLIGHTS in parts) all.bookmarks else emptyList(),
+                savedWords = if (BackupPart.HIGHLIGHTS in parts) all.savedWords else emptyList(),
                 servers = if (BackupPart.SERVERS in parts) all.servers else emptyList(),
                 syncServers = if (BackupPart.SERVERS in parts) all.syncServers else emptyList(),
             ),
