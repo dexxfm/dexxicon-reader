@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.1 — 2026-12-16
+
+- **New: bigger dictionaries** (#768), suggested by RobinD42: download reader.dict's full English dictionary, with about 1.5 million words, pronunciations and word histories, or keep Open English WordNet as the compact choice. A book in another language offers that language's own dictionary, and you can add StarDict dictionaries of your own. When two dictionaries have a word, a menu switches between them; Settings lists them by book language, in an order you choose.
+- **Android: translation works again** (#774): in 2.4.0, translating crashed the app.
+- **Comics use less memory** (#771): back to what they used before 2.4.0's picture settings.
+
 ## 2.4.0 — 2026-12-15
 
 - **New: dictionary and translation** (#619): select a word or a passage in a book to look it up or translate it. English definitions work without a connection and other languages come from Wiktionary. Translation is by Google on Android and by Apple on iPhone (iOS 18 and later). Words you look up can be saved.
