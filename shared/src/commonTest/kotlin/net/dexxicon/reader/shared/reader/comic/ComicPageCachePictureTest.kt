@@ -135,4 +135,42 @@ class ComicPageCachePictureTest {
         settle()
         assertEquals("p1", cache.name(1))
     }
+
+    @Test
+    fun pagesShownAsTheOriginalKeepNoBytes() = runTest {
+        // issue #771 — with picture settings off, no page keeps its encoded bytes in memory.
+        val cache = cache(picture = ComicPicture.ORIGINAL)
+        cache.request(onScreen = listOf(1), nearby = listOf(2, 3))
+        settle()
+        assertEquals("p2", cache.name(2))
+        assertEquals(emptySet(), cache.pagesWithBytes)
+    }
+
+    @Test
+    fun filteredPagesKeepTheirBytesUntilTheOriginalIsBack() = runTest {
+        val cache = cache(picture = trim)
+        cache.request(onScreen = listOf(1), nearby = listOf(2))
+        settle()
+        assertEquals(setOf(1, 2), cache.pagesWithBytes)
+
+        cache.updatePicture(ComicPicture.ORIGINAL)
+        settle()
+        assertEquals("p1", cache.name(1))
+        assertEquals(emptySet(), cache.pagesWithBytes)
+    }
+
+    @Test
+    fun fromTheOriginalThroughTwoPicturesShowsTheLatest() = runTest {
+        val cache = cache(picture = ComicPicture.ORIGINAL)
+        cache.request(onScreen = listOf(1), nearby = listOf(2))
+        settle()
+        cache.updatePicture(trim)
+        settle()
+        assertEquals("p1+trim", cache.name(1))
+
+        // The original's bytes weren't kept, so the page is read again for the next picture.
+        cache.updatePicture(sharp)
+        settle()
+        assertEquals("p1+sharpen=HIGH", cache.name(1))
+    }
 }
