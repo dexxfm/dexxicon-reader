@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         IosBackupKt.registerBackupTask()
         OpenBookSignposts.shared.install()
+        AppleTranslation.install()
         return true
     }
 

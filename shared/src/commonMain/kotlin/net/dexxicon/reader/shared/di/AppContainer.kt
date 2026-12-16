@@ -140,6 +140,11 @@ import net.dexxicon.reader.core.datastore.EndOfBookSettings
 import net.dexxicon.reader.core.datastore.EndOfBookStore
 import net.dexxicon.reader.core.datastore.SeriesStreamStore
 import net.dexxicon.reader.core.datastore.PairingSettings
+import net.dexxicon.reader.core.data.lookup.EnglishDictionary
+import net.dexxicon.reader.core.data.lookup.OnlineLookUp
+import net.dexxicon.reader.core.data.lookup.SavedWordRepository
+import net.dexxicon.reader.core.data.lookup.Translator
+import net.dexxicon.reader.core.datastore.LookUpStore
 import net.dexxicon.reader.core.datastore.PairingStore
 import net.dexxicon.reader.core.data.pairing.AudiobookPairs
 import net.dexxicon.reader.core.data.pairing.NarrationAudio
@@ -186,6 +191,9 @@ import net.dexxicon.reader.core.serverapi.oidc.OidcClient
 import net.dexxicon.reader.core.serverapi.progress.NativeProgressApi
 import net.dexxicon.reader.core.serverapi.user.NativeUserApi
 import net.dexxicon.reader.shared.home.liveHomeLayout
+import net.dexxicon.reader.shared.reader.lookup.LookUpDevice
+import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
+import net.dexxicon.reader.shared.reader.lookup.LookUpServices
 import net.dexxicon.reader.shared.servers.ServerCheck
 import net.dexxicon.reader.shared.endofbook.EndOfBookSessions
 import net.dexxicon.reader.shared.seriesstream.SeriesStream
@@ -308,6 +316,14 @@ class AppContainer(
     val pairingStore: PairingStore,
     /** issue #612 — reading on into the next issue of a comic or manga series. */
     val seriesStreamStore: SeriesStreamStore,
+    /** issue #619 — the dictionary and translation settings. */
+    lookUpStore: LookUpStore,
+    /** issue #619 — where the English dictionary is kept once downloaded. */
+    dictionaryDirectory: String,
+    /** issue #619 — the phone's voice, clipboard and language names, for the look-up sheet. */
+    lookUpDevice: LookUpDevice,
+    /** issue #619 — the phone's own translation; null where it has none (iOS before 18). */
+    translator: Translator?,
     fontDirectory: String,
     /** issue #617 — where narration inside a book's EPUB is copied out to play on its own. */
     narrationDirectory: String,
@@ -359,6 +375,17 @@ class AppContainer(
     }
     private val httpClient: HttpClient = createHttpClient(engine, authHeaderProvider)
     val fontLibrary = BookOrbitFontLibrary(httpClient, fontDirectory, io)
+
+    /** issue #619 — the dictionary, translation, Wiktionary, Wikipedia and saved words. */
+    val lookUp: LookUpPorts = LookUpServices(
+        scope = scope,
+        dictionary = EnglishDictionary(httpClient, dictionaryDirectory, io),
+        online = OnlineLookUp(httpClient),
+        store = lookUpStore,
+        words = SavedWordRepository(database.savedWordDao(), io),
+        translator = translator,
+        device = lookUpDevice,
+    )
 
     private val nativeAuthApi = NativeAuthApi(httpClient)
     private val nativeAuthClient = NativeAuthClient(nativeAuthApi)
@@ -419,6 +446,7 @@ class AppContainer(
         bookmarkDao = database.bookmarkDao(),
         highlightDao = database.highlightDao(),
         readingProgressDao = database.readingProgressDao(),
+        savedWordDao = database.savedWordDao(),
         downloadRepository = downloadRepository,
         onDeleted = {
             socialStore.forgetServer(it)
@@ -526,7 +554,10 @@ class AppContainer(
     val catalogRepository: CatalogRepository = CatalogRepository(
         serverRepository = serverRepository,
         grimmorySource = GrimmoryCatalogSource(grimmoryBrowseApi),
-        bookOrbitSource = BookOrbitCatalogSource(bookOrbitBrowseApi),
+        bookOrbitSource = BookOrbitCatalogSource(bookOrbitBrowseApi) { serverId, bookIds ->
+            // issue #755 — what was kept for a merged book as an audiobook moves to its half.
+            progressRepository.moveAudiobooksToHalves(serverId, bookIds)
+        },
         komgaSource = KomgaCatalogSource(komgaBrowseApi),
         kavitaSource = kavitaSource,
         audiobookshelfSource = audiobookshelfSource,
@@ -885,7 +916,7 @@ class AppContainer(
                 database = database,
                 sections = listOf(
                     appPreferences, readerPreferences, playerPreferences, endOfBookStore,
-                    pairingStore, seriesStreamStore, socialStore,
+                    pairingStore, seriesStreamStore, socialStore, lookUpStore,
                 ),
                 removeServer = { serverRepository.delete(it) },
             ),
@@ -1151,6 +1182,7 @@ class AppContainer(
         chapterTitle: String?,
         cfi: String?,
         sourceUrl: String?,
+        note: String? = null,
     ) {
         scope.launch {
             val acquisition = canonicalBookFileUrl(
@@ -1170,6 +1202,7 @@ class AppContainer(
                 chapterTitle = chapterTitle,
                 cfi = cfi,
                 sourceUrl = acquisition,
+                note = note,
             )
         }
     }

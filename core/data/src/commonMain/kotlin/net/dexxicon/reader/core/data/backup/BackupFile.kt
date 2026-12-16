@@ -49,6 +49,8 @@ data class BackupFile(
     val progress: List<BackupProgress> = emptyList(),
     val highlights: List<BackupHighlight> = emptyList(),
     val bookmarks: List<BackupBookmark> = emptyList(),
+    /** issue #619 — words saved from the reader's dictionary; part of [BackupPart.HIGHLIGHTS]. */
+    val savedWords: List<BackupSavedWord> = emptyList(),
 ) {
     companion object {
         const val KIND = "dexxicon-reader-backup"
@@ -59,7 +61,7 @@ data class BackupFile(
 enum class BackupPart(val title: String, val subtitle: String) {
     SETTINGS("Settings", "Themes, reading settings and the Home screen layout"),
     READING("Reading progress and status", "For books on all of your servers"),
-    HIGHLIGHTS("Highlights and bookmarks", "Including your notes"),
+    HIGHLIGHTS("Highlights and bookmarks", "Including your notes and saved words"),
     SERVERS("Servers", "Server addresses and user names"),
     ;
 
@@ -166,6 +168,20 @@ data class BackupBookmark(
     val remoteId: String? = null,
     val dirty: Boolean = false,
 )
+
+@Serializable
+data class BackupSavedWord(
+    val serverId: String,
+    val bookId: String,
+    val word: String,
+    val language: String = "",
+    val meaning: String = "",
+    val sentence: String = "",
+    val bookTitle: String = "",
+    val createdAt: Long = 0L,
+) {
+    val key: String get() = "$serverId::$bookId::$language::$word"
+}
 
 /** The backup can't be read: not a backup, damaged, or made by a newer version of the app. */
 class BackupFormatException(message: String) : Exception(message)

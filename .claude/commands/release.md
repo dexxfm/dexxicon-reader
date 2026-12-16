@@ -19,8 +19,8 @@ For version `$1`:
    `keystore.properties` (untracked); it falls back to debug signing if absent.
 3. Commit the version bump and push to `origin main`.
 4. Create GitHub release `v$1` on `dexxfm/dexxicon-reader` via the API (token from
-   `git credential fill`), attaching `app/build/outputs/apk/release/app-release.apk`
-   renamed to `dexxicon-reader-$1.apk`. Write concise release notes from the commits since
+   `git credential fill`), attaching `app/build/outputs/apk/release/app-arm64-v8a-release.apk`
+   renamed to `dexxicon-reader-$1.apk` (modern 64-bit phones only; older phones aren't covered yet, #619). Write concise release notes from the commits since
    the previous tag.
 
 The `dev` tag and its pre-release belong to CI (`.github/workflows/pr-build.yml`, "publish"): the

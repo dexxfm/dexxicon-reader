@@ -6,6 +6,9 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import kotlin.math.sqrt
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.SamplingMode
@@ -38,3 +41,24 @@ actual fun decodeComicPage(bytes: ByteArray): ImageBitmap? = runCatching {
     bitmap.setImmutable()
     bitmap.asComposeImageBitmap()
 }.getOrNull()
+
+/**
+ * issue #622 — a filtered page as a raster bitmap. `0xAARRGGBB` colours laid out little-endian
+ * are B, G, R, A in memory: Skia's BGRA_8888.
+ */
+actual fun imageBitmapOf(page: PagePixels): ImageBitmap {
+    val bytes = ByteArray(page.argb.size * 4)
+    var o = 0
+    for (c in page.argb) {
+        bytes[o] = c.toByte()
+        bytes[o + 1] = (c shr 8).toByte()
+        bytes[o + 2] = (c shr 16).toByte()
+        bytes[o + 3] = (c shr 24).toByte()
+        o += 4
+    }
+    val info = ImageInfo(page.width, page.height, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL)
+    val bitmap = Bitmap()
+    bitmap.installPixels(info, bytes, page.width * 4)
+    bitmap.setImmutable()
+    return bitmap.asComposeImageBitmap()
+}

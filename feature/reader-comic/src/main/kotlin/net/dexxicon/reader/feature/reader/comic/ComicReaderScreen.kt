@@ -36,6 +36,7 @@ fun ComicReaderScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val picture by viewModel.picture.collectAsStateWithLifecycle()
 
     when (val s = state) {
         is ComicReaderState.Loading -> SharedComicReaderScreen(ComicReaderUiState.Loading, onBack)
@@ -67,6 +68,8 @@ fun ComicReaderScreen(
                 notice = notice,
                 onNoticeUndo = onNoticeUndo,
                 onNoticeDone = onNoticeDone,
+                picture = picture,
+                onPictureChange = viewModel::setPicture,
             )
         }
     }
