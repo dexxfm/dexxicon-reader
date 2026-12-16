@@ -194,6 +194,7 @@ import net.dexxicon.reader.shared.endofbook.EndOfBookScreen
 import net.dexxicon.reader.shared.seriesstream.BetweenExit
 import net.dexxicon.reader.shared.seriesstream.SeriesBetweenScreen
 import net.dexxicon.reader.shared.seriesstream.SeriesRunReviewScreen
+import net.dexxicon.reader.shared.settings.DictionaryAddScreen
 import net.dexxicon.reader.shared.settings.DictionarySettingsScreen
 import net.dexxicon.reader.shared.settings.FontsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
@@ -277,6 +278,7 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private object BookDefaultsRoute
 @Serializable private object FontsRoute
 @Serializable private object DictionaryRoute
+@Serializable private object DictionaryAddRoute
 @Serializable private object HomeLayoutRoute
 @Serializable private object SharingRoute
 @Serializable private object BackupRoute
@@ -971,7 +973,10 @@ fun App(
                             FontsScreen(container = container, onBack = { nav.popBackStack() })
                         }
                         composable<DictionaryRoute> {
-                            DictionarySettingsScreen(container.lookUp, onBack = { nav.popBackStack() })
+                            DictionarySettingsScreen(container.lookUp, onBack = { nav.popBackStack() }, onAdd = { nav.navigate(DictionaryAddRoute) })
+                        }
+                        composable<DictionaryAddRoute> {
+                            DictionaryAddScreen(container.lookUp, onBack = { nav.popBackStack() })
                         }
                         composable<HomeLayoutRoute> {
                             HomeLayoutScreen(container = container, onBack = { nav.popBackStack() })

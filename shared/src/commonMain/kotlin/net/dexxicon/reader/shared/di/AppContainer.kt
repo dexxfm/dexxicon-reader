@@ -140,6 +140,7 @@ import net.dexxicon.reader.core.datastore.EndOfBookSettings
 import net.dexxicon.reader.core.datastore.EndOfBookStore
 import net.dexxicon.reader.core.datastore.SeriesStreamStore
 import net.dexxicon.reader.core.datastore.PairingSettings
+import net.dexxicon.reader.core.data.lookup.Dictionaries
 import net.dexxicon.reader.core.data.lookup.EnglishDictionary
 import net.dexxicon.reader.core.data.lookup.OnlineLookUp
 import net.dexxicon.reader.core.data.lookup.SavedWordRepository
@@ -379,7 +380,7 @@ class AppContainer(
     /** issue #619 — the dictionary, translation, Wiktionary, Wikipedia and saved words. */
     val lookUp: LookUpPorts = LookUpServices(
         scope = scope,
-        dictionary = EnglishDictionary(httpClient, dictionaryDirectory, io),
+        dictionaries = Dictionaries(httpClient, dictionaryDirectory, io, EnglishDictionary(httpClient, dictionaryDirectory, io)),
         online = OnlineLookUp(httpClient),
         store = lookUpStore,
         words = SavedWordRepository(database.savedWordDao(), io),

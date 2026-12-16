@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -17,8 +18,11 @@ data class LookUpSettings(
     val openOnSelect: Boolean = false,
     /** Wiktionary and Wikipedia may be asked for a word. */
     val online: Boolean = true,
-    /** "Use Wiktionary online instead", the answer when the English dictionary was offered. */
-    val wiktionaryInstead: Boolean = false,
+    /**
+     * issue #768 — the languages whose dictionary was offered and "Keep using Wiktionary online"
+     * chosen instead ("en" too when 2.4.0's English offer was answered that way).
+     */
+    val wiktionaryFor: Set<String> = emptySet(),
     /** The language translations go into ("de"); null follows the phone. */
     val translateInto: String? = null,
     /** The last language a book in the reader's own language was translated into. */
@@ -43,7 +47,7 @@ class LookUpStore(context: PlatformStorageContext) : BackupPrefsSection {
         LookUpSettings(
             openOnSelect = p[OPEN_ON_SELECT] ?: false,
             online = p[ONLINE] ?: true,
-            wiktionaryInstead = p[WIKTIONARY_INSTEAD] ?: false,
+            wiktionaryFor = p[WIKTIONARY_FOR].orEmpty() + if (p[WIKTIONARY_INSTEAD] == true) setOf("en") else emptySet(),
             translateInto = p[TRANSLATE_INTO],
             lastOther = p[LAST_OTHER],
         )
@@ -57,10 +61,10 @@ class LookUpStore(context: PlatformStorageContext) : BackupPrefsSection {
         dataStore.edit { it[ONLINE] = on }
     }
 
-    /** Wiktionary in place of the English dictionary, which also lets it be asked. */
-    suspend fun useWiktionaryInstead() {
+    /** Wiktionary in place of [language]'s dictionary, which also lets it be asked. */
+    suspend fun useWiktionaryInstead(language: String) {
         dataStore.edit {
-            it[WIKTIONARY_INSTEAD] = true
+            it[WIKTIONARY_FOR] = it[WIKTIONARY_FOR].orEmpty() + language
             it[ONLINE] = true
         }
     }
@@ -77,7 +81,9 @@ class LookUpStore(context: PlatformStorageContext) : BackupPrefsSection {
     private companion object {
         val OPEN_ON_SELECT = booleanPreferencesKey("open_on_select")
         val ONLINE = booleanPreferencesKey("online")
+        /** 2.4.0's answer for English, still read; [WIKTIONARY_FOR] has every language's since. */
         val WIKTIONARY_INSTEAD = booleanPreferencesKey("wiktionary_instead")
+        val WIKTIONARY_FOR = stringSetPreferencesKey("wiktionary_for")
         val TRANSLATE_INTO = stringPreferencesKey("translate_into")
         val LAST_OTHER = stringPreferencesKey("last_other")
 
