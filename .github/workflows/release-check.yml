@@ -1,0 +1,73 @@
+# issue #778 — builds the shrunk (R8) Android release for every pull request and checks it.
+#
+# The PR dev build (pr-build.yml) makes a debug APK, which R8 doesn't shrink, so R8 problems used
+# to show up only after a release:
+#   - #456: the release build failed outright on a missing -dontwarn rule. Building it finds that.
+#   - #774: the build worked, but R8 dropped what ML Kit creates by reflection, and translation
+#     crashed. tools/ci/check_release_apk.py finds that: every class the manifest has created by
+#     name must still have what its caller needs.
+#
+# Unsigned (-PallowUnsignedRelease signs with a throwaway debug key), no secrets, read-only token,
+# and the APK isn't kept: it's for checking only, never for installing over a real release.
+name: Shrunk release check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Android release build (R8) and check
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # On a pull request this is the PR merged into main: what would land.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # gradle.properties pins the owner's Windows JDK; a user-level property wins over it.
+      - name: Point Gradle at this JDK
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.java.home=$JAVA_HOME" >> ~/.gradle/gradle.properties
+
+      - name: Test the check itself
+        run: python3 -m unittest discover -s tools/ci
+
+      - name: Build the shrunk release APK
+        run: ./gradlew :app:assembleRelease -PallowUnsignedRelease --console=plain
+
+      - name: Check what reflection needs survived R8
+        run: >-
+          python3 tools/ci/check_release_apk.py
+          app/build/outputs/apk/release/app-arm64-v8a-release.apk
+          --summary "$GITHUB_STEP_SUMMARY"
+
+      # R8's map from shrunk names back to the real ones, to read a failure with retrace.
+      - name: Attach R8's mapping file
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: r8-mapping-${{ github.event.pull_request.number || github.run_id }}
+          path: app/build/outputs/mapping/release/mapping.txt
+          retention-days: 14
+          if-no-files-found: ignore
