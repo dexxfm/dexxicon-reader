@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Slider
@@ -65,6 +66,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.datastore.ComicPicture
+import net.dexxicon.reader.core.datastore.ComicPictureChoice
+import net.dexxicon.reader.core.datastore.ComicPictureScope
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
@@ -124,6 +128,13 @@ fun ComicReaderScreen(
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit = {},
     /** Whether the Reading settings sheet is open, so a message can wait until it closes. */
     onSettingsShown: (Boolean) -> Unit = {},
+    /** issue #622 — this comic's picture settings (no Picture row while null), and saving a change. */
+    picture: ComicPictureChoice? = null,
+    onPictureChange: (ComicPicture, ComicPictureScope) -> Unit = { _, _ -> },
+    /** issue #622 — whether the Picture panel is open, and Hold to compare. */
+    onPictureShown: (Boolean) -> Unit = {},
+    comparing: Boolean = false,
+    onCompare: (Boolean) -> Unit = {},
     readerContent: @Composable () -> Unit = {},
 ) {
     val brightness = rememberReaderBrightness(preferences.brightnessGesture)
@@ -157,6 +168,11 @@ fun ComicReaderScreen(
             onUpdatePreferences = onUpdatePreferences,
             brightness = brightness,
             onSettingsShown = onSettingsShown,
+            picture = picture,
+            onPictureChange = onPictureChange,
+            onPictureShown = onPictureShown,
+            comparing = comparing,
+            onCompare = onCompare,
             readerContent = readerContent,
         )
     }
@@ -179,11 +195,19 @@ private fun ReaderContent(
     onGoToPage: (Int) -> Unit,
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
     onSettingsShown: (Boolean) -> Unit,
+    picture: ComicPictureChoice?,
+    onPictureChange: (ComicPicture, ComicPictureScope) -> Unit,
+    onPictureShown: (Boolean) -> Unit,
+    comparing: Boolean,
+    onCompare: (Boolean) -> Unit,
     readerContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
-    LaunchedEffect(showSettings) { onSettingsShown(showSettings) }
+    // issue #622 — the Picture panel, opened from the settings in their place.
+    var showPicture by remember { mutableStateOf(false) }
+    LaunchedEffect(showSettings, showPicture) { onSettingsShown(showSettings || showPicture) }
+    LaunchedEffect(showPicture) { onPictureShown(showPicture) }
     // issue #308 — the app's theme, not the phone's.
     val darkTheme = LocalDarkTheme.current
     val surface = pageBackground ?: preferences.theme.comicSurfaceColor(darkTheme, preferences)
@@ -288,6 +312,28 @@ private fun ReaderContent(
                 onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },
                 isDoubleSpread = isDoubleSpread,
                 canUseDoubleSpread = canUseDoubleSpread,
+                picture = picture?.picture,
+                onOpenPicture = {
+                    showSettings = false
+                    showPicture = true
+                },
+            )
+        }
+    }
+    if (showPicture && picture != null) {
+        // issue #622 — no dimming, so the page shows each change; the whole panel at once.
+        ModalBottomSheet(
+            onDismissRequest = { showPicture = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            scrimColor = Color.Transparent,
+            dragHandle = EinkAwareSheetHandle,
+        ) {
+            ComicPicturePanel(
+                choice = picture,
+                onChange = onPictureChange,
+                comparing = comparing,
+                onCompare = onCompare,
+                modifier = Modifier.navigationBarsPadding(),
             )
         }
     }
@@ -299,6 +345,8 @@ private fun ComicSettings(
     onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
     isDoubleSpread: Boolean,
     canUseDoubleSpread: Boolean,
+    picture: ComicPicture?,
+    onOpenPicture: () -> Unit,
 ) {
     Column(
         Modifier
@@ -353,6 +401,8 @@ private fun ComicSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // issue #622
+        if (picture != null) ComicPictureRow(picture, onOpenPicture, Modifier.padding(top = 12.dp))
 
         ReaderChoice(
             title = "Page-turn swipe",

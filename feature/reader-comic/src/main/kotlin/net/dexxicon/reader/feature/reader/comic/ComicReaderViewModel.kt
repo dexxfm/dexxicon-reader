@@ -39,6 +39,13 @@ import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.model.ContentFormat
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import net.dexxicon.reader.core.datastore.ComicPicture
+import net.dexxicon.reader.core.datastore.ComicPictureChoice
+import net.dexxicon.reader.core.datastore.ComicPictureScope
 import kotlinx.coroutines.flow.stateIn
 import net.dexxicon.reader.core.reader.ComicArchiveNormalizer
 import net.dexxicon.reader.core.reader.PublicationStreamer
@@ -138,6 +145,24 @@ class ComicReaderViewModel @Inject constructor(
         } else {
             viewModelScope.launch { preferencesStore.update(transform) }
         }
+    }
+
+    /**
+     * issue #622 — this comic's picture settings (its own, its series' or all comics'), null
+     * until the book has opened and they've been read.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val picture: StateFlow<ComicPictureChoice?> = _state
+        .map { (it as? ComicReaderState.Ready)?.let { ready -> ready.series.orEmpty() } }
+        .distinctUntilChanged()
+        .flatMapLatest { series ->
+            if (series == null) flowOf(null) else preferencesStore.comicPicture(route.serverId, route.bookId, series)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun setPicture(picture: ComicPicture, scope: ComicPictureScope) {
+        val series = (state.value as? ComicReaderState.Ready)?.series
+        viewModelScope.launch { preferencesStore.setComicPicture(route.serverId, route.bookId, series, picture, scope) }
     }
 
     fun setRightToLeft(enabled: Boolean) {
