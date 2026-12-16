@@ -121,6 +121,24 @@ class BookOrbitMergedBooksTest {
     }
 
     @Test
+    fun `a merged book whose text is a MOBI with an EPUB beside it opens the EPUB`() {
+        // issue #620 — the EPUB wins over a file the app would have to convert.
+        val book = mergedBook().replace(
+            """{"id":7,"format":"epub","role":"primary"""",
+            """{"id":6,"format":"mobi","role":"primary","sizeBytes":800,"filename":"Fall.mobi"},{"id":7,"format":"epub","role":"content"""",
+        )
+        val source = source(book)
+
+        assertThat(listed(source).map { it.id to it.format }).containsExactly(
+            "42" to ContentFormat.EPUB,
+            AudiobookHalf.idOf("42") to ContentFormat.AUDIOBOOK,
+        ).inOrder()
+        val detail = (runBlocking { source.detail(server, "42") } as Outcome.Success).value
+        assertThat(detail.acquisitions.single().href).isEqualTo("https://orbit.test/api/v1/books/files/7/serve")
+        assertThat(detail.fileExtension).isEqualTo("epub")
+    }
+
+    @Test
     fun `the book's own id is always its text, even when the audiobook is the primary file`() {
         val source = source(mergedBook(primary = "m4b"))
         val books = listed(source)
