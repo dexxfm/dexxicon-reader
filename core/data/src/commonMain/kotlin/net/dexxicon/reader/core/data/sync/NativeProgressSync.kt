@@ -144,7 +144,7 @@ class NativeProgressSync(
         runCatching {
             val response = when (server.type) {
                 ServerType.BOOKORBIT -> api.bookOrbitSetStatus(
-                    server.resolve("/api/v1/books/$bookId/status"),
+                    server.resolve("/api/v1/books/${AudiobookHalf.serverBookId(bookId)}/status"),
                     ServerStatusUpdate(status.toBookOrbit()),
                 )
                 ServerType.GRIMMORY -> api.grimmorySetStatus(
@@ -237,7 +237,7 @@ class NativeProgressSync(
         runCatching {
             val response = when (server.type) {
                 ServerType.BOOKORBIT -> api.bookOrbitSetRating(
-                    server.resolve("/api/v1/books/$bookId/metadata"),
+                    server.resolve("/api/v1/books/${AudiobookHalf.serverBookId(bookId)}/metadata"),
                     BookOrbitRatingUpdate(rating),
                 )
                 ServerType.GRIMMORY -> api.grimmorySetRating(
@@ -264,7 +264,7 @@ class NativeProgressSync(
         runCatching {
             val response = when (server.type) {
                 ServerType.BOOKORBIT -> api.bookOrbitSetPersonalNote(
-                    server.resolve("/api/v1/books/$bookId/personal-note"),
+                    server.resolve("/api/v1/books/${AudiobookHalf.serverBookId(bookId)}/personal-note"),
                     text,
                 )
                 else -> error("${server.type} keeps no reviews")
@@ -285,7 +285,8 @@ class NativeProgressSync(
     ): NativeProgress? = withContext(io) {
         runCatching {
             when (server.type) {
-                ServerType.BOOKORBIT -> pullBookOrbit(server, bookId, format, digestUrl)
+                // issue #755 — a merged book's audiobook half is the book, on BookOrbit.
+                ServerType.BOOKORBIT -> pullBookOrbit(server, AudiobookHalf.serverBookId(bookId), format, digestUrl)
                 ServerType.GRIMMORY -> pullGrimmory(server, bookId, format)
                 ServerType.KOMGA -> pullKomga(server, bookId, format)
                 ServerType.KAVITA -> pullKavita(server, bookId, format)
@@ -316,7 +317,7 @@ class NativeProgressSync(
     ): Boolean = withContext(io) {
         runCatching {
             when (server.type) {
-                ServerType.BOOKORBIT -> pushBookOrbit(server, bookId, format, digestUrl, percent, positionMs, position)
+                ServerType.BOOKORBIT -> pushBookOrbit(server, AudiobookHalf.serverBookId(bookId), format, digestUrl, percent, positionMs, position)
                 ServerType.GRIMMORY -> pushGrimmory(server, bookId, format, percent, positionMs, position)
                 ServerType.KOMGA -> pushKomga(server, bookId, format, percent, position)
                 ServerType.KAVITA -> pushKavita(server, bookId, format, percent, position)

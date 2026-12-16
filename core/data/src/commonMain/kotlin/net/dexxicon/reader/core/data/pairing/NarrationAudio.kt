@@ -11,6 +11,7 @@ import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.Chapter
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.NarrationPlaylist
+import net.dexxicon.reader.core.model.ServerType
 
 /**
  * issue #617 — a read-along book's narration, played without its text in the audio player
@@ -39,7 +40,8 @@ object NarrationAudio {
 
 /**
  * issue #617 — a book's audiobook kept by the same server under the same book (Storyteller: one
- * book can hold an ebook and an audiobook). Listed as an audiobook of its own, with the book's
+ * book can hold an ebook and an audiobook; issue #755, BookOrbit: a book merged with its
+ * audiobook). Listed as an audiobook of its own, with the book's
  * id and [SUFFIX], so it pairs with its book like an audiobook on another server would.
  */
 object AudiobookHalf {
@@ -51,6 +53,15 @@ object AudiobookHalf {
     fun bookIdOf(id: String): String? = if (isHalf(id)) id.removeSuffix(SUFFIX) else null
 
     fun isHalf(id: String): Boolean = id.endsWith(SUFFIX) && id.length > SUFFIX.length
+
+    /** The server's own id for [id]: an audiobook half's book, else [id] itself. */
+    fun serverBookId(id: String): String = bookIdOf(id) ?: id
+
+    /**
+     * issue #755 — whether [serverType] keeps an audiobook half's place apart from its book's
+     * (BookOrbit: the text's place per file, the audiobook's in its `playback-state`).
+     */
+    fun syncsPlace(serverType: ServerType?): Boolean = serverType == ServerType.BOOKORBIT
 
     /** Whether [a] and [b] (`serverId::bookId` keys) are one server book's book and audiobook. */
     fun sameBook(a: String, b: String): Boolean {
@@ -64,8 +75,13 @@ object AudiobookHalf {
  * issue #617 — whether [bookId]'s place stays on this device: a book's narration, and an
  * audiobook half, whose server book is the text's — its place goes to the server once, as the
  * book's, never a second time as the audiobook's.
+ *
+ * issue #755 — except an audiobook half on BookOrbit ([serverType]), which keeps an audiobook's
+ * place (its `playback-state`) apart from the text's: it goes there, as the book's, with
+ * [AudiobookHalf.serverBookId].
  */
-fun keepsPlaceOnDevice(bookId: String): Boolean = NarrationAudio.isNarration(bookId) || AudiobookHalf.isHalf(bookId)
+fun keepsPlaceOnDevice(bookId: String, serverType: ServerType?): Boolean =
+    NarrationAudio.isNarration(bookId) || (AudiobookHalf.isHalf(bookId) && !AudiobookHalf.syncsPlace(serverType))
 
 /**
  * The narration as an audiobook: its audio files one after another (the player's tracks, in the

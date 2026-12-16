@@ -115,6 +115,24 @@ class SessionHistoryTest {
     }
 
     @Test
+    fun `a merged book's audiobook half reads the plain book's sessions`() = runBlocking<Unit> {
+        // issue #755 — the half's id never goes into a BookOrbit path.
+        val requests = mutableListOf<String>()
+        val api = BookOrbitSessionHistoryApi(
+            client({ path, _ ->
+                if (path != "/api/v1/books/42/sessions") return@client null
+                """{"items":[{"id":1,"startedAt":"2026-12-05T21:12:00Z","durationSeconds":60,"format":"mp3"}],"total":1,"stats":{"totalSessions":1,"totalSeconds":60}}"""
+            }, requests),
+        )
+        val reading = BookOrbitSessionHistory(api, BookOrbitStatsApi(HttpClient(MockEngine { respond("", HttpStatusCode.NotFound) })))
+            .forBook(bookOrbit, "42~audiobook")
+        assertThat(requests).containsExactly("/api/v1/books/42/sessions?page=1&pageSize=100")
+        assertThat(reading.sittings).isEqualTo(1)
+        assertThat(reading.sessions.single().bookId).isEqualTo("42~audiobook")
+        assertThat(reading.sessions.single().coverUrl).isEqualTo("https://bookorbit.example.test/api/v1/books/42/cover")
+    }
+
+    @Test
     fun `a Grimmory book's sessions are added up from every page`() = runBlocking<Unit> {
         val api = GrimmorySessionHistoryApi(
             client({ path, query ->
