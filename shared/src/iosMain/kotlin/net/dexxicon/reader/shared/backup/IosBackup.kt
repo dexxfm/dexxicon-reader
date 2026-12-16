@@ -56,8 +56,7 @@ class IosBackupPlatform : BackupPlatform {
     override val playServicesGoogle: AccessTokens? = null
     override val iCloud: BackupDestination = ICloudDestination()
 
-    // issue #696 — off until the App Store profile includes iCloud; then restore the iCloud
-    // entitlements in Dexxicon.entitlements and turn on ICloudBackup.ENABLED (issue #756).
+    // issue #756 — on with the iCloud entitlements in Dexxicon.entitlements (#696 had both off).
     override val iCloudSetUp: Boolean = ICloudBackup.ENABLED
 
     override fun schedule(settings: BackupSettings) = BackupTask.schedule(settings)

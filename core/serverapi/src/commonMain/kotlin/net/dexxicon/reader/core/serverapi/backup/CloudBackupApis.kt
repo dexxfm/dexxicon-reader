@@ -116,12 +116,13 @@ object OneDriveOAuth {
 }
 
 /**
- * issue #756 — iCloud Drive backups on iOS. Off until the App Store profile has the iCloud
- * capability (#696): then put the three iCloud keys back in `iosApp/Dexxicon/Dexxicon.entitlements`
- * (container `iCloud.net.dexxicon.reader`, service `CloudDocuments`) and set [ENABLED] to true.
+ * issue #756 — iCloud Drive backups on iOS. On since the App ID has iCloud Documents with the
+ * container `iCloud.net.dexxicon.reader` and the App Store profile was made again (#696 had them
+ * off). The three iCloud keys are in `iosApp/Dexxicon/Dexxicon.entitlements`; turning this off
+ * again means removing them too, or the archive fails against a profile without iCloud.
  */
 object ICloudBackup {
-    const val ENABLED: Boolean = false
+    const val ENABLED: Boolean = true
 }
 
 sealed interface CloudRedirect {
