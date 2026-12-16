@@ -60,6 +60,9 @@ internal class ReadAloudPlayer(
     private var released = false
     private var lent = false
 
+    /** issue #764 — the speech engine the voice was made with: the phone's preferred one then. */
+    private var navigatorEngine: String? = null
+
     /** issue #757 — lists and downloads the voices; Readium's engine only speaks with them. */
     private val phoneVoices = PhoneVoices(application)
 
@@ -73,29 +76,68 @@ internal class ReadAloudPlayer(
             preferences = preferences.copy(speed = speed.toDouble())
             navigator?.submitPreferences(preferences)
         },
-        setVoices = { language, picks ->
-            preferences = preferences.copy(
-                language = language?.let(::Language),
-                // Under every code a book may use for the language: Readium looks for an exact match.
-                voices = picks.flatMap { (base, id) ->
-                    ReadAloudVoices.codesFor(base).map { Language(it) to AndroidTtsEngine.Voice.Id(id) }
-                }.toMap(),
-            )
-            navigator?.submitPreferences(preferences)
-        },
+        setVoices = { language, picks -> setVoices(language, picks) },
         release = { release() },
         getMoreVoices = { AndroidTtsEngine.requestInstallVoice(application) },
         phoneLanguage = Locale.getDefault().toLanguageTag(),
-        refreshVoices = { scope.launch { listVoices() } },
+        refreshVoices = { scope.launch { refreshVoices() } },
         downloadVoice = { id -> scope.launch { download(id) } },
     )
 
     /** The voice's player, while it's lent to the media session. */
     val player: Player? get() = navigator?.asMedia3Player()
 
+    /**
+     * issue #764 — the language to read in (always given, so Readium reads every page in it, not
+     * in the book's or the page's own language) and its voice. Only a voice the engine has listed
+     * is passed: one of another engine would be looked for in vain, and the engine would read in
+     * its own default voice.
+     */
+    private fun setVoices(language: String?, picks: Map<String, String>) {
+        val listed = phoneVoices.listed.mapTo(HashSet()) { it.id }
+        val known = picks.filterValues { it in listed }
+        if (listed.isNotEmpty() && known.size < picks.size) Logger.w("ReadAloud", "Not asking for voices the phone's engine doesn't list: ${picks - known.keys}")
+        preferences = preferences.copy(
+            language = language?.let(::Language),
+            voices = known.flatMap { (base, id) ->
+                // Readium looks for the language exactly, then without its country.
+                (ReadAloudVoices.codesFor(base) + listOfNotNull(language?.takeIf { ReadAloudVoices.baseLanguage(it) == base }))
+                    .map { Language(it) to AndroidTtsEngine.Voice.Id(id) }
+            }.toMap(),
+        )
+        navigator?.submitPreferences(preferences)
+    }
+
     private suspend fun listVoices() {
         val voices = phoneVoices.list()
-        if (!released && voices.isNotEmpty()) controller.onVoices(voices)
+        if (!released && voices.isNotEmpty()) controller.onVoices(voices, phoneVoices.engineName, phoneVoices.engineLabel)
+    }
+
+    /**
+     * The picker is opening: the voices again, and when the phone's preferred engine was changed
+     * while the book was open, a new voice from that engine where this one was (issue #764).
+     */
+    private suspend fun refreshVoices() {
+        listVoices()
+        val nav = navigator ?: return
+        if (released || creating || navigatorEngine == phoneVoices.engineName || !controller.state.value.active) return
+        Logger.i("ReadAloud", "The phone's speech engine changed to ${phoneVoices.engineName}: starting a new voice")
+        start(nav.location.value.utteranceLocator.toJSON().toString())
+    }
+
+    /**
+     * issue #764 — Readium's choice when it has no voice for a language (one picked of an engine
+     * that's gone): the best the engine has, never a voice still to download.
+     */
+    private fun voiceFor(language: Language?, voices: Set<AndroidTtsEngine.Voice>): AndroidTtsEngine.Voice? {
+        val offered = voices.associateBy { it.id.value }
+        val best = ReadAloudVoices.best(
+            phoneVoices.listed.filter { it.id in offered },
+            language?.code ?: controller.readingLanguage,
+            Locale.getDefault().toLanguageTag(),
+            online = controller.online.value == true,
+        )
+        return best?.let { offered[it.id] }
     }
 
     private suspend fun download(id: String) {
@@ -115,9 +157,11 @@ internal class ReadAloudPlayer(
         val previous = navigator
         watching?.cancel()
         previous?.pause()
+        var engineNow: String? = null
         val nav = try {
-            // Before the first word, so it's read by the right voice.
+            // Before the first word, so it's read by the right voice, and from the phone's engine now.
             listVoices()
+            engineNow = phoneVoices.engineName
             create(locator)
         } finally {
             creating = false
@@ -131,6 +175,7 @@ internal class ReadAloudPlayer(
             return
         }
         navigator = nav
+        navigatorEngine = engineNow
         // The voice may have been changed while this was being made.
         nav.submitPreferences(preferences)
         // Stopped or paused while the voice was getting ready, or there's a question to answer: it waits.
@@ -142,7 +187,7 @@ internal class ReadAloudPlayer(
     }
 
     private suspend fun create(locator: Locator?): AndroidTtsNavigator? {
-        val factory = TtsNavigatorFactory(application, publication)
+        val factory = TtsNavigatorFactory(application, publication, voiceSelector = ::voiceFor)
         if (factory == null) {
             controller.onError("This book has no text to read aloud")
             return null

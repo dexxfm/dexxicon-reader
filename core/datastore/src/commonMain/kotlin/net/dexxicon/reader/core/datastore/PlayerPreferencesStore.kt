@@ -48,11 +48,17 @@ data class ReadAlongPreferences(
 /**
  * issue #611 — read aloud's choices: the same options as read-along's sheet (kept apart from
  * them, since a device voice and a recorded narrator often want different speeds), and the voice
- * picked for each language, by its base code ("en") to the voice's id.
+ * picked for each language, by its base code ("en") to the voice's id. issue #764 — on Android
+ * the code goes after the speech engine the voice belongs to ("com.samsung.SMT/en").
  */
 data class ReadAloudPreferences(
     val options: ReadAlongPreferences = ReadAlongPreferences(),
     val voices: Map<String, String> = emptyMap(),
+    /**
+     * issue #764 — the language and country to read aloud in, "en-US", whatever the book's own
+     * language. Null until one is chosen: the phone's language.
+     */
+    val language: String? = null,
     /**
      * issue #758 — for a language with no voice picked: the best online voice (true) or the best
      * one on the phone (false). Null until it's been asked.
@@ -117,6 +123,7 @@ class PlayerPreferencesStore(
         val READ_ALOUD_SCREEN_ON = booleanPreferencesKey("read_aloud_screen_on")
         val READ_ALOUD_VOICES = stringPreferencesKey("read_aloud_voices")
         val READ_ALOUD_ONLINE = booleanPreferencesKey("read_aloud_online")
+        val READ_ALOUD_LANGUAGE = stringPreferencesKey("read_aloud_language")
     }
 
     val preferences: Flow<PlayerPreferences> = dataStore.data.map { p ->
@@ -171,6 +178,8 @@ class PlayerPreferencesStore(
             p[Keys.READ_ALOUD_SCREEN_ON] = next.options.keepScreenOn
             p[Keys.READ_ALOUD_VOICES] = encodeReadAloudVoices(next.voices)
             next.onlineVoices?.let { p[Keys.READ_ALOUD_ONLINE] = it }
+            val language = next.language?.takeIf { it.isNotBlank() }
+            if (language != null) p[Keys.READ_ALOUD_LANGUAGE] = language else p.remove(Keys.READ_ALOUD_LANGUAGE)
         }
     }
 
@@ -185,6 +194,7 @@ class PlayerPreferencesStore(
         ),
         voices = decodeReadAloudVoices(p[Keys.READ_ALOUD_VOICES]),
         onlineVoices = p[Keys.READ_ALOUD_ONLINE],
+        language = p[Keys.READ_ALOUD_LANGUAGE]?.takeIf { it.isNotBlank() },
     )
 
     suspend fun setSkipSilence(enabled: Boolean) {

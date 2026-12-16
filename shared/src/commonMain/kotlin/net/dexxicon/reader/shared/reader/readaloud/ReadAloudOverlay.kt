@@ -174,27 +174,30 @@ internal fun OnlineVoicesDialog(onAnswer: (online: Boolean) -> Unit, onDismiss: 
 /**
  * issue #611 — the voice picker. issue #757 — one menu picks a language and country ("English
  * (United States)"); below it the best voices of that entry, then all of its voices: the ones on
- * the phone, the ones that need internet, the ones still to download. Looking through the menu
- * changes nothing; choosing a voice of another language makes the book read in that language.
+ * the phone, the ones that need internet, the ones still to download. issue #764 — the menu is
+ * the language read aloud in, for every book (the phone's until one is chosen), and so is the
+ * language of a voice chosen; the book's own language isn't asked.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) {
     val voices by controller.voices.collectAsState()
     val picks by controller.picks.collectAsState()
-    val chosenLanguage by controller.chosenLanguage.collectAsState()
-    val language = chosenLanguage ?: controller.readingLanguage
+    controller.chosenLanguage.collectAsState().value
+    val language = controller.readingLanguage
+    val engineLabel by controller.engineLabel.collectAsState()
     val online by controller.online.collectAsState()
     val downloading by controller.downloading.collectAsState()
     val note by controller.voiceNote.collectAsState()
     LaunchedEffect(controller) { controller.refreshVoices() }
     val chosen = ReadAloudVoices.chosen(voices, picks, language)
-    val bookBase = ReadAloudVoices.baseLanguage(controller.bookLanguage)
-    val locales = ReadAloudVoices.locales(voices, controller.bookLanguage)
-    // Opens on the voice picked (or heard, when none is); then it's wherever the menu was set.
-    var shown by remember { mutableStateOf<String?>(null) }
-    val locale = shown?.takeIf { code -> locales.any { it.code == code } }
-        ?: ReadAloudVoices.localeOf((chosen ?: controller.speakingVoice())?.language)?.takeIf { code -> locales.any { it.code == code } }
+    val phoneBase = ReadAloudVoices.baseLanguage(controller.phoneLanguage)
+    val locales = ReadAloudVoices.locales(voices, controller.phoneLanguage)
+    fun listed(code: String?) = code?.takeIf { locales.any { it.code == code } }
+    // The voice picked, else the language chosen, else the voice heard.
+    val locale = listed(ReadAloudVoices.localeOf(chosen?.language))
+        ?: listed(ReadAloudVoices.localeOf(language))
+        ?: listed(ReadAloudVoices.localeOf(controller.speakingVoice()?.language))
         ?: locales.firstOrNull { ReadAloudVoices.baseLanguage(it.code) == ReadAloudVoices.baseLanguage(language) }?.code
         ?: locales.firstOrNull()?.code
     val rows = ReadAloudVoices.groups(voices, locale)
@@ -209,6 +212,10 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Voice", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+            // issue #764 — Android phones can have more than one speech engine; the phone's settings choose it.
+            engineLabel?.let {
+                Text("Voices from $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (locales.isNotEmpty()) {
                 var menuOpen by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(expanded = menuOpen, onExpandedChange = { menuOpen = it }) {
@@ -222,10 +229,10 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
                         modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                     )
                     ExposedDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        val (book, others) = locales.partition { ReadAloudVoices.baseLanguage(it.code) == bookBase }
-                        listOf("This book's language" to book, "Other languages" to others).forEach { (heading, entries) ->
+                        val (phone, others) = locales.partition { ReadAloudVoices.baseLanguage(it.code) == phoneBase }
+                        listOf("Your phone's language" to phone, "Other languages" to others).forEach { (heading, entries) ->
                             if (entries.isEmpty()) return@forEach
-                            if (book.isNotEmpty()) MenuHeading(heading)
+                            if (phone.isNotEmpty()) MenuHeading(heading)
                             entries.forEach { entry ->
                                 DropdownMenuItem(
                                     text = { Text(entry.name) },
@@ -235,8 +242,8 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
                                         null
                                     },
                                     onClick = {
-                                        shown = entry.code
                                         menuOpen = false
+                                        controller.chooseLanguage(entry.code)
                                     },
                                 )
                             }
