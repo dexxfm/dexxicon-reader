@@ -44,25 +44,35 @@ class MlKitTranslator(context: Context, private val networkStatus: () -> Network
         listOf(from, to).firstOrNull { TranslateLanguage.fromLanguageTag(it) == null }?.let { return TranslateResult.Unsupported(it) }
         val missing = try {
             listOf(from, to) - onPhone()
-        } catch (e: MlKitException) {
+        } catch (e: Exception) {
             return failed(e)
         }
         if (missing.isNotEmpty()) {
             if (!download) return TranslateResult.NeedsDownload(missing)
             missing.forEach { language -> download(language)?.let { return TranslateResult.Failed(it) } }
         }
-        val client = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build())
+        val client = try {
+            Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build())
+        } catch (e: Exception) {
+            return failed(e)
+        }
         return try {
             TranslateResult.Done(client.translate(text).result())
-        } catch (e: MlKitException) {
+        } catch (e: Exception) {
             failed(e)
         } finally {
             client.close()
         }
     }
 
-    private fun failed(e: MlKitException): TranslateResult.Failed {
-        Logger.w("Translate", "ML Kit failed with code ${e.errorCode}")
+    /**
+     * issue #774 — any error from ML Kit says translation isn't available; none closes the app.
+     * A cancelled look-up is passed on, as coroutines expect.
+     */
+    private fun failed(e: Exception): TranslateResult.Failed {
+        if (e is CancellationException) throw e
+        val detail = if (e is MlKitException) "code ${e.errorCode}" else e::class.simpleName
+        Logger.w("Translate", "ML Kit failed: $detail")
         return TranslateResult.Failed(LookUpFailure.UNAVAILABLE)
     }
 
@@ -73,7 +83,8 @@ class MlKitTranslator(context: Context, private val networkStatus: () -> Network
     /** Without English: it's part of the app, and can't be removed. */
     override suspend fun downloaded(): List<String> = try {
         (onPhone() - TranslateLanguage.ENGLISH).toList()
-    } catch (_: MlKitException) {
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
         emptyList()
     }
 
@@ -87,7 +98,7 @@ class MlKitTranslator(context: Context, private val networkStatus: () -> Network
             null
         } catch (_: TimeoutCancellationException) {
             LookUpFailure.NO_CONNECTION
-        } catch (e: MlKitException) {
+        } catch (e: Exception) {
             failed(e).failure
         }
     }
@@ -95,7 +106,7 @@ class MlKitTranslator(context: Context, private val networkStatus: () -> Network
     override suspend fun remove(language: String) {
         try {
             models.deleteDownloadedModel(model(language)).result()
-        } catch (e: MlKitException) {
+        } catch (e: Exception) {
             failed(e)
         }
     }

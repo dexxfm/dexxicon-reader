@@ -28,3 +28,12 @@
 # issue #456 — Play in-app review (review-ktx, #408) refers to a compile-time-only Play services
 # annotation that isn't on the classpath; nothing needs it at run time.
 -dontwarn com.google.android.gms.common.annotation.NoNullnessRewrite
+
+# issue #774 — ML Kit (translation, #619) builds itself from "registrars" that it creates by
+# reflection from names in the manifest. Its own rule keeps only their names, and R8's full mode
+# then drops their constructors and getComponents(), so ML Kit started with nothing in it and the
+# first translation crashed. Keep what reflection needs.
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    public <init>();
+    public java.util.List getComponents();
+}
