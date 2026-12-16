@@ -5,11 +5,11 @@ enum class DictionaryChoice {
     ON_DEVICE,
     WIKTIONARY,
 
-    /** Ask to download the English dictionary, or to use Wiktionary. */
+    /** Ask to download the book language's dictionary, or to use Wiktionary. */
     OFFER_DOWNLOAD,
 
-    /** The book isn't in English and Wiktionary is off: there's nothing to look in. */
-    ENGLISH_ONLY,
+    /** No dictionary for the book's language here or to download, and Wiktionary is off. */
+    NONE,
 }
 
 /** What a translation starts from and goes into; null is for the reader to choose. */
@@ -23,15 +23,20 @@ object LanguageChoice {
         return (THREE_LETTER[code] ?: code).takeIf { it.length in 2..3 && it !in NO_LANGUAGE && it.all { c -> c in 'a'..'z' } }
     }
 
+    /** issue #768 — the dictionaries a book's words are looked up in: its own language's, English when it doesn't say. */
+    fun lookUpLanguage(bookLanguage: String?): String = bookLanguage ?: "en"
+
     /**
-     * An English book, or one that doesn't say, uses the dictionary on the phone. Until that's
-     * there the reader is asked once, and [wiktionaryInstead] remembers the answer.
+     * A book uses the dictionaries on the phone for its language. Until there's one, the reader
+     * is asked once whether to download it ([downloadable]: reader.dict has it), and
+     * [wiktionaryInstead] remembers when Wiktionary was chosen instead.
      */
-    fun dictionary(bookLanguage: String?, installed: Boolean, online: Boolean, wiktionaryInstead: Boolean): DictionaryChoice = when {
-        bookLanguage != null && bookLanguage != "en" -> if (online) DictionaryChoice.WIKTIONARY else DictionaryChoice.ENGLISH_ONLY
+    fun dictionary(installed: Boolean, online: Boolean, wiktionaryInstead: Boolean, downloadable: Boolean): DictionaryChoice = when {
         installed -> DictionaryChoice.ON_DEVICE
         online && wiktionaryInstead -> DictionaryChoice.WIKTIONARY
-        else -> DictionaryChoice.OFFER_DOWNLOAD
+        downloadable -> DictionaryChoice.OFFER_DOWNLOAD
+        online -> DictionaryChoice.WIKTIONARY
+        else -> DictionaryChoice.NONE
     }
 
     /** Wikipedia in the reader's language first, then the book's, then English. */
