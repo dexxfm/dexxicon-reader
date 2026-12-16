@@ -48,8 +48,8 @@ import net.dexxicon.reader.core.network.apiResponse
  *    app by package and key, so the id itself isn't sent; it only says the client exists.
  */
 object GoogleDriveOAuth {
-    const val IOS_CLIENT_ID: String = ""
-    const val ANDROID_CLIENT_ID: String = ""
+    const val IOS_CLIENT_ID: String = "815543072897-7q3sbaajvevl5ne8r9vntai53iq2rspt.apps.googleusercontent.com"
+    const val ANDROID_CLIENT_ID: String = "815543072897-l2icvp6netsviikfk8gchdmrjmfcgthk.apps.googleusercontent.com"
 
     const val SCOPE_APPDATA = "https://www.googleapis.com/auth/drive.appdata"
     const val SCOPE_EMAIL = "email"
