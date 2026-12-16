@@ -95,12 +95,12 @@ final class EpubReaderViewController: UIViewController {
     fileprivate var lookedUpSelection: Locator?
 
     /// issue #620 — the book file's own format: a MOBI, AZW3 or FB2 opens as an EPUB made from it.
-    private let format: ContentFormat
+    private let format: ModelContentFormat
 
     /// issue #620 — whether the file is converted to an EPUB before it opens.
     private var isConverted: Bool { format.needsConversion }
 
-    init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?, format: ContentFormat) {
+    init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?, format: ModelContentFormat) {
         self.url = url
         self.authHeader = authHeader
         self.serverId = serverId
@@ -1075,7 +1075,7 @@ extension EpubReaderViewController {
     }
 
     static func presentable(
-        url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?, format: ContentFormat
+        url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?, format: ModelContentFormat
     ) -> UIViewController {
         let reader = EpubReaderViewController(
             url: url, authHeader: authHeader,
