@@ -92,7 +92,7 @@ object GoogleDriveOAuth {
  * URI has to be added to the registration under "Mobile and desktop applications".
  */
 object OneDriveOAuth {
-    const val CLIENT_ID: String = ""
+    const val CLIENT_ID: String = "25bc86a5-75ac-4e45-82fc-a8f6022dfedf"
     const val REDIRECT_URI = "dexxicon://onedrive-backup"
     const val SCOPES = "Files.ReadWrite.AppFolder offline_access"
     const val AUTHORIZE_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
