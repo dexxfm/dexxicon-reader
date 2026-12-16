@@ -175,6 +175,8 @@ class AndroidDownloadRepository @Inject constructor(
         entity.localPath?.let { path ->
             File(path).delete()
             File("$path.part").delete()
+            // issue #620 — and the EPUB made from a MOBI, AZW3 or FB2.
+            ConvertedBooks.delete(path)
         }
     }
 

@@ -211,7 +211,7 @@ class BookOrbitCatalogSource(
         val file = when {
             half != null -> book.audioFile()
             merged -> book.textFile()
-            else -> book.primaryFile
+            else -> book.readerFile
         }
         // issue #192 — server 2.10.0 404s `files/{id}/serve` for audio formats; audiobooks
         // stream from a dedicated per-asset route instead, discovered via the manifest. Null

@@ -33,11 +33,15 @@ private fun BookOrbitFile.isText(): Boolean = bookOrbitFormatOf(format).let { it
 private fun BookOrbitFile.isContent(): Boolean =
     role == null || role.equals("primary", ignoreCase = true) || role.equals("content", ignoreCase = true)
 
-/** The book's text: the primary file when it's text, else its first EPUB, else its first other text file. */
+/**
+ * The book's text: the primary file when it's text, else its first EPUB, else its first other
+ * text file. issue #620 — a MOBI, AZW3 or FB2 primary gives way to an EPUB of the same book.
+ */
 internal fun BookOrbitBook.textFile(): BookOrbitFile? {
     val content = files.filter { it.isContent() }
-    return primaryFile?.takeIf { it.isText() && it in content }
-        ?: content.firstOrNull { bookOrbitFormatOf(it.format) == ContentFormat.EPUB }
+    val epub = content.firstOrNull { bookOrbitFormatOf(it.format) == ContentFormat.EPUB }
+    return primaryFile?.takeIf { it.isText() && it in content && !(epub != null && bookOrbitFormatOf(it.format).needsConversion) }
+        ?: epub
         ?: content.firstOrNull { it.isText() }
 }
 
@@ -64,6 +68,6 @@ internal fun BookOrbitBook.coverUrl(server: Server): String =
 /** The cover of a merged book's audiobook half. */
 internal fun BookOrbitBook.audiobookCoverUrl(server: Server): String = bookOrbitCoverUrl(server, id, AUDIO_COVER)
 
-/** What the app opens the book's own id as: a merged book's text, else its primary file. */
+/** What the app opens the book's own id as: a merged book's text, else its file to read (issue #620). */
 internal fun BookOrbitBook.format(): ContentFormat =
-    bookOrbitFormatOf((if (isMerged()) textFile() else primaryFile)?.format)
+    bookOrbitFormatOf((if (isMerged()) textFile() else readerFile)?.format)

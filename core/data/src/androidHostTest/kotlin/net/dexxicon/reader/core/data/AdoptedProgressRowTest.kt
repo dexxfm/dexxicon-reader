@@ -197,4 +197,16 @@ class AdoptedProgressRowTest {
         assertThat(byPercent.toDomain().resumeStart().locatorJson).isNull()
         assertThat(byPercent.toDomain().resumeStart().progression).isEqualTo(0.6)
     }
+
+    @Test
+    fun `a converted MOBI takes the server's percentage, never an EPUB CFI, and says it moved`() {
+        val local = row(percent = 0.2, locator = "old").copy(epubCfi = "epubcfi(/6/2!/4/2)")
+        val taken = adoptedEpubOnOpen(
+            local, local, null, false, NativeProgress(0.6, epubCfi = "epubcfi(/6/8!/4/2/1:0)"), ContentFormat.MOBI,
+        )!!
+        assertThat(taken.percent).isEqualTo(0.6)
+        assertThat(taken.epubCfi).isEqualTo(local.epubCfi)
+        assertThat(taken.syncFromPercent).isEqualTo(0.2)
+        assertThat(adoptedKoSyncRow(local.copy(updatedAt = 1), ContentFormat.FB2, 0.5, 2)!!.syncFromPercent).isEqualTo(0.2)
+    }
 }

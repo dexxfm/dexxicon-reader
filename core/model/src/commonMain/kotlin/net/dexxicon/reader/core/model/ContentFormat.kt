@@ -35,9 +35,17 @@ enum class ContentFormat(val priority: Int, val streamable: Boolean) {
             put("audio/flac", AUDIOBOOK)
             put("application/x-fictionbook+xml", FB2)
             put("application/fb2+zip", FB2)
+            // issue #620 — other names catalogs give these formats.
+            put("application/x-fictionbook", FB2)
+            put("application/fb2", FB2)
+            put("application/fb2+xml", FB2)
+            put("text/fb2+xml", FB2)
+            put("application/x-zip-compressed-fb2", FB2)
             put("application/x-mobipocket-ebook", MOBI)
+            put("application/x-mobipocket", MOBI)
             put("application/vnd.amazon.ebook", AZW3)
             put("application/vnd.amazon.mobi8-ebook", AZW3)
+            put("application/x-mobi8-ebook", AZW3)
         }
 
         fun fromMediaType(mediaType: String?): ContentFormat {

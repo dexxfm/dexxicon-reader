@@ -305,8 +305,8 @@ class ReaderActivity : FragmentActivity() {
 
         /** Matches `DexxiconNavHost.kt`'s old per-format routing exactly (issue #101/#106-108):
          * comics get their own reader, PDF its own, audiobooks the player — everything else
-         * (EPUB and the three formats the server already converts to EPUB: MOBI/AZW3/FB2)
-         * shares the EPUB Navigator. */
+         * (EPUB, and MOBI/AZW3/FB2, which the EPUB reader converts first: issue #620) shares
+         * the EPUB Navigator. */
         private fun ContentFormat.startRoute(serverId: String, bookId: String): Any = when (this) {
             ContentFormat.COMIC -> ComicReaderRoute(serverId, bookId)
             ContentFormat.PDF -> PdfReaderRoute(serverId, bookId)

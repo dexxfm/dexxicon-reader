@@ -57,13 +57,16 @@ import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
 import net.dexxicon.reader.core.data.sync.sessions.SessionBook
 import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
+import net.dexxicon.reader.core.data.download.ConvertedBooks
 import net.dexxicon.reader.core.data.download.DownloadRepository
+import net.dexxicon.reader.core.data.download.conversionErrorMessage
 import net.dexxicon.reader.core.data.font.BookOrbitFontLibrary
 import net.dexxicon.reader.core.data.font.DownloadedFontFamily
 import net.dexxicon.reader.core.data.lookup.LanguageChoice
 import net.dexxicon.reader.core.data.sync.DigestSource
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.fileExtension
 import net.dexxicon.reader.core.model.AcquisitionRelation
 import java.io.File
 import java.lang.ref.WeakReference
@@ -166,6 +169,9 @@ class EpubReaderViewModel @Inject constructor(
     private var publication: Publication? = null
     private var positionMapper: EpubPosition? = null
     private var captureBookOrbitPosition = false
+
+    /** issue #620 — the MOBI, AZW3 or FB2 this book's EPUB was made from; null for an EPUB. */
+    private var convertedFrom: ContentFormat? = null
 
     /** issues #266/#275 — the spot this reader opened at isn't saved until the user moves. */
     private var positionHold = OpeningPositionHold()
@@ -281,6 +287,21 @@ class EpubReaderViewModel @Inject constructor(
         }
     }
 
+    /**
+     * issue #620 — the EPUB made from the MOBI, AZW3 or FB2 at [original] (made now the first
+     * time, off the main thread, while the reader shows it's loading). Null, with the reason
+     * shown, when it can't be: a copy-protected book is refused, never unlocked.
+     */
+    private suspend fun convertedCopy(original: String): String? = try {
+        ConvertedBooks.epubFor(original)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w("EpubReader", "Couldn't convert ${route.bookId}: ${e.message}")
+        _state.value = EpubReaderState.Error(conversionErrorMessage(e))
+        null
+    }
+
     private suspend fun load() {
         // PR #374 — downloaded fonts are extras: if they can't be read, the book opens with its
         // own fonts (Settings › Fonts offers the reset) rather than not at all.
@@ -328,6 +349,13 @@ class EpubReaderViewModel @Inject constructor(
             ?: detail?.primaryAcquisition?.href
             ?: canonicalBookFileUrl(download?.sourceUrl)
         highlightSourceUrl = canonicalBookFileUrl(if (localFile != null) download?.sourceUrl else remoteHref)
+        // issue #620 — a MOBI, AZW3 or FB2 opens as an EPUB made from it. Its place is kept, and
+        // sent to its server, as that format's: a percentage, never an EPUB CFI.
+        val convertedFrom = (
+            if (localFile != null) download?.format
+            else (detail?.acquisitions?.firstOrNull { it.format == ContentFormat.EPUB } ?: detail?.primaryAcquisition)?.format
+            )?.takeIf { it.needsConversion && readAlongHref == null }
+        this.convertedFrom = convertedFrom
 
         // issue #266 — opened from a tapped highlight: go there instead of the saved
         // position, and skip the "continue from NN% (synced)" offer — the user asked
@@ -337,7 +365,9 @@ class EpubReaderViewModel @Inject constructor(
         // position (the reader opens there and says so); otherwise it's offered. issue #707 —
         // made while the file opens, not after.
         val serverPlace = if (jumpTarget != null) null else viewModelScope.async {
-            progressRepository.syncEpubOnOpen(route.serverId, route.bookId, highlightSourceUrl ?: remoteHref)
+            progressRepository.syncEpubOnOpen(
+                route.serverId, route.bookId, highlightSourceUrl ?: remoteHref, convertedFrom ?: ContentFormat.EPUB,
+            )
         }
 
         val opened = OpenBookTrace.step(OpenBookTrace.FILE) { try {
@@ -346,15 +376,29 @@ class EpubReaderViewModel @Inject constructor(
                 // isn't portable): DigestSource.LocalFile takes that path directly, while
                 // streamer.open (Readium, Android-only) still needs a real File.
                 digestSource = DigestSource.LocalFile(localFile)
-                streamer.open(File(localFile), MediaType.EPUB, overlay)
+                val epub = if (convertedFrom != null) convertedCopy(localFile) ?: return else localFile
+                streamer.open(File(epub), MediaType.EPUB, overlay)
             } else {
                 val acquisition = detail!!.acquisitions.firstOrNull { it.format == ContentFormat.EPUB }
                     ?: detail.primaryAcquisition
-                if (acquisition == null || acquisition.format != ContentFormat.EPUB) {
+                if (acquisition == null || (acquisition.format != ContentFormat.EPUB && convertedFrom == null)) {
                     _state.value = EpubReaderState.Error("This book isn't an EPUB")
                     return
                 }
-                if (acquisition.relation == AcquisitionRelation.OPEN_ACCESS) {
+                if (convertedFrom != null) {
+                    // issue #620 — fetched whole, then converted. The original is what KOReader
+                    // sync fingerprints, as a downloaded copy would be.
+                    val file = try {
+                        remoteBookCache.fetch(acquisition.href, convertedFrom.fileExtension, acquisition.sizeBytes)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        _state.value = EpubReaderState.Error("Couldn't download this book from the server")
+                        return
+                    }
+                    digestSource = DigestSource.LocalFile(file.path)
+                    streamer.open(File(convertedCopy(file.path) ?: return), MediaType.EPUB, overlay)
+                } else if (acquisition.relation == AcquisitionRelation.OPEN_ACCESS) {
                     // Only OPDS marks acquisitions OPEN_ACCESS — BookOrbit/Grimmory stream.
                     val file = try {
                         remoteBookCache.fetch(acquisition.href, "epub")
@@ -384,7 +428,7 @@ class EpubReaderViewModel @Inject constructor(
                 val whereTrace = OpenBookTrace.cookieForStep(OpenBookTrace.POSITION)
                 publication = opened.value
                 positionMapper = EpubPosition(opened.value)
-                captureBookOrbitPosition = highlightSourceUrl != null &&
+                captureBookOrbitPosition = highlightSourceUrl != null && convertedFrom == null &&
                     progressRepository.usesBookOrbitEpubCfi(route.serverId)
                 // issue #617 — picked up from the book's audiobook: the landing spot is the new place.
                 if (jumpTarget?.keepPlace == true) positionHold = OpeningPositionHold(active = false)
@@ -393,7 +437,9 @@ class EpubReaderViewModel @Inject constructor(
                 // newer (seeded/synced from the server, or reset) — see [resumeStart].
                 // A highlight that isn't in this book's file opens it where it was left.
                 val opening = serverPlace?.await() ?: if (jump == null) {
-                    progressRepository.syncEpubOnOpen(route.serverId, route.bookId, highlightSourceUrl ?: remoteHref)
+                    progressRepository.syncEpubOnOpen(
+                        route.serverId, route.bookId, highlightSourceUrl ?: remoteHref, convertedFrom ?: ContentFormat.EPUB,
+                    )
                 } else null
                 val progress = opening?.progress ?: progressRepository.get(route.serverId, route.bookId)
                 // A BookOrbit position belongs to one file; another file's isn't announced or used.
@@ -452,7 +498,7 @@ class EpubReaderViewModel @Inject constructor(
                     SessionBook(
                         route.serverId,
                         route.bookId,
-                        (detail?.summary?.format ?: download?.format)?.takeIf { it.needsConversion } ?: ContentFormat.EPUB,
+                        convertedFrom ?: ContentFormat.EPUB,
                         highlightSourceUrl ?: remoteHref,
                     ),
                     SessionPoint(initial?.locations?.totalProgression ?: progress?.percent, initial?.href?.toString()),
@@ -475,7 +521,7 @@ class EpubReaderViewModel @Inject constructor(
                     title = detail?.summary?.title ?: downloadTitle,
                     author = detail?.summary?.authorLine ?: download?.authorLine,
                     coverUrl = detail?.summary?.coverUrl ?: download?.coverUrl,
-                    format = ContentFormat.EPUB,
+                    format = convertedFrom ?: ContentFormat.EPUB,
                     digestUrl = highlightSourceUrl ?: remoteHref ?: (digestSource as? DigestSource.Remote)?.url,
                 )
             }
@@ -586,7 +632,8 @@ class EpubReaderViewModel @Inject constructor(
                 text = text.trim(),
                 color = HighlightColor.YELLOW,
                 chapterTitle = locator.title,
-                cfi = cfi,
+                // issue #620 — an EPUB CFI means nothing for the server's MOBI, AZW3 or FB2 file.
+                cfi = cfi.takeIf { convertedFrom == null },
                 sourceUrl = highlightSourceUrl,
                 note = note,
             )

@@ -109,4 +109,20 @@ class WebDavLibrariesTest {
         assertEquals("Basic cmVhZGVyOnNlY3JldA==", WebDavConnection.basicAuthorization("reader", "secret"))
         assertNull(WebDavConnection.basicAuthorization(" ", "x"))
     }
+
+    @Test
+    fun mobiAzw3AndFb2FilesAreBooks() {
+        // issue #620 — opened converted to an EPUB.
+        assertEquals(ContentFormat.MOBI, WebDavFormats.formatOf("Lamp.mobi"))
+        assertEquals(ContentFormat.AZW3, WebDavFormats.formatOf("Lamp.AZW3"))
+        assertEquals(ContentFormat.AZW3, WebDavFormats.formatOf("Lamp.azw"))
+        assertEquals(ContentFormat.FB2, WebDavFormats.formatOf("Lamp.fb2"))
+        assertEquals(ContentFormat.FB2, WebDavFormats.formatOf("Lamp.fb2.zip"))
+        assertNull(WebDavFormats.formatOf("Lamp.zip"))
+        assertNull(WebDavFormats.formatOf("Lamp.djvu"))
+        assertEquals("Lamp", WebDavFormats.titleFromFileName("Lamp.fb2.zip"))
+        assertEquals("application/fb2+zip", WebDavFormats.mediaType(ContentFormat.FB2, "Lamp.fb2.zip"))
+        assertEquals(ContentFormat.FB2, ContentFormat.fromMediaType(WebDavFormats.mediaType(ContentFormat.FB2, "Lamp.fb2")))
+        assertEquals(ContentFormat.MOBI, ContentFormat.fromMediaType(WebDavFormats.mediaType(ContentFormat.MOBI, "Lamp.mobi")))
+    }
 }

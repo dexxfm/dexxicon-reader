@@ -16,8 +16,8 @@ private struct DownloadedFont: Decodable {
 }
 
 /// Real Readium Swift Toolkit EPUB reader (issue #101, following #99's plumbing) — also the
-/// reader for MOBI/AZW3/FB2 (server-converted to EPUB before either client requests bytes,
-/// see `ReaderLaunch.kt`).
+/// reader for MOBI/AZW3/FB2, which open as an EPUB the app makes from them (issue #620,
+/// `ConvertedBooks` in shared Kotlin).
 ///
 /// Phase 2 of the shared-reader-chrome redesign (issue #183): this class now only owns what's
 /// genuinely native — downloading/opening the publication, the real `EPUBNavigatorViewController`,
@@ -94,12 +94,19 @@ final class EpubReaderViewController: UIViewController {
     private var lookUpTask: Task<Void, Never>?
     fileprivate var lookedUpSelection: Locator?
 
-    init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?) {
+    /// issue #620 — the book file's own format: a MOBI, AZW3 or FB2 opens as an EPUB made from it.
+    private let format: ContentFormat
+
+    /// issue #620 — whether the file is converted to an EPUB before it opens.
+    private var isConverted: Bool { format.needsConversion }
+
+    init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?, format: ContentFormat) {
         self.url = url
         self.authHeader = authHeader
         self.serverId = serverId
         self.bookId = bookId
         self.digestUrl = digestUrl
+        self.format = format
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -167,13 +174,32 @@ final class EpubReaderViewController: UIViewController {
         let narrationTask = Task { @MainActor in await self.prepareReadAlong() }
         // issue #707 — the server's place is asked for while the book opens, not after.
         async let place = startFromBridge()
-        // issue #170/#171: EPUB (and MOBI/AZW3/FB2, server-converted to EPUB) is a ZIP
+        // issue #170/#171: EPUB (and the EPUB made from a MOBI/AZW3/FB2, #620) is a ZIP
         // container, and Readium Swift Toolkit 3.11.0's ZIP-over-HTTP range streaming requests
         // a fixed ~6 MiB look-ahead window without ever clamping it to the file's real length —
         // see RemoteFileCache's doc comment for the confirmed root cause. Downloading the whole
         // file up front sidesteps ranged reads entirely.
-        guard let localURL = try? await RemoteFileCache.download(url: url, authHeader: authHeader, extension: "epub"),
-              let resolvedURL = FileURL(url: localURL) else {
+        guard let fetchedURL = try? await RemoteFileCache.download(
+            url: url, authHeader: authHeader, extension: isConverted ? format.name.lowercased() : "epub"
+        ) else {
+            showError("Couldn't open this book.")
+            return
+        }
+        // issue #620 — a MOBI, AZW3 or FB2 opens as an EPUB made from it, next to the file.
+        var localURL = fetchedURL
+        if isConverted {
+            let converted = await withCheckedContinuation { (continuation: CheckedContinuation<(String?, String?), Never>) in
+                EbookConversionBridgeKt.convertEbookForReader(path: fetchedURL.path) { path, error in
+                    continuation.resume(returning: (path, error))
+                }
+            }
+            guard let path = converted.0 else {
+                showError(converted.1 ?? "Couldn't open this book.")
+                return
+            }
+            localURL = URL(fileURLWithPath: path)
+        }
+        guard let resolvedURL = FileURL(url: localURL) else {
             showError("Couldn't open this book.")
             return
         }
@@ -364,7 +390,7 @@ final class EpubReaderViewController: UIViewController {
     /// Where to open the book (see `EpubProgressBridge.initialStart`).
     private func startFromBridge() async -> EpubStart {
         await withCheckedContinuation { (continuation: CheckedContinuation<EpubStart, Never>) in
-            MainViewControllerKt.epubProgressBridge().initialStart(serverId: serverId, bookId: bookId, digestUrl: digestUrl) { start in
+            MainViewControllerKt.epubProgressBridge().initialStart(serverId: serverId, bookId: bookId, digestUrl: digestUrl, format: format) { start in
                 continuation.resume(returning: start)
             }
         }
@@ -811,10 +837,11 @@ final class EpubReaderViewController: UIViewController {
         guard let navigator, let publication, let text = locator.text.highlight, !text.isEmpty,
               let json = try? locator.jsonString() else { return }
         var cfi: String?
-        if let rangeKey {
+        // issue #620 — an EPUB CFI means nothing for the server's MOBI, AZW3 or FB2 file.
+        if let rangeKey, !isConverted {
             cfi = await captureCfi(publication: publication, navigator: navigator, locator: locator, text: text, key: rangeKey)
         }
-        if cfi == nil {
+        if cfi == nil && !isConverted {
             NSLog("[EpubReader] Could not verify the selected EPUB position; saving locally")
         }
         MainViewControllerKt.epubReaderAddHighlight(
@@ -1047,10 +1074,12 @@ extension EpubReaderViewController {
         return nil
     }
 
-    static func presentable(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?) -> UIViewController {
+    static func presentable(
+        url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?, format: ContentFormat
+    ) -> UIViewController {
         let reader = EpubReaderViewController(
             url: url, authHeader: authHeader,
-            serverId: serverId, bookId: bookId, digestUrl: digestUrl
+            serverId: serverId, bookId: bookId, digestUrl: digestUrl, format: format
         )
         return FullScreenReaderPresentation.wrap(reader, hidesNavigationBar: true)
     }

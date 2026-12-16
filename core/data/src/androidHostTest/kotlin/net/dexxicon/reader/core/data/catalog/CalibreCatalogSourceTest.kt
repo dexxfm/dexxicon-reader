@@ -144,10 +144,14 @@ class CalibreCatalogSourceTest {
 
         val detail = (source.detail(server, "1~libA") as Outcome.Success).value
 
+        // issue #620 — the AZW3 opens too (converted), after the book's own EPUB.
         assertThat(detail.acquisitions.map { it.href }).containsExactly(
             "http://calibre.test:8080/get/EPUB/1/libA",
             "http://calibre.test:8080/get/PDF/1/libA",
+            "http://calibre.test:8080/get/AZW3/1/libA",
         ).inOrder()
+        assertThat(detail.primaryAcquisition?.format).isEqualTo(ContentFormat.EPUB)
+        assertThat(detail.acquisitions.last().format).isEqualTo(ContentFormat.AZW3)
         assertThat(detail.acquisitions.map { it.relation }.toSet()).containsExactly(AcquisitionRelation.OPEN_ACCESS)
         assertThat(detail.fileExtension).isEqualTo("epub")
         assertThat(detail.fileSizeBytes).isEqualTo(7151)
@@ -158,12 +162,26 @@ class CalibreCatalogSourceTest {
     }
 
     @Test
-    fun aBookWithNoReadableFileHasNothingToOpen() = runTest {
+    fun aMobiOnlyBookOpensItsMobi() = runTest {
+        // issue #620 — it used to have nothing to open.
         val source = source(mapOf("/ajax/book/2/libA" to glass))
 
         val detail = (source.detail(server, "2~libA") as Outcome.Success).value
 
         assertThat(detail.summary.format).isEqualTo(ContentFormat.MOBI)
+        assertThat(detail.acquisitions.map { it.href }).containsExactly("http://calibre.test:8080/get/MOBI/2/libA")
+        assertThat(detail.acquisitions.single().format).isEqualTo(ContentFormat.MOBI)
+        assertThat(detail.acquisitions.single().relation).isEqualTo(AcquisitionRelation.OPEN_ACCESS)
+        assertThat(detail.fileExtension).isEqualTo("mobi")
+    }
+
+    @Test
+    fun aBookWithNoReadableFileHasNothingToOpen() = runTest {
+        val djvu = glass.replace("\"mobi\"", "\"djvu\"")
+        val source = source(mapOf("/ajax/book/2/libA" to djvu))
+
+        val detail = (source.detail(server, "2~libA") as Outcome.Success).value
+
         assertThat(detail.acquisitions).isEmpty()
     }
 

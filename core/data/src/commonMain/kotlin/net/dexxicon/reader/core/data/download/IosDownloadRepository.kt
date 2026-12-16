@@ -360,6 +360,8 @@ class IosDownloadRepository(
         val target = targetFile(entity)
         val saved = (resolveLocal(entity) ?: entity.localPath)?.toPath()
         (namesOf(entity) + listOfNotNull(saved, partialFile(target))).forEach { runCatching { fs.delete(it) } }
+        // issue #620 — and the EPUB made from a MOBI, AZW3 or FB2.
+        (listOfNotNull(saved) + target).forEach { ConvertedBooks.delete(it.toString()) }
     }
 
     /** Returns once the download has stopped, so its file can be deleted for good. */

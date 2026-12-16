@@ -31,7 +31,9 @@ them.
 ## Limits
 
 - Audiobooks aren't played.
-- Books that only come as AZW3, MOBI or FB2 are listed but can't be opened.
+- Books that only come as AZW3, MOBI or FB2 open as an EPUB the app makes from them, with the
+  web reader's position synced at the start of a chapter, as for an EPUB. A book's own EPUB comes
+  first.
 - Calibre keeps no reading status or ratings for each user, and no list of books in progress, so
   Home shows the books you've read on this device.
 - A read-only account can't save your position.

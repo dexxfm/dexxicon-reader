@@ -145,6 +145,9 @@ fun NativeProgress.aheadOf(localPercent: Double?): NativeProgress? =
  * would still resume at the old one. A time that moved counts on its own: half a percent of a
  * long book is minutes.
  */
+/** issue #620 — EPUBs, and the MOBI, AZW3 and FB2 books the EPUB reader opens converted. */
+internal val ContentFormat.readsAsEpub: Boolean get() = this == ContentFormat.EPUB || needsConversion
+
 internal fun adoptedRow(
     row: ReadingProgressEntity,
     format: ContentFormat,
@@ -175,7 +178,7 @@ internal fun adoptedRow(
             else -> row.locator
         },
         epubCfi = if (format == ContentFormat.EPUB) cfi else row.epubCfi,
-        syncFromPercent = if (format == ContentFormat.EPUB &&
+        syncFromPercent = if (format.readsAsEpub &&
             (percentMoved || (cfiMoved && row.epubCfi != null))) {
             row.syncFromPercent ?: row.percent
         } else row.syncFromPercent,
@@ -196,13 +199,14 @@ internal fun adoptedEpubOnOpen(
     sourceUrl: String?,
     sameFileOnly: Boolean,
     native: NativeProgress,
+    format: ContentFormat = ContentFormat.EPUB,
 ): ReadingProgressEntity? {
     if (current == null || snapshot.dirty || current.dirty ||
         (sameFileOnly && (sourceUrl == null || (snapshot.digestUrl != null && snapshot.digestUrl != sourceUrl))) ||
         current.percent != snapshot.percent || current.locator != snapshot.locator ||
         current.epubCfi != snapshot.epubCfi || current.digestUrl != snapshot.digestUrl
     ) return null
-    return adoptedRow(current, ContentFormat.EPUB, native)
+    return adoptedRow(current, format, native)
         ?.let { if (sameFileOnly) it.copy(digestUrl = sourceUrl) else it }
 }
 
@@ -221,7 +225,7 @@ internal fun adoptedKoSyncRow(
     return row.copy(
         percent = remotePercent,
         updatedAt = remoteMillis,
-        syncFromPercent = if (format == ContentFormat.EPUB) row.syncFromPercent ?: row.percent else row.syncFromPercent,
+        syncFromPercent = if (format.readsAsEpub) row.syncFromPercent ?: row.percent else row.syncFromPercent,
     )
 }
 
@@ -377,8 +381,16 @@ class ReadingProgressRepository(
      * same answer feeds the "Continue from" offer ([EpubOpenSync.resumeOffer]) when this device
      * has progress of its own not yet synced. Never pushes. A server that doesn't answer within
      * [OPEN_SYNC_TIMEOUT_MS] doesn't hold the book up: it opens at the local position.
+     *
+     * issue #620 — [format] is the book file's own: a MOBI, AZW3 or FB2 opens in the EPUB reader,
+     * but its server keeps its place as that format's (a percentage, never an EPUB CFI).
      */
-    suspend fun syncEpubOnOpen(serverId: String, bookId: String, sourceUrl: String?): EpubOpenSync = withContext(io) {
+    suspend fun syncEpubOnOpen(
+        serverId: String,
+        bookId: String,
+        sourceUrl: String?,
+        format: ContentFormat = ContentFormat.EPUB,
+    ): EpubOpenSync = withContext(io) {
         val progressKey = key(serverId, bookId)
         val row = dao.find(progressKey)
         val server = activeServer(serverId)
@@ -386,7 +398,7 @@ class ReadingProgressRepository(
         val koSyncOnly = !usesNative(server) && usesKoSync(server)
         val remote = withTimeoutOrNull(OPEN_SYNC_TIMEOUT_MS) {
             if (usesNative(server)) {
-                nativeSync.pull(server, bookId, ContentFormat.EPUB, serverFileUrl(serverId, bookId, sourceUrl))
+                nativeSync.pull(server, bookId, format, serverFileUrl(serverId, bookId, sourceUrl))
             } else if (koSyncOnly) {
                 digestSourceFor(serverId, bookId, sourceUrl)?.let { source ->
                     runCatching { koSync.pull(server, progressKey, source) }.getOrNull()
@@ -405,13 +417,13 @@ class ReadingProgressRepository(
                     // issue #354 — Storyteller's own locator, so the book opens at that spot.
                     locator = remote.locator,
                     updatedAt = remote.updatedAtMillis ?: currentTimeMillis(),
-                    format = ContentFormat.EPUB.name,
+                    format = format.name,
                     digestUrl = sourceUrl,
                     epubCfi = remote.epubCfi,
                 ).takeIf { current == null && remote.percent in 0.0..1.0 && (remote.percent > 0.0 || remote.epubCfi != null) }
                 koSyncOnly -> current?.takeIf { it == row }
-                    ?.let { adoptedKoSyncRow(it, ContentFormat.EPUB, remote.percent, remote.updatedAtMillis ?: 0L) }
-                else -> adoptedEpubOnOpen(row, current, sourceUrl, server.type == ServerType.BOOKORBIT, remote)
+                    ?.let { adoptedKoSyncRow(it, format, remote.percent, remote.updatedAtMillis ?: 0L) }
+                else -> adoptedEpubOnOpen(row, current, sourceUrl, server.type == ServerType.BOOKORBIT, remote, format)
             }
             taken?.let { dao.upsert(it) }
             EpubOpenSync(dao.find(progressKey)?.toDomain(), remote)

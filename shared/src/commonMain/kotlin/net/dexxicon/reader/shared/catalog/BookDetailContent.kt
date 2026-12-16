@@ -848,7 +848,9 @@ private fun ActionButtons(
     val canOpen = format == ContentFormat.EPUB ||
         format == ContentFormat.COMIC ||
         format == ContentFormat.PDF ||
-        format == ContentFormat.AUDIOBOOK
+        format == ContentFormat.AUDIOBOOK ||
+        // issue #620 — opened as an EPUB made from them.
+        format.needsConversion
     var showPicker by remember { mutableStateOf(false) }
     var showReadAlongDownload by remember { mutableStateOf(false) }
     // issue #495 — a book with narration reads, or reads along, side by side.

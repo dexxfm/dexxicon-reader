@@ -20,8 +20,10 @@ a small progress file beside each book you read (see below).
 
 ## What works
 
-- EPUB, PDF, CBZ and CBR files, and audiobooks in MP3, M4B, M4A and FLAC files (and on Android,
-  OGG and Opus files too). Other files are left out.
+- EPUB, PDF, CBZ and CBR files, MOBI, AZW3 and FB2 books (opened as an EPUB the app makes from
+  them; a zipped `.fb2.zip` too), and audiobooks in MP3, M4B, M4A and FLAC files (and on Android,
+  OGG and Opus files too). Other files are left out. A MOBI, AZW3 or FB2 shows its file name as its
+  title.
 - **All books** lists every book in your libraries; **Folders** steps through them folder by
   folder, as on an OPDS catalog. Search finds books by title, author or file name.
 - Title, author, series and cover are read from inside EPUB and CBZ files. This is done on Wi-Fi

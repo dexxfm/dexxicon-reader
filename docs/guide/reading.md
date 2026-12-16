@@ -8,7 +8,7 @@ is used when you have one.
 | EPUB and KEPUB | Yes |
 | PDF | Yes |
 | Comics: CBZ and CBR | Yes. A CBR is unpacked the first time you open it |
-| MOBI, AZW3, FB2 | Not yet. They're listed, but can't be opened |
+| MOBI, AZW3 and FB2 | Yes. The app turns the book into an EPUB the first time you open it, so it reads like any EPUB. A copy-protected (DRM) book can't be opened |
 | CB7 | No |
 
 ## In every reader

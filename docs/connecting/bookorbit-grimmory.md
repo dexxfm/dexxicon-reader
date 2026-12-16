@@ -48,5 +48,7 @@ Without it you'll be asked to sign in again each time the short session runs out
 
 ## Limits
 
-- MOBI, AZW3 and FB2 books are listed but can't be opened.
+- MOBI, AZW3 and FB2 books open as an EPUB the app makes from them; a book that has an EPUB too
+  opens the EPUB. Their reading place syncs as a percentage, and highlights in them stay on the
+  device on BookOrbit. Copy-protected (DRM) books can't be opened.
 - CB7 comics can't be opened.
