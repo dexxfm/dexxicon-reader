@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -72,10 +71,8 @@ import coil3.compose.LocalPlatformContext
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
-import net.dexxicon.reader.core.data.lookup.DictionarySource
 import net.dexxicon.reader.core.data.lookup.LOOKUP_USER_AGENT
 import net.dexxicon.reader.core.data.lookup.OnlineLookUp
-import net.dexxicon.reader.core.data.lookup.WordDefinition
 import net.dexxicon.reader.core.data.lookup.WordEntry
 import net.dexxicon.reader.core.designsystem.component.ChoiceRow
 import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
@@ -111,7 +108,7 @@ fun LookUpSheet(controller: LookUpController) {
             // The first word ever looked up: nothing else to show until this is answered.
             val asking = state.tab == LookUpTab.DICTIONARY && (dictionary is DictionaryPane.Offer || dictionary is DictionaryPane.Downloading)
             if (asking) {
-                DictionaryOffer(dictionary, controller)
+                DictionaryOffer(dictionary, state, controller)
             } else {
                 SheetHeader(state, controller)
                 ChoiceRow(options = state.tabs, selected = state.tab, label = { it.label }, onSelect = controller::show)
@@ -133,14 +130,21 @@ private fun SheetHeader(state: LookUpState, controller: LookUpController) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            if (state.selection.isWord) state.selection.text else "Translation".takeIf { LookUpTab.TRANSLATE in state.tabs } ?: "Look up",
-            style = if (state.selection.isWord) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (state.selection.isWord) state.selection.text else "Translation".takeIf { LookUpTab.TRANSLATE in state.tabs } ?: "Look up",
+                style = if (state.selection.isWord) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            // issue #768 — how it's said, from the dictionary on screen.
+            val pronunciation = (state.dictionary as? DictionaryPane.Entries)?.definition?.pronunciation
+            if (state.selection.isWord && state.tab == LookUpTab.DICTIONARY && pronunciation != null) {
+                Text(pronunciation, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         if (state.selection.isWord) {
             FilledTonalIconButton(onClick = controller::hear, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Hear it")
@@ -165,46 +169,164 @@ private fun SheetHeader(state: LookUpState, controller: LookUpController) {
 // --- Dictionary -----------------------------------------------------------------------------
 
 @Composable
-private fun DictionaryOffer(pane: DictionaryPane, controller: LookUpController) {
+private fun DictionaryOffer(pane: DictionaryPane, state: LookUpState, controller: LookUpController) {
+    val language = when (pane) {
+        is DictionaryPane.Offer -> pane.language
+        is DictionaryPane.Downloading -> pane.language
+        else -> return
+    }
+    val name = controller.device.languageName(language)
+    if (pane is DictionaryPane.Downloading) {
+        Text(
+            LookUpText.downloadingTitle(language, name),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.semantics { heading() },
+        )
+        LinearProgressIndicator(progress = { pane.download.fraction }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                LookUpText.downloadProgress(pane.download.done, pane.download.total),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            FilledTonalButton(onClick = controller::cancelDownload, shape = Pill, modifier = Modifier.heightIn(min = 44.dp)) { Text("Cancel") }
+        }
+        SmallLine("It carries on if you close this.")
+        return
+    }
     Text(
-        if (pane is DictionaryPane.Downloading) "Downloading the English dictionary" else "Download the English dictionary?",
+        LookUpText.offerTitle(language, name),
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.ExtraBold,
         modifier = Modifier.semantics { heading() },
     )
-    Text(LookUpText.OFFER, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (pane is DictionaryPane.Downloading) {
-        LinearProgressIndicator(progress = { pane.fraction }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-        return
-    }
+    Text(
+        LookUpText.offerText(language, name, state.selection.text, controller.online),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     (pane as? DictionaryPane.Offer)?.failed?.let {
         Text(LookUpText.offerProblem(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     }
-    Button(onClick = controller::downloadDictionary, shape = Pill, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-        Text("Download", fontWeight = FontWeight.Bold)
+    LookUpText.offerChoices(language, name).forEachIndexed { i, choice ->
+        val first = i == 0
+        Surface(
+            onClick = {
+                when {
+                    choice.wiktionary -> controller.useWiktionaryInstead()
+                    else -> controller.downloadDictionary(compact = choice.compact)
+                }
+            },
+            shape = RoundedCornerShape(18.dp),
+            color = if (first) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = if (first) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(choice.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(choice.text, style = MaterialTheme.typography.bodyMedium)
+                }
+                choice.size?.let { Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
+            }
+        }
     }
-    FilledTonalButton(onClick = controller::useWiktionaryInstead, shape = Pill, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-        Text("Use Wiktionary online instead")
-    }
-    SmallLine(LookUpText.OFFER_LATER)
+    SmallLine(LookUpText.offerFootnote(language, name))
 }
 
 @Composable
 private fun DictionaryTab(state: LookUpState, controller: LookUpController) {
     when (val pane = state.dictionary) {
-        is DictionaryPane.Entries -> Definition(state.selection.text, pane.definition)
+        is DictionaryPane.Entries -> Definition(state.selection.text, pane, controller)
         DictionaryPane.Loading -> Waiting()
         else -> LookUpText.dictionary(pane, state.selection.text, controller.bookLanguageName)?.let { Notice(it, controller) }
     }
 }
 
 @Composable
-private fun Definition(word: String, definition: WordDefinition) {
+private fun Definition(word: String, pane: DictionaryPane.Entries, controller: LookUpController) {
     val uri = LocalUriHandler.current
+    val definition = pane.definition
     definition.entries.forEach { Entry(word, it, definition.otherLanguage) }
+    if (definition.history.isNotEmpty()) {
+        // issue #768 — where the word comes from.
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)) { append("Word history ") }
+                append(definition.history.joinToString(" "))
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     HorizontalDivider()
-    SourceLine(LookUpText.source(definition), if (definition.source == DictionarySource.ON_DEVICE) "More on Wiktionary" else "Open Wiktionary") {
-        uri.openUri(OnlineLookUp.wiktionaryUrl(word))
+    val button = if (definition.dictionaryId != null) "More on Wiktionary" else "Open Wiktionary"
+    if (pane.options.isEmpty()) {
+        SourceLine(pane.credit, button) { uri.openUri(OnlineLookUp.wiktionaryUrl(word)) }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DictionaryField(pane, controller::showDictionary, Modifier.weight(1f))
+            FilledTonalButton(onClick = { uri.openUri(OnlineLookUp.wiktionaryUrl(word)) }, shape = Pill, modifier = Modifier.heightIn(min = 46.dp)) {
+                Text("Wiktionary")
+            }
+        }
+        // The field already names the dictionary; the line adds only a licence or "Needs internet".
+        val selected = pane.options.firstOrNull { it.id == pane.definition.dictionaryId }
+        if (selected == null || !pane.credit.startsWith(selected.name + ",")) SmallLine(pane.credit)
+    }
+}
+
+/** issue #768 — which dictionary the entries are from, and the others that have the word. */
+@Composable
+private fun DictionaryField(pane: DictionaryPane.Entries, onPick: (String?) -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val menuWidth = rememberFieldMenuWidth()
+    val selected = pane.options.firstOrNull { it.id == pane.definition.dictionaryId }
+    val label = selected?.name ?: "Wiktionary"
+    Box(modifier) {
+        Surface(
+            onClick = { open = true },
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = menuWidth.field.semantics {
+                role = Role.DropdownList
+                contentDescription = "Dictionary: $label"
+            },
+        ) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = menuWidth.menu.heightIn(max = 360.dp)) {
+            pane.options.forEach { option ->
+                val current = option.id == pane.definition.dictionaryId
+                DropdownMenuItem(
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(option.name, fontWeight = if (current) FontWeight.ExtraBold else FontWeight.SemiBold)
+                            Text(option.place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    trailingIcon = { if (current) Icon(Icons.Filled.Check, contentDescription = "Selected") },
+                    onClick = {
+                        open = false
+                        if (!current) onPick(option.id)
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -212,24 +334,37 @@ private fun Definition(word: String, definition: WordDefinition) {
 private fun Entry(word: String, entry: WordEntry, language: String?) {
     var all by remember(entry) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            LookUpText.partOfSpeech(word, entry, language),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        val heading = LookUpText.partOfSpeech(word, entry, language)
+        if (heading.isNotBlank()) {
+            Text(heading, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        }
         val shown = if (all) entry.meanings else entry.meanings.take(LookUpText.MEANINGS_SHOWN)
         shown.forEachIndexed { i, meaning ->
             Row(Modifier.semantics(mergeDescendants = true) {}) {
-                Text(
-                    "${i + 1}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(26.dp),
-                )
+                if (entry.numbered) {
+                    Text(
+                        "${i + 1}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(26.dp),
+                    )
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(meaning.text, style = MaterialTheme.typography.bodyLarge)
+                    // issue #768 — narrower meanings, lettered.
+                    meaning.sub.take(LookUpText.NARROWER_SHOWN).forEachIndexed { j, sub ->
+                        Row {
+                            Text(
+                                "${'a' + j}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(20.dp),
+                            )
+                            Text(sub, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                     meaning.examples.firstOrNull()?.let {
                         Text(
                             it,

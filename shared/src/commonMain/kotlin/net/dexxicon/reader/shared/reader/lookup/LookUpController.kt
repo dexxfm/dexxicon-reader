@@ -11,13 +11,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.currentTimeMillis
+import net.dexxicon.reader.core.data.lookup.Dictionaries
 import net.dexxicon.reader.core.data.lookup.DictionaryChoice
-import net.dexxicon.reader.core.data.lookup.DictionarySource
-import net.dexxicon.reader.core.data.lookup.DictionaryState
+import net.dexxicon.reader.core.data.lookup.DictionaryDownload
+import net.dexxicon.reader.core.data.lookup.DictionaryRelease
 import net.dexxicon.reader.core.data.lookup.LanguageChoice
 import net.dexxicon.reader.core.data.lookup.LookUpFailure
 import net.dexxicon.reader.core.data.lookup.LookUpResult
+import net.dexxicon.reader.core.data.lookup.ReaderDict
 import net.dexxicon.reader.core.data.lookup.SelectedText
+import net.dexxicon.reader.core.data.lookup.Shelf
 import net.dexxicon.reader.core.data.lookup.TranslateResult
 import net.dexxicon.reader.core.data.lookup.TranslatorName
 import net.dexxicon.reader.core.data.lookup.WikiSummary
@@ -45,19 +48,28 @@ data class LookUpSelection(val text: String, val isWord: Boolean, val sentence: 
     }
 }
 
+/** issue #768 — a dictionary the sheet can switch to: one on this device, or Wiktionary ([id] null). */
+data class DictionaryOption(val id: String?, val name: String, val place: String)
+
 sealed interface DictionaryPane {
     data object Loading : DictionaryPane
 
-    /** The first time: download the English dictionary, or use Wiktionary. [failed] after a download that didn't work. */
-    data class Offer(val failed: LookUpFailure? = null) : DictionaryPane
-    data class Downloading(val fraction: Float) : DictionaryPane
-    data class Entries(val definition: WordDefinition) : DictionaryPane
+    /**
+     * The first word looked up in [language] with no dictionary for it here: download
+     * reader.dict's (or, for English, the compact one), or use Wiktionary. [failed] after a
+     * download that didn't work.
+     */
+    data class Offer(val language: String, val failed: LookUpFailure? = null) : DictionaryPane
+    data class Downloading(val language: String, val download: DictionaryDownload) : DictionaryPane
 
-    /** [onWiktionary] when only this phone's dictionary was asked, and Wiktionary can be. */
+    /** [options] has every dictionary with the word, to switch between, when there's more than one; [credit] says where it's from. */
+    data class Entries(val definition: WordDefinition, val credit: String, val options: List<DictionaryOption> = emptyList()) : DictionaryPane
+
+    /** [onWiktionary] when only this device's dictionaries were asked, and Wiktionary can be. */
     data class NoEntry(val onWiktionary: Boolean = false) : DictionaryPane
 
-    /** The book isn't in English, and Wiktionary is switched off. */
-    data object EnglishOnly : DictionaryPane
+    /** No dictionary for the book's language here or to download, and Wiktionary is switched off. */
+    data object NoDictionary : DictionaryPane
 
     /** A passage is selected, not a word. */
     data object OneWordOnly : DictionaryPane
@@ -128,6 +140,16 @@ class LookUpController(
     val languageMb: Int? get() = LookUpText.LANGUAGE_MB.takeIf { ports.translator?.name == TranslatorName.GOOGLE }
 
     private var openOnSelect = false
+
+    /** Whether Wiktionary and Wikipedia may be asked, as the settings last said. */
+    var online: Boolean = true
+        private set
+
+    /** issue #768 — the dictionaries this book's words are looked up in. */
+    private val language = LanguageChoice.lookUpLanguage(book.language)
+
+    /** What this device's dictionaries said about the word on the sheet, to switch between. */
+    private var found: List<WordDefinition> = emptyList()
     private val jobs = mutableMapOf<LookUpTab, Job>()
     private var onNote: ((String) -> Unit)? = null
     private var onClosed: () -> Unit = {}
@@ -137,14 +159,20 @@ class LookUpController(
     private var pickedTo: String? = null
 
     init {
-        scope.launch { ports.settings.collect { openOnSelect = it.openOnSelect } }
-        // A download started here (or in Settings) finishing while the sheet waits for it.
         scope.launch {
-            ports.dictionaryState.collect { dictionary ->
+            ports.settings.collect {
+                openOnSelect = it.openOnSelect
+                online = it.online
+            }
+        }
+        // A download started here (or in Settings) going on, and finishing, while the sheet waits for it.
+        scope.launch {
+            ports.shelf.collect { shelf ->
                 val pane = _state.value?.dictionary
-                if (dictionary is DictionaryState.Downloading && (pane is DictionaryPane.Offer || pane is DictionaryPane.Downloading)) {
-                    set { it.copy(dictionary = DictionaryPane.Downloading(dictionary.fraction)) }
-                } else if (dictionary is DictionaryState.Ready && pane is DictionaryPane.Downloading) {
+                val download = downloading(shelf)
+                if (download != null && (pane is DictionaryPane.Offer || pane is DictionaryPane.Downloading)) {
+                    set { it.copy(dictionary = DictionaryPane.Downloading(language, download)) }
+                } else if (download == null && pane is DictionaryPane.Downloading && shelf.forLanguage(language).isNotEmpty()) {
                     look(LookUpTab.DICTIONARY)
                 }
             }
@@ -222,35 +250,52 @@ class LookUpController(
     // --- Dictionary -------------------------------------------------------------------------
 
     private suspend fun dictionary(selection: LookUpSelection): DictionaryPane {
+        found = emptyList()
         if (!selection.isWord) return DictionaryPane.OneWordOnly
         val settings = ports.settings.first()
-        val here = ports.findDictionary()
-        val choice = LanguageChoice.dictionary(book.language, here is DictionaryState.Ready, settings.online, settings.wiktionaryInstead)
+        val shelf = ports.loadShelf()
+        val choice = LanguageChoice.dictionary(
+            installed = shelf.forLanguage(language).isNotEmpty(),
+            online = settings.online,
+            wiktionaryInstead = language in settings.wiktionaryFor,
+            downloadable = ReaderDict.has(language),
+        )
         return when (choice) {
-            DictionaryChoice.ENGLISH_ONLY -> DictionaryPane.EnglishOnly
-            DictionaryChoice.OFFER_DOWNLOAD ->
-                if (here is DictionaryState.Downloading) DictionaryPane.Downloading(here.fraction) else DictionaryPane.Offer()
+            DictionaryChoice.NONE -> DictionaryPane.NoDictionary
+            DictionaryChoice.OFFER_DOWNLOAD -> downloading(shelf)?.let { DictionaryPane.Downloading(language, it) } ?: DictionaryPane.Offer(language)
             DictionaryChoice.WIKTIONARY -> onWiktionary(selection)
             DictionaryChoice.ON_DEVICE -> {
-                val entries = ports.onPhone(selection.text)
-                if (entries.isNotEmpty()) {
-                    DictionaryPane.Entries(WordDefinition(entries, DictionarySource.ON_DEVICE))
-                } else {
-                    // The words looked up in it stay on this phone, so it's the reader who sends this one.
-                    DictionaryPane.NoEntry(onWiktionary = settings.online)
-                }
+                found = ports.onPhone(selection.text, language)
+                val first = found.firstOrNull()
+                // The words looked up in them stay on this device, so it's the reader who sends this one to Wiktionary.
+                if (first == null) DictionaryPane.NoEntry(onWiktionary = settings.online) else entries(first, settings.online)
             }
         }
     }
 
+    /** A download of a dictionary for this book's language, if one is going on. */
+    private fun downloading(shelf: Shelf): DictionaryDownload? =
+        shelf.downloads[Dictionaries.readerDictId(language)] ?: shelf.downloads[Dictionaries.WORDNET_ID]?.takeIf { language == "en" }
+
+    private suspend fun entries(definition: WordDefinition, online: Boolean): DictionaryPane.Entries {
+        val shelf = ports.shelf.value
+        val options = found.mapNotNull { here ->
+            val dictionary = shelf.dictionaries.firstOrNull { it.id == here.dictionaryId } ?: return@mapNotNull null
+            DictionaryOption(dictionary.id, LookUpText.dictionaryName(dictionary), "${device.languageName(dictionary.language)} · on this device")
+        } + listOfNotNull(DictionaryOption(null, "Wiktionary", "Online").takeIf { online && found.isNotEmpty() })
+        val credit = shelf.dictionaries.firstOrNull { it.id == definition.dictionaryId }?.let(LookUpText::credit) ?: LookUpText.WIKTIONARY_CREDIT
+        // A list only when two dictionaries here have the word: Wiktionary alone already has its own button.
+        return DictionaryPane.Entries(definition, credit, options.takeIf { list -> list.count { it.id != null } > 1 }.orEmpty())
+    }
+
     private suspend fun onWiktionary(selection: LookUpSelection): DictionaryPane =
         when (val result = ports.onWiktionary(selection.text, book.language)) {
-            is LookUpResult.Found -> DictionaryPane.Entries(result.value)
+            is LookUpResult.Found -> entries(result.value, online = true)
             LookUpResult.Missing -> DictionaryPane.NoEntry()
             is LookUpResult.Failed -> DictionaryPane.Failed(result.failure)
         }
 
-    /** Asks Wiktionary for a word this phone's dictionary doesn't have. */
+    /** Asks Wiktionary for a word this device's dictionaries don't have, or the reader chose it in the sheet's list. */
     fun lookOnWiktionary() {
         val selection = _state.value?.selection ?: return
         jobs[LookUpTab.DICTIONARY]?.cancel()
@@ -261,17 +306,42 @@ class LookUpController(
         }
     }
 
-    fun downloadDictionary() {
-        set { it.copy(dictionary = DictionaryPane.Downloading(0f)) }
+    /** issue #768 — shows what another dictionary says: one on this device, or Wiktionary for null. */
+    fun showDictionary(id: String?) {
+        if (id == null) return lookOnWiktionary()
+        val definition = found.firstOrNull { it.dictionaryId == id } ?: return
         scope.launch {
-            val failure = ports.downloadDictionary() ?: return@launch
-            if (_state.value?.dictionary is DictionaryPane.Downloading) set { it.copy(dictionary = DictionaryPane.Offer(failure)) }
+            val pane = entries(definition, ports.settings.first().online)
+            set { it.copy(dictionary = pane) }
         }
+    }
+
+    /** reader.dict's dictionary for the book's language, or with [compact], Open English WordNet. */
+    fun downloadDictionary(compact: Boolean = false) {
+        val key = if (compact) Dictionaries.WORDNET_ID else Dictionaries.readerDictId(language)
+        val total = if (compact) DictionaryRelease.WORDNET_2026.bytes else ReaderDict.SIZES[language] ?: 0L
+        set { it.copy(dictionary = DictionaryPane.Downloading(language, DictionaryDownload(key, 0, total))) }
+        scope.launch {
+            val failure = if (compact) ports.downloadCompact() else ports.downloadDictionary(language)
+            if (_state.value?.dictionary !is DictionaryPane.Downloading) return@launch
+            when {
+                failure != null -> set { it.copy(dictionary = DictionaryPane.Offer(language, failure)) }
+                ports.shelf.value.forLanguage(language).isNotEmpty() -> look(LookUpTab.DICTIONARY)
+                // Cancelled.
+                else -> set { it.copy(dictionary = DictionaryPane.Offer(language)) }
+            }
+        }
+    }
+
+    fun cancelDownload() {
+        val pane = _state.value?.dictionary as? DictionaryPane.Downloading ?: return
+        ports.cancelDownload(pane.download.key)
+        set { it.copy(dictionary = DictionaryPane.Offer(language)) }
     }
 
     fun useWiktionaryInstead() {
         scope.launch {
-            ports.useWiktionaryInstead()
+            ports.useWiktionaryInstead(language)
             look(LookUpTab.DICTIONARY)
         }
     }
@@ -366,21 +436,22 @@ class LookUpController(
     fun toggleSaved() {
         val state = _state.value?.takeIf { it.selection.isWord } ?: return
         scope.launch {
-            val saved = ports.savedWords(book.serverId, book.bookId).first().firstOrNull { it.word == state.selection.text && it.language == language }
+            val saved = ports.savedWords(book.serverId, book.bookId).first().firstOrNull { it.word == state.selection.text && it.language == savedLanguage }
             if (saved != null) ports.removeWord(saved) else ports.saveWord(wordToSave(state))
         }
     }
 
     fun isSaved(words: List<SavedWord>, state: LookUpState): Boolean =
-        words.any { it.word == state.selection.text && it.language == language }
+        words.any { it.word == state.selection.text && it.language == savedLanguage }
 
-    private val language: String get() = book.language.orEmpty()
+    /** The book's language as saved words keep it: empty when it doesn't say. */
+    private val savedLanguage: String get() = book.language.orEmpty()
 
     private fun wordToSave(state: LookUpState): SavedWord = SavedWord(
         serverId = book.serverId,
         bookId = book.bookId,
         word = state.selection.text,
-        language = language,
+        language = savedLanguage,
         meaning = meaningOf(state),
         sentence = state.selection.sentence,
         bookTitle = book.title,

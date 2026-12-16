@@ -6,10 +6,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import net.dexxicon.reader.core.data.lookup.Dictionaries
+import net.dexxicon.reader.core.data.lookup.DictionaryDownload
+import net.dexxicon.reader.core.data.lookup.DictionaryImport
+import net.dexxicon.reader.core.data.lookup.DictionaryKind
 import net.dexxicon.reader.core.data.lookup.DictionarySource
-import net.dexxicon.reader.core.data.lookup.DictionaryState
+import net.dexxicon.reader.core.data.lookup.ImportProblem
+import net.dexxicon.reader.core.data.lookup.ImportResult
 import net.dexxicon.reader.core.data.lookup.LookUpFailure
 import net.dexxicon.reader.core.data.lookup.LookUpResult
+import net.dexxicon.reader.core.data.lookup.ReaderDict
+import net.dexxicon.reader.core.data.lookup.Shelf
+import net.dexxicon.reader.core.data.lookup.ShelfDictionary
 import net.dexxicon.reader.core.data.lookup.TranslateResult
 import net.dexxicon.reader.core.data.lookup.Translator
 import net.dexxicon.reader.core.data.lookup.TranslatorName
@@ -21,7 +29,7 @@ import net.dexxicon.reader.core.datastore.LookUpSettings
 import net.dexxicon.reader.core.model.SavedWord
 import org.junit.Test
 
-/** issue #619 — what the look-up sheet shows, with nothing real behind it. */
+/** issue #619, #768 — what the look-up sheet shows, with nothing real behind it. */
 class LookUpControllerTest {
     private val ports = FakePorts()
     private val word = LookUpSelection("delineate", true, "or how delineate the wretch")
@@ -63,9 +71,33 @@ class LookUpControllerTest {
     fun `the first word offers the download, and the entry follows it`() {
         val controller = controller()
         controller.open(word)
-        assertThat(controller.dictionary()).isEqualTo(DictionaryPane.Offer())
+        assertThat(controller.dictionary()).isEqualTo(DictionaryPane.Offer("en"))
         controller.downloadDictionary()
-        assertThat(controller.dictionary()).isInstanceOf(DictionaryPane.Entries::class.java)
+        val pane = controller.dictionary() as DictionaryPane.Entries
+        assertThat(pane.definition.dictionaryId).isEqualTo("readerdict-en")
+        assertThat(pane.credit).isEqualTo(ReaderDict.CREDIT)
+        assertThat(ports.downloads).containsExactly("readerdict-en")
+    }
+
+    @Test
+    fun `English can have the compact dictionary instead`() {
+        val controller = controller()
+        controller.open(word)
+        controller.downloadDictionary(compact = true)
+        assertThat(ports.downloads).containsExactly(Dictionaries.WORDNET_ID)
+        assertThat((controller.dictionary() as DictionaryPane.Entries).credit).isEqualTo("Open English WordNet, on this device")
+    }
+
+    @Test
+    fun `a French book offers the French dictionary, which then explains its words`() {
+        val controller = controller("fr")
+        controller.open(word)
+        assertThat(controller.dictionary()).isEqualTo(DictionaryPane.Offer("fr"))
+        assertThat(LookUpText.offerChoices("fr", "French").first().size).isEqualTo("41 MB")
+        controller.downloadDictionary()
+        assertThat(ports.downloads).containsExactly("readerdict-fr")
+        assertThat((controller.dictionary() as DictionaryPane.Entries).definition.dictionaryId).isEqualTo("readerdict-fr")
+        assertThat(ports.sent).isEmpty()
     }
 
     @Test
@@ -74,18 +106,68 @@ class LookUpControllerTest {
         val controller = controller()
         controller.open(word)
         controller.downloadDictionary()
-        assertThat(controller.dictionary()).isEqualTo(DictionaryPane.Offer(LookUpFailure.NO_CONNECTION))
+        assertThat(controller.dictionary()).isEqualTo(DictionaryPane.Offer("en", LookUpFailure.NO_CONNECTION))
     }
 
     @Test
-    fun `Wiktionary instead of the download is remembered`() {
+    fun `a download going on shows, and can be cancelled`() {
+        ports.shelf.update { it.copy(downloads = mapOf("readerdict-en" to DictionaryDownload("readerdict-en", 21_000_000, 63_000_000))) }
+        val controller = controller()
+        controller.open(word)
+        val pane = controller.dictionary() as DictionaryPane.Downloading
+        assertThat(LookUpText.downloadProgress(pane.download.done, pane.download.total)).isEqualTo("Downloading, 21 of 63 MB")
+        controller.cancelDownload()
+        assertThat(ports.cancelled).containsExactly("readerdict-en")
+        assertThat(controller.dictionary()).isEqualTo(DictionaryPane.Offer("en"))
+    }
+
+    @Test
+    fun `Wiktionary instead of the download is remembered, for that language`() {
         val controller = controller()
         controller.open(word)
         controller.useWiktionaryInstead()
         assertThat(ports.sent).containsExactly("wiktionary delineate en")
+        assertThat(ports.settings.value.wiktionaryFor).containsExactly("en")
         controller.close()
         controller.open(word)
         assertThat((controller.dictionary() as DictionaryPane.Entries).definition.source).isEqualTo(DictionarySource.WIKTIONARY)
+        val french = controller("fr")
+        french.open(word)
+        assertThat(french.dictionary()).isEqualTo(DictionaryPane.Offer("fr"))
+    }
+
+    @Test
+    fun `with two dictionaries, the first shows and the others are a choice away`() {
+        ports.installed()
+        ports.installed("own-1", DictionaryKind.OWN, "My English")
+        val controller = controller()
+        controller.open(word)
+        val first = controller.dictionary() as DictionaryPane.Entries
+        assertThat(first.definition.dictionaryId).isEqualTo("readerdict-en")
+        assertThat(first.options.map { it.id }).containsExactly("readerdict-en", "own-1", null).inOrder()
+        assertThat(first.options[1]).isEqualTo(DictionaryOption("own-1", "My English", "English · on this device"))
+        controller.showDictionary("own-1")
+        val second = controller.dictionary() as DictionaryPane.Entries
+        assertThat(second.definition.dictionaryId).isEqualTo("own-1")
+        assertThat(second.credit).isEqualTo("My English, on this device")
+        assertThat(ports.sent).isEmpty()
+        controller.showDictionary(null)
+        val online = controller.dictionary() as DictionaryPane.Entries
+        assertThat(online.definition.source).isEqualTo(DictionarySource.WIKTIONARY)
+        assertThat(online.options).hasSize(3)
+        assertThat(ports.sent).containsExactly("wiktionary delineate en")
+    }
+
+    @Test
+    fun `one dictionary has no list to choose from, online or not`() {
+        ports.installed()
+        for (online in listOf(true, false)) {
+            ports.settings.value = LookUpSettings(online = online)
+            val controller = controller()
+            controller.open(word)
+            assertThat((controller.dictionary() as DictionaryPane.Entries).options).isEmpty()
+        }
+        assertThat(ports.sent).isEmpty()
     }
 
     @Test
@@ -109,10 +191,10 @@ class LookUpControllerTest {
     @Test
     fun `nothing is sent with the online setting off`() {
         ports.settings.value = LookUpSettings(online = false)
-        val controller = controller("fr")
+        val controller = controller("ar")
         controller.open(word)
         controller.show(LookUpTab.WIKIPEDIA)
-        assertThat(controller.dictionary()).isEqualTo(DictionaryPane.EnglishOnly)
+        assertThat(controller.dictionary()).isEqualTo(DictionaryPane.NoDictionary)
         assertThat(controller.state.value!!.wikipedia).isEqualTo(WikiPane.SwitchedOff)
         assertThat(ports.sent).isEmpty()
     }
@@ -259,11 +341,13 @@ class LookUpControllerTest {
 
 private class FakePorts : LookUpPorts {
     override val settings = MutableStateFlow(LookUpSettings())
-    override val dictionaryState = MutableStateFlow<DictionaryState>(DictionaryState.Absent)
+    override val shelf = MutableStateFlow(Shelf(loaded = true))
     val saved = MutableStateFlow<List<SavedWord>>(emptyList())
 
     /** What went to the internet. */
     val sent = mutableListOf<String>()
+    val downloads = mutableListOf<String>()
+    val cancelled = mutableListOf<String>()
     var entries = listOf(WordEntry("delineate", "verb", listOf(WordMeaning("describe in vivid detail"))))
     var downloadFailure: LookUpFailure? = null
     var missing = emptyList<String>()
@@ -271,13 +355,14 @@ private class FakePorts : LookUpPorts {
     var canTranslate = true
     var silenced = false
 
-    fun installed() {
-        dictionaryState.value = DictionaryState.Ready(1)
+    fun installed(id: String = "readerdict-en", kind: DictionaryKind = DictionaryKind.READER_DICT, name: String = "reader.dict", language: String = "en") {
+        shelf.update { it.copy(dictionaries = it.dictionaries + ShelfDictionary(id, kind, name, language, 1)) }
     }
 
     override val device = object : LookUpDevice {
         override fun language() = "en"
-        override fun languageName(code: String) = mapOf("fr" to "French", "en" to "English", "de" to "German", "la" to "Latin").getValue(code)
+        override fun languageName(code: String) =
+            mapOf("fr" to "French", "en" to "English", "de" to "German", "la" to "Latin", "ar" to "Arabic").getValue(code)
         override fun speak(text: String, language: String?) = Unit
         override fun stopSpeaking() {
             silenced = true
@@ -302,17 +387,36 @@ private class FakePorts : LookUpPorts {
     }
     override val translator: Translator? get() = fakeTranslator.takeIf { canTranslate }
 
-    override suspend fun findDictionary() = dictionaryState.value
-    override suspend fun onPhone(word: String) = entries
-    override suspend fun downloadDictionary(): LookUpFailure? {
+    override suspend fun loadShelf() = shelf.value
+    override suspend fun onPhone(word: String, language: String): List<WordDefinition> =
+        shelf.value.forLanguage(language).filter { entries.isNotEmpty() }.map {
+            WordDefinition(entries, DictionarySource.ON_DEVICE, dictionaryId = it.id)
+        }
+
+    override suspend fun downloadDictionary(language: String): LookUpFailure? {
         if (downloadFailure != null) return downloadFailure
-        dictionaryState.value = DictionaryState.Downloading(0.5f)
-        installed()
+        downloads += Dictionaries.readerDictId(language)
+        installed(Dictionaries.readerDictId(language), language = language)
         return null
     }
-    override suspend fun removeDictionary() {
-        dictionaryState.value = DictionaryState.Absent
+
+    override suspend fun downloadCompact(): LookUpFailure? {
+        downloads += Dictionaries.WORDNET_ID
+        installed(Dictionaries.WORDNET_ID, DictionaryKind.WORDNET, Dictionaries.WORDNET_NAME)
+        return null
     }
+
+    override fun cancelDownload(key: String) {
+        cancelled += key
+        shelf.update { it.copy(downloads = it.downloads - key) }
+    }
+
+    override suspend fun removeDictionary(id: String) = shelf.update { s -> s.copy(dictionaries = s.dictionaries.filterNot { it.id == id }) }
+    override suspend fun reorderDictionaries(language: String, order: List<String>) = Unit
+    override suspend fun checkForUpdates() = Unit
+    override suspend fun inspectDictionary(files: List<String>, displayName: String): ImportResult = ImportResult.Failed(ImportProblem.NOT_STARDICT)
+    override suspend fun addDictionary(import: DictionaryImport, language: String) = Unit
+    override suspend fun discardDictionary(import: DictionaryImport) = Unit
     override suspend fun onWiktionary(word: String, language: String?): LookUpResult<WordDefinition> {
         sent += "wiktionary $word $language"
         return LookUpResult.Found(
@@ -323,7 +427,8 @@ private class FakePorts : LookUpPorts {
         sent += "wikipedia $word $languages"
         return LookUpResult.Missing
     }
-    override suspend fun useWiktionaryInstead() = settings.update { it.copy(wiktionaryInstead = true, online = true) }
+    override suspend fun useWiktionaryInstead(language: String) =
+        settings.update { it.copy(wiktionaryFor = it.wiktionaryFor + language, online = true) }
     override suspend fun setLastOther(language: String) = settings.update { it.copy(lastOther = language) }
     override suspend fun setOpenOnSelect(on: Boolean) = settings.update { it.copy(openOnSelect = on) }
     override suspend fun setOnline(on: Boolean) = settings.update { it.copy(online = on) }
