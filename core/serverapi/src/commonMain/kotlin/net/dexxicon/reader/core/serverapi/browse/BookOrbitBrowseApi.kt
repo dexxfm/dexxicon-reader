@@ -207,7 +207,23 @@ data class BookOrbitBook(
     val primaryFile: BookOrbitFile?
         get() = files.firstOrNull { it.role.equals("primary", ignoreCase = true) }
             ?: files.firstOrNull()
+
+    /**
+     * issue #620 — the file the app reads: the primary one, unless that's a MOBI, AZW3 or FB2
+     * (which the app converts) and the book has an EPUB too.
+     */
+    val readerFile: BookOrbitFile?
+        get() {
+            val primary = primaryFile ?: return null
+            if (primary.format?.trim()?.lowercase() !in CONVERTED_FORMATS) return primary
+            return files.firstOrNull { it.format?.trim()?.lowercase() in EPUB_FORMATS } ?: primary
+        }
+
 }
+
+/** issue #620 — file formats the app converts to an EPUB, and the EPUB ones (see [BookOrbitBook.readerFile]). */
+private val CONVERTED_FORMATS = setOf("mobi", "prc", "azw3", "azw", "fb2")
+private val EPUB_FORMATS = setOf("epub", "kepub")
 
 /** `SeriesPage` (server `packages/types/src/series.ts`), trimmed to what the Series tab shows. */
 @Serializable

@@ -241,11 +241,16 @@ class GrimmoryCatalogSource(
     override suspend fun detail(server: Server, bookId: String): Outcome<BookDetail> = call {
         // ?withDescription=true — BookLore omits the description from the default DTO.
         val book = api.book(server.resolve("/api/v1/books/$bookId?withDescription=true"))
-        val summary = book.toSummary(server)
+        // issue #620 — a MOBI, AZW3 or FB2 book that has an EPUB too is read as that EPUB.
+        val epub = book.epubInsteadOfPrimary
+        val summary = book.toSummary(server).let { if (epub != null) it.copy(format = ContentFormat.EPUB) else it }
+        val file = epub ?: book.primaryFile
         val isAudio = summary.format == ContentFormat.AUDIOBOOK
         val audioMeta = book.metadata.audiobookMetadata
         val acquisitionHref = if (isAudio) {
             server.resolve("/api/v1/audiobooks/$bookId/stream")
+        } else if (epub != null) {
+            server.resolve("/api/v1/books/$bookId/content?bookType=EPUB")
         } else {
             server.resolve("/api/v1/books/$bookId/content")
         }
@@ -261,11 +266,11 @@ class GrimmoryCatalogSource(
             categories = book.metadata.categories,
             readingStatus = net.dexxicon.reader.core.model.ReadingStatus.fromServer(book.readStatus),
             rating = book.personalRating?.roundToInt(),
-            fileExtension = book.primaryFile?.let { f ->
+            fileExtension = file?.let { f ->
                 f.extension?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
                     ?: f.bookType?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
             },
-            fileSizeBytes = book.primaryFile?.fileSizeKb?.let { it * 1024 },
+            fileSizeBytes = file?.fileSizeKb?.let { it * 1024 },
             audio = if (isAudio && audioMeta != null) {
                 AudiobookInfo(
                     durationMs = (audioMeta.durationSeconds ?: 0L) * 1000L,
@@ -282,7 +287,7 @@ class GrimmoryCatalogSource(
                     mediaType = summary.format.name,
                     format = summary.format,
                     relation = AcquisitionRelation.ACQUIRE,
-                    sizeBytes = book.primaryFile?.fileSizeKb?.let { it * 1024 },
+                    sizeBytes = file?.fileSizeKb?.let { it * 1024 },
                 ),
             ),
         )

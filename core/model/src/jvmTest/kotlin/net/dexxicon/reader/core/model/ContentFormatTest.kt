@@ -52,4 +52,21 @@ class ContentFormatTest {
         )
         assertThat(detail.primaryAcquisition?.format).isEqualTo(ContentFormat.EPUB)
     }
+
+    @Test
+    fun `issue 620 - other names catalogs give MOBI, AZW3 and FB2`() {
+        assertThat(ContentFormat.fromMediaType("application/x-mobi8-ebook")).isEqualTo(ContentFormat.AZW3)
+        assertThat(ContentFormat.fromMediaType("application/x-mobipocket-ebook")).isEqualTo(ContentFormat.MOBI)
+        assertThat(ContentFormat.fromMediaType("text/fb2+xml")).isEqualTo(ContentFormat.FB2)
+        assertThat(ContentFormat.fromMediaType("application/x-zip-compressed-fb2")).isEqualTo(ContentFormat.FB2)
+    }
+
+    @Test
+    fun `issue 620 - MOBI, AZW3 and FB2 are books now that they open`() {
+        val books = ContentFilter.BOOKS.formats!!
+        assertThat(books).containsExactly(ContentFormat.EPUB, ContentFormat.MOBI, ContentFormat.AZW3, ContentFormat.FB2)
+        assertThat(ContentFilter.OTHER.formats).containsExactly(ContentFormat.UNKNOWN)
+        // A book that has an EPUB still opens the EPUB.
+        assertThat(ContentFormat.entries.filter { it.needsConversion }.all { it.priority > ContentFormat.EPUB.priority }).isTrue()
+    }
 }

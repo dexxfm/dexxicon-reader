@@ -99,20 +99,30 @@ class EpubProgressBridge(
      * (issue #266; a BookOrbit CFI opens its chapter, issue #274), else the resume point — the
      * saved locator, or the row's percent when that's newer (issue #275, see [resumeStart]).
      * [EpubStart.isJump] tells Swift to skip the "Continue from NN%" offer.
+     *
+     * issue #620 — [format] is the book file's own: a MOBI, AZW3 or FB2 opens as an EPUB made
+     * from it, and its place is kept as that format's (a percentage, never an EPUB CFI).
      */
-    fun initialStart(serverId: String, bookId: String, digestUrl: String?, onResolved: (EpubStart) -> Unit) {
+    fun initialStart(
+        serverId: String,
+        bookId: String,
+        digestUrl: String?,
+        format: ContentFormat,
+        onResolved: (EpubStart) -> Unit,
+    ) {
         scope.launch {
             val jumpTarget = PendingReaderJump.take(serverId, bookId)
             // issue #617 — picked up from the book's audiobook: the landing spot is the new place.
             positionHolds["$serverId::$bookId"] = OpeningPositionHold(active = jumpTarget?.keepPlace != true)
             val jump = jumpTarget?.toStart()?.takeUnless { it.isEmpty }
-            val bookOrbit = progressRepository.usesBookOrbitEpubCfi(serverId)
+            val convertedFrom = format.takeIf { it.needsConversion }
+            val bookOrbit = convertedFrom == null && progressRepository.usesBookOrbitEpubCfi(serverId)
             val sourceUrl = progressRepository.epubSourceUrl(serverId, bookId, digestUrl)
             // issue #462 — one request to the book's server, any type (see syncEpubOnOpen). A
             // failure here mustn't leave Swift waiting for an answer: open at the local position.
             val opening = if (jump == null) {
                 try {
-                    progressRepository.syncEpubOnOpen(serverId, bookId, sourceUrl)
+                    progressRepository.syncEpubOnOpen(serverId, bookId, sourceUrl, convertedFrom ?: ContentFormat.EPUB)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -124,7 +134,7 @@ class EpubProgressBridge(
             val otherFile = bookOrbit && progress?.digestUrl != null &&
                 sourceUrl != null && progress.digestUrl != sourceUrl
             val start = (jump ?: progress.resumeStart()).let {
-                if (bookOrbit && (sourceUrl == null || progress?.digestUrl != sourceUrl)) {
+                if (convertedFrom != null || (bookOrbit && (sourceUrl == null || progress?.digestUrl != sourceUrl))) {
                     it.copy(epubCfi = null)
                 } else it
             }
@@ -139,7 +149,7 @@ class EpubProgressBridge(
                 chapterTitle = start.chapterTitle,
             )
             readingSessions?.bookOpened(
-                SessionBook(serverId, bookId, ContentFormat.EPUB, sourceUrl),
+                SessionBook(serverId, bookId, convertedFrom ?: ContentFormat.EPUB, sourceUrl),
                 SessionPoint(
                     progress?.percent,
                     start.epubCfi ?: start.locatorJson?.let { hrefAndProgressionFromLocatorJson(it).first },

@@ -34,16 +34,15 @@ struct ComposeView: UIViewControllerRepresentable {
             }
             switch format {
             case .epub, .mobi, .azw3, .fb2:
-                // issue #101: these four formats all open through the same EPUB Navigator —
-                // the server already converts MOBI/AZW3/FB2 to EPUB before either client
-                // requests bytes (see ReaderLaunch.kt's doc comment), so there's no
-                // format-specific branching needed here.
+                // issue #101: these four formats all open through the same EPUB Navigator.
+                // issue #620 — MOBI/AZW3/FB2 are converted to an EPUB first (in shared Kotlin,
+                // `ConvertedBooks`), so the reader is told which format the file is.
                 // issue #183: serverId/bookId (position save/restore, bookmarks/highlights)
                 // and digestUrl (the acquisition URL itself, same "remote file reference"
                 // Android's readers keep) are new — no iOS reader recorded any of this before.
                 let reader = EpubReaderViewController.presentable(
                     url: bookUrl, authHeader: authHeader,
-                    serverId: serverId, bookId: bookId, digestUrl: url
+                    serverId: serverId, bookId: bookId, digestUrl: url, format: format
                 )
                 // issue #617 — "Read the book" in the player opens this as the player closes.
                 presentWhenFree(hostVC, reader)

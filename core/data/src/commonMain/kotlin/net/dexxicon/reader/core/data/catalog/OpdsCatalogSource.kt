@@ -241,6 +241,9 @@ class OpdsCatalogSource(private val client: OpdsClient) : CatalogSource {
         ContentFormat.EPUB -> "epub"
         ContentFormat.PDF -> "pdf"
         ContentFormat.COMIC -> "cbz"
+        ContentFormat.MOBI -> "mobi"
+        ContentFormat.AZW3 -> "azw3"
+        ContentFormat.FB2 -> "fb2"
         else -> null
     }
 
@@ -264,7 +267,11 @@ class OpdsCatalogSource(private val client: OpdsClient) : CatalogSource {
     }
 
     internal companion object {
-        val READABLE = setOf(ContentFormat.EPUB, ContentFormat.PDF, ContentFormat.COMIC)
+        /** issue #620 — MOBI, AZW3 and FB2 open converted to an EPUB; a book's EPUB still comes first. */
+        val READABLE = setOf(
+            ContentFormat.EPUB, ContentFormat.PDF, ContentFormat.COMIC,
+            ContentFormat.MOBI, ContentFormat.AZW3, ContentFormat.FB2,
+        )
         const val ENTRY_PREFIX = "opds-entry:"
         val DATE = Regex("""^\d{4}-\d{2}-\d{2}""")
 

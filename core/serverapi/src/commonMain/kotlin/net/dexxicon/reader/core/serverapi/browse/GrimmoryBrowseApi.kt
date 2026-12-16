@@ -217,6 +217,20 @@ data class GrimmoryBook(
     /** The primary file first, then the other formats. */
     val files: List<GrimmoryFile> get() = listOfNotNull(primaryFile) + alternativeFormats
 
+    /**
+     * issue #620 — the book's EPUB, when its primary file is a MOBI, AZW3 or FB2 (which the app
+     * converts) and it has an EPUB too: that's read instead. Null otherwise.
+     */
+    val epubInsteadOfPrimary: GrimmoryFile?
+        get() {
+            val primary = primaryFile ?: return null
+            if (!primary.isOneOf("mobi", "azw3", "azw", "fb2")) return null
+            return alternativeFormats.firstOrNull { it.isOneOf("epub") }
+        }
+
+    private fun GrimmoryFile.isOneOf(vararg names: String) =
+        bookType?.trim()?.lowercase() in names || extension?.trim()?.lowercase() in names
+
     /** The most advanced format progress, 0–100 — what a Continue shelf shows. */
     val readPercent: Double?
         get() = listOfNotNull(

@@ -248,8 +248,11 @@ class CalibreCatalogSource(
         private const val ALL_SERIES = 100_000
         private const val COVER_SIZE = "400x600"
 
-        /** The formats the app reads, best first. A KEPUB is an EPUB. */
-        private val READABLE = listOf("epub", "kepub", "cbz", "cbr", "pdf")
+        /**
+         * The formats the app reads, best first. A KEPUB is an EPUB. issue #620 — MOBI, AZW3
+         * and FB2 open converted to an EPUB, so a book's own EPUB comes before them.
+         */
+        private val READABLE = listOf("epub", "kepub", "cbz", "cbr", "pdf", "azw3", "azw", "mobi", "fb2")
 
         /** Of a book's [formats] (lower-case, as Calibre names them), the readable ones, best first. */
         fun readableFormats(formats: List<String>): List<String> = READABLE.filter { it in formats }
@@ -278,6 +281,9 @@ class CalibreCatalogSource(
             "cbz" -> "application/vnd.comicbook+zip"
             "cbr" -> "application/vnd.comicbook-rar"
             "pdf" -> "application/pdf"
+            "azw3", "azw" -> "application/vnd.amazon.ebook"
+            "mobi" -> "application/x-mobipocket-ebook"
+            "fb2" -> "application/x-fictionbook+xml"
             else -> "application/epub+zip"
         }
 

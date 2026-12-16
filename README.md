@@ -105,5 +105,6 @@ credit the original project (`github.com/dexxfm/dexxicon-reader`).
 
 Bundled third-party components keep their own licences, among them the Readium toolkit
 (BSD-3-Clause), Media3 and AndroidX (Apache-2.0), the
-[Figtree](docs/licenses/FIGTREE_OFL.txt) typeface (OFL) and junrar (UnRar licence, free for
-reading archives).
+[Figtree](docs/licenses/FIGTREE_OFL.txt) typeface (OFL), junrar (UnRar licence, free for
+reading archives) and, in the MOBI, AZW3 and FB2 converter, logic ported from
+[foliate-js](docs/licenses/FOLIATE_JS_MIT.txt) (MIT).

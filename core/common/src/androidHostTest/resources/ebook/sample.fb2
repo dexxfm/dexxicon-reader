@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
+<description>
+    <title-info>
+        <genre>antique</genre>
+        <author><first-name>Ada</first-name><last-name>Keeper</last-name></author>
+        <book-title>Lamp Room Fixture</book-title>
+        <coverpage><image l:href="#img_0"/></coverpage>
+        <lang>en</lang>
+    </title-info>
+    <document-info>
+        <author><first-name>Ada</first-name><last-name>Keeper</last-name></author>
+        <program-used>calibre 9.19.0</program-used>
+        <date>15.12.2026</date>
+        <id>d4746acd-8b33-4193-8e3b-26e83c287f81</id>
+        <version>1.0</version>
+    </document-info>
+    <publish-info>
+    </publish-info>
+</description>
+<body>
+<section>
+<p><strong>Chapter One</strong></p>
+<p>Go to the third chapter mark, or read on.</p>
+<p><strong>A bold <emphasis>lamp</emphasis> line with an ampersand &amp; a quote “like this”.</strong></p>
+<p>Line 0 of the chapter one: the keeper wrote the ship count 100 into the ledger.</p>
+<p>Line 1 of the chapter one: the keeper wrote the ship count 101 into the ledger.</p>
+<p>Line 2 of the chapter one: the keeper wrote the ship count 102 into the ledger.</p>
+<p>Line 3 of the chapter one: the keeper wrote the ship count 103 into the ledger.</p>
+<p>Line 4 of the chapter one: the keeper wrote the ship count 104 into the ledger.</p>
+<p>Line 5 of the chapter one: the keeper wrote the ship count 105 into the ledger.</p>
+<p>Line 6 of the chapter one: the keeper wrote the ship count 106 into the ledger.</p>
+<p>Line 7 of the chapter one: the keeper wrote the ship count 107 into the ledger.</p>
+<p>Line 8 of the chapter one: the keeper wrote the ship count 108 into the ledger.</p>
+<p>Line 9 of the chapter one: the keeper wrote the ship count 109 into the ledger.</p>
+<p>Line 10 of the chapter one: the keeper wrote the ship count 110 into the ledger.</p>
+<p>Line 11 of the chapter one: the keeper wrote the ship count 111 into the ledger.</p>
+<p><strong>Chapter Two</strong></p>
+<p><image l:href="#img_1"/></p>
+<p>Line 0 of the chapter two: the keeper wrote the ship count 200 into the ledger.</p>
+<p>Line 1 of the chapter two: the keeper wrote the ship count 201 into the ledger.</p>
+<p>Line 2 of the chapter two: the keeper wrote the ship count 202 into the ledger.</p>
+<p>Line 3 of the chapter two: the keeper wrote the ship count 203 into the ledger.</p>
+<p>Line 4 of the chapter two: the keeper wrote the ship count 204 into the ledger.</p>
+<p>Line 5 of the chapter two: the keeper wrote the ship count 205 into the ledger.</p>
+<p>Line 6 of the chapter two: the keeper wrote the ship count 206 into the ledger.</p>
+<p>Line 7 of the chapter two: the keeper wrote the ship count 207 into the ledger.</p>
+<p>Line 8 of the chapter two: the keeper wrote the ship count 208 into the ledger.</p>
+<p>Line 9 of the chapter two: the keeper wrote the ship count 209 into the ledger.</p>
+<p><strong>Chapter Three</strong></p>
+<p>This is the third chapter mark.</p>
+<p>Back to the first chapter.</p>
+<p>Line 0 of the chapter three: the keeper wrote the ship count 300 into the ledger.</p>
+<p>Line 1 of the chapter three: the keeper wrote the ship count 301 into the ledger.</p>
+<p>Line 2 of the chapter three: the keeper wrote the ship count 302 into the ledger.</p>
+<p>Line 3 of the chapter three: the keeper wrote the ship count 303 into the ledger.</p>
+<p>Line 4 of the chapter three: the keeper wrote the ship count 304 into the ledger.</p>
+<p>Line 5 of the chapter three: the keeper wrote the ship count 305 into the ledger.</p>
+<p>Line 6 of the chapter three: the keeper wrote the ship count 306 into the ledger.</p>
+<p>Line 7 of the chapter three: the keeper wrote the ship count 307 into the ledger.</p>
+</section>
+</body>
+<binary id="img_1" content-type="image/png">iVBORw0KGgoAAAANSUhEUgAAAHgAAABQCAIAAABd+SbeAAADBklEQVR4nO3dXUhTYRzH8f82
+zyzU3iASoReXWaGUFihKZbvZvNELbyqkKynoDbpRDLspE4MiRhdaFxK9gBBS9CYLxowlmRJG
+aGg2NTCDyFR83ZzbCZsNmfNilL+F+32unrOX57DvHs7OxTlMU3Ngl9Dy0wL2QQyNwxUNErNw
+49TrLtR+o0Ltwd2BMVc0CENH4tARcs1TuEIegbmiQRgahKFBGBqEoUEYGoShQRgahKFBGBqE
+oUEYGoShQRgahKFBGBqEoUEYGoShQRgahKFBGBqEoUEYGoShQRgahKFBGPo/C11ibQtr3nBf
+v+JxRUf0st2Qsk+eT9yzf1XC2ra6m/0O24bklLzSS/r4Nd3PGz48vOtfxX0O21BPV0fDfRHJ
+OV26KW2vqGKvKp91u4wXqpTVcZ7pyabqiqnhoRJrW11+ln/mwDhohmgMrVP0rtGRJ2ePr9u8
+rcByp99hSy8qfnv7xnC/8+i9Z/7QOkXvtDUOtDX7xz8+dbbUXEs1FeaeK591TX+2veh5+TTV
+XJh7psxWWbbUXgIzROuhQ6PpbnwkIqMDX/Rx8SLSUnt9/RZDZvEJ5femiPh8vq/v3vjHqqr2
+OWwi0ttkTUzLSMrM6rVb5zbt1qR92Yvm1i6eIUpD+zwe98T4ny1VRMyVFhHpbHggPt/8o95Z
+NTBWVdU7P/Z6ZjQazVJxY+MTtIqyeIYoDa2qwZ9/4850p92qi9XrFH2IeXW6rTmHRGS7MX+w
+vXWwvdVgNIuIwWj+9n7uhMQ9Ob4hOUVEdpgKRJ375la2MH4Mg3x8XF90q37I2e2eGNMpeq9n
+ZuGz3hm3Ic+UcazEPTH26upFbUzM4fIraYVHPK6ppuoKEWm2VJkuW6ZHfn7v6gh674qkWXgv
+eOAuF94s9DdCZuR5NAhDgzA0CEODMDQIQ4MwNAhDgzA0CEODMDQIQ4MwNAhDgzA0CEODMDQI
+Q4MwNAhDgzA0CEODMDQIQ4MwNAhDgzA0CENH9GpS/qvCP8cVDcLQkbg+mpYPVzQIQ4MwtGD8
+AiXQ9gBShRRaAAAAAElFTkSuQmCC</binary>
+<binary id="img_0" content-type="image/jpeg">/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikx
+MC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01
+T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAAR
+CAHCASwDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAA
+AgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkK
+FhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWG
+h4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl
+5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREA
+AgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYk
+NOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOE
+hYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk
+5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCr4d0BNaju5JL1bVLUKzMybhg7sknIxjbW
+h/wiuk/9DVZfkn/xdHhD/kAeI/8Ar1/9lkrk67fecnqc+iS0Os/4RXSf+hqsvyT/AOLo/wCE
+V0n/AKGqy/JP/i65Oinyy7iuux1n/CK6T/0NVl+Sf/F0f8IrpP8A0NVl+Sf/ABdcnRRyy7hd
+djrP+EV0n/oarL8k/wDi6P8AhFdJ/wChqsvyT/4uuToo5Zdwuux1n/CK6T/0NVl+Sf8AxdH/
+AAiuk/8AQ1WX5J/8XXJ0Ucsu4XXY6z/hFdJ/6Gqy/JP/AIuj/hFdJ/6Gqy/JP/i65Oijll3C
+67HWf8IrpP8A0NVl+Sf/ABdH/CK6T/0NVl+Sf/F1ydFHLLuF12Os/wCEV0n/AKGqy/JP/i6P
++EV0n/oarL8k/wDi65Oijll3C67HWf8ACK6T/wBDVZfkn/xdH/CK6T/0NVl+Sf8AxdcnRRyy
+7hddjrP+EV0n/oarL8k/+Lo/4RXSf+hqsvyT/wCLrk6KOWXcLrsdZ/wiuk/9DVZfkn/xdH/C
+K6T/ANDVZfkn/wAXXJ0Ucsu4XXY6z/hFdJ/6Gqy/JP8A4uj/AIRXSf8AoarL8k/+Lrk6KOWX
+cLrsdZ/wiuk/9DVZfkn/AMXR/wAIrpP/AENVl+Sf/F1ydFHLLuF12Os/4RXSf+hqsvyT/wCL
+o/4RXSf+hqsvyT/4uuToo5Zdwuux1n/CK6T/ANDVZfkn/wAXR/wiuk/9DVZfkn/xdcnRRyy7
+hddjrP8AhFdJ/wChqsvyT/4uj/hFdJ/6Gqy/JP8A4uuToo5Zdwuux1n/AAiuk/8AQ1WX5J/8
+XR/wiuk/9DVZfkn/AMXXJ0Ucsu4XXY6z/hFdJ/6Gqy/JP/i6P+EV0n/oarL8k/8Ai65Oijll
+3C67HY23guxu5DHa+IredwNxWONWIHrgPXHV1nw5/wCQ/P8A9erf+hJXJ0RvdpsHayaOs8If
+8gDxH/16/wDsslcnXWeEP+QB4j/69f8A2WSuToj8TB7IKKKKskKKKKACiiigAooooAKKKKAC
+iiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAOs+HP/Ifn
+/wCvVv8A0JK5Ous+HP8AyH5/+vVv/Qkrk6hfE/kU/hR1nhD/AJAHiP8A69f/AGWSuTrrPCH/
+ACAPEf8A16/+yyVydEfiYPZBRRRVkhRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUA
+FFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQB1nw5/5D8//Xq3/oSVyddZ8Of+Q/P/
+ANerf+hJXJ1C+J/Ip/CjrPCH/IA8R/8AXr/7LJXJ11nhD/kAeI/+vX/2WSuToj8TB7IKKKKs
+kKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACi
+iigAooooAKKKKAOs+HP/ACH5/wDr1b/0JK5Ous+HP/Ifn/69W/8AQkrk6hfE/kU/hR1nhD/k
+AeI/+vX/ANlkrk66zwh/yAPEf/Xr/wCyyVydEfiYPZBRRRVkhRRRQAUUUUAFFFFABRRRQAUU
+UUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQB1nw5/5D8//
+AF6t/wChJXJ11nw5/wCQ/P8A9erf+hJXJ1C+J/Ip/CjrPCH/ACAPEf8A16/+yyVyddZ4Q/5A
+HiP/AK9f/ZZK5OiPxMHsgoooqyQooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACii
+igAooooAKKKKACiiigAooooAKKKKACiiigAooooA6z4c/wDIfn/69W/9CSuTrrPhz/yH5/8A
+r1b/ANCSuTqF8T+RT+FHWeEP+QB4j/69f/ZZK5Ous8If8gDxH/16/wDsslcnRH4mD2QUUUVZ
+IUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFF
+FFABRRRQAUUUUAdZ8Of+Q/P/ANerf+hJXJ11nw5/5D8//Xq3/oSVydQvifyKfwo6zwh/yAPE
+f/Xr/wCyyVyddZ4Q/wCQB4j/AOvX/wBlkrk6I/EweyCiiirJCiiigAooooAKKKKACiiigAoo
+ooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigDrPhz/yH5/+
+vVv/AEJK5Ous+HP/ACH5/wDr1b/0JK5OoXxP5FP4UdZ4Q/5AHiP/AK9f/ZZK5Ous8If8gDxH
+/wBev/sslcnRH4mD2QUUUVZIUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQA
+UUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAdZ8Of8AkPz/APXq3/oSVyddZ8Of+Q/P/wBe
+rf8AoSVydQvifyKfwo6zwh/yAPEf/Xr/AOyyVyddZ4Q/5AHiP/r1/wDZZK5OiPxMHsgoooqy
+QooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKK
+KKACiiigAooooA6z4c/8h+f/AK9W/wDQkrk66z4c/wDIfn/69W/9CSuTqF8T+RT+FHWeEP8A
+kAeI/wDr1/8AZZK5Ous8If8AIA8R/wDXr/7LJXJ0R+Jg9kFFFFWSFFFFABRRRQAUUUUAFFFF
+ABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFAHWfDn/k
+Pz/9erf+hJXJ11nw5/5D8/8A16t/6ElcnUL4n8in8KOs8If8gDxH/wBev/sslcnXWeEP+QB4
+j/69f/ZZK5OiPxMHsgoooqyQooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigA
+ooooAKKKKACiiigAooooAKKKKACiiigAooooA6z4c/8AIfn/AOvVv/Qkrk66z4c/8h+f/r1b
+/wBCSuTqF8T+RT+FHWeEP+QB4j/69f8A2WSuTrrPCH/IA8R/9ev/ALLJXJ0R+Jg9kFFFFWSF
+FFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRR
+QAUUUUAFFFFAHWfDn/kPz/8AXq3/AKElcnXWfDn/AJD8/wD16t/6ElcnUL4n8in8KOs8If8A
+IA8R/wDXr/7LJXJ11nhD/kAeI/8Ar1/9lkrmYYHmjnkUqBAgkbPcblXj8WFEfiYPZENFSCCY
+wGcQyeSDtMm07QfTNSyafexBjJZ3CBBli0TDaOmTxV3JK1FTSWtzFEsslvKkbYw7IQDkZHP0
+5qy+lTLGTHLFLII45GiTcXCvtx2wfvKOCetK6HYoUVYNldgyA2s+YhmQeWfkHv6Uo0+9Kqws
+7gqy7gRE2CMZz06YINO6CxWooooEFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAU
+UUUAFFFFABRRRQAUUUUAFFFFAHWfDn/kPz/9erf+hJXJ11nw5/5D8/8A16t/6ElcnUL4n8in
+8KOs8If8gDxH/wBev/sslc/YTQRJdx3DSKs8IjDRoGIIdW6Ej+6a6Dwh/wAgDxH/ANev/ssl
+cnQviYPZGub6yj0qa0hM7O8XlgvGBk+YHznccDAxgd+e9ST6zDLNM+JtrzXbgEDpLGFXv2I5
+/rWJRT5UK5s6heW4iZIpHkkmtLeJhxsTaqE4OeuVxjHGTUkOtxKzq8bCM20cIKRqHDCMIST1
+I+8Rk9QvTthUUcqC5upq1okdjGBORYMXjO0fviecNzwO3fjNNh1mGOaFiJtqS2jkADpEhVh1
+7k8f0rEoo5UHMwoooqhBRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQ
+AUUUUAFFFFABRRRQB1nw5/5D8/8A16t/6ElcnXWfDn/kPz/9erf+hJXJ1C+J/Ip/CjrPCH/I
+A8R/9ev/ALLJXJ11nhD/AJAHiP8A69f/AGWSuToj8TB7IKKKKskKKKKACiiigAooooAKKKKA
+CiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAOs+HP/If
+n/69W/8AQkrk66z4c/8AIfn/AOvVv/Qkrk6hfE/kU/hR1nhD/kAeI/8Ar1/9lkrk66zwh/yA
+PEf/AF6/+yyVydEfiYPZBRRRVkhRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFF
+FABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQB1nw5/wCQ/P8A9erf+hJXJ11nw5/5D8//
+AF6t/wChJXJ1C+J/Ip/CjrPCH/IA8R/9ev8A7LJXJ11nhD/kAeI/+vX/ANlkrk6I/EweyCii
+irJCiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiig
+AooooAKKKKACiiigDrPhz/yH5/8Ar1b/ANCSuTrrPhz/AMh+f/r1b/0JK5OoXxP5FP4UdZ4Q
+/wCQB4j/AOvX/wBlkrk66zwh/wAgDxH/ANev/sslcnRH4mD2QUUUVZIUUUUAFFFFABRRRQAU
+UUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAdZ8O
+f+Q/P/16t/6ElcnXWfDn/kPz/wDXq3/oSVydQvifyKfwo6zwh/yAPEf/AF6/+yyVyddZ4Q/5
+AHiP/r1/9lkrk6I/EweyCiiirJCiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKK
+KACiiigAooooAKKKKACiiigAooooAKKKKACiiigDrPhz/wAh+f8A69W/9CSuTrrPhz/yH5/+
+vVv/AEJK5OoXxP5FP4UdZ4Q/5AHiP/r1/wDZZK5Ous8If8gDxH/16/8AsslcnRH4mD2QUUUV
+ZIUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAF
+FFFABRRRQAUUUUAdZ8Of+Q/P/wBerf8AoSVyddZ8Of8AkPz/APXq3/oSVydQvifyKfwo6zwh
+/wAgDxH/ANev/sslcnXWeEP+QB4j/wCvX/2WSuToj8TB7IKKKKskKKKKACiiigAooooAKKKK
+ACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAOs+HP8A
+yH5/+vVv/Qkrk66z4c/8h+f/AK9W/wDQkrk6hfE/kU/hR1nhD/kAeI/+vX/2WSuTrrPCH/IA
+8R/9ev8A7LJXJ0R+Jg9kFFFFWSFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUU
+UAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFAHWfDn/kPz/wDXq3/oSVyddZ8Of+Q/P/16
+t/6ElcnUL4n8in8KOs8If8gDxH/16/8AsslcnXWeEP8AkAeI/wDr1/8AZZK5OiPxMHsgoooq
+yQooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAK
+KKKACiiigAooooA6z4c/8h+f/r1b/wBCSuTrrPhz/wAh+f8A69W/9CSuTqF8T+RT+FHWeEP+
+QB4j/wCvX/2WSuTrrPCH/IA8R/8AXr/7LJXJ0R+Jg9kFFFFWSFFFFABRRRQAUUUUAFFFFABR
+RRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFAHWfDn/AJD8
+/wD16t/6ElcnXWfDn/kPz/8AXq3/AKElcnUL4n8in8KOs8If8gDxH/16/wDsslcnXWeEP+QB
+4j/69f8A2WSuToj8TB7IKKKKskKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooo
+oAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAOs+HP/Ifn/wCvVv8A0JK5Ous+HP8AyH5/
++vVv/Qkrk6hfE/kU/hR1nhD/AJAHiP8A69f/AGWSuTrrPCH/ACAPEf8A16/+yyVydEfiYPZB
+RRRVkhRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRRRQAUUUUAFFFFABRR
+RQAUUUUAFFFFABRRRQB1nw5/5D8//Xq3/oSVyddZ8Of+Q/P/ANerf+hJXJ1C+J/Ip/CjrPCH
+/IA8R/8AXr/7LJXJ103hHUNMtLPVLbVLloEu41jBVGJIwwOMA46jrU32DwT/ANBi9/74P/xu
+le0noO10jk6K6z7B4J/6DF7/AN8H/wCN0fYPBP8A0GL3/vg//G6fP5MXKcnRXWfYPBP/AEGL
+3/vg/wDxuj7B4J/6DF7/AN8H/wCN0c/kw5Tk6K6z7B4J/wCgxe/98H/43R9g8E/9Bi9/74P/
+AMbo5/JhynJ0V1n2DwT/ANBi9/74P/xuj7B4J/6DF7/3wf8A43Rz+TDlOTorrPsHgn/oMXv/
+AHwf/jdH2DwT/wBBi9/74P8A8bo5/JhynJ0V1n2DwT/0GL3/AL4P/wAbo+weCf8AoMXv/fB/
++N0c/kw5Tk6K6z7B4J/6DF7/AN8H/wCN0fYPBP8A0GL3/vg//G6OfyYcpydFdZ9g8E/9Bi9/
+74P/AMbo+weCf+gxe/8AfB/+N0c/kw5Tk6K6z7B4J/6DF7/3wf8A43R9g8E/9Bi9/wC+D/8A
+G6OfyYcpydFdZ9g8E/8AQYvf++D/APG6PsHgn/oMXv8A3wf/AI3Rz+TDlOTorrPsHgn/AKDF
+7/3wf/jdH2DwT/0GL3/vg/8Axujn8mHKcnRXWfYPBP8A0GL3/vg//G6PsHgn/oMXv/fB/wDj
+dHP5MOU5Oius+weCf+gxe/8AfB/+N0fYPBP/AEGL3/vg/wDxujn8mHKcnRXWfYPBP/QYvf8A
+vg//ABuj7B4J/wCgxe/98H/43Rz+TDlOTorrPsHgn/oMXv8A3wf/AI3R9g8E/wDQYvf++D/8
+bo5/JhynJ0V1n2DwT/0GL3/vg/8Axuj7B4J/6DF7/wB8H/43Rz+TDlOTorrPsHgn/oMXv/fB
+/wDjdH2DwT/0GL3/AL4P/wAbo5/Jhyh8Of8AkPz/APXq3/oSVydd5otz4R0W8e5tdVuHd4zG
+RJGxGCQeyD0rg6UXeTY5aJIKKKK0ICiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA
+KKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAP/Z</binary>
+</FictionBook>

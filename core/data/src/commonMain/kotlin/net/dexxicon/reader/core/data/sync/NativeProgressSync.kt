@@ -979,6 +979,10 @@ class NativeProgressSync(
             ContentFormat.AUDIOBOOK -> "AUDIOBOOK"
             ContentFormat.PDF -> "PDF"
             ContentFormat.COMIC -> "CBX"
+            // issue #620 — read as an EPUB made from them, but the place is the file's own.
+            ContentFormat.MOBI -> "MOBI"
+            ContentFormat.AZW3 -> "AZW3"
+            ContentFormat.FB2 -> "FB2"
             else -> "EPUB"
         }
         return book.fileIdFor(wantType)

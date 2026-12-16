@@ -15,7 +15,15 @@ object WebDavFormats {
         "pdf" to ContentFormat.PDF,
         "cbz" to ContentFormat.COMIC,
         "cbr" to ContentFormat.COMIC,
+        // issue #620 — opened converted to an EPUB.
+        "mobi" to ContentFormat.MOBI,
+        "azw3" to ContentFormat.AZW3,
+        "azw" to ContentFormat.AZW3,
+        "fb2" to ContentFormat.FB2,
     )
+
+    /** issue #620 — a zipped FictionBook, `name.fb2.zip`. */
+    private fun isZippedFb2(fileName: String) = fileName.endsWith(".fb2.zip", ignoreCase = true)
 
     /**
      * The book format of [fileName], or null when it isn't a book the app reads. issue #642 —
@@ -23,6 +31,7 @@ object WebDavFormats {
      */
     fun formatOf(fileName: String): ContentFormat? =
         BY_EXTENSION[fileName.substringAfterLast('.', "").lowercase()]
+            ?: ContentFormat.FB2.takeIf { isZippedFb2(fileName) }
             ?: ContentFormat.AUDIOBOOK.takeIf { WebDavAudiobooks.isAudio(fileName) }
 
     /** Dot-files are left out: the progress files among them (see [WebDavProgressFiles]). */
@@ -33,11 +42,15 @@ object WebDavFormats {
         ContentFormat.PDF -> "application/pdf"
         ContentFormat.COMIC -> if (fileName.endsWith(".cbr", true)) "application/vnd.comicbook-rar" else "application/vnd.comicbook+zip"
         ContentFormat.AUDIOBOOK -> WebDavAudiobooks.mediaType(fileName)
+        ContentFormat.MOBI -> "application/x-mobipocket-ebook"
+        ContentFormat.AZW3 -> "application/vnd.amazon.ebook"
+        ContentFormat.FB2 -> if (isZippedFb2(fileName)) "application/fb2+zip" else "application/x-fictionbook+xml"
         else -> "application/octet-stream"
     }
 
     /** A file name as a title until its details are read: the name without its extension. */
-    fun titleFromFileName(fileName: String): String = fileName.substringBeforeLast('.').ifBlank { fileName }
+    fun titleFromFileName(fileName: String): String =
+        fileName.let { if (isZippedFb2(it)) it.dropLast(4) else it }.substringBeforeLast('.').ifBlank { fileName }
 }
 
 /**

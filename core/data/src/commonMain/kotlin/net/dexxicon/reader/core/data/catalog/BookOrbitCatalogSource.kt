@@ -177,7 +177,7 @@ class BookOrbitCatalogSource(
     override suspend fun detail(server: Server, bookId: String): Outcome<BookDetail> = call {
         val book = api.book(server.resolve("/api/v1/books/$bookId"))
         val summary = book.toSummary(server)
-        val file = book.primaryFile
+        val file = book.readerFile
         // issue #192 — server 2.10.0 404s `files/{id}/serve` for audio formats; audiobooks
         // stream from a dedicated per-asset route instead, discovered via the manifest. Null
         // on a pre-2.10 server (no manifest at all) — falls through to the old `file`-based
@@ -274,7 +274,7 @@ class BookOrbitCatalogSource(
         seriesIndex = seriesIndex?.toDoubleOrNull(),
         // Detail responses omit `hasCover`; the endpoint 404s cleanly when there is none.
         coverUrl = server.resolve("/api/v1/books/$id/cover"),
-        format = formatOf(primaryFile?.format),
+        format = formatOf(readerFile?.format),
         shelfId = libraryId?.toString(),
         seriesId = seriesId?.toString(),
         coverAspect = if (coverAspectRatio == "1/1") 1f else if (coverAspectRatio != null) 0.66f else null,

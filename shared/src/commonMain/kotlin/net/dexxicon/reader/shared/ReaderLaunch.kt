@@ -237,6 +237,8 @@ suspend fun AppContainer.detailForReading(serverId: String, bookId: String): Det
 
 internal fun Download.opensWithoutServer(): Boolean = isComplete && when (format) {
     ContentFormat.EPUB, ContentFormat.PDF -> true
+    // issue #620 — converted from the downloaded copy.
+    ContentFormat.MOBI, ContentFormat.AZW3, ContentFormat.FB2 -> true
     // The player needs the book's length; the oldest downloads didn't keep it.
     ContentFormat.AUDIOBOOK -> toBookDetail().audio?.durationMs?.let { it > 0L } == true
     else -> false

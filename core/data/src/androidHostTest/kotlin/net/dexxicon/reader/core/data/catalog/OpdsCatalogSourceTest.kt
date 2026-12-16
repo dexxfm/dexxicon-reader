@@ -30,13 +30,13 @@ class OpdsCatalogSourceTest {
           <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/files/1.epub"/>
           <link rel="http://opds-spec.org/acquisition/borrow" type="application/epub+zip" href="/loan/1"/></entry></feed>"""
 
-    private fun source() = OpdsCatalogSource(
+    private fun source(feed: String = books) = OpdsCatalogSource(
         OpdsClient(
             HttpClient(
                 MockEngine { request ->
                     val body = when (request.url.encodedPath) {
                         "/opds" -> root
-                        "/opds/books" -> books
+                        "/opds/books" -> feed
                         else -> return@MockEngine respond("", HttpStatusCode.NotFound)
                     }
                     respond(body, headers = headersOf(HttpHeaders.ContentType, "application/atom+xml"))
@@ -77,5 +77,36 @@ class OpdsCatalogSourceTest {
         val id = OpdsCatalogSource.entryBookId("https://c.example/opds/books?page=2#x", "urn:a:b/c?d")
         assertThat(OpdsCatalogSource.decodeEntryBookId(id))
             .isEqualTo("https://c.example/opds/books?page=2#x" to "urn:a:b/c?d")
+    }
+
+    @Test
+    fun `MOBI, AZW3 and FB2 open, but a book's EPUB comes first`() = runBlocking<Unit> {
+        // issue #620
+        val feed = """<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>All books</title>
+            <entry><title>Both</title><id>urn:test:book:2</id>
+              <link rel="http://opds-spec.org/acquisition/open-access" type="application/x-mobipocket-ebook" href="/files/2.mobi"/>
+              <link rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip" href="/files/2.epub"/></entry>
+            <entry><title>Kindle</title><id>urn:test:book:3</id>
+              <link rel="http://opds-spec.org/acquisition/open-access" type="application/x-mobi8-ebook" href="/files/3.azw3"/></entry>
+            <entry><title>Fiction</title><id>urn:test:book:4</id>
+              <link rel="http://opds-spec.org/acquisition/open-access" type="application/fb2+zip" href="/files/4.fb2.zip"/></entry>
+            <entry><title>Scan</title><id>urn:test:book:5</id>
+              <link rel="http://opds-spec.org/acquisition/open-access" type="image/vnd.djvu" href="/files/5.djvu"/></entry></feed>"""
+        val listed = (source(feed).books(server, "https://catalog.example/opds/books", null, BookSort.RECENT, 0, 40) as Outcome.Success)
+            .value.books
+        assertThat(listed.map { it.title to it.format }).containsExactly(
+            "Both" to ContentFormat.EPUB,
+            "Kindle" to ContentFormat.AZW3,
+            "Fiction" to ContentFormat.FB2,
+            "Scan" to ContentFormat.UNKNOWN,
+        ).inOrder()
+        val both = (source(feed).detail(server, listed[0].id) as Outcome.Success).value
+        assertThat(both.primaryAcquisition?.href).isEqualTo("https://catalog.example/files/2.epub")
+        assertThat(both.acquisitions.map { it.format }).containsExactly(ContentFormat.MOBI, ContentFormat.EPUB)
+        val kindle = (source(feed).detail(server, listed[1].id) as Outcome.Success).value
+        assertThat(kindle.primaryAcquisition?.format).isEqualTo(ContentFormat.AZW3)
+        assertThat(kindle.fileExtension).isEqualTo("azw3")
+        val scan = (source(feed).detail(server, listed[3].id) as Outcome.Success).value
+        assertThat(scan.acquisitions).isEmpty()
     }
 }

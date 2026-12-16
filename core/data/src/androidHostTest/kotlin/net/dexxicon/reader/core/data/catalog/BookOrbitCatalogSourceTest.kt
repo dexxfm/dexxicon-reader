@@ -217,4 +217,35 @@ class BookOrbitCatalogSourceTest {
         assertThat(detail.audio!!.durationMs).isEqualTo(95_000L)
         assertThat(detail.fileSizeBytes).isEqualTo(100L)
     }
+
+    @Test
+    fun `a MOBI book that has an EPUB too opens the EPUB`() {
+        // issue #620 — the EPUB is read; a MOBI-only book opens its MOBI (converted).
+        val both = """
+            {"id":42,"title":"A Book","files":[
+              {"id":7,"format":"mobi","role":"primary","sizeBytes":100},
+              {"id":8,"format":"epub","role":"alternate","sizeBytes":200}]}
+        """.trimIndent()
+        val detail = detailOf(both, """{"revision":"r","assets":[]}""")
+        assertThat(detail.summary.format).isEqualTo(ContentFormat.EPUB)
+        assertThat(detail.acquisitions.single().href).endsWith("/api/v1/books/files/8/serve")
+        assertThat(detail.acquisitions.single().format).isEqualTo(ContentFormat.EPUB)
+        assertThat(detail.fileExtension).isEqualTo("epub")
+        assertThat(detail.fileSizeBytes).isEqualTo(200L)
+
+        val mobiOnly = """{"id":42,"title":"A Book","files":[{"id":7,"format":"azw3","role":"primary","sizeBytes":100}]}"""
+        val only = detailOf(mobiOnly, """{"revision":"r","assets":[]}""")
+        assertThat(only.summary.format).isEqualTo(ContentFormat.AZW3)
+        assertThat(only.acquisitions.single().href).endsWith("/api/v1/books/files/7/serve")
+    }
+
+    @Test
+    fun `a primary PDF is still read as the PDF`() {
+        val pdf = """
+            {"id":42,"title":"A Book","files":[
+              {"id":7,"format":"pdf","role":"primary"},
+              {"id":8,"format":"epub","role":"alternate"}]}
+        """.trimIndent()
+        assertThat(detailOf(pdf, """{"revision":"r","assets":[]}""").summary.format).isEqualTo(ContentFormat.PDF)
+    }
 }
