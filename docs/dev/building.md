@@ -54,6 +54,25 @@ Needs a Mac with Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 The first build downloads Kotlin/Native, so it is slow.
 
+## Cloud backups
+
+WebDAV backups work in every build. Google Drive, OneDrive and iCloud need the app registered
+with Google, Microsoft and Apple; until then Settings › Backup lists each as "Not set up in this
+version of the app yet". All the values go in
+`core/serverapi/src/commonMain/kotlin/net/dexxicon/reader/core/serverapi/backup/CloudBackupApis.kt`.
+Nothing else in the code needs changing; no client secret is used anywhere.
+
+| Value | Where it comes from |
+|---|---|
+| `GoogleDriveOAuth.ANDROID_CLIENT_ID` | Google Cloud console, with the **Google Drive API** turned on. OAuth client of type *Android* for package `com.dexxfm.dexxicon_reader` with the release key's SHA-1, and a second one for `com.dexxfm.dexxicon_reader.debug` with the debug key's SHA-1. Paste either client ID: Play services matches the app by package and key, so the value only marks Google Drive as set up. |
+| `GoogleDriveOAuth.IOS_CLIENT_ID` | Same project: OAuth client of type *iOS* for bundle ID `net.dexxicon.reader`. The sign-in comes back on the reversed client ID, which the system sign-in sheet catches, so no URL type is needed in `Info.plist`. |
+| `OneDriveOAuth.CLIENT_ID` | Microsoft Entra admin center › App registrations: accounts in any organizational directory and personal Microsoft accounts. Platform *Mobile and desktop applications* with the redirect URI `dexxicon://onedrive-backup`; *Allow public client flows* on; delegated Microsoft Graph permissions `Files.ReadWrite.AppFolder` and `offline_access`. Paste the *Application (client) ID*. |
+| `ICloudBackup.ENABLED` | `true`: the App ID has iCloud with iCloud Documents (container `iCloud.net.dexxicon.reader`) and the App Store profile was made again with it. The iCloud keys are in `iosApp/Dexxicon/Dexxicon.entitlements`: `com.apple.developer.icloud-container-identifiers` and `com.apple.developer.ubiquity-container-identifiers` (both `iCloud.net.dexxicon.reader`) and `com.apple.developer.icloud-services` (`CloudDocuments`). Turning iCloud off again means removing those keys too; an archive against a profile without iCloud fails (#696). |
+
+The Google consent screen needs the scopes `.../auth/drive.appdata` and `email`; both are
+non-sensitive, so no Google verification is needed. None of the three has been tried with a real
+account yet: back up and restore with each on Android and iPhone before release.
+
 ## Project layout
 
 | Folder | What's in it |

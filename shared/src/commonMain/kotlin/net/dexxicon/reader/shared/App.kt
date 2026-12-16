@@ -127,10 +127,12 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import net.dexxicon.reader.core.datastore.AppPreferences
@@ -213,6 +215,7 @@ import net.dexxicon.reader.shared.sites.SiteScreen
 import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.settings.SharingSettingsScreen
 import net.dexxicon.reader.shared.backup.BackupScreen
+import net.dexxicon.reader.shared.backup.BackupWording
 import net.dexxicon.reader.shared.backup.RestoreNotice
 import net.dexxicon.reader.shared.backup.backupWebDavForm
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
@@ -485,6 +488,29 @@ fun App(
 
         LaunchedEffect(Unit) {
             reauthRequests.collect { serverId -> nav.navigate(EditServerRoute(serverId, reauth = true)) }
+        }
+
+        // issue #756 — backups stopped for want of a sign-in: said once per stop (owner,
+        // 2026-12-15), with Open to Settings › Backup: when the app opens, or when an automatic
+        // backup stops while it's open. A stop met on the Backup page (whose banner says it) is
+        // left for the next time the app opens.
+        LaunchedEffect(container.backupManager) {
+            val manager = container.backupManager ?: return@LaunchedEffect
+            manager.settings.map { BackupWording.startupNotice(it) }.distinctUntilChanged().collect { notice ->
+                val text = notice ?: return@collect
+                if (nav.currentDestination?.hasRoute(BackupRoute::class) == true) return@collect
+                manager.markProblemNoticed()
+                val result = appSnackbar.showSnackbar(
+                    text,
+                    actionLabel = "Open",
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Long,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    nav.switchTopLevel(TopLevelDestination.SETTINGS)
+                    nav.navigate(BackupRoute)
+                }
+            }
         }
 
         // issue #394 — the player has closed on a finished book: show that book's details,

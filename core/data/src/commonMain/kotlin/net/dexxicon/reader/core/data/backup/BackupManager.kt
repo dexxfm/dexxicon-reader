@@ -4,12 +4,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.dexxicon.reader.core.datastore.BackupSettings
 import net.dexxicon.reader.core.datastore.BackupStore
 import net.dexxicon.reader.core.network.NetworkStatus
+import net.dexxicon.reader.core.serverapi.backup.CloudAccessDeniedException
+import net.dexxicon.reader.core.serverapi.backup.CloudApiException
 import net.dexxicon.reader.core.serverapi.backup.CloudAuthException
+import net.dexxicon.reader.core.serverapi.backup.CloudStorageFullException
 import net.dexxicon.reader.core.serverapi.backup.CloudTokens
 import net.dexxicon.reader.core.serverapi.backup.GoogleDriveApi
 import net.dexxicon.reader.core.serverapi.backup.GoogleDriveOAuth
@@ -53,6 +57,9 @@ object NoBackupPlatform : BackupPlatform {
     override fun schedule(settings: BackupSettings) = Unit
 }
 
+/** issue #756 — Google's sign-in came back without the Drive box ticked. */
+const val NO_GOOGLE_ACCESS = "Google Drive wasn't allowed, so nothing can be saved there."
+
 /** A backup place that can't be used yet, with why, in words a reader understands. */
 class BackupNotReadyException(message: String) : Exception(message)
 
@@ -81,6 +88,13 @@ class BackupManager(
     private val lock = Mutex()
     private val _busy = MutableStateFlow(false)
     private val _restored = MutableStateFlow<String?>(null)
+    private val _placeChange = MutableStateFlow<PlaceChange?>(null)
+
+    /**
+     * issue #756 — set when the place is picked again while one was already in use (a new place,
+     * or the same one signed in to again); the Backup screen then calls [backUpAfterChange].
+     */
+    val placeChange: StateFlow<PlaceChange?> = _placeChange.asStateFlow()
 
     /** "Restored 4 servers, 212 reading positions and 96 highlights.", once, for the screen after a restore. */
     val restoredMessage: StateFlow<String?> = _restored.asStateFlow()
@@ -121,17 +135,26 @@ class BackupManager(
         pick(BackupLocation.ONEDRIVE, name)
     }
 
-    /** Google Drive after the browser sign-in (iOS). */
+    /**
+     * Google Drive after the browser sign-in (iOS). issue #756 — Google leaves the Drive scope out
+     * when its box wasn't ticked: then nothing is kept and the place stays as it was.
+     */
     suspend fun connectGoogle(tokens: CloudTokens) {
+        if (!tokens.grants(GoogleDriveOAuth.SCOPE_APPDATA)) throw CloudAccessDeniedException(NO_GOOGLE_ACCESS)
         googleRefresh.save(tokens)
         val email = runCatching { driveApi.account(tokens.accessToken) }.getOrNull()
         pick(BackupLocation.GOOGLE_DRIVE, email)
     }
 
-    /** Google Drive after Google Play services allowed it (Android). */
+    /**
+     * Google Drive after Google Play services allowed it (Android). A token without the Drive
+     * scope fails here (issue #756) with [CloudAccessDeniedException], before the place changes.
+     */
     suspend fun connectGoogleWithPlayServices() {
         val tokens = platform.playServicesGoogle ?: throw BackupNotReadyException("Google Drive isn't available here.")
-        val email = runCatching { driveApi.account(tokens.accessToken()) }.getOrNull()
+        // Outside runCatching: a token without the Drive scope has to stop the change of place.
+        val token = tokens.accessToken()
+        val email = runCatching { driveApi.account(token) }.getOrNull()
         pick(BackupLocation.GOOGLE_DRIVE, email)
     }
 
@@ -141,18 +164,40 @@ class BackupManager(
     }
 
     /** issue #616 — a WebDAV folder; the password (if any) is already in the credential store. */
-    suspend fun useWebDav(url: String, user: String?, serverId: String?) {
-        store.setLocation(BackupLocation.WEBDAV.name, user, webDavUrl = url, webDavUser = user, webDavServerId = serverId)
+    suspend fun useWebDav(url: String, user: String?, serverId: String?) =
+        pick(BackupLocation.WEBDAV, user, webDavUrl = url, webDavServerId = serverId)
+
+    private suspend fun pick(location: BackupLocation, account: String?, webDavUrl: String? = null, webDavServerId: String? = null) {
+        val before = store.current()
+        val from = BackupLocation.of(before.location)
+        val same = from == location && before.account == account &&
+            before.webDavUrl == webDavUrl && before.webDavServerId == webDavServerId
+        store.setLocation(
+            location.name, account,
+            webDavUrl = webDavUrl, webDavUser = account.takeIf { location == BackupLocation.WEBDAV }, webDavServerId = webDavServerId,
+            samePlace = same,
+        )
         platform.schedule(store.current())
+        // issue #756 — a change of place (or a sign-in again) is followed by a backup there at once.
+        if (from != null) _placeChange.value = PlaceChange(from, location, same)
     }
 
-    private suspend fun pick(location: BackupLocation, account: String?) {
-        store.setLocation(location.name, account)
-        platform.schedule(store.current())
+    /**
+     * issue #756 — after the place was picked again ([placeChange]): backs up there at once.
+     * Backups already made in the earlier place stay where they are; nothing there is touched.
+     * Null when there's no change waiting.
+     */
+    suspend fun backUpAfterChange(): PlaceChangeBackup? {
+        val change = _placeChange.getAndUpdate { null } ?: return null
+        return PlaceChangeBackup(change, backUpNow())
     }
+
+    /** issue #756 — the one-time "Backups have stopped" notice was shown for the current problem. */
+    suspend fun markProblemNoticed() = store.markProblemNoticed()
 
     /** Stops backing up there; the backups already made stay where they are. */
     suspend fun disconnect() {
+        _placeChange.value = null
         googleRefresh.forget()
         oneDriveRefresh.forget()
         webDavForget()
@@ -213,7 +258,7 @@ class BackupManager(
         val old = BackupRetention.toDelete(all, settings.keep)
         old.forEach { runCatching { destination.delete(it) } }
         store.noteBackup(file.createdAt, bytes.size.toLong(), all.size - old.size)
-    }.onFailure { store.noteFailure(now(), BackupErrors.describe(it)) }
+    }.onFailure { store.noteFailure(now(), BackupErrors.describe(it), BackupProblem.of(it)?.name) }
 
     suspend fun list(): Result<List<RemoteBackup>> = runCatching {
         destination(store.current()).list().also { store.noteStored(it.size) }
@@ -259,8 +304,10 @@ class BackupManager(
         )
         if (!due) return true
         val result = backUpNow()
-        // A sign-in that needs doing again won't fix itself by retrying.
-        return result.isSuccess || result.exceptionOrNull() is CloudAuthException || result.exceptionOrNull() is BackupNotReadyException
+        // A sign-in that needs doing again, a full drive or iCloud Drive turned off (issue #756)
+        // won't fix itself by retrying soon.
+        val error = result.exceptionOrNull() ?: return true
+        return BackupProblem.of(error) != null || error is BackupNotReadyException
     }
 
     private suspend fun destination(settings: BackupSettings): BackupDestination =
@@ -286,7 +333,8 @@ class BackupManager(
 object BackupErrors {
     fun describe(e: Throwable): String = when (e) {
         is CloudAuthException, is BackupNotReadyException, is BackupFormatException -> e.message ?: "Backup failed."
-        is net.dexxicon.reader.core.serverapi.backup.CloudApiException -> e.message ?: "Backup failed."
+        is CloudAccessDeniedException, is CloudStorageFullException, is ICloudOffException -> e.message ?: "Backup failed."
+        is CloudApiException -> e.message ?: "Backup failed."
         is io.ktor.client.plugins.ResponseException -> when (e.response.status.value) {
             401, 403 -> "The server didn't accept the user name or password."
             404 -> "That folder wasn't found on the server."
