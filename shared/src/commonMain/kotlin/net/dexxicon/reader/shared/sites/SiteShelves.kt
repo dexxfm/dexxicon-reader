@@ -34,8 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -165,13 +163,3 @@ fun MalCopySheet(
     }
 }
 
-/** issue #585, board 9 — the round MyAnimeList button beside a collection's share button. */
-@Composable
-fun MalCopyButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    androidx.compose.material3.FilledTonalIconButton(
-        onClick = onClick,
-        modifier = modifier.size(44.dp).semantics { contentDescription = "Copy to MyAnimeList" },
-    ) {
-        SiteBadge(SiteBrand.MYANIMELIST, 24)
-    }
-}

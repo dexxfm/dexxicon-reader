@@ -2,6 +2,7 @@ package net.dexxicon.reader.core.serverapi.browse
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
@@ -82,6 +83,11 @@ class KomgaBrowseApi(private val client: HttpClient) {
      * address and password before anything is saved, so the auth plugin has no server to add
      * a header for yet.
      */
+    /** issue #743 — `DELETE /api/v1/readlists/{id}` or `/api/v1/collections/{id}` (a 204), administrators only. */
+    suspend fun deleteList(url: String) {
+        client.delete(url)
+    }
+
     suspend fun me(url: String, authorization: String? = null): KomgaUser =
         client.get(url) { authorization?.let { header("Authorization", it) } }.body()
 }

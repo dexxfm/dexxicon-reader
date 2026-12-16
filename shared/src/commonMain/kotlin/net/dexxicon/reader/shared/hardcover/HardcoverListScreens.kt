@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -38,8 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -54,17 +51,6 @@ import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.relativeTime
 import net.dexxicon.reader.shared.sites.SiteBadge
 import net.dexxicon.reader.shared.sites.SiteBrand
-
-/** issue #573 — the round Hardcover button beside a collection's share button. */
-@Composable
-fun HardcoverCopyButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FilledTonalIconButton(
-        onClick = onClick,
-        modifier = modifier.size(44.dp).semantics { contentDescription = "Copy to Hardcover" },
-    ) {
-        SiteBadge(SiteBrand.HARDCOVER, 24)
-    }
-}
 
 /**
  * issue #573, boards "copy" and "copied" — a collection or smart shelf made into a list on

@@ -6,10 +6,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import net.dexxicon.reader.core.common.DexxiconError
+import net.dexxicon.reader.core.data.CollectionEdit
 import net.dexxicon.reader.core.data.CollectionsRepository
 import net.dexxicon.reader.core.data.catalog.CollectionEditor
 import net.dexxicon.reader.core.model.BookCollection
@@ -17,12 +19,20 @@ import net.dexxicon.reader.core.model.BookCollections
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.core.model.CollectionHolds
+import net.dexxicon.reader.core.model.CollectionRights
 import net.dexxicon.reader.core.model.CreatedCollection
+import net.dexxicon.reader.core.model.HomeLayout
 import net.dexxicon.reader.core.model.NewCollectionRule
+import net.dexxicon.reader.core.model.RenamedCollection
 import net.dexxicon.reader.core.model.Server
+import net.dexxicon.reader.shared.library.CollectionsUiState
+import net.dexxicon.reader.shared.library.after
 import org.junit.Test
 
-/** issues #731, #732 — the "Add to collection" list and the "New collection" form, without their screens. */
+/**
+ * issues #731, #732, #743 — the "Add to collection" list, the "New collection" form, and renaming and
+ * deleting a collection, without their screens.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CollectionStatesTest {
 
@@ -75,12 +85,37 @@ class CollectionStatesTest {
             log += "create $name $holds $bookId"
             return CreatedCollection.Created(group(server, "new").copy(name = name), hasBook = createsWithBook)
         }
+
+        /** issue #743 — by id; one missing here is one the server didn't list. */
+        var rights: Map<String, CollectionRights> = emptyMap()
+
+        override suspend fun rights(server: Server, collections: List<BookGroup>): Map<String, CollectionRights> {
+            failure?.let { throw it }
+            return rights.filterKeys { id -> collections.any { it.id == id } }
+        }
+
+        override suspend fun rename(server: Server, collection: BookGroup, name: String): RenamedCollection {
+            failure?.let { throw it }
+            if (name == "Taken") return RenamedCollection.NameTaken
+            log += "rename ${collection.id} $name"
+            return RenamedCollection.Renamed(collection.copy(name = name))
+        }
+
+        override suspend fun delete(server: Server, collection: BookGroup) {
+            wait?.await()
+            failure?.let { throw it }
+            log += "delete ${collection.id}"
+        }
     }
+
+    /** issue #743 — Home's layout, as the repository changes it. */
+    private var layout = HomeLayout()
 
     private fun repository(vararg editors: FakeEditor) = CollectionsRepository(
         servers = flowOf(editors.map { it.server } + plain),
         editorOf = { server -> editors.firstOrNull { it.server.id == server.id } },
         io = Dispatchers.Unconfined,
+        updateHomeLayout = { change -> layout = change(layout) },
     )
 
     private fun TestScope.onePage(editor: FakeEditor, vararg copies: Pair<String, String> = arrayOf("home" to "7")) =
@@ -267,5 +302,172 @@ class CollectionStatesTest {
         assertThat(CollectionTexts.adds(CollectionHolds.SERIES, 1)).isEqualTo("Adds the whole series.")
         assertThat(CollectionTexts.notRemoved(DexxiconError.Unsupported("Comics server doesn't keep empty lists."), "Comics server"))
             .isEqualTo("Not removed: Comics server doesn't keep empty lists.")
+    }
+
+    // --- issue #743: renaming and deleting a collection -----------------------------------
+
+    private val summer = group(home, "1", count = 6).copy(name = "Summer reading")
+
+    @Test
+    fun `Save waits for a new name, and a change of capitals is one`() = runTest(UnconfinedTestDispatcher()) {
+        val form = RenameCollectionState(repository(FakeEditor(home, emptyList())), backgroundScope, summer) {}
+        assertThat(form.name).isEqualTo("Summer reading")
+        assertThat(form.canSave).isFalse()
+        form.edit("   ")
+        assertThat(form.canSave).isFalse()
+        form.edit("Summer reading ")
+        assertThat(form.canSave).isFalse()
+        form.edit("Summer Reading")
+        assertThat(form.canSave).isTrue()
+        form.edit("x".repeat(300))
+        assertThat(form.name).hasLength(NewCollectionState.MAX_NAME)
+    }
+
+    @Test
+    fun `a rename is saved trimmed, the pin follows, and the screens are told`() = runTest(UnconfinedTestDispatcher()) {
+        val editor = FakeEditor(home, emptyList())
+        val repository = repository(editor)
+        layout = HomeLayout().pinned(summer)
+        val edits = mutableListOf<CollectionEdit>()
+        backgroundScope.launch { repository.edits.collect { edits += it } }
+        var renamed: BookGroup? = null
+        val form = RenameCollectionState(repository, backgroundScope, summer) { renamed = it }
+
+        form.edit("  Summer reading 2027 ")
+        form.save()
+
+        assertThat(editor.log).containsExactly("rename 1 Summer reading 2027")
+        assertThat(renamed?.name).isEqualTo("Summer reading 2027")
+        assertThat(layout.pinned.single().name).isEqualTo("Summer reading 2027")
+        assertThat(edits).containsExactly(CollectionEdit.Renamed(summer, "Summer reading 2027"))
+        assertThat(form.saving).isFalse()
+    }
+
+    @Test
+    fun `a taken name keeps the sheet open and says so in the server's name`() = runTest(UnconfinedTestDispatcher()) {
+        val editor = FakeEditor(home, emptyList())
+        layout = HomeLayout().pinned(summer)
+        var renamed = false
+        val form = RenameCollectionState(repository(editor), backgroundScope, summer) { renamed = true }
+
+        form.edit("Taken")
+        form.save()
+
+        assertThat(renamed).isFalse()
+        assertThat(form.nameTaken).isTrue()
+        assertThat(form.problem).isEqualTo("Home library already has a collection with this name. Choose another one.")
+        assertThat(layout.pinned.single().name).isEqualTo("Summer reading")
+        form.edit("Taken, 2")
+        assertThat(form.problem).isNull()
+        assertThat(form.nameTaken).isFalse()
+    }
+
+    @Test
+    fun `a rename that couldn't reach the server says so, and can be tried again`() = runTest(UnconfinedTestDispatcher()) {
+        val editor = FakeEditor(home, emptyList())
+        val form = RenameCollectionState(repository(editor), backgroundScope, summer) {}
+        editor.failure = IOException("refused")
+        form.edit("Winter reading")
+        form.save()
+        assertThat(form.problem).isEqualTo("Couldn't reach Home library, so the name wasn't changed.")
+        assertThat(form.nameTaken).isFalse()
+        assertThat(form.canSave).isTrue()
+    }
+
+    @Test
+    fun `a delete takes the pin, tells the screens, and only then closes`() = runTest(UnconfinedTestDispatcher()) {
+        val editor = FakeEditor(home, emptyList())
+        val repository = repository(editor)
+        layout = HomeLayout().pinned(summer).pinned(group(home, "2"))
+        val edits = mutableListOf<CollectionEdit>()
+        backgroundScope.launch { repository.edits.collect { edits += it } }
+        var deleted = false
+        editor.wait = CompletableDeferred()
+        val ask = DeleteCollectionState(repository, backgroundScope, summer, CollectionRights(true, true), onDeleted = { deleted = true }, onFailed = {})
+
+        ask.delete()
+        ask.delete()
+        assertThat(ask.deleting).isTrue()
+        assertThat(deleted).isFalse()
+        editor.wait!!.complete(Unit)
+
+        assertThat(editor.log).containsExactly("delete 1")
+        assertThat(deleted).isTrue()
+        assertThat(layout.pinned.map { it.id }).containsExactly("2")
+        assertThat(edits).containsExactly(CollectionEdit.Deleted(summer))
+    }
+
+    @Test
+    fun `a delete the server refused keeps the pin and says why`() = runTest(UnconfinedTestDispatcher()) {
+        val editor = FakeEditor(home, emptyList())
+        layout = HomeLayout().pinned(summer)
+        var why: DexxiconError? = null
+        editor.failure = IOException("refused")
+        DeleteCollectionState(repository(editor), backgroundScope, summer, CollectionRights(true, true), onDeleted = {}, onFailed = { why = it }).delete()
+        assertThat(why).isNotNull()
+        assertThat(CollectionTexts.notDeleted(why!!, "Home library")).isEqualTo("Not deleted: couldn't reach Home library.")
+        assertThat(layout.isPinned(summer)).isTrue()
+    }
+
+    @Test
+    fun `the question says what stays, and who else loses it`() = runTest(UnconfinedTestDispatcher()) {
+        val repository = repository(FakeEditor(home, emptyList()))
+        fun ask(rights: CollectionRights, count: Int?) =
+            DeleteCollectionState(repository, backgroundScope, summer, rights, count, onDeleted = {}, onFailed = {})
+
+        val own = ask(CollectionRights(true, true), 6)
+        assertThat(own.title).isEqualTo("Delete \u201cSummer reading\u201d?")
+        assertThat(own.text).isEqualTo("The 6 books in it stay in your library. This can't be undone.")
+        assertThat(ask(CollectionRights(true, true), 1).text).isEqualTo("The 1 book in it stays in your library. This can't be undone.")
+        assertThat(ask(CollectionRights(true, true), null).text).isEqualTo("The books in it stay in your library. This can't be undone.")
+        assertThat(ask(CollectionRights(true, true), 0).text).isEqualTo("This can't be undone.")
+        assertThat(ask(CollectionRights(true, true, sharedWithEveryone = true), 31).text)
+            .isEqualTo("Everyone on Home library will lose this collection. The 31 books in it stay on the server. This can't be undone.")
+        assertThat(ask(CollectionRights(true, true, sharedWithEveryone = true, holds = CollectionHolds.SERIES), null).text)
+            .isEqualTo("Everyone on Home library will lose this collection. The series in it stay on the server. This can't be undone.")
+        assertThat(ask(CollectionRights(true, true, holds = CollectionHolds.ISSUES), 14).text)
+            .isEqualTo("The 14 issues in it stay in your library. This can't be undone.")
+        assertThat(CollectionTexts.deleted("Summer reading")).isEqualTo("\u201cSummer reading\u201d was deleted")
+    }
+
+    @Test
+    fun `the menus offer what the account may do, and say why not`() {
+        assertThat(CollectionMenu.of(summer, CollectionRights(canRename = true, canDelete = true)))
+            .isEqualTo(CollectionMenu(rename = true, delete = true, note = null))
+        // Audiobookshelf: updating and deleting are separate permissions.
+        assertThat(CollectionMenu.of(summer, CollectionRights(canRename = true, canDelete = false)))
+            .isEqualTo(CollectionMenu(rename = true, delete = false, note = null))
+        assertThat(CollectionMenu.of(summer, CollectionRights(ownedByOther = true)).note)
+            .isEqualTo("Shared with you. Only its owner can rename or delete it.")
+        assertThat(CollectionMenu.of(summer, CollectionRights()).note)
+            .isEqualTo("Your account on Home library can't rename or delete collections.")
+        // A server that can't say, and a smart shelf: pinning only, with nothing to explain.
+        assertThat(CollectionMenu.of(summer, null)).isEqualTo(CollectionMenu(rename = false, delete = false, note = null))
+        val smart = summer.copy(kind = BookGroupKind.SMART)
+        assertThat(CollectionMenu.of(smart, CollectionRights(true, true))).isEqualTo(CollectionMenu(rename = false, delete = false, note = null))
+    }
+
+    @Test
+    fun `rights are asked once a server, and one that can't say is left out`() = runTest(UnconfinedTestDispatcher()) {
+        val homeEditor = FakeEditor(home, emptyList()).apply {
+            rights = mapOf("1" to CollectionRights(true, true), "2" to CollectionRights(ownedByOther = true))
+        }
+        val comicsEditor = FakeEditor(comics, emptyList()).apply { failure = IOException("refused") }
+        val repository = repository(homeEditor, comicsEditor)
+
+        val found = repository.rights(listOf(summer, group(home, "2"), group(comics, "9"), group(plain, "4")))
+
+        assertThat(found.keys).containsExactly(summer.key, group(home, "2").key)
+        assertThat(found.getValue(summer.key).canDelete).isTrue()
+        assertThat(found.getValue(group(home, "2").key).ownedByOther).isTrue()
+    }
+
+    @Test
+    fun `the Collections list shows a rename or a delete at once`() {
+        val other = group(home, "2")
+        val list = CollectionsUiState(collections = listOf(summer, other), loading = false)
+        assertThat(list.after(CollectionEdit.Renamed(summer, "Summer reading 2027")).collections.map { it.name })
+            .containsExactly("Summer reading 2027", "List 2").inOrder()
+        assertThat(list.after(CollectionEdit.Deleted(summer.copy(name = "Old name"))).collections).containsExactly(other)
     }
 }

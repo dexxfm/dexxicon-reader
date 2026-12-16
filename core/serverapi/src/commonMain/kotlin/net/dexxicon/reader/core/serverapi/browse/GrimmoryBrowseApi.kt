@@ -3,8 +3,10 @@ package net.dexxicon.reader.core.serverapi.browse
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ResponseException
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
@@ -63,6 +65,21 @@ class GrimmoryBrowseApi(private val client: HttpClient) {
             setBody(GrimmoryNewShelf(name))
         }.body()
 
+    /**
+     * issue #743 — `PUT /api/v1/shelves/{id}`, the owner's only. It sets the name, icon and
+     * public flag all at once, so [shelf] carries the ones it has, with the new name.
+     */
+    suspend fun updateShelf(url: String, shelf: GrimmoryShelfUpdate): GrimmoryShelf =
+        client.put(url) {
+            contentType(ContentType.Application.Json)
+            setBody(shelf)
+        }.body()
+
+    /** issue #743 — `DELETE /api/v1/shelves/{id}` (a 204), the owner's only: the books stay. */
+    suspend fun deleteShelf(url: String) {
+        client.delete(url)
+    }
+
     suspend fun magicShelves(url: String): List<GrimmoryShelf> = client.get(url).body()
 
     suspend fun booksPage(url: String): GrimmoryBookPage = client.get(url).body()
@@ -93,6 +110,18 @@ data class GrimmoryShelf(
     /** Whose it is; other people's shared shelves are listed too. */
     val userId: Long? = null,
     val publicShelf: Boolean = false,
+    /** issue #743 — kept as they are by a rename. */
+    val icon: String? = null,
+    val iconType: String? = null,
+)
+
+/** issue #743 — `ShelfCreateRequest`, which an update takes whole: no defaults, so each is always sent. */
+@Serializable
+data class GrimmoryShelfUpdate(
+    val name: String,
+    val icon: String?,
+    val iconType: String?,
+    val publicShelf: Boolean,
 )
 
 @Serializable

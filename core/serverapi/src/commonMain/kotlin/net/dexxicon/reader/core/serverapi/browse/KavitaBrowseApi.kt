@@ -3,6 +3,7 @@ package net.dexxicon.reader.core.serverapi.browse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -11,6 +12,7 @@ import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -98,6 +100,17 @@ class KavitaBrowseApi(private val client: HttpClient) {
             contentType(ContentType.Application.Json)
             setBody(body)
         }
+    }
+
+    /**
+     * issue #743 — a reading list (`GET /api/ReadingList?readingListId=`) or a collection
+     * (`GET /api/Collection/single?collectionId=`) whole, as its update takes it back.
+     */
+    suspend fun detail(url: String): JsonObject = client.get(url).body()
+
+    /** issue #743 — `DELETE /api/ReadingList?readingListId=` or `DELETE /api/Collection?tagId=`: the owner's only. */
+    suspend fun remove(url: String) {
+        client.delete(url)
     }
 
     suspend fun readingListItems(url: String): List<KavitaReadingListItem> = client.get(url).body()
@@ -267,7 +280,11 @@ data class KavitaCollection(
     val owner: String? = null,
     /** Shown to every user, not only its owner. */
     val promoted: Boolean = false,
-)
+    /** issue #743 — `ScrobbleProvider`: 0 (Kavita) for its own; the others (MAL stacks and so on) keep their names. */
+    val source: JsonPrimitive? = null,
+) {
+    val isKavitas: Boolean get() = source == null || source.content == "0" || source.content.equals("Kavita", ignoreCase = true)
+}
 
 @Serializable
 data class KavitaReadingList(

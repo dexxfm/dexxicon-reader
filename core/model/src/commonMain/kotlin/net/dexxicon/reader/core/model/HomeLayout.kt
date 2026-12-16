@@ -68,6 +68,16 @@ data class HomeLayout(
     }
 
     /**
+     * issue #743 — a pinned group renamed on its server keeps its place and visibility (the key
+     * goes by id) under its new [name]; a no-op when it isn't pinned.
+     */
+    fun renamedPin(group: BookGroup, name: String): HomeLayout {
+        val key = HomeShelf.Pinned(group).key
+        if (order.none { it.key == key }) return this
+        return copy(order = order.map { if (it is HomeShelf.Pinned && it.key == key) HomeShelf.Pinned(it.group.copy(name = name)) else it })
+    }
+
+    /**
      * Comma-separated, a leading `!` marks a hidden shelf: `CONTINUE_READING,!ON_DECK,…`.
      * A pinned group is `PIN|serverId|KIND|id|name`, each field escaped (see [escape]) so a
      * name holding `,` or `|` round-trips intact.
