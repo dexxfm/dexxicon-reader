@@ -402,6 +402,7 @@ fun SettingsScreen(
                             settings,
                             ios = BackupLocation.ICLOUD in manager.locations,
                             now = currentTimeMillis(),
+                            deviceName = container.backupPlatform.deviceName,
                         ),
                         onClick = onOpenBackup,
                     )

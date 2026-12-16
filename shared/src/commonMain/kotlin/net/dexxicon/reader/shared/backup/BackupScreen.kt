@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +41,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -59,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -71,12 +74,14 @@ import net.dexxicon.reader.core.data.backup.BackupFrequency
 import net.dexxicon.reader.core.data.backup.BackupLocation
 import net.dexxicon.reader.core.data.backup.BackupManager
 import net.dexxicon.reader.core.data.backup.BackupPart
+import net.dexxicon.reader.core.data.backup.BackupProblem
 import net.dexxicon.reader.core.data.backup.BackupRetention
 import net.dexxicon.reader.core.data.backup.BackupText
 import net.dexxicon.reader.core.data.backup.RemoteBackup
 import net.dexxicon.reader.core.data.backup.RestoreMode
 import net.dexxicon.reader.core.data.backup.RestoreSummary
 import net.dexxicon.reader.core.datastore.BackupSettings
+import net.dexxicon.reader.core.serverapi.backup.CloudAccessDeniedException
 import net.dexxicon.reader.core.serverapi.backup.CloudRedirect
 import net.dexxicon.reader.core.serverapi.backup.OneDriveOAuth
 import net.dexxicon.reader.core.serverapi.backup.readCloudRedirect
@@ -119,6 +124,22 @@ fun BackupScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     fun say(text: String) = scope.launch { snackbar.showSnackbar(text) }
+    // issue #756 — Google came back without the Drive box ticked: said on the place list.
+    var refused by remember { mutableStateOf<BackupLocation?>(null) }
+
+    // issue #756 — a new place (or the same one signed in to again) is backed up to at once;
+    // the backups in the earlier place stay where they are.
+    LaunchedEffect(manager) {
+        manager.placeChange.collect { change ->
+            if (change == null) return@collect
+            val done = manager.backUpAfterChange() ?: return@collect
+            val text = done.result.fold(
+                onSuccess = { BackupWording.placeChanged(done.change) },
+                onFailure = { BackupErrors.describe(it) },
+            )
+            snackbar.showSnackbar(text, actionLabel = "OK", withDismissAction = true, duration = SnackbarDuration.Long)
+        }
+    }
 
     val sign = webSignIn
     if (sign != null) {
@@ -137,9 +158,18 @@ fun BackupScreen(
     val ios = BackupLocation.ICLOUD in manager.locations
 
     fun connect(location: BackupLocation) {
+        refused = null
         when (location) {
             BackupLocation.GOOGLE_DRIVE -> google.start { result ->
-                result.onSuccess { choosing = false }.onFailure { say(it.message ?: "Google sign-in didn't work.") }
+                result.onSuccess { choosing = false }.onFailure {
+                    if (it is CloudAccessDeniedException) {
+                        // The place stays as it was; the card on the place list says why.
+                        refused = BackupLocation.GOOGLE_DRIVE
+                        choosing = true
+                    } else {
+                        say(it.message ?: "Google sign-in didn't work.")
+                    }
+                }
             }
             BackupLocation.ONEDRIVE -> {
                 val pkce = Pkce.generate()
@@ -160,7 +190,7 @@ fun BackupScreen(
     Box(Modifier.fillMaxSize()) {
         DefaultsScaffold("Backup", onBack = { if (choosing) choosing = false else onBack() }) {
             if (s.location == null || choosing) {
-                WhereView(manager, s, ios, container.backupPlatform.deviceName, onContinue = ::connect, onStop = {
+                WhereView(manager, s, ios, container.backupPlatform.deviceName, refused, onContinue = ::connect, onStop = {
                     scope.launch { manager.disconnect(); choosing = false }
                 })
             } else {
@@ -170,6 +200,7 @@ fun BackupScreen(
                     settings = s,
                     restoreFirst = restoreFirst,
                     onChange = { choosing = true },
+                    onSignInAgain = ::connect,
                     say = { say(it) },
                     onRestored = onRestored,
                 )
@@ -223,12 +254,14 @@ private fun ColumnScope.WhereView(
     settings: BackupSettings,
     ios: Boolean,
     deviceName: String,
+    refused: BackupLocation?,
     onContinue: (BackupLocation) -> Unit,
     onStop: () -> Unit,
 ) {
     var picked by remember {
         mutableStateOf(BackupLocation.of(settings.location) ?: manager.locations.firstOrNull { manager.isSetUp(it) } ?: manager.locations.first())
     }
+    refused?.let { place -> ProblemCard(BackupWording.noAccessCard(place)) { onContinue(place) } }
     Muted(BackupWording.intro(ios, deviceName), Modifier.padding(bottom = 8.dp))
     SectionLabel("Backup location")
     Column(Modifier.selectableGroup()) {
@@ -275,6 +308,7 @@ private fun ColumnScope.MainView(
     settings: BackupSettings,
     restoreFirst: Boolean,
     onChange: () -> Unit,
+    onSignInAgain: (BackupLocation) -> Unit,
     say: (String) -> Unit,
     onRestored: (RestoreSummary) -> Unit,
 ) {
@@ -284,6 +318,20 @@ private fun ColumnScope.MainView(
     var restoreSheet by remember { mutableStateOf(restoreFirst) }
     val place = BackupLocation.of(settings.location) ?: return
     val now = currentTimeMillis()
+    fun backUp() {
+        scope.launch {
+            manager.backUpNow()
+                .onSuccess { say("Backup saved.") }
+                // A problem's card says it; anything else in a snackbar.
+                .onFailure { if (BackupProblem.of(it) == null) say(BackupErrors.describe(it)) }
+        }
+    }
+
+    // issue #756 — what's stopping backups, with the one thing that fixes it.
+    val card = BackupWording.card(settings, now, container.backupPlatform.deviceName)
+    if (card != null) {
+        ProblemCard(card, enabled = !busy) { if (card.signsIn) onSignInAgain(place) else backUp() }
+    }
 
     Row(
         Modifier.fillMaxWidth().heightIn(min = 68.dp).clickable(onClick = onChange),
@@ -319,13 +367,7 @@ private fun ColumnScope.MainView(
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(
-            onClick = {
-                scope.launch {
-                    manager.backUpNow()
-                        .onSuccess { say("Backup saved.") }
-                        .onFailure { say(BackupErrors.describe(it)) }
-                }
-            },
+            onClick = ::backUp,
             enabled = !busy,
             modifier = Modifier.weight(1f).height(44.dp),
         ) { Text("Back up now") }
@@ -350,6 +392,58 @@ private fun ColumnScope.MainView(
             },
             say = say,
         )
+    }
+}
+
+/**
+ * issue #756 — a problem card from the mockup: the amber "Backups have stopped" banner, or a
+ * plain card ("The storage is full", "iCloud Drive is off on this iPhone") with its one action.
+ */
+@Composable
+private fun ProblemCard(card: BackupCard, enabled: Boolean = true, onAction: () -> Unit) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val bg = when {
+        !card.warning -> MaterialTheme.colorScheme.surfaceContainer
+        dark -> Color(0xFF4E2E10)
+        else -> Color(0xFFFDE3C8)
+    }
+    val titleColor = when {
+        !card.warning -> MaterialTheme.colorScheme.primary
+        dark -> Color(0xFFFFC58A)
+        else -> Color(0xFF6E3A00)
+    }
+    val bodyColor = when {
+        !card.warning -> MaterialTheme.colorScheme.onSurface
+        dark -> Color(0xFFF5DEC8)
+        else -> Color(0xFF4A2A10)
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(16.dp)).background(bg).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            card.title,
+            style = if (card.warning) {
+                MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            } else {
+                MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+            },
+            color = titleColor,
+        )
+        Text(card.body, style = if (card.warning) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = bodyColor)
+        if (card.warning) {
+            Button(onClick = onAction, enabled = enabled, modifier = Modifier.padding(top = 6.dp)) { Text(card.action) }
+        } else {
+            Button(
+                onClick = onAction,
+                enabled = enabled,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                modifier = Modifier.padding(top = 6.dp),
+            ) { Text(card.action) }
+        }
     }
 }
 

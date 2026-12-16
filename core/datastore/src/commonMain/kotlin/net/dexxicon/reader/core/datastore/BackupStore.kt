@@ -41,6 +41,15 @@ data class BackupSettings(
     val restoreSignIn: Set<String> = emptySet(),
     /** Parts switched off under "Included in the backup" (BackupPart names). */
     val excludedParts: Set<String> = emptySet(),
+    /**
+     * issue #756 — why backups can't go on, when it's something the user has to fix: a BackupProblem
+     * name ("SIGN_IN", "NO_ACCESS", "STORAGE_FULL", "ICLOUD_OFF"); null while backups work.
+     */
+    val problem: String? = null,
+    /** When [problem] began; a new problem (or the same one after a backup worked) starts again. */
+    val problemSince: Long? = null,
+    /** The [problemSince] the one-time "Backups have stopped" notice was last shown for. */
+    val problemNoticed: Long? = null,
 )
 
 class BackupStore(path: String) {
@@ -66,18 +75,26 @@ class BackupStore(path: String) {
             restoreNotice = p[RESTORE_NOTICE],
             restoreSignIn = p[RESTORE_SIGN_IN].orEmpty(),
             excludedParts = p[EXCLUDED].orEmpty(),
+            problem = p[PROBLEM],
+            problemSince = p[PROBLEM_SINCE],
+            problemNoticed = p[PROBLEM_NOTICED],
         )
     }.distinctUntilChanged()
 
     suspend fun current(): BackupSettings = settings.first()
 
-    /** A new place: what was known about the last one (its backups, its errors) goes. */
+    /**
+     * A new place: what was known about the last one (its backups, its errors) goes. With
+     * [samePlace] (signing in again to the place already used, issue #756) the last backup and
+     * count stay; only the problem that needed the sign-in goes.
+     */
     suspend fun setLocation(
         location: String,
         account: String?,
         webDavUrl: String? = null,
         webDavUser: String? = null,
         webDavServerId: String? = null,
+        samePlace: Boolean = false,
     ) {
         dataStore.edit {
             it[LOCATION] = location
@@ -85,9 +102,12 @@ class BackupStore(path: String) {
             it.putOrRemove(WEBDAV_URL, webDavUrl)
             it.putOrRemove(WEBDAV_USER, webDavUser)
             it.putOrRemove(WEBDAV_SERVER, webDavServerId)
-            listOf(LAST_AT, LAST_BYTES, ATTEMPT_AT).forEach { k -> it.remove(k) }
-            it.remove(STORED)
+            if (!samePlace) {
+                listOf(LAST_AT, LAST_BYTES, ATTEMPT_AT).forEach { k -> it.remove(k) }
+                it.remove(STORED)
+            }
             it.remove(ERROR)
+            it.clearProblem()
         }
     }
 
@@ -96,6 +116,7 @@ class BackupStore(path: String) {
             listOf(LOCATION, ACCOUNT, WEBDAV_URL, WEBDAV_USER, WEBDAV_SERVER, ERROR).forEach { k -> it.remove(k) }
             listOf(LAST_AT, LAST_BYTES, ATTEMPT_AT).forEach { k -> it.remove(k) }
             it.remove(STORED)
+            it.clearProblem()
         }
     }
 
@@ -110,16 +131,39 @@ class BackupStore(path: String) {
             it[STORED] = stored
             it[ATTEMPT_AT] = at
             it.remove(ERROR)
+            it.clearProblem()
         }
     }
 
     suspend fun noteStored(count: Int) { dataStore.edit { it[STORED] = count } }
 
-    suspend fun noteFailure(at: Long, error: String) {
+    /**
+     * A backup that failed; [problem] (issue #756) when it's one the user has to fix. The same
+     * problem again keeps its start, so the one-time notice isn't shown again for it; a failure
+     * with no problem of its own (no connection) leaves the one there: it isn't fixed until a
+     * backup works or the place changes.
+     */
+    suspend fun noteFailure(at: Long, error: String, problem: String? = null) {
         dataStore.edit {
             it[ATTEMPT_AT] = at
             it[ERROR] = error
+            if (problem != null && it[PROBLEM] != problem) {
+                it[PROBLEM] = problem
+                it[PROBLEM_SINCE] = at
+                it.remove(PROBLEM_NOTICED)
+            }
         }
+    }
+
+    /** issue #756 — the "Backups have stopped" notice has been shown for the current problem. */
+    suspend fun markProblemNoticed() {
+        dataStore.edit { p -> p[PROBLEM_SINCE]?.let { p[PROBLEM_NOTICED] = it } }
+    }
+
+    private fun androidx.datastore.preferences.core.MutablePreferences.clearProblem() {
+        remove(PROBLEM)
+        remove(PROBLEM_SINCE)
+        remove(PROBLEM_NOTICED)
     }
 
     suspend fun setRestoreNotice(text: String?, signIn: Set<String> = emptySet()) {
@@ -160,6 +204,9 @@ class BackupStore(path: String) {
         val RESTORE_NOTICE = stringPreferencesKey("restore_notice")
         val RESTORE_SIGN_IN = stringSetPreferencesKey("restore_sign_in")
         val EXCLUDED = stringSetPreferencesKey("excluded_parts")
+        val PROBLEM = stringPreferencesKey("problem")
+        val PROBLEM_SINCE = longPreferencesKey("problem_since")
+        val PROBLEM_NOTICED = longPreferencesKey("problem_noticed")
 
         /** One DataStore per file per process — see [SyncStateStore]'s doc comment. */
         private val dataStores = mutableMapOf<String, DataStore<Preferences>>()
