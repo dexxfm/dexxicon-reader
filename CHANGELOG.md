@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.0 — 2026-12-15
+
+- **New: dictionary and translation** (#619): select a word or a passage in a book to look it up or translate it. English definitions work without a connection and other languages come from Wiktionary. Translation is by Google on Android and by Apple on iPhone (iOS 18 and later). Words you look up can be saved.
+- **New: MOBI, AZW3 and FB2 books** (#620): the app turns them into EPUB on the device and opens them in the normal reader, with highlights, read aloud and the dictionary. When a book also has an EPUB, the EPUB opens. Copy-protected Kindle files can't be opened.
+- **New: Google Drive, OneDrive and iCloud backups** (#756): back up to any of them as well as WebDAV. Changing where backups go makes a backup there at once, a sign-in that has run out is mentioned once when you open the app, and a full drive is named as full.
+- **New: picture settings for comics** (#622): trim borders, restore faded pages, sharpen and reduce noise, for one comic, a series or all comics. Press and hold to compare with the original.
+- **New: rename and delete collections** (#743) on BookOrbit, Grimmory, Kavita, Komga, Audiobookshelf and Storyteller. Sharing and copying a collection are in its ⋮ menu.
+- **Read aloud** (#757, #758, #764): one menu for language and country, such as "English (United States)", with the best voice chosen by default. The app uses your phone's own speech engine (Samsung's or Google's) and lists its voices, and reads in the language you picked rather than the book's.
+- **BookOrbit: books merged with their audiobook** (#755), reported by RobinD42: both are listed, with Read and Listen.
+- **Android: smaller download on GitHub** (#619): the APK there is now for 64-bit ARM phones only, which keeps it at about 39 MB with translation added. Google Play still installs on every phone it did.
+
 ## 2.3.0 — 2026-12-13
 
 - **New: guided view for comics** (#621, #747): each page shows whole first, then one panel at a time in reading order with the rest dimmed. Tap the sides or swipe to step. It replaces Smart zoom, and is in the reading settings, off by default.
