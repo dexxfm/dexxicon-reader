@@ -157,6 +157,8 @@ import net.dexxicon.reader.core.model.HighlightColor
 import net.dexxicon.reader.core.model.HighlightStyle
 import net.dexxicon.reader.shared.reader.proportionalScaleLabel
 import net.dexxicon.reader.shared.reader.ReaderProportionalScaleControl
+import net.dexxicon.reader.shared.reader.lookup.LookUpController
+import net.dexxicon.reader.shared.reader.lookup.LookUpSheet
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import net.dexxicon.reader.shared.reader.readalong.NarrationPlace
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongOverlay
@@ -228,6 +230,8 @@ fun EpubReaderScreen(
     /** issue #611 — "Read from here" on a narrated book, waiting for the choice of voice. */
     pendingListen: PendingListen? = null,
     onPendingListenHandled: () -> Unit = {},
+    /** issue #619 — the dictionary and translation sheet, opened from the selection menu. */
+    lookUp: LookUpController? = null,
     /** issue #495 — the narration bar takes its colour from the cover, like the mini player. */
     coverUrl: String? = null,
     bookTitle: String = "",
@@ -306,6 +310,7 @@ fun EpubReaderScreen(
             readerContent = readerContent,
         )
     }
+    lookUp?.let { LookUpSheet(it) }
 }
 
 /**

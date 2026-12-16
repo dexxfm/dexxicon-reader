@@ -26,6 +26,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import net.dexxicon.reader.core.data.reachesLastPage
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import net.dexxicon.reader.core.datastore.ComicPicture
+import net.dexxicon.reader.core.datastore.ComicPictureChoice
+import net.dexxicon.reader.core.datastore.ComicPictureScope
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.shared.reader.ReaderBarValues
@@ -81,10 +93,18 @@ fun ComicReader(
     notice: String? = null,
     onNoticeUndo: () -> Unit = {},
     onNoticeDone: () -> Unit = {},
+    /**
+     * issue #622 — this comic's picture settings, or null while they're being read (pages wait
+     * for them, so they aren't shown unfiltered first); [onPictureChange] saves a change.
+     */
+    picture: ComicPictureChoice? = ComicPictureChoice(hasSeries = false),
+    onPictureChange: (ComicPicture, ComicPictureScope) -> Unit = { _, _ -> },
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val widthDp = maxWidth.value
     val scope = rememberCoroutineScope()
-    val cache = remember { ComicPageCache(scope, loadPage) }
+    val cache = remember { ComicPageCache(scope, loadPage, picture = picture?.picture) }
+    val filters = picture?.picture
+    LaunchedEffect(filters) { filters?.let(cache::updatePicture) }
     // issue #707 — the book counts as open once its first page is drawn.
     LaunchedEffect(cache) {
         cache.awaitImage(initialPage.coerceIn(1, maxOf(pageCount, 1)))
@@ -130,6 +150,11 @@ fun ComicReader(
             if (turnedOn && guidedMessage == null) guidedMessage = guidedViewHint(preferences)
         },
         onSettingsShown = { settingsShown = it },
+        picture = picture,
+        onPictureChange = onPictureChange,
+        onPictureShown = cache::updateEditing,
+        comparing = cache.comparing,
+        onCompare = { cache.comparing = it },
         readerContent = {
             ComicSpreadPager(
                 pageCount = pageCount,
@@ -160,6 +185,25 @@ fun ComicReader(
             )
         },
     )
+    // issue #622 — Hold to compare: says the page is the original.
+    if (cache.comparing) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            // Just under the reader's top bar, over the page.
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .padding(top = PillTopBarHeight + 12.dp),
+        ) {
+            Text(
+                "Original",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+    }
     if (notice != null) {
         val done by rememberUpdatedState(onNoticeDone)
         LaunchedEffect(notice) {

@@ -161,7 +161,7 @@ private fun ReaderContent(
     onBack: () -> Unit,
     onLocator: (Locator, EpubNavigatorFragment) -> Unit,
     onUpdatePreferences: suspend ((net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> net.dexxicon.reader.core.datastore.ReaderDisplayPreferences) -> Unit,
-    onAddHighlight: (Locator, String?) -> Unit,
+    onAddHighlight: (Locator, String?, String?) -> Unit,
     onSetNote: (String, String?) -> Unit,
     onSetColor: (String, net.dexxicon.reader.core.model.HighlightColor) -> Unit,
     onSetStyle: (String, net.dexxicon.reader.core.model.HighlightStyle) -> Unit,
@@ -246,6 +246,9 @@ private fun ReaderContent(
     // issue #613 — "Instant" turns pages without Readium's slide (its own swipe still slides).
     val slideTurns by rememberUpdatedState(!preferences.turnsInstantly)
     val navHolder = remember { arrayOfNulls<EpubNavigatorFragment?>(1) }
+    val selectionMenu = remember { arrayOfNulls<HighlightSelectionCallback?>(1) }
+    // issue #619 — with the setting on, a selected word opens the sheet once the finger lifts.
+    LaunchedEffect(selecting) { if (selecting) selectionMenu[0]?.openLookUp(whenWord = true) }
     val addHighlight by rememberUpdatedState(onAddHighlight)
     val currentReadAlong by rememberUpdatedState(readAlong)
     val currentReadAloud by rememberUpdatedState(readAloud)
@@ -315,7 +318,8 @@ private fun ReaderContent(
                         activity = activity,
                         navigator = { navHolder[0] },
                         publication = state.publication,
-                        onHighlight = { locator, cfi -> addHighlight(locator, cfi) },
+                        onHighlight = { locator, cfi, note -> addHighlight(locator, cfi, note) },
+                        lookUp = state.lookUp,
                         onSelectingChange = { textSelected = it },
                         // issue #495, #611 — the narration, or the phone's voice, from the selection.
                         readFromHere = {
@@ -341,7 +345,7 @@ private fun ReaderContent(
                                 }
                             }
                         },
-                    )
+                    ).also { selectionMenu[0] = it }
                 },
             )
         onDispose {
@@ -629,6 +633,7 @@ private fun ReaderContent(
         onPendingListenHandled = { pendingListen = null },
         coverUrl = state.coverUrl,
         bookTitle = state.title,
+        lookUp = state.lookUp,
         barValues = ReaderBarValues(
             bookTitle = state.title,
             bookSeries = state.series,

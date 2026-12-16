@@ -33,14 +33,14 @@ class ReadAloudEngine(
     val previous: () -> Unit,
     val setSpeed: (Float) -> Unit,
     /**
-     * The language to read in (null: the book's own) and the voice picked for each language, by
-     * base code ("en") to the voice's id.
+     * The language to read in, whatever the book's own (issue #764: the listener's), and the voice
+     * for it by base code ("en") to the voice's id; empty when the engine has none ready for it.
      */
     val setVoices: (language: String?, picks: Map<String, String>) -> Unit,
     val release: () -> Unit,
     /** Opens the phone's page for getting more voices; null where there's none to open (iOS). */
     val getMoreVoices: (() -> Unit)? = null,
-    /** The phone's own language, "en-GB": the region to read in when the book gives none. */
+    /** The phone's own language, "en-GB": what's read in until the listener chooses another. */
     val phoneLanguage: String? = null,
     /** Lists the phone's voices again, through [ReadAloudController.onVoices]. */
     val refreshVoices: () -> Unit = {},
@@ -61,7 +61,10 @@ class ReadAloudPage(
 
 /** What read aloud knows of the book: its language and its contents. */
 data class ReadAloudBook(
-    /** "en-US", from the book's metadata; null when it doesn't say. */
+    /**
+     * "en-US", from the book's metadata; null when it doesn't say. issue #764 — only read in when
+     * there's neither a chosen language nor the phone's: books often give the wrong one.
+     */
     val language: String?,
     /** Each contents entry's file (with or without a fragment) and title, in contents order. */
     val chapters: List<Pair<String, String>> = emptyList(),
@@ -91,23 +94,36 @@ class ReadAloudController(
     private val _preferences = MutableStateFlow(ReadAlongPreferences())
     override val preferences: StateFlow<ReadAlongPreferences> = _preferences.asStateFlow()
 
+    /** The picks as they're saved: under each speech engine's name on Android (issue #764). */
+    private var saved: Map<String, String> = emptyMap()
+
     private val _picks = MutableStateFlow<Map<String, String>>(emptyMap())
-    /** The voice picked for each language (base code to voice id). */
+    /** The voice picked for each language (base code to voice id), of the phone's speech engine. */
     val picks: StateFlow<Map<String, String>> = _picks.asStateFlow()
+
+    /** issue #764 — the speech engine the voices are from ("com.samsung.SMT"); null on iOS. */
+    private var voiceEngine: String? = null
+
+    private val _engineLabel = MutableStateFlow<String?>(null)
+    /** issue #764 — that engine's name, "Samsung text-to-speech engine", for the picker. */
+    val engineLabel: StateFlow<String?> = _engineLabel.asStateFlow()
 
     private val _voices = MutableStateFlow<List<ReadAloudVoice>>(emptyList())
     /** The phone's voices, once the engine has listed them. */
     val voices: StateFlow<List<ReadAloudVoice>> = _voices.asStateFlow()
 
     private val _language = MutableStateFlow<String?>(null)
-    /** A language chosen in the voice picker for this listen; null reads in the book's. */
+    /**
+     * issue #764 — the language and country chosen to read aloud in ("en-US"), saved for every
+     * book; null until one is chosen.
+     */
     val chosenLanguage: StateFlow<String?> = _language.asStateFlow()
 
-    /** The language being read in: the one chosen, else the book's. */
-    val readingLanguage: String? get() = _language.value ?: book.language
-
-    /** The book's own language, as it gives it. */
-    val bookLanguage: String? get() = book.language
+    /**
+     * The language being read in: the one chosen, else the phone's. The book's own only when
+     * neither is known: books often give the wrong one (issue #764).
+     */
+    val readingLanguage: String? get() = _language.value ?: engine.phoneLanguage ?: book.language
 
     val canGetMoreVoices: Boolean get() = engine.getMoreVoices != null
     val phoneLanguage: String? get() = engine.phoneLanguage
@@ -159,9 +175,13 @@ class ReadAloudController(
                 val old = _preferences.value
                 _preferences.value = prefs.options
                 if (prefs.options.speed != old.speed || !loadedPreferences) engine.setSpeed(prefs.options.speed)
-                if (prefs.voices != _picks.value || prefs.onlineVoices != _online.value || !loadedPreferences) {
-                    _picks.value = prefs.voices
+                if (prefs.voices != saved || prefs.onlineVoices != _online.value || prefs.language != _language.value ||
+                    !loadedPreferences
+                ) {
+                    saved = prefs.voices
                     _online.value = prefs.onlineVoices
+                    _language.value = prefs.language
+                    refreshPicks()
                     applyVoices()
                 }
                 loadedPreferences = true
@@ -275,8 +295,8 @@ class ReadAloudController(
     }
 
     /**
-     * The voice picker's choice. A voice of another language makes the book read in that one
-     * (issue #757: the picker's language menu only shows voices, choosing one is what counts).
+     * The voice picker's choice. It makes its language and country the one read in (issue #764),
+     * for every book.
      */
     fun chooseVoice(voice: ReadAloudVoice) {
         val base = ReadAloudVoices.baseLanguage(voice.language) ?: return
@@ -292,29 +312,48 @@ class ReadAloudController(
      */
     fun chooseBest(online: Boolean, language: String? = readingLanguage) {
         setLanguage(language)
-        val base = ReadAloudVoices.baseLanguage(readingLanguage)
         _online.value = online
-        _picks.value = _picks.value.with(base, null)
-        scope.launch { updatePreferences { it.copy(voices = it.voices.with(base, null), onlineVoices = online) } }
+        scope.launch { updatePreferences { it.copy(onlineVoices = online) } }
+        ReadAloudVoices.baseLanguage(readingLanguage)?.let { setPick(it, null) }
         changeVoice()
     }
 
+    /** Saves voice [id] (null: none, the best) for [base], under the engine it belongs to. */
     private fun setPick(base: String, id: String?) {
-        _picks.value = _picks.value.with(base, id)
-        scope.launch { updatePreferences { it.copy(voices = it.voices.with(base, id)) } }
+        val key = ReadAloudVoices.pickKey(voiceEngine, base)
+        saved = saved.with(key, id)
+        refreshPicks()
+        scope.launch { updatePreferences { it.copy(voices = it.voices.with(key, id)) } }
     }
 
-    private fun Map<String, String>.with(base: String?, id: String?): Map<String, String> =
-        if (base == null) this else if (id == null) this - base else this + (base to id)
+    private fun refreshPicks() {
+        _picks.value = ReadAloudVoices.picksFor(saved, voiceEngine, _voices.value)
+    }
 
-    /** Reads in [language] (a base code) for this listen; null goes back to the book's. */
+    private fun Map<String, String>.with(key: String, id: String?): Map<String, String> =
+        if (id == null) this - key else this + (key to id)
+
+    /**
+     * issue #764 — reads in [language] ("en-GB", the picker's menu), for every book; null goes
+     * back to the phone's language. A voice picked for another country of it gives way to that
+     * country's best.
+     */
     fun chooseLanguage(language: String?) {
         setLanguage(language)
+        val locale = ReadAloudVoices.localeOf(language)
+        val base = ReadAloudVoices.baseLanguage(language)
+        val picked = ReadAloudVoices.chosen(_voices.value, _picks.value, language)
+        if (base != null && picked != null && locale != base && ReadAloudVoices.localeOf(picked.language) != locale) {
+            setPick(base, null)
+        }
         changeVoice()
     }
 
     private fun setLanguage(language: String?) {
-        _language.value = language?.takeUnless { ReadAloudVoices.baseLanguage(it) == ReadAloudVoices.baseLanguage(book.language) }
+        val chosen = language?.let { ReadAloudVoices.localeOf(it) ?: it }
+        if (chosen == _language.value) return
+        _language.value = chosen
+        scope.launch { updatePreferences { it.copy(language = chosen) } }
     }
 
     /** issue #758 — the answer to [asking]: reading starts with that voice. */
@@ -338,20 +377,32 @@ class ReadAloudController(
         applyVoices()
         fetchMissingVoice()
         val state = _state.value
+        // issue #764 — a language with no voice yet waits for it, rather than being read in another.
+        if (state.active && state.playing && !held && _downloading.value != null && _voices.value.isNotEmpty() && speakingVoice() == null) {
+            waiting = true
+            engine.pause()
+            _state.update { it.copy(loading = true) }
+            return
+        }
         // The old voice had stopped on an error (no internet, no data for its language): the new one carries on.
         if (state.active && state.error != null && !held) play()
     }
 
-    /** Tells the engine which voice reads each language. */
+    /**
+     * Tells the engine the language to read in and its voice. issue #764 — always the listener's
+     * language (the book's, and each page's, are not asked), and always with the voice that
+     * speaks it, so what the bar shows is what's heard.
+     */
     private fun applyVoices() {
+        val language = readingLanguage
         val voices = _voices.value
-        if (voices.isEmpty()) return engine.setVoices(_language.value, _picks.value)
-        // A language with no voice yet isn't asked for: the engine would read it with another's.
-        val language = _language.value?.takeIf { speaking(it) != null }
-        engine.setVoices(
-            language,
-            ReadAloudVoices.inUse(voices, _picks.value, book.language, engine.phoneLanguage, _online.value == true),
-        )
+        if (voices.isEmpty()) {
+            // Not listed yet: the pick for it, if any (the engine only uses one it has).
+            val base = ReadAloudVoices.baseLanguage(language)
+            return engine.setVoices(language, _picks.value.filterKeys { it == base })
+        }
+        val speech = ReadAloudVoices.speech(voices, _picks.value, language, engine.phoneLanguage, _online.value == true)
+        engine.setVoices(speech.language, speech.voices)
     }
 
     /** Before the voice starts: asks, or waits for a voice, when it has to. */
@@ -402,11 +453,26 @@ class ReadAloudController(
 
     // ---- from the platform ----
 
-    /** The engine has listed the phone's voices. */
-    fun onVoices(voices: List<ReadAloudVoice>) {
+    /**
+     * The engine has listed the phone's voices. issue #764 — on Android, [engineId] is the speech
+     * engine they're from ("com.samsung.SMT", the phone's preferred one), named [engineLabel]:
+     * only picks of its voices count.
+     */
+    fun onVoices(voices: List<ReadAloudVoice>, engineId: String? = null, engineLabel: String? = null) {
         if (released) return
+        voiceEngine = engineId
+        _engineLabel.value = engineLabel
         _voices.value = voices
-        if (voices.any { it.id == _downloading.value && it.usable }) _downloading.value = null
+        if (engineId != null) {
+            val adopted = ReadAloudVoices.adopt(saved, engineId, voices)
+            if (adopted != saved) {
+                saved = adopted
+                scope.launch { updatePreferences { it.copy(voices = ReadAloudVoices.adopt(it.voices, engineId, voices)) } }
+            }
+        }
+        refreshPicks()
+        // Done, or one of an engine that's no longer the phone's.
+        if (voices.none { it.id == _downloading.value && !it.usable }) _downloading.value = null
         applyVoices()
         if (waiting && speakingVoice() != null) {
             waiting = false

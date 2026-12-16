@@ -164,7 +164,9 @@ class ReadAloudControllerTest {
     fun aPickedVoiceIsRememberedForItsLanguage() {
         controller.chooseVoice(ReadAloudVoice("en-gb-x-1", "en-GB", "English (UK)"))
         assertEquals(mapOf("en" to "en-gb-x-1"), preferences.value.voices)
-        assertEquals("voices null {en=en-gb-x-1}", calls.last())
+        // issue #764 — and its language and country become the one read in.
+        assertEquals("en-GB", preferences.value.language)
+        assertEquals("voices en-GB {en=en-gb-x-1}", calls.last())
         controller.chooseBest(online = false)
         assertEquals(emptyMap(), preferences.value.voices)
         assertEquals(false, preferences.value.onlineVoices)
@@ -187,7 +189,7 @@ class ReadAloudControllerTest {
         assertFalse(controller.state.value.playing)
 
         controller.answerOnline(true)
-        assertEquals(listOf("voices null {en=us-net}", "play"), calls.takeLast(2))
+        assertEquals(listOf("voices en-US {en=us-net}", "play"), calls.takeLast(2))
         assertEquals(true, preferences.value.onlineVoices)
         controller.stop()
         controller.startHere()
@@ -223,12 +225,13 @@ class ReadAloudControllerTest {
         controller.onVoices(listOf(us, ukMissing))
         controller.chooseVoice(ukMissing)
         // Never asked for by name until it's there: the phone would read with its default, silently.
-        assertEquals(listOf("voices null {en=us}", "download uk"), calls.takeLast(2))
+        // The language goes with the voice that reads meanwhile (issue #764).
+        assertEquals(listOf("voices en-US {en=us}", "download uk"), calls.takeLast(2))
         assertEquals("uk", controller.downloading.value)
         assertTrue(controller.state.value.playing)
 
         controller.onVoices(listOf(us, ukMissing.copy(installed = true)))
-        assertEquals("voices null {en=uk}", calls.last())
+        assertEquals("voices en-GB {en=uk}", calls.last())
         assertNull(controller.downloading.value)
     }
 
@@ -248,9 +251,12 @@ class ReadAloudControllerTest {
         controller.startHere()
         controller.onVoices(listOf(us, frMissing))
         controller.chooseLanguage("fr")
-        assertEquals(listOf("voices null {en=us}", "download fr"), calls.takeLast(2))
+        // issue #764 — it waits for its voice: never read in English meanwhile.
+        assertEquals(listOf("voices fr {}", "download fr", "pause"), calls.takeLast(3))
+        assertTrue(controller.held)
         controller.onVoices(listOf(us, frMissing.copy(installed = true)))
-        assertEquals("voices fr {en=us, fr=fr}", calls.last())
+        assertEquals(listOf("voices fr-FR {fr=fr}", "play"), calls.takeLast(2))
+        assertFalse(controller.held)
     }
 
     @Test
@@ -293,9 +299,9 @@ class ReadAloudControllerTest {
         controller.chooseVoice(fr)
         assertEquals("fr-FR", controller.readingLanguage)
         assertEquals("fr", controller.speakingVoice()?.id)
-        // An English voice goes back to the book's own language.
+        // An English voice reads English: its own language and country (issue #764).
         controller.chooseVoice(us)
-        assertNull(controller.chosenLanguage.value)
+        assertEquals("en-US", controller.chosenLanguage.value)
         // The best of another language: automatic, in that language.
         controller.chooseBest(online = false, language = "fr-FR")
         assertEquals("fr-FR", controller.readingLanguage)
@@ -303,15 +309,101 @@ class ReadAloudControllerTest {
     }
 
     @Test
-    fun aLanguageChoiceLastsForThisListenOnly() {
-        controller.chooseLanguage("fr")
-        assertEquals("fr", controller.readingLanguage)
+    fun theChosenLanguageIsSavedForEveryBook() {
+        controller.chooseLanguage("fr_fr")
+        assertEquals("fr-FR", controller.readingLanguage)
+        assertEquals("fr-FR", preferences.value.language)
         assertTrue(preferences.value.voices.isEmpty())
-        // Back to the book's own language.
-        controller.chooseLanguage("en")
-        assertNull(controller.chosenLanguage.value)
+        // Another book, in another language, is read in it too.
+        val other = controllerFor(bookLanguage = "it")
+        assertEquals("fr-FR", other.readingLanguage)
+        assertEquals("voices fr-FR {}", calls.last())
+        // Back to the phone's language.
+        controller.chooseLanguage(null)
+        assertNull(preferences.value.language)
         assertEquals("en-US", controller.readingLanguage)
     }
+
+    @Test
+    fun withNoLanguageChosenThePhonesIsReadNotTheBooks() {
+        val italian = controllerFor(bookLanguage = "it")
+        assertEquals("en-US", italian.readingLanguage)
+        italian.onVoices(listOf(us, itVoice))
+        assertEquals("voices en-US {en=us}", calls.last())
+        assertEquals("us", italian.speakingVoice()?.id)
+    }
+
+    @Test
+    fun aBookThatSaysItalianIsReadInTheSavedEnglish() {
+        preferences.value = ReadAloudPreferences(language = "en-US")
+        val italian = controllerFor(bookLanguage = "it")
+        italian.startHere()
+        italian.onVoices(listOf(itVoice, us))
+        assertEquals("voices en-US {en=us}", calls.last())
+        assertEquals("us", italian.speakingVoice()?.id)
+        assertEquals("en-US", italian.readingLanguage)
+    }
+
+    @Test
+    fun aChosenLanguageStaysWhenNoVoiceIsReadyForIt() {
+        controller.onVoices(listOf(us))
+        controller.chooseLanguage("de-DE")
+        // Not dropped for the book's: the language alone, and the engine's own voice for it.
+        assertEquals("voices de-DE {}", calls.last())
+        assertEquals("de-DE", controller.readingLanguage)
+    }
+
+    @Test
+    fun aMenuEntryOfAnotherCountryGivesWayToItsBest() {
+        val uk = ukMissing.copy(installed = true)
+        controller.onVoices(listOf(us, uk))
+        controller.chooseVoice(uk)
+        controller.chooseLanguage("en-US")
+        assertNull(controller.picks.value["en"])
+        assertEquals("voices en-US {en=us}", calls.last())
+    }
+
+    @Test
+    fun picksBelongToTheEngineTheyWereMadeOn() {
+        // Saved before engines were told apart: a Google voice.
+        preferences.value = ReadAloudPreferences(voices = mapOf("en" to "en-gb-x-rjs-network"))
+        val google = ReadAloudVoice("en-gb-x-rjs-network", "en-GB", "English (UK)", rank = 4, needsInternet = true)
+        val samsung = ReadAloudVoice("SMTl01", "en-US", "English (US)", rank = 3)
+        val samsungUk = ReadAloudVoice("SMTl04", "en-GB", "English (UK)", rank = 3)
+        val reader = controllerFor(bookLanguage = "en")
+
+        // Samsung's engine: the Google voice isn't asked for; Samsung's best reads, and the pick is kept.
+        reader.onVoices(listOf(samsung, samsungUk), "com.samsung.SMT", "Samsung text-to-speech engine")
+        assertEquals("voices en-US {en=SMTl01}", calls.last())
+        assertEquals(emptyMap(), reader.picks.value)
+        assertEquals("Samsung text-to-speech engine", reader.engineLabel.value)
+        assertEquals(mapOf("en" to "en-gb-x-rjs-network"), preferences.value.voices)
+
+        reader.chooseVoice(samsungUk)
+        assertEquals("voices en-GB {en=SMTl04}", calls.last())
+
+        // Google's engine again: its own pick, taken over under its name.
+        reader.onVoices(listOf(google, samsung.copy(id = "en-us-x-sfg-local")), "com.google.android.tts", "Speech Services by Google")
+        assertEquals("voices en-GB {en=en-gb-x-rjs-network}", calls.last())
+        assertEquals(
+            mapOf("com.samsung.SMT/en" to "SMTl04", "com.google.android.tts/en" to "en-gb-x-rjs-network"),
+            preferences.value.voices,
+        )
+        // And back to Samsung: its pick is restored.
+        reader.onVoices(listOf(samsung, samsungUk), "com.samsung.SMT", "Samsung text-to-speech engine")
+        assertEquals("voices en-GB {en=SMTl04}", calls.last())
+    }
+
+    private val itVoice = ReadAloudVoice("it", "it-IT", "Italian (Italy)", rank = 4)
+
+    private fun controllerFor(bookLanguage: String?) = ReadAloudController(
+        book = ReadAloudBook(language = bookLanguage),
+        engine = engine,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        preferences = preferences,
+        updatePreferences = { transform -> preferences.value = transform(preferences.value) },
+        now = { 0L },
+    )
 
     @Test
     fun releasingStopsTheEngineAndClearsThePage() {

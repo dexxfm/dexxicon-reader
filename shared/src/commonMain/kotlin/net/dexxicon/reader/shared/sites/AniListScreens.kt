@@ -46,8 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -371,17 +369,6 @@ object AniListCopyText {
     }
 
     fun button(count: Int): String = if (count == 1) "Copy 1 series" else "Copy $count series"
-}
-
-/** issue #603 — the round AniList button beside a group's share button. */
-@Composable
-fun AniListCopyButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    androidx.compose.material3.FilledTonalIconButton(
-        onClick = onClick,
-        modifier = modifier.size(44.dp).semantics { contentDescription = "Copy to AniList" },
-    ) {
-        SiteBadge(SiteBrand.ANILIST, 24)
-    }
 }
 
 /**

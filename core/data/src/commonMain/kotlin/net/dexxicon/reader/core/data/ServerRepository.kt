@@ -13,6 +13,7 @@ import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.database.dao.BookmarkDao
 import net.dexxicon.reader.core.database.dao.HighlightDao
 import net.dexxicon.reader.core.database.dao.ReadingProgressDao
+import net.dexxicon.reader.core.database.dao.SavedWordDao
 import net.dexxicon.reader.core.database.dao.ServerDao
 import net.dexxicon.reader.core.database.entity.ServerEntity
 import net.dexxicon.reader.core.model.Server
@@ -48,6 +49,7 @@ class ServerRepository(
     private val bookmarkDao: BookmarkDao,
     private val highlightDao: HighlightDao,
     private val readingProgressDao: ReadingProgressDao,
+    private val savedWordDao: SavedWordDao,
     private val downloadRepository: DownloadRepository,
     /**
      * What else a removed server leaves on the device, outside the database: a WebDAV server's
@@ -154,6 +156,7 @@ class ServerRepository(
         bookmarkDao.deleteForServer(id)
         highlightDao.deleteForServer(id)
         readingProgressDao.deleteForServer(id)
+        savedWordDao.deleteForServer(id)
         downloadRepository.removeAllForServer(id)
         runCatching { onDeleted(id) }
     }
@@ -167,6 +170,7 @@ class ServerRepository(
         bookmarkDao.deleteOrphaned()
         highlightDao.deleteOrphaned()
         readingProgressDao.deleteOrphaned()
+        savedWordDao.deleteOrphaned()
         downloadRepository.removeOrphaned()
         onSweep(serverDao.getAll().mapTo(mutableSetOf()) { it.id })
     }

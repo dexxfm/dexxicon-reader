@@ -61,6 +61,43 @@ internal object CollectionTexts {
 
     fun nameTaken(server: String): String = "$server already has a collection with this name. Choose another one."
 
+    // ---- issue #743: renaming and deleting ----
+
+    fun notRenamed(error: DexxiconError, server: String): String = when {
+        error.isUnreachable -> "Couldn't reach $server, so the name wasn't changed."
+        error is DexxiconError.Unauthorized -> "$server didn't allow it, so the name wasn't changed."
+        error is DexxiconError.NotFound -> "This collection is no longer on $server."
+        else -> "$server couldn't rename the collection."
+    }
+
+    fun deleteTitle(name: String): String = "Delete “$name”?"
+
+    /**
+     * What deleting takes away, and what stays. [count] is what it holds, where known; a
+     * collection others see says that they lose it too.
+     */
+    fun deleteText(shared: Boolean, server: String, holds: CollectionHolds, count: Int?): String {
+        val what = when {
+            count == null || count < 1 -> when (holds) {
+                CollectionHolds.BOOKS -> "The books in it"
+                CollectionHolds.ISSUES -> "The issues in it"
+                CollectionHolds.SERIES -> "The series in it"
+            }
+            else -> "The ${count(holds, count)} in it"
+        }
+        val stay = if (count == 1) "stays" else "stay"
+        val kept = if (count == 0) "" else "$what $stay ${if (shared) "on the server" else "in your library"}. "
+        return (if (shared) "Everyone on $server will lose this collection. " else "") + kept + "This can't be undone."
+    }
+
+    fun deleted(name: String): String = "“$name” was deleted"
+
+    fun notDeleted(error: DexxiconError, server: String): String = "Not deleted: ${reason(error, server)}."
+
+    /** Over a menu without Rename and Delete, for a collection the server would let others change. */
+    fun locked(ownedByOther: Boolean, server: String): String =
+        if (ownedByOther) "Shared with you. Only its owner can rename or delete it." else "Your account on $server can't rename or delete collections."
+
     /** Mid-sentence, without its full stop. */
     private fun reason(error: DexxiconError, server: String): String = when {
         error.isUnreachable -> "couldn't reach $server"

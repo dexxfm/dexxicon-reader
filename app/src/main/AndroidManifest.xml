@@ -14,6 +14,15 @@
          already saved, or when the Cast button is first tapped. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
+    <!-- issues #619 and #764 — lets the app see every text-to-speech engine on the phone. Without it,
+         Android 11 and later hide engines such as Samsung's, so the phone's preferred engine looked
+         uninstalled and Android fell back to Google's. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".DexxiconApplication"
         android:allowBackup="true"
@@ -62,6 +71,12 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+
+        <!-- issue #619 — translation starts the first time it's used, not with the app. -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
 
         <!-- WorkManager's foreground service needs the dataSync type for download progress. -->
         <service

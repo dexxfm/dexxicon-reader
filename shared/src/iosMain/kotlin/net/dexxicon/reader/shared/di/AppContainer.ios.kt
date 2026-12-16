@@ -18,6 +18,7 @@ import net.dexxicon.reader.core.datastore.PlatformStorageContext
 import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.SiteStore
 import net.dexxicon.reader.core.datastore.EndOfBookStore
+import net.dexxicon.reader.core.datastore.LookUpStore
 import net.dexxicon.reader.core.datastore.PairingStore
 import net.dexxicon.reader.core.datastore.SeriesStreamStore
 import net.dexxicon.reader.core.datastore.SocialStore
@@ -27,6 +28,9 @@ import net.dexxicon.reader.core.datastore.SyncStateStore
 import net.dexxicon.reader.core.network.AuthHeaderProvider
 import net.dexxicon.reader.core.network.createHttpClient
 import net.dexxicon.reader.core.security.CredentialStore
+import net.dexxicon.reader.shared.reader.lookup.AppleTranslator
+import net.dexxicon.reader.shared.reader.lookup.IosLookUpDevice
+import net.dexxicon.reader.shared.reader.lookup.dictionaryDirectory
 import platform.Foundation.NSBundle
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSCachesDirectory
@@ -122,6 +126,10 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
         endOfBookStore = EndOfBookStore(PlatformStorageContext()),
         pairingStore = PairingStore(PlatformStorageContext()),
         seriesStreamStore = SeriesStreamStore(PlatformStorageContext()),
+        lookUpStore = LookUpStore(PlatformStorageContext()),
+        dictionaryDirectory = dictionaryDirectory(),
+        lookUpDevice = IosLookUpDevice,
+        translator = AppleTranslator.forThisPhone(),
         fontDirectory = requireNotNull(
             (NSFileManager.defaultManager.URLsForDirectory(
                 NSApplicationSupportDirectory,

@@ -89,6 +89,10 @@ final class EpubReaderViewController: UIViewController {
     private var readAloudSpeaker: ReadAloudSpeaker?
     private var readAloudGeneration = 0
     private var decoratedHref: String?
+    /// issue #619 — with "Look up a word as soon as it's selected" on: the wait for the selection
+    /// to settle, and the one the sheet last came up for, so closing it doesn't bring it back.
+    private var lookUpTask: Task<Void, Never>?
+    fileprivate var lookedUpSelection: Locator?
 
     /// issue #620 — the book file's own format: a MOBI, AZW3 or FB2 opens as an EPUB made from it.
     private let format: ContentFormat
@@ -133,6 +137,8 @@ final class EpubReaderViewController: UIViewController {
             chapterBarTask?.cancel()
             chapterPositionsTask?.cancel()
             ReadAlongBridgeKt.readAlongClose()
+            lookUpTask?.cancel()
+            LookUpBridgeKt.lookUpCloseBook()
             readAlongPlayer = nil
             ReadAloudBridgeKt.readAloudCloseReader()
             ReadAloudBridgeKt.readAloudSetReadAlongHere(start: nil)
@@ -274,16 +280,24 @@ final class EpubReaderViewController: UIViewController {
         let narration = waitsForNarration ? await narrationTask.value : (available: false, autoStart: false)
 
         do {
-            // issue #183: the custom "Highlight" text-selection menu item — its handler
-            // (`highlight(_:)` below) reads `navigator.currentSelection` on tap, the pull-API
+            // issue #183: the custom text-selection menu items — their handlers
+            // (`highlight(_:)` below) read `navigator.currentSelection` on tap, the pull-API
             // shape confirmed for Readium Swift (no selection-created event exists).
-            var config = EPUBNavigatorViewController.Configuration(
-                editingActions: (narration.available || ReadAloudSpeaker.canRead(publication)
-                    ? [EditingAction(title: "Read from here", action: #selector(readFromHere(_:)))]
-                    : []) + EditingAction.defaultActions + [
-                    EditingAction(title: "Highlight", action: #selector(highlight(_:))),
-                ]
+            // issue #619: "Look up" and "Translate" are the app's own, in place of Apple's two.
+            // Below iOS 18 an app can't ask for a translation, so Apple's Translate stays there.
+            var actions = [Self.lookUpAction]
+            if #available(iOS 18.0, *) { actions.append(Self.translateAction) }
+            actions.append(EditingAction(title: "Highlight", action: #selector(highlight(_:))))
+            if narration.available || ReadAloudSpeaker.canRead(publication) {
+                actions.append(EditingAction(title: "Read from here", action: #selector(readFromHere(_:))))
+            }
+            actions += [.copy, .share]
+            if #unavailable(iOS 18.0) { actions.append(.translate) }
+            LookUpBridgeKt.lookUpOpenBook(
+                serverId: serverId, bookId: bookId,
+                title: publication.metadata.title ?? "", language: publication.metadata.language?.code.bcp47
             )
+            var config = EPUBNavigatorViewController.Configuration(editingActions: actions)
             verticalText = EPUBPreferencesEditor(
                 initialPreferences: config.preferences,
                 metadata: publication.metadata,
@@ -784,43 +798,111 @@ final class EpubReaderViewController: UIViewController {
     /// `HighlightRepository` via `epubReaderAddHighlight` — entirely native-triggered, so it
     /// never touches the shared chrome at all, mirroring Android's `HighlightSelectionCallback`.
     @objc private func highlight(_ sender: Any?) {
-        guard let navigator, let publication, let selection = navigator.currentSelection,
-              let text = selection.locator.text.highlight, !text.isEmpty,
-              let json = try? selection.locator.jsonString() else { return }
-        let locator = selection.locator
-        let key = UUID().uuidString
+        guard let navigator, let locator = navigator.currentSelection?.locator else { return }
         Task { @MainActor in
-            let saved = await navigator.evaluateJavaScript("""
-                (function() {
-                    const s = window.getSelection();
-                    if (!s || s.rangeCount !== 1 || s.isCollapsed) return false;
-                    window.__dexxiconHighlightRanges ||= {};
-                    window.__dexxiconHighlightRanges["\(key)"] = s.getRangeAt(0).cloneRange();
-                    return true;
-                })()
-                """)
+            let key = await saveSelectedRange(navigator)
             navigator.clearSelection()
-            let cfi: String?
-            if case let .success(value) = saved, (value as? Bool) == true {
-                cfi = await captureCfi(publication: publication, navigator: navigator, locator: locator, text: text, key: key)
-                await navigator.evaluateJavaScript("delete window.__dexxiconHighlightRanges?.['\(key)']")
-            } else {
-                cfi = nil
+            await addHighlight(locator, rangeKey: key, note: nil)
+            await forgetRange(key, navigator)
+        }
+    }
+
+    /// Keeps the selected range on the page, for `captureCfi` once the selection has gone. Answers
+    /// the key it's under, or nil when nothing could be kept.
+    @MainActor
+    private func saveSelectedRange(_ navigator: EPUBNavigatorViewController) async -> String? {
+        let key = UUID().uuidString
+        let saved = await navigator.evaluateJavaScript("""
+            (function() {
+                const s = window.getSelection();
+                if (!s || s.rangeCount !== 1 || s.isCollapsed) return false;
+                window.__dexxiconHighlightRanges ||= {};
+                window.__dexxiconHighlightRanges["\(key)"] = s.getRangeAt(0).cloneRange();
+                return true;
+            })()
+            """)
+        guard case let .success(value) = saved, (value as? Bool) == true else { return nil }
+        return key
+    }
+
+    @MainActor
+    private func forgetRange(_ key: String?, _ navigator: EPUBNavigatorViewController) async {
+        guard let key else { return }
+        await navigator.evaluateJavaScript("delete window.__dexxiconHighlightRanges?.['\(key)']")
+    }
+
+    /// Highlights the selection at `locator`, kept on the page under `rangeKey`.
+    @MainActor
+    private func addHighlight(_ locator: Locator, rangeKey: String?, note: String?) async {
+        guard let navigator, let publication, let text = locator.text.highlight, !text.isEmpty,
+              let json = try? locator.jsonString() else { return }
+        var cfi: String?
+        // issue #620 — an EPUB CFI means nothing for the server's MOBI, AZW3 or FB2 file.
+        if let rangeKey, !isConverted {
+            cfi = await captureCfi(publication: publication, navigator: navigator, locator: locator, text: text, key: rangeKey)
+        }
+        if cfi == nil && !isConverted {
+            NSLog("[EpubReader] Could not verify the selected EPUB position; saving locally")
+        }
+        MainViewControllerKt.epubReaderAddHighlight(
+            serverId: serverId,
+            bookId: bookId,
+            locatorJson: json,
+            progression: locator.locations.totalProgression ?? 0,
+            text: text,
+            chapterTitle: locator.title,
+            cfi: cfi,
+            sourceUrl: url.absoluteString,
+            note: note
+        )
+    }
+
+    // MARK: issue #619 — look up and translate
+
+    fileprivate static let lookUpAction = EditingAction(title: "Look up", action: #selector(lookUpSelection(_:)))
+    fileprivate static let translateAction = EditingAction(title: "Translate", action: #selector(translateSelection(_:)))
+
+    @objc private func lookUpSelection(_ sender: Any?) {
+        Task { @MainActor in await openLookUp() }
+    }
+
+    @objc private func translateSelection(_ sender: Any?) {
+        Task { @MainActor in await openLookUp(translate: true) }
+    }
+
+    /// Opens the sheet on what's selected. The selection goes with the sheet, unless the sheet came
+    /// up by itself: it's then still there for highlighting or copying.
+    @MainActor
+    private func openLookUp(translate: Bool = false, byItself: Bool = false) async {
+        guard let navigator, let locator = navigator.currentSelection?.locator else { return }
+        let key = await saveSelectedRange(navigator)
+        var noting: Task<Void, Never>?
+        LookUpBridgeKt.lookUpOpen(
+            text: locator.text.highlight, before: locator.text.before, after: locator.text.after, translate: translate,
+            onNote: { [weak self] note in
+                noting = Task { @MainActor in await self?.addHighlight(locator, rangeKey: key, note: note) }
+            },
+            onClosed: { [weak self] in
+                Task { @MainActor in
+                    await noting?.value
+                    guard let self, let navigator = self.navigator else { return }
+                    await self.forgetRange(key, navigator)
+                    if !byItself { navigator.clearSelection() }
+                }
             }
-            if cfi == nil {
-                NSLog("[EpubReader] Could not verify the selected EPUB position; saving locally")
-            }
-            MainViewControllerKt.epubReaderAddHighlight(
-                serverId: serverId,
-                bookId: bookId,
-                locatorJson: json,
-                progression: locator.locations.totalProgression ?? 0,
-                text: text,
-                chapterTitle: locator.title,
-                // issue #620 — an EPUB CFI means nothing for the server's MOBI, AZW3 or FB2 file.
-                cfi: isConverted ? nil : cfi,
-                sourceUrl: url.absoluteString
-            )
+        )
+    }
+
+    /// The selection changed: with the setting on, one word opens the sheet once it has settled.
+    fileprivate func selectionChanged(_ selection: Selection) {
+        lookUpTask?.cancel()
+        let locator = selection.locator
+        guard locator != lookedUpSelection, LookUpBridgeKt.lookUpOpensItself(text: locator.text.highlight) else { return }
+        lookUpTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled, let self, self.navigator?.currentSelection?.locator == locator else { return }
+            self.lookedUpSelection = locator
+            await self.openLookUp(byItself: true)
         }
     }
 
@@ -1015,7 +1097,21 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
         UIEdgeInsets(top: 0, left: 0, bottom: view.window?.safeAreaInsets.bottom ?? 0, right: 0)
     }
 
+    /// issue #619 — always shown; this is also how the reader hears that text was selected.
+    func navigator(_ navigator: SelectableNavigator, shouldShowMenuForSelection selection: Selection) -> Bool {
+        selectionChanged(selection)
+        return true
+    }
+
+    /// issue #619 — "Look up" for a word or two, "Translate" for more.
+    func navigator(_ navigator: SelectableNavigator, canPerformAction action: EditingAction, for selection: Selection) -> Bool {
+        guard action == Self.lookUpAction || action == Self.translateAction else { return true }
+        let label = LookUpBridgeKt.lookUpMenuLabel(text: selection.locator.text.highlight)
+        return label == (action == Self.lookUpAction ? "Look up" : "Translate")
+    }
+
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
+        lookedUpSelection = nil
         // issue #699 — the zones are the screen's, not the page view's: that sits inside the page's
         // margins, and is drawn smaller while the controls show.
         let space: UIView = navigator.view.superview ?? navigator.view

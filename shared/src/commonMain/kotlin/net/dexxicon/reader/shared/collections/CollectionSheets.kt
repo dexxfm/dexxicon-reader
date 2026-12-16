@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,6 +44,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -109,6 +111,54 @@ fun AddToCollectionSheet(
             )
         }
     }
+}
+
+/** issue #743 — "Rename collection": the name, prefilled, and Save once it's a new one. */
+@Composable
+fun RenameCollectionSheet(state: RenameCollectionState, onDismiss: () -> Unit) {
+    CollectionSheet(onDismiss) {
+        SheetTitle("Rename collection", state.serverName)
+        OutlinedTextField(
+            value = state.name,
+            onValueChange = state::edit,
+            label = { Text("Name") },
+            singleLine = true,
+            // Not switched off: that would take the cursor away from a name to be corrected.
+            readOnly = state.saving,
+            isError = state.nameTaken,
+            supportingText = state.problem?.let { text ->
+                { Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+            },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { state.save() }),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        )
+        SheetButton(
+            when {
+                state.saving -> "Saving…"
+                state.problem != null && !state.nameTaken -> "Try again"
+                else -> "Save"
+            },
+            enabled = state.canSave,
+            onClick = state::save,
+        )
+    }
+}
+
+/** issue #743 — "Delete …?": what goes and what stays, Cancel or Delete. */
+@Composable
+fun DeleteCollectionDialog(state: DeleteCollectionState, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = { if (!state.deleting) onDismiss() },
+        title = { Text(state.title) },
+        text = { Text(state.text) },
+        confirmButton = {
+            TextButton(onClick = state::delete, enabled = !state.deleting) {
+                Text(if (state.deleting) "Deleting…" else "Delete", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !state.deleting) { Text("Cancel") } },
+    )
 }
 
 /** issue #731 — "New collection" from Library. */

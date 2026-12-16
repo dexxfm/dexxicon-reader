@@ -17,6 +17,7 @@ import net.dexxicon.reader.core.datastore.PlatformStorageContext
 import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.datastore.SiteStore
 import net.dexxicon.reader.core.datastore.EndOfBookStore
+import net.dexxicon.reader.core.datastore.LookUpStore
 import net.dexxicon.reader.core.datastore.PairingStore
 import net.dexxicon.reader.core.datastore.SeriesStreamStore
 import net.dexxicon.reader.core.datastore.SocialStore
@@ -25,6 +26,8 @@ import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 import net.dexxicon.reader.core.datastore.SyncStateStore
 import net.dexxicon.reader.core.security.CredentialStore
 import net.dexxicon.reader.core.security.CryptoStore
+import net.dexxicon.reader.shared.reader.lookup.AndroidLookUpDevice
+import net.dexxicon.reader.shared.reader.lookup.MlKitTranslator
 import okhttp3.OkHttpClient
 
 /**
@@ -87,6 +90,7 @@ fun createAppContainer(
         io = Dispatchers.IO,
     )
     val syncStateStore = SyncStateStore(PlatformStorageContext(appContext))
+    val networkStatus = net.dexxicon.reader.core.network.ConnectivityMonitor(appContext)::currentStatus
     val engine = sharedOkHttpClient
         ?.let { OkHttp.create { preconfigured = it } }
         ?: OkHttp.create()
@@ -109,12 +113,17 @@ fun createAppContainer(
         endOfBookStore = EndOfBookStore(PlatformStorageContext(appContext)),
         pairingStore = PairingStore(PlatformStorageContext(appContext)),
         seriesStreamStore = SeriesStreamStore(PlatformStorageContext(appContext)),
+        lookUpStore = LookUpStore(PlatformStorageContext(appContext)),
+        // issue #619 — not in Android's own backup of the app: it's downloaded again instead.
+        dictionaryDirectory = appContext.noBackupFilesDir.resolve("dictionary").absolutePath,
+        lookUpDevice = AndroidLookUpDevice(appContext),
+        translator = MlKitTranslator(appContext, networkStatus),
         fontDirectory = appContext.filesDir.resolve("fonts").absolutePath,
         // issue #617 — the same folder as the app's own (Hilt) catalog uses.
         narrationDirectory = appContext.cacheDir.resolve("narration").absolutePath,
         // issue #616 — kept with the app's files: details are read once per book, not per launch.
         webDavDirectory = appContext.filesDir.resolve("webdav").absolutePath,
-        networkStatus = net.dexxicon.reader.core.network.ConnectivityMonitor(appContext)::currentStatus,
+        networkStatus = networkStatus,
 
         bookFileWriter = AndroidBookFileWriter(appContext),
         // issue #628 — backups.

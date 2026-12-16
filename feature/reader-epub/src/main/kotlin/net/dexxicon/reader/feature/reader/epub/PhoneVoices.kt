@@ -17,23 +17,55 @@ import net.dexxicon.reader.shared.reader.readaloud.ReadAloudVoice
  * issue #757 — the phone's text-to-speech voices, with what Readium's list leaves out: whether
  * each one is downloaded. Android's engine takes a voice that isn't without an error and reads
  * with its default one, which is how picking a voice seemed to do nothing.
+ *
+ * issue #764 — from the phone's preferred speech engine (Samsung's own on Galaxy phones, often),
+ * the one Readium speaks with: it's asked again each time, and when it's been changed in the
+ * phone's settings it's the new one that's listed.
  */
 internal class PhoneVoices(private val context: Context) {
     private val mutex = Mutex()
     private var engine: TextToSpeech? = null
 
+    /** The package of the engine the voices are from, "com.samsung.SMT"; null until connected. */
+    @Volatile
+    var engineName: String? = null
+        private set
+
+    /** Its name as the phone gives it, "Samsung text-to-speech engine". */
+    @Volatile
+    var engineLabel: String? = null
+        private set
+
+    /** The voices last listed: only these are ever asked for (issue #764). */
+    @Volatile
+    var listed: List<ReadAloudVoice> = emptyList()
+        private set
+
     private suspend fun connect(): TextToSpeech? = mutex.withLock {
-        engine ?: run {
-            val ready = CompletableDeferred<Boolean>()
-            val tts = TextToSpeech(context) { status -> ready.complete(status == TextToSpeech.SUCCESS) }
-            if (ready.await()) tts.also { engine = it } else null.also { tts.shutdown() }
+        engine?.let { tts ->
+            // Read from the phone's settings each time it's asked.
+            val preferred = runCatching { tts.defaultEngine }.getOrNull()
+            if (preferred == null || preferred == engineName) return@withLock tts
+            Logger.i("ReadAloud", "The phone's speech engine is now $preferred, not $engineName")
+            tts.shutdown()
+            engine = null
         }
+        val ready = CompletableDeferred<Boolean>()
+        val tts = TextToSpeech(context) { status -> ready.complete(status == TextToSpeech.SUCCESS) }
+        if (!ready.await()) {
+            tts.shutdown()
+            return@withLock null
+        }
+        engine = tts
+        engineName = runCatching { tts.defaultEngine }.getOrNull()
+        engineLabel = runCatching { tts.engines.firstOrNull { it.name == engineName }?.label }.getOrNull()
+        tts
     }
 
     /** Every voice the engine lists; empty when it can't be reached. */
     suspend fun list(): List<ReadAloudVoice> {
         val tts = connect() ?: return emptyList()
-        return withContext(Dispatchers.Default) { voicesOf(tts).map(::voiceOf) }
+        return withContext(Dispatchers.Default) { voicesOf(tts).map(::voiceOf) }.also { listed = it }
     }
 
     /** Asks the engine for voice [id] and waits for its download; false when it didn't come. */
@@ -53,6 +85,7 @@ internal class PhoneVoices(private val context: Context) {
     fun close() {
         engine?.shutdown()
         engine = null
+        listed = emptyList()
     }
 
     private companion object {

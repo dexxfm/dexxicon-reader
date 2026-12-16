@@ -48,6 +48,19 @@ object BackupText {
             else -> "the backup of ${date(local(at, zone))}"
         }
 
+    private val fullMonths = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    )
+
+    /** issue #756 — "today", "yesterday", "on 2 December": "The last backup was on 2 December." */
+    fun onDay(at: Long, now: Long, zone: TimeZone = TimeZone.currentSystemDefault()): String =
+        when (daysAgo(at, now, zone)) {
+            0 -> "today"
+            1 -> "yesterday"
+            else -> local(at, zone).let { "on ${it.day} ${fullMonths[it.month.number - 1]}" }
+        }
+
     /** "184 KB" (a backup is never big enough to need more). */
     fun size(bytes: Long): String = when {
         bytes < 1024 -> "$bytes bytes"

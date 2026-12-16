@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -78,6 +79,19 @@ class AudiobookshelfBrowseApi(private val client: HttpClient) {
                 },
             )
         }.body()
+
+    /** issue #743 — `PATCH /api/collections/{id}` `{name}`, with the "update" permission. */
+    suspend fun renameCollection(url: String, name: String) {
+        client.patch(url) {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("name", name) })
+        }
+    }
+
+    /** issue #743 — `DELETE /api/collections/{id}`, with the "delete" permission: the items stay. */
+    suspend fun deleteCollection(url: String) {
+        client.delete(url)
+    }
 
     suspend fun me(url: String): AbsMe = client.get(url).body()
 
@@ -266,7 +280,11 @@ data class AbsMe(
 
 /** What the account may do; [update] covers changing collections, which everyone in a library shares. */
 @Serializable
-data class AbsPermissions(val update: Boolean = false)
+data class AbsPermissions(
+    val update: Boolean = false,
+    /** issue #743 — what deleting a collection takes. */
+    val delete: Boolean = false,
+)
 
 @Serializable
 data class AbsItemsInProgress(val libraryItems: List<AbsItem> = emptyList())

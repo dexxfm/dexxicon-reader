@@ -28,3 +28,7 @@ actual fun decodeComicPage(bytes: ByteArray): ImageBitmap? = runCatching {
     }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
 }.getOrNull()
+
+/** issue #622 — a filtered page as a bitmap (software, so guided view can still read it). */
+actual fun imageBitmapOf(page: PagePixels): ImageBitmap =
+    Bitmap.createBitmap(page.argb, page.width, page.height, Bitmap.Config.ARGB_8888).asImageBitmap()

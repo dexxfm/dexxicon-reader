@@ -21,6 +21,7 @@ import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.database.dao.BookmarkDao
 import net.dexxicon.reader.core.database.dao.HighlightDao
 import net.dexxicon.reader.core.database.dao.ReadingProgressDao
+import net.dexxicon.reader.core.database.dao.SavedWordDao
 import net.dexxicon.reader.core.database.dao.ServerDao
 import net.dexxicon.reader.core.network.AuthHeaderProvider
 import net.dexxicon.reader.core.network.DexxiconHttpClient
@@ -28,6 +29,7 @@ import net.dexxicon.reader.core.network.createHttpClient
 import net.dexxicon.reader.core.security.CredentialStore
 import net.dexxicon.reader.core.serverapi.user.NativeUserApi
 import net.dexxicon.reader.shared.di.AndroidAppContainer
+import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
 import okhttp3.OkHttpClient
 import javax.inject.Provider
 import javax.inject.Singleton
@@ -134,6 +136,15 @@ object ServerAuthModule {
         @DexxiconHttpClient okHttpClient: OkHttpClient,
     ): BookOrbitFontLibrary = AndroidAppContainer.get(context, database, okHttpClient).fontLibrary
 
+    /** issue #619 — the dictionary, translation and saved words for the EPUB reader. */
+    @Provides
+    @Singleton
+    fun provideLookUp(
+        @ApplicationContext context: Context,
+        database: DexxiconDatabase,
+        @DexxiconHttpClient okHttpClient: OkHttpClient,
+    ): LookUpPorts = AndroidAppContainer.get(context, database, okHttpClient).lookUp
+
     @Provides
     @Singleton
     fun provideServerRepository(
@@ -145,12 +156,13 @@ object ServerAuthModule {
         bookmarkDao: BookmarkDao,
         highlightDao: HighlightDao,
         readingProgressDao: ReadingProgressDao,
+        savedWordDao: SavedWordDao,
         downloadRepository: DownloadRepository,
         // issue #616 — Lazy: the WebDAV source needs the HTTP client, which signs in through servers.
         webDavSource: dagger.Lazy<net.dexxicon.reader.core.data.catalog.WebDavCatalogSource>,
     ): ServerRepository = ServerRepository(
         serverDao, credentialStore, tokenManager, nativeUserApi, io,
-        bookmarkDao, highlightDao, readingProgressDao, downloadRepository,
+        bookmarkDao, highlightDao, readingProgressDao, savedWordDao, downloadRepository,
         onDeleted = { webDavSource.get().forget(it) },
     )
 }

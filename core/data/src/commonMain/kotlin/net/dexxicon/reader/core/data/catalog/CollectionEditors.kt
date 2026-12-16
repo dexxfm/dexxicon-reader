@@ -6,6 +6,11 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -16,8 +21,10 @@ import net.dexxicon.reader.core.model.BookCollections
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.core.model.CollectionHolds
+import net.dexxicon.reader.core.model.CollectionRights
 import net.dexxicon.reader.core.model.CreatedCollection
 import net.dexxicon.reader.core.model.NewCollectionRule
+import net.dexxicon.reader.core.model.RenamedCollection
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.serverapi.browse.AbsCollection
 import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
@@ -26,6 +33,7 @@ import net.dexxicon.reader.core.serverapi.browse.BookOrbitCollection
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitNewCollection
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryShelf
+import net.dexxicon.reader.core.serverapi.browse.GrimmoryShelfUpdate
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryShelvesAssignment
 import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.KavitaCollection
@@ -84,6 +92,30 @@ internal class BookOrbitCollections(private val api: BookOrbitBrowseApi) : Colle
 
     private fun BookOrbitCollection.toGroup(server: Server) = collection(server, id.toString(), name, bookCount)
 
+    override suspend fun rights(server: Server, collections: List<BookGroup>): Map<String, CollectionRights> {
+        val all = api.collections(server.resolve(PATH)).associateBy { it.id.toString() }
+        return collections.mapNotNull { group ->
+            all[group.id]?.let { found ->
+                val own = found.isOwner != false
+                group.id to CollectionRights(own, own, sharedWithEveryone = found.isPublic == true, ownedByOther = !own)
+            }
+        }.toMap()
+    }
+
+    override suspend fun rename(server: Server, collection: BookGroup, name: String): RenamedCollection {
+        // Names are the account's own: somebody else's shared one may be called the same.
+        val taken = api.collections(server.resolve(PATH)).any { it.id.toString() != collection.id && it.isOwner != false && it.name.sameName(name) }
+        if (taken) return RenamedCollection.NameTaken
+        return try {
+            api.renameCollection(server.resolve("$PATH/${collection.id}"), name)
+            RenamedCollection.Renamed(collection.copy(name = name))
+        } catch (e: ResponseException) {
+            if (e.isStatus(409)) RenamedCollection.NameTaken else throw e
+        }
+    }
+
+    override suspend fun delete(server: Server, collection: BookGroup) = api.deleteCollection(server.resolve("$PATH/${collection.id}"))
+
     private companion object {
         const val PATH = "/api/v1/collections"
 
@@ -137,6 +169,35 @@ internal class GrimmoryCollections(private val api: GrimmoryBrowseApi) : Collect
     }
 
     private fun GrimmoryShelf.toGroup(server: Server) = collection(server, id.toString(), name, bookCount)
+
+    override suspend fun rights(server: Server, collections: List<BookGroup>): Map<String, CollectionRights> = coroutineScope {
+        val account = async { api.me(server.resolve(ME)).id }
+        val all = api.shelves(server.resolve(PATH)).associateBy { it.id.toString() }
+        val me = account.await()
+        collections.mapNotNull { group ->
+            all[group.id]?.let { shelf ->
+                val own = shelf.isOf(me)
+                group.id to CollectionRights(own, own, sharedWithEveryone = shelf.publicShelf, ownedByOther = !own)
+            }
+        }.toMap()
+    }
+
+    override suspend fun rename(server: Server, collection: BookGroup, name: String): RenamedCollection {
+        val me = api.me(server.resolve(ME)).id
+        val shelves = api.shelves(server.resolve(PATH))
+        val shelf = shelves.firstOrNull { it.id.toString() == collection.id } ?: throw NotThereException()
+        // The server checks a new shelf's name, but not a renamed one's.
+        if (shelves.any { it.id != shelf.id && it.isOf(me) && it.name.sameName(name) }) return RenamedCollection.NameTaken
+        return try {
+            // It takes the icon and the public flag with the name; sent as they were, they stay.
+            api.updateShelf(server.resolve("$PATH/${shelf.id}"), GrimmoryShelfUpdate(name, shelf.icon, shelf.iconType, shelf.publicShelf))
+            RenamedCollection.Renamed(collection.copy(name = name))
+        } catch (e: ResponseException) {
+            if (e.isStatus(409)) RenamedCollection.NameTaken else throw e
+        }
+    }
+
+    override suspend fun delete(server: Server, collection: BookGroup) = api.deleteShelf(server.resolve("$PATH/${collection.id}"))
 
     private companion object {
         const val PATH = "/api/v1/shelves"
@@ -322,6 +383,100 @@ internal class KavitaCollections(private val api: KavitaBrowseApi) : CollectionE
         if (e.isStatus(400) && lists(server).any { it.title.equals(name, ignoreCase = true) }) CreatedCollection.NameTaken else throw e
     }
 
+    override suspend fun rights(server: Server, collections: List<BookGroup>): Map<String, CollectionRights> = coroutineScope {
+        val account = async { account(server) }
+        val lists = async {
+            if (collections.any { it.id.startsWith(KavitaCatalogSource.READING_LIST_PREFIX) }) lists(server) else emptyList()
+        }
+        val ofSeries = async {
+            if (collections.any { it.id.startsWith(KavitaCatalogSource.COLLECTION_PREFIX) }) collections(server) else emptyList()
+        }
+        val me = account.await()
+        val byId = lists.await().associate { KavitaCatalogSource.READING_LIST_PREFIX + it.id to me.rightsTo(it) } +
+            ofSeries.await().associate { KavitaCatalogSource.COLLECTION_PREFIX + it.id to me.rightsTo(it) }
+        collections.mapNotNull { group -> byId[group.id]?.let { group.id to it } }.toMap()
+    }
+
+    /** An administrator renames anybody's reading list, but deletes only its own: the server quietly does nothing otherwise. */
+    private fun KavitaUser.rightsTo(list: KavitaReadingList): CollectionRights {
+        val own = owns(list.ownerUserName, list.promoted)
+        return CollectionRights(
+            canRename = mayChange(list),
+            canDelete = !readOnly && own,
+            sharedWithEveryone = list.promoted,
+            ownedByOther = !own,
+            holds = CollectionHolds.ISSUES,
+        )
+    }
+
+    /** One synced from another site (a MAL stack) keeps that site's name. */
+    private fun KavitaUser.rightsTo(collection: KavitaCollection): CollectionRights = CollectionRights(
+        canRename = mayChange(collection) && collection.isKavitas,
+        canDelete = mayChange(collection),
+        sharedWithEveryone = collection.promoted,
+        ownedByOther = !owns(collection.owner, collection.promoted),
+        holds = CollectionHolds.SERIES,
+    )
+
+    override suspend fun rename(server: Server, collection: BookGroup, name: String): RenamedCollection =
+        if (collection.id.startsWith(KavitaCatalogSource.READING_LIST_PREFIX)) {
+            renameList(server, collection, name)
+        } else {
+            renameCollection(server, collection, name)
+        }
+
+    private suspend fun renameList(server: Server, collection: BookGroup, name: String): RenamedCollection {
+        val id = collection.id.removePrefix(KavitaCatalogSource.READING_LIST_PREFIX).toInt()
+        fun List<KavitaReadingList>.taken() = any { it.id != id && it.title.sameName(name) }
+        if (lists(server).taken()) return RenamedCollection.NameTaken
+        // It sets everything it's sent, so what isn't changing goes back as it was.
+        val now = api.detail(server.resolve("/api/ReadingList?readingListId=$id"))
+        val body = buildJsonObject {
+            put("readingListId", id)
+            put("title", name)
+            put("summary", now["summary"]?.jsonPrimitive?.contentOrNull ?: "")
+            listOf("promoted", "coverImageLocked", "startingMonth", "startingYear", "endingMonth", "endingYear").forEach { key ->
+                now[key]?.let { put(key, it) }
+            }
+            put(
+                "tags",
+                buildJsonArray {
+                    (now["tags"] as? JsonArray)?.forEach { tag -> tag.jsonObject["title"]?.jsonPrimitive?.contentOrNull?.let { add(it) } }
+                },
+            )
+        }
+        return try {
+            api.change(server.resolve("/api/ReadingList/update"), body)
+            RenamedCollection.Renamed(collection.copy(name = name))
+        } catch (e: ResponseException) {
+            // A taken name is a plain 400, as other mistakes are.
+            if (e.isStatus(400) && lists(server).taken()) RenamedCollection.NameTaken else throw e
+        }
+    }
+
+    private suspend fun renameCollection(server: Server, collection: BookGroup, name: String): RenamedCollection {
+        val id = collection.id.removePrefix(KavitaCatalogSource.COLLECTION_PREFIX).toInt()
+        val me = account(server)
+        suspend fun taken() = collections(server).any { it.id != id && me.owns(it.owner, it.promoted) && it.title.sameName(name) }
+        if (taken()) return RenamedCollection.NameTaken
+        // The whole collection goes back with the new title, so its summary and cover stay.
+        val now = api.detail(server.resolve("/api/Collection/single?collectionId=$id"))
+        return try {
+            api.change(server.resolve("/api/Collection/update"), JsonObject(now + ("title" to JsonPrimitive(name))))
+            RenamedCollection.Renamed(collection.copy(name = name))
+        } catch (e: ResponseException) {
+            if (e.isStatus(400) && taken()) RenamedCollection.NameTaken else throw e
+        }
+    }
+
+    override suspend fun delete(server: Server, collection: BookGroup) {
+        if (collection.id.startsWith(KavitaCatalogSource.READING_LIST_PREFIX)) {
+            api.remove(server.resolve("/api/ReadingList?readingListId=${collection.id.removePrefix(KavitaCatalogSource.READING_LIST_PREFIX)}"))
+        } else {
+            api.remove(server.resolve("/api/Collection?tagId=${collection.id.removePrefix(KavitaCatalogSource.COLLECTION_PREFIX)}"))
+        }
+    }
+
     private fun KavitaReadingList.toGroup(server: Server) = collection(
         server, KavitaCatalogSource.READING_LIST_PREFIX + id, title, itemCount,
         server.resolve("/api/Image/readinglist-cover?readingListId=$id"),
@@ -438,6 +593,46 @@ internal class KomgaCollections(private val api: KomgaBrowseApi) : CollectionEdi
         return names.any { it.equals(name, ignoreCase = true) }
     }
 
+    override suspend fun rights(server: Server, collections: List<BookGroup>): Map<String, CollectionRights> {
+        val admin = isAdmin(server)
+        return collections.associate { group ->
+            group.id to CollectionRights(
+                canRename = admin,
+                canDelete = admin,
+                sharedWithEveryone = true,
+                holds = if (group.id.startsWith(KomgaCatalogSource.READ_LIST_PREFIX)) CollectionHolds.ISSUES else CollectionHolds.SERIES,
+            )
+        }
+    }
+
+    private fun Server.urlOf(collection: BookGroup): String = if (collection.id.startsWith(KomgaCatalogSource.READ_LIST_PREFIX)) {
+        resolve("$READ_LISTS/${collection.id.removePrefix(KomgaCatalogSource.READ_LIST_PREFIX)}")
+    } else {
+        resolve("$COLLECTIONS/${collection.id.removePrefix(KomgaCatalogSource.COLLECTION_PREFIX)}")
+    }
+
+    override suspend fun rename(server: Server, collection: BookGroup, name: String): RenamedCollection {
+        val readList = collection.id.startsWith(KomgaCatalogSource.READ_LIST_PREFIX)
+        suspend fun taken(): Boolean {
+            val others = if (readList) {
+                readLists(server).filter { KomgaCatalogSource.READ_LIST_PREFIX + it.id != collection.id }.map { it.name }
+            } else {
+                collections(server).filter { KomgaCatalogSource.COLLECTION_PREFIX + it.id != collection.id }.map { it.name }
+            }
+            return others.any { it.sameName(name) }
+        }
+        if (taken()) return RenamedCollection.NameTaken
+        return try {
+            // Only the name is sent: what's in it stays, books hidden from this account included.
+            api.updateList(server.urlOf(collection), buildJsonObject { put("name", name) })
+            RenamedCollection.Renamed(collection.copy(name = name))
+        } catch (e: ResponseException) {
+            if (e.isStatus(400) && taken()) RenamedCollection.NameTaken else throw e
+        }
+    }
+
+    override suspend fun delete(server: Server, collection: BookGroup) = api.deleteList(server.urlOf(collection))
+
     private fun KomgaReadList.toGroup(server: Server) = collection(
         server, KomgaCatalogSource.READ_LIST_PREFIX + id, name, bookIds.size, server.resolve("$READ_LISTS/$id/thumbnail"),
     )
@@ -502,6 +697,22 @@ internal class AudiobookshelfCollections(private val api: AudiobookshelfBrowseAp
         return CreatedCollection.Created(made.toGroup(server, library), hasBook = true)
     }
 
+    override suspend fun rights(server: Server, collections: List<BookGroup>): Map<String, CollectionRights> {
+        val may = api.me(server.resolve("/api/me")).permissions
+        return collections.associate { it.id to CollectionRights(canRename = may.update, canDelete = may.delete, sharedWithEveryone = true) }
+    }
+
+    override suspend fun rename(server: Server, collection: BookGroup, name: String): RenamedCollection {
+        val (library, id) = AudiobookshelfCatalogSource.splitGroupId(collection.id)
+        // It takes a second one of a name without complaint.
+        if (collections(server, library).any { it.id != id && it.name.sameName(name) }) return RenamedCollection.NameTaken
+        api.renameCollection(server.resolve("/api/collections/$id"), name)
+        return RenamedCollection.Renamed(collection.copy(name = name))
+    }
+
+    override suspend fun delete(server: Server, collection: BookGroup) =
+        api.deleteCollection(server.resolve("/api/collections/${AudiobookshelfCatalogSource.splitGroupId(collection.id).second}"))
+
     private fun AbsCollection.toGroup(server: Server, library: String) = collection(
         server, AudiobookshelfCatalogSource.groupId(library, id), name, books.size,
         books.firstOrNull()?.let { AudiobookshelfCatalogSource.coverUrl(server, it.id) },
@@ -558,4 +769,40 @@ internal class StorytellerCollections(
     }
 
     private fun StorytellerCollection.toGroup(server: Server, count: Int) = collection(server, uuid, name, count)
+
+    override suspend fun rights(server: Server, collections: List<BookGroup>): Map<String, CollectionRights> = coroutineScope {
+        val account = async { api.user(server.resolve(StorytellerApi.USER_PATH)) }
+        val all = api.collections(server.resolve(StorytellerApi.COLLECTIONS_PATH)).associateBy { it.uuid }
+        val may = account.await().may("bookUpdate")
+        collections.mapNotNull { group ->
+            all[group.id]?.let { group.id to CollectionRights(may, may, sharedWithEveryone = it.isPublic) }
+        }.toMap()
+    }
+
+    override suspend fun rename(server: Server, collection: BookGroup, name: String): RenamedCollection {
+        if (api.collections(server.resolve(StorytellerApi.COLLECTIONS_PATH)).any { it.uuid != collection.id && it.name.sameName(name) }) {
+            return RenamedCollection.NameTaken
+        }
+        val url = server.resolve("${StorytellerApi.COLLECTIONS_PATH}/${collection.id}")
+        val now = api.collection(url)
+        // A private one is shared with exactly the accounts sent (and this one), so they go back as they were.
+        val users = if (now.isPublic) {
+            null
+        } else {
+            val me = api.user(server.resolve(StorytellerApi.USER_PATH)).id
+            now.users.map { it.id }.filter { it != me }.distinct()
+        }
+        return try {
+            api.renameCollection(url, name, users)
+            onChanged(server)
+            RenamedCollection.Renamed(collection.copy(name = name))
+        } catch (e: ResponseException) {
+            if (e.isStatus(409)) RenamedCollection.NameTaken else throw e
+        }
+    }
+
+    override suspend fun delete(server: Server, collection: BookGroup) {
+        api.deleteCollection(server.resolve("${StorytellerApi.COLLECTIONS_PATH}/${collection.id}"))
+        onChanged(server)
+    }
 }

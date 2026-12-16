@@ -1,5 +1,19 @@
 package net.dexxicon.reader.shared.settings
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.datastore.ComicPicture
+import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
+import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
+import net.dexxicon.reader.shared.reader.comic.ComicPictureControls
+import net.dexxicon.reader.shared.reader.comic.ComicPictureRow
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
@@ -276,6 +290,8 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeW
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 4.dp),
         )
+        // issue #622
+        AllComicsPictureSetting(container)
         SettingRow(
             title = "Guided view",
             subtitle = "Show comics one panel at a time, in reading order. You can also turn it " +
@@ -384,4 +400,41 @@ private fun readerScrollModeLabel(mode: ReaderScrollMode): String = when (mode) 
     ReaderScrollMode.PAGED -> "Paged"
     ReaderScrollMode.SCROLL -> "Scroll"
     ReaderScrollMode.CONTINUOUS -> "Continuous"
+}
+
+/**
+ * issue #622 — the picture settings for all comics: what a comic uses when neither it nor its
+ * series has its own (set in the reader with "Use for").
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AllComicsPictureSetting(container: AppContainer) {
+    val scope = rememberCoroutineScope()
+    val picture by container.readerPreferences.allComicsPicture.collectAsState(ComicPicture.ORIGINAL)
+    var open by remember { mutableStateOf(false) }
+    ComicPictureRow(picture, onClick = { open = true })
+    if (open) {
+        ModalBottomSheet(
+            onDismissRequest = { open = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            scrimColor = einkSheetScrim(),
+            dragHandle = EinkAwareSheetHandle,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Picture", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    TextButton(
+                        onClick = { scope.launch { container.readerPreferences.setAllComicsPicture(ComicPicture.ORIGINAL) } },
+                        enabled = !picture.isOriginal,
+                    ) { Text("Reset") }
+                }
+                Text(
+                    "For all comics. A comic or series can have its own, set in the reader.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ComicPictureControls(picture) { next -> scope.launch { container.readerPreferences.setAllComicsPicture(next) } }
+            }
+        }
+    }
 }

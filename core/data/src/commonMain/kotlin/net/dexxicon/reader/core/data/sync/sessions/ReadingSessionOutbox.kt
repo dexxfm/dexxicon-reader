@@ -124,8 +124,9 @@ class ReadingSessionOutbox(
                 continue
             }
             if (!server.enabled) continue
-            // issue #617 — a narration, or an audiobook half: its place stays on this device.
-            if (keepsPlaceOnDevice(row.bookId)) {
+            // issue #617 — a narration, or an audiobook half: its place stays on this device
+            // (issue #755 — a BookOrbit audiobook half is sent, as its book).
+            if (keepsPlaceOnDevice(row.bookId, server.type)) {
                 if (row.closed) dao.delete(row.id)
                 continue
             }

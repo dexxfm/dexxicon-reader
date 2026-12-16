@@ -17,10 +17,12 @@ import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.data.CollectionsRepository
 import net.dexxicon.reader.core.model.BookGroup
+import net.dexxicon.reader.core.model.CollectionRights
 
 /**
- * issues #731, #732 — the app's one place for collection sheets and their messages, so a book's
- * menu on any screen can open "Add to collection". `App` provides it as [LocalCollections].
+ * issues #731, #732, #743 — the app's one place for collection sheets, dialogs and their messages,
+ * so a book's menu on any screen can open "Add to collection", and a collection's menu can rename
+ * or delete it. `App` provides it as [LocalCollections].
  */
 class CollectionsHost(
     val repository: CollectionsRepository,
@@ -31,6 +33,8 @@ class CollectionsHost(
 ) {
     private var adding by mutableStateOf<BookCollectionsState?>(null)
     private var creating by mutableStateOf<NewCollectionState?>(null)
+    private var renaming by mutableStateOf<RenameCollectionState?>(null)
+    private var deleting by mutableStateOf<DeleteCollectionState?>(null)
 
     /** The servers whose books can go in collections from the app. */
     val serverIds: StateFlow<Set<String>> =
@@ -47,6 +51,33 @@ class CollectionsHost(
             creating = null
             say("${group.name} created", "Open") { onOpenGroup(group) }
         }
+    }
+
+    /** issue #743 — opens "Rename collection"; [onRenamed] has it under its new name. */
+    fun rename(group: BookGroup, onRenamed: (BookGroup) -> Unit = {}) {
+        renaming = RenameCollectionState(repository, scope, group) { renamed ->
+            renaming = null
+            onRenamed(renamed)
+        }
+    }
+
+    /**
+     * issue #743 — asks before deleting [group], then deletes it. [onDeleted] leaves a screen
+     * that showed it; the message comes wherever the app goes next.
+     */
+    fun delete(group: BookGroup, rights: CollectionRights, count: Int? = group.bookCount, onDeleted: () -> Unit = {}) {
+        deleting = DeleteCollectionState(
+            repository, scope, group, rights, count,
+            onDeleted = {
+                deleting = null
+                onDeleted()
+                say(CollectionTexts.deleted(group.name))
+            },
+            onFailed = { error ->
+                deleting = null
+                say(CollectionTexts.notDeleted(error, group.serverLabel))
+            },
+        )
     }
 
     /**
@@ -102,6 +133,8 @@ class CollectionsHost(
     fun Sheets() {
         adding?.let { state -> AddToCollectionSheet(repository, state, isOffline, onDismiss = { adding = null }) }
         creating?.let { state -> NewCollectionSheet(state, isOffline, onDismiss = { creating = null }) }
+        renaming?.let { state -> RenameCollectionSheet(state, onDismiss = { renaming = null }) }
+        deleting?.let { state -> DeleteCollectionDialog(state, onDismiss = { deleting = null }) }
     }
 }
 

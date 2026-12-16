@@ -71,6 +71,20 @@ android {
         }
     }
 
+    // The GitHub APK is for modern (64-bit ARM) phones only (#619): Google's translation engine
+    // is ~16 MB per processor type, and a universal APK carries four copies (102 MB). Splits
+    // never touch the Play bundle (Play already sends each phone its own copy), so they're
+    // only switched on for `assembleRelease`, which leaves debug builds working on x86_64
+    // emulators. Output: app/build/outputs/apk/release/app-arm64-v8a-release.apk.
+    splits {
+        abi {
+            isEnable = gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "assembleRelease" }
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = false
+        }
+    }
+
     packaging {
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",

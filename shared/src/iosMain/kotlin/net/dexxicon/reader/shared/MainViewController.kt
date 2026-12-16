@@ -90,6 +90,7 @@ import net.dexxicon.reader.shared.reader.comic.ComicReader
 import net.dexxicon.reader.core.data.series.IssueRef
 import net.dexxicon.reader.core.data.series.SeriesStreamRules
 import net.dexxicon.reader.shared.reader.epub.EpubProgressBridge
+import net.dexxicon.reader.shared.reader.lookup.lookUpSession
 import net.dexxicon.reader.shared.reader.readalong.readAlongSession
 import net.dexxicon.reader.shared.reader.readaloud.readAloudSession
 import net.dexxicon.reader.shared.reader.readaloud.readAloudFinished
@@ -127,6 +128,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import androidx.compose.runtime.produceState
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One process-lifetime [AppContainer] — hoisted out of `MainViewController`'s Compose content
@@ -595,8 +598,10 @@ fun epubReaderAddHighlight(
     chapterTitle: String?,
     cfi: String?,
     sourceUrl: String?,
+    /** issue #619 — a translation kept with it; null for none. */
+    note: String?,
 ) {
-    appContainer.addEpubHighlight(serverId, bookId, locatorJson, progression, text, chapterTitle, cfi, sourceUrl)
+    appContainer.addEpubHighlight(serverId, bookId, locatorJson, progression, text, chapterTitle, cfi, sourceUrl, note)
 }
 
 fun epubRootFilePath(containerXml: String): String? = EpubPackage.rootFilePath(containerXml)
@@ -654,6 +659,8 @@ fun EpubReaderViewController(
     val readAloud by readAloudSession.collectAsState()
     val readAloudHere = readAloud?.takeIf { it.inReader }
     val pendingListen by readAloudPendingListen.collectAsState()
+    // issue #619 — the dictionary and translation sheet.
+    val lookUp by lookUpSession.collectAsState()
     val bookmarks by appContainer.bookmarkRepository.observe(serverId, bookId).collectAsState(emptyList())
     val highlights by appContainer.highlightRepository.observe(serverId, bookId).collectAsState(emptyList())
     val highlightColors by produceState(HighlightColor.palette(null), serverId) {
@@ -826,6 +833,7 @@ fun EpubReaderViewController(
                 readAloud = readAloudHere?.controller,
                 pendingListen = pendingListen,
                 onPendingListenHandled = ::readAloudAskHandled,
+                lookUp = lookUp,
                 coverUrl = readAlong?.coverUrl ?: readAloudHere?.coverUrl,
                 bookTitle = readAlong?.title ?: readAloudHere?.title.orEmpty(),
                 onEndOfBook = endOfBook,
@@ -1085,6 +1093,11 @@ fun ComicReaderViewController(
         }
     }
     val notice by stream.notice.collectAsState()
+    // issue #622 — the picture settings: the comic's own, its series' or all comics'.
+    val series = comicSeries(serverId, bookId)
+    val picture by remember(series) {
+        series?.let { appContainer.readerPreferences.comicPicture(serverId, bookId, it.name) } ?: emptyFlow()
+    }.collectAsState(null)
 
     // issue #460 — the toolbar in the app's theme, as on Android.
     AppThemed(reader = true) {
@@ -1124,8 +1137,34 @@ fun ComicReaderViewController(
             notice = notice?.takeIf { it.over == IssueRef(serverId, bookId) }?.text,
             onNoticeUndo = stream::undoNotice,
             onNoticeDone = stream::noticeDone,
+            picture = picture,
+            onPictureChange = { filters, use ->
+                scope.launch {
+                    appContainer.readerPreferences.setComicPicture(serverId, bookId, series?.name, filters, use)
+                }
+            },
         )
     }
+}
+
+/** issue #622 — a comic's series name (null name for none), once known: null until then. */
+private class ComicSeries(val name: String?)
+
+/**
+ * issue #622 — the series a comic belongs to, for its picture settings: from its download, else
+ * from its server (given a few seconds; a comic whose server doesn't answer counts as having none).
+ */
+@Composable
+private fun comicSeries(serverId: String, bookId: String): ComicSeries? {
+    val series by produceState<ComicSeries?>(null, serverId, bookId) {
+        val downloaded = appContainer.downloadRepository.get(serverId, bookId)?.series
+        value = ComicSeries(
+            downloaded?.takeIf { it.isNotBlank() } ?: withTimeoutOrNull(4_000) {
+                (appContainer.catalogRepository.detail(serverId, bookId) as? Outcome.Success)?.value?.summary?.series
+            },
+        )
+    }
+    return series
 }
 
 /** Copies an `NSData`'s bytes into a Kotlin array. */

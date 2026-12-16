@@ -79,6 +79,7 @@ class HighlightRepository(
         chapterTitle: String?,
         cfi: String? = null,
         sourceUrl: String? = null,
+        note: String? = null,
     ): Highlight = withContext(io) {
         val now = currentTimeMillis()
         val server = serverRepository.get(serverId)
@@ -91,6 +92,7 @@ class HighlightRepository(
             progression = progression,
             text = text,
             color = color,
+            note = note,
             chapterTitle = chapterTitle,
             createdAt = now,
             updatedAt = now,

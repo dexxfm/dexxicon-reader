@@ -107,4 +107,5 @@ Bundled third-party components keep their own licences, among them the Readium t
 (BSD-3-Clause), Media3 and AndroidX (Apache-2.0), the
 [Figtree](docs/licenses/FIGTREE_OFL.txt) typeface (OFL), junrar (UnRar licence, free for
 reading archives) and, in the MOBI, AZW3 and FB2 converter, logic ported from
-[foliate-js](docs/licenses/FOLIATE_JS_MIT.txt) (MIT).
+[foliate-js](docs/licenses/FOLIATE_JS_MIT.txt) (MIT). The English dictionary the reader can
+download is the [Open English WordNet](docs/licenses/OPEN_ENGLISH_WORDNET.md) (CC BY 4.0).

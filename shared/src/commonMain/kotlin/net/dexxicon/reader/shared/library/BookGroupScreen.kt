@@ -1,6 +1,23 @@
 package net.dexxicon.reader.shared.library
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.data.CollectionEdit
+import net.dexxicon.reader.core.model.CollectionRights
+import net.dexxicon.reader.core.model.ContentFilter
+import net.dexxicon.reader.shared.collections.CollectionMenu
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,9 +51,6 @@ import net.dexxicon.reader.shared.catalog.ReviewTarget
 import net.dexxicon.reader.shared.collections.LocalCollections
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.HomeState
-import net.dexxicon.reader.shared.share.ShareButton
-import net.dexxicon.reader.shared.sites.MalCopyButton
-import net.dexxicon.reader.shared.sites.AniListCopyButton
 import net.dexxicon.reader.shared.sites.AniListCopySheet
 import net.dexxicon.reader.shared.sites.MalCopySheet
 import net.dexxicon.reader.core.data.sites.summaryOn
@@ -70,6 +84,8 @@ fun BookGroupScreen(
     onOpenHardcoverNotFound: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
+    // issue #743 — the title follows a rename, from here or anywhere else.
+    var shownTitle by remember(scope) { mutableStateOf(title) }
     val state = remember(scope) { LibraryState(container, coroutineScope, initialScope = scope, homeState = homeState) }
     var series by remember(scope) { mutableStateOf<SeriesHeaderState?>(null) }
     LaunchedEffect(scope) {
@@ -105,7 +121,7 @@ fun BookGroupScreen(
             container = container,
             serverId = hardcoverGroup.serverId,
             groupId = hardcoverGroup.id,
-            groupName = title,
+            groupName = shownTitle,
             groupKind = hardcoverGroup.kind.name,
             books = books.mapNotNull { it.summaryOn(hardcoverGroup.serverId) },
             copied = hardcoverCopies[net.dexxicon.reader.core.data.hardcover.HardcoverLists.key(hardcoverGroup.serverId, hardcoverGroup.id)],
@@ -120,7 +136,7 @@ fun BookGroupScreen(
             container = container,
             serverId = aniListGroup.serverId,
             groupId = aniListGroup.id,
-            groupName = title,
+            groupName = shownTitle,
             groupKind = aniListGroup.kind.name,
             books = state.uiState.value.books.mapNotNull { it.summaryOn(aniListGroup.serverId) },
             onClose = { copyingToAniList = false },
@@ -131,7 +147,7 @@ fun BookGroupScreen(
             container = container,
             serverId = copyGroup.serverId,
             groupId = copyGroup.id,
-            groupName = title,
+            groupName = shownTitle,
             groupKind = copyGroup.kind.name,
             books = state.uiState.value.books.mapNotNull { it.summaryOn(copyGroup.serverId) },
             onClose = { copying = false },
@@ -144,9 +160,9 @@ fun BookGroupScreen(
                 val books = state.uiState.value.books.takeIf { it.isNotEmpty() } ?: return@ShareSheet null
                 val overlays = state.overlays.value
                 if (scope.isSeries) {
-                    seriesShareSubject(title, books) { (it.progressFrom(overlays) ?: 0f) >= FINISHED_AT }
+                    seriesShareSubject(shownTitle, books) { (it.progressFrom(overlays) ?: 0f) >= FINISHED_AT }
                 } else {
-                    collectionShareSubject(title, books)
+                    collectionShareSubject(shownTitle, books)
                 }
             },
             onDismiss = { sharing = false },
@@ -155,11 +171,20 @@ fun BookGroupScreen(
 
     // issue #732 — books can be taken out of a collection this account may change.
     val collections = LocalCollections.current
-    val collectionGroup = pinnable?.takeIf { it.kind == BookGroupKind.COLLECTION }
+    val collectionGroup = pinnable?.takeIf { it.kind == BookGroupKind.COLLECTION }?.copy(name = shownTitle)
     var holds by remember(scope) { mutableStateOf<CollectionHolds?>(null) }
+    // issue #743 — and renamed or deleted, where this account may.
+    var rights by remember(scope) { mutableStateOf<CollectionRights?>(null) }
     LaunchedEffect(scope, collections) {
-        holds = collectionGroup?.let { (collections?.repository?.changeable(it) as? Outcome.Success)?.value }
+        val group = collectionGroup ?: return@LaunchedEffect
+        val repository = collections?.repository ?: return@LaunchedEffect
+        launch { rights = repository.rights(listOf(group))[group.key] }
+        launch {
+            repository.edits.collect { edit -> if (edit is CollectionEdit.Renamed && edit.group.key == group.key) shownTitle = edit.name }
+        }
+        holds = (repository.changeable(group) as? Outcome.Success)?.value
     }
+    val menu = collectionGroup?.let { CollectionMenu.of(it, rights.takeIf { collections != null }) }
     val removal = if (holds == null || collectionGroup == null || collections == null) null else {
         // A collection of series may list single books: taking one out takes the whole series.
         fun wholeSeries(book: AggregatedBook) = holds == CollectionHolds.SERIES && book.opensGroup == null
@@ -185,18 +210,35 @@ fun BookGroupScreen(
                 BackPill(onBack)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(shownTitle, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     subtitle?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (hardcoverGroup != null) {
-                    net.dexxicon.reader.shared.hardcover.HardcoverCopyButton(onClick = { copyingToHardcover = true }, modifier = Modifier.padding(end = 4.dp))
-                }
-                if (copyGroup != null) MalCopyButton(onClick = { copying = true }, modifier = Modifier.padding(end = 4.dp))
-                if (aniListGroup != null) AniListCopyButton(onClick = { copyingToAniList = true }, modifier = Modifier.padding(end = 4.dp))
-                if (shareable) ShareButton(onClick = { sharing = true }, modifier = Modifier.padding(end = 4.dp))
-                pinnable?.let { group -> PinButton(layout.isPinned(group)) { pins.toggle(group) } }
+                // issue #743 — only the pin stays beside the title; the rest is in the menu.
+                pinnable?.let { group -> PinButton(layout.isPinned(group)) { pins.toggle(group.copy(name = shownTitle)) } }
+                GroupScreenMenu(
+                    onRename = if (menu?.rename == true && collectionGroup != null) {
+                        { collections?.rename(collectionGroup) }
+                    } else {
+                        null
+                    },
+                    onShare = if (shareable) ({ sharing = true }) else null,
+                    onCopyToHardcover = if (hardcoverGroup != null) ({ copyingToHardcover = true }) else null,
+                    onCopyToMal = if (copyGroup != null) ({ copying = true }) else null,
+                    onCopyToAniList = if (aniListGroup != null) ({ copyingToAniList = true }) else null,
+                    onDelete = rights?.takeIf { menu?.delete == true && collectionGroup != null }?.let { allowed ->
+                        {
+                            val group = requireNotNull(collectionGroup)
+                            val shown = state.uiState.value
+                            // Every book listed, unfiltered: then the page's own count is the whole of it.
+                            val count = shown.books.size.takeIf {
+                                !shown.loading && shown.endReached && shown.query.isBlank() && shown.filter == ContentFilter.ALL
+                            } ?: group.bookCount
+                            collections?.delete(group, allowed, count, onDeleted = onBack)
+                        }
+                    },
+                )
             }
             // A series screen always numbers its covers, whatever the cover-badge setting — the
             // order is the whole point of it (same as Book Detail's series shelf).
@@ -219,6 +261,53 @@ fun BookGroupScreen(
                         }
                     },
                 )
+            }
+        }
+    }
+}
+
+/**
+ * issue #743 — a group screen's ⋮ menu: Rename, Share and the copies to reading sites where
+ * they apply, then Delete collection. Nothing to offer, no button.
+ */
+@Composable
+private fun GroupScreenMenu(
+    onRename: (() -> Unit)?,
+    onShare: (() -> Unit)?,
+    onCopyToHardcover: (() -> Unit)?,
+    onCopyToMal: (() -> Unit)?,
+    onCopyToAniList: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
+    if (listOfNotNull(onRename, onShare, onCopyToHardcover, onCopyToMal, onCopyToAniList, onDelete).isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    @Composable
+    fun Item(text: String, icon: ImageVector, onClick: (() -> Unit)?) {
+        onClick ?: return
+        DropdownMenuItem(
+            text = { Text(text) },
+            leadingIcon = { Icon(icon, contentDescription = null) },
+            onClick = {
+                open = false
+                onClick()
+            },
+        )
+    }
+    Box {
+        FilledTonalIconButton(onClick = { open = true }, modifier = Modifier.size(44.dp)) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Item("Rename", Icons.Filled.Edit, onRename)
+            Item("Share", Icons.Filled.Share, onShare)
+            Item("Copy to Hardcover", Icons.Filled.ContentCopy, onCopyToHardcover)
+            Item("Copy to MyAnimeList", Icons.Filled.ContentCopy, onCopyToMal)
+            Item("Copy to AniList", Icons.Filled.ContentCopy, onCopyToAniList)
+            onDelete?.let { delete ->
+                DeleteCollectionItem {
+                    open = false
+                    delete()
+                }
             }
         }
     }

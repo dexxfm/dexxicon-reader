@@ -68,3 +68,24 @@ sealed interface CreatedCollection {
     /** The server already has one called that. */
     data object NameTaken : CreatedCollection
 }
+
+/** issue #743 — what this account may do to one collection as a whole. */
+data class CollectionRights(
+    val canRename: Boolean = false,
+    val canDelete: Boolean = false,
+    /** Everyone who can open the library sees it, so deleting it takes it from them too. */
+    val sharedWithEveryone: Boolean = false,
+    /** It's somebody else's; otherwise it's the account's own permissions that stop it. */
+    val ownedByOther: Boolean = false,
+    val holds: CollectionHolds = CollectionHolds.BOOKS,
+) {
+    val canChange: Boolean get() = canRename || canDelete
+}
+
+/** issue #743 — what came of renaming a collection. */
+sealed interface RenamedCollection {
+    data class Renamed(val group: BookGroup) : RenamedCollection
+
+    /** The server already has another one called that. */
+    data object NameTaken : RenamedCollection
+}

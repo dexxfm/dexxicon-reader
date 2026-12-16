@@ -25,6 +25,8 @@ import net.dexxicon.reader.core.data.backup.BackupFrequency
 import net.dexxicon.reader.core.data.backup.BackupPlatform
 import net.dexxicon.reader.core.datastore.BackupSettings
 import net.dexxicon.reader.core.network.NetworkStatus
+import net.dexxicon.reader.core.data.backup.NO_GOOGLE_ACCESS
+import net.dexxicon.reader.core.serverapi.backup.CloudAccessDeniedException
 import net.dexxicon.reader.core.serverapi.backup.CloudAuthException
 import net.dexxicon.reader.core.serverapi.backup.GoogleDriveOAuth
 import net.dexxicon.reader.shared.di.AndroidAppContainer
@@ -48,8 +50,10 @@ class AndroidBackupPlatform(private val context: Context) : BackupPlatform {
 class PlayServicesGoogle(private val context: Context) : AccessTokens {
     override suspend fun accessToken(): String {
         val result = authorize(context)
-        if (result.hasResolution()) throw CloudAuthException("Sign in to Google Drive again to keep backing up.")
-        return result.accessToken ?: throw CloudAuthException("Google Drive didn't give access. Sign in again.")
+        if (result.hasResolution()) throw CloudAuthException("Google Drive needs you to sign in again.")
+        // issue #756 — signed in, but the Drive box wasn't ticked: say that, not "sign in again".
+        if (!hasDriveScope(result.grantedScopes)) throw CloudAccessDeniedException(NO_GOOGLE_ACCESS)
+        return result.accessToken ?: throw CloudAuthException("Google Drive needs you to sign in again.")
     }
 
     companion object {
@@ -64,6 +68,9 @@ class PlayServicesGoogle(private val context: Context) : AccessTokens {
         }
     }
 }
+
+/** issue #756 — whether what Google granted includes the Drive app folder (an empty list says nothing either way). */
+internal fun hasDriveScope(granted: List<String>?): Boolean = granted.isNullOrEmpty() || GoogleDriveOAuth.SCOPE_APPDATA in granted
 
 /**
  * The automatic backup. A periodic job at the chosen frequency, on Wi-Fi (unmetered) only when
