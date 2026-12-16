@@ -1,0 +1,85 @@
+# issue #777 — builds the iPhone app on a Mac for every pull request.
+#
+# The other PR checks run on Linux and compile only the Kotlin side of the shared code for iOS.
+# The Swift app never built until release time, so #769 (Swift sees a Kotlin type under another
+# name) broke the iPhone build on main with every check green. tools/ci/ios_build_check.sh builds
+# the app as the release does (XcodeGen, the pinned Swift packages, the shared Kotlin framework),
+# for the simulator and without signing.
+#
+# Free for this public repo. No secrets, read-only token, nothing kept but the log on failure.
+name: iPhone build
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: iPhone app (simulator, unsigned)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      # On a pull request this is the PR merged into main: what would land.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # gradle.properties pins the owner's Windows JDK; a user-level property wins over it. The
+      # newest stable Xcode on the runner, since the image's default can lag behind.
+      - name: Point Gradle at this JDK; pick Xcode; install XcodeGen
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.java.home=$JAVA_HOME" >> ~/.gradle/gradle.properties
+          xcode=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi -e beta -e _rc | sort -V | tail -1 || true)
+          if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode"; fi
+          xcodebuild -version
+          brew install xcodegen
+
+      # Kotlin/Native's compiler and its libraries: a large download, the same for every run.
+      - name: Cache Kotlin/Native
+        uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      - name: Build the iPhone app
+        run: |
+          status=0
+          tools/ci/ios_build_check.sh "$RUNNER_TEMP/ios-build.log" > "$RUNNER_TEMP/result.txt" || status=$?
+          cat "$RUNNER_TEMP/result.txt"
+          {
+            if [ "$status" -eq 0 ]; then echo "### iPhone app: builds"; else echo "### iPhone app: doesn't build"; fi
+            echo
+            echo '```'
+            head -60 "$RUNNER_TEMP/result.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Attach the build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-build-log-${{ github.event.pull_request.number || github.run_id }}
+          path: ${{ runner.temp }}/ios-build.log
+          retention-days: 14
+          if-no-files-found: ignore
