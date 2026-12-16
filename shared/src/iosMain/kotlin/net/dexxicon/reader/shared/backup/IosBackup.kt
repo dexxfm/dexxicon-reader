@@ -2,7 +2,12 @@ package net.dexxicon.reader.shared.backup
 
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.value
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CoroutineScope
 import net.dexxicon.reader.core.common.currentTimeMillis
@@ -19,6 +24,9 @@ import net.dexxicon.reader.core.data.backup.BackupFrequency
 import net.dexxicon.reader.core.data.backup.BackupNames
 import net.dexxicon.reader.core.data.backup.BackupNotReadyException
 import net.dexxicon.reader.core.data.backup.BackupPlatform
+import net.dexxicon.reader.core.data.backup.ICloudOffException
+import net.dexxicon.reader.core.serverapi.backup.CloudStorageFullException
+import net.dexxicon.reader.core.serverapi.backup.ICloudBackup
 import net.dexxicon.reader.core.data.backup.RemoteBackup
 import net.dexxicon.reader.core.datastore.BackupSettings
 import net.dexxicon.reader.core.network.ConnectivityMonitor
@@ -27,7 +35,10 @@ import platform.BackgroundTasks.BGProcessingTask
 import platform.BackgroundTasks.BGProcessingTaskRequest
 import platform.BackgroundTasks.BGTaskScheduler
 import platform.Foundation.NSData
+import platform.Foundation.NSDataWritingAtomic
 import platform.Foundation.NSDate
+import platform.Foundation.NSError
+import platform.Foundation.NSURLUbiquitousItemUploadingErrorKey
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSNumber
 import platform.Foundation.NSURL
@@ -45,9 +56,8 @@ class IosBackupPlatform : BackupPlatform {
     override val playServicesGoogle: AccessTokens? = null
     override val iCloud: BackupDestination = ICloudDestination()
 
-    // issue #696 — off until the App Store profile includes iCloud; then restore the iCloud
-    // entitlements in Dexxicon.entitlements and drop this line.
-    override val iCloudSetUp: Boolean = false
+    // issue #756 — on with the iCloud entitlements in Dexxicon.entitlements (#696 had both off).
+    override val iCloudSetUp: Boolean = ICloudBackup.ENABLED
 
     override fun schedule(settings: BackupSettings) = BackupTask.schedule(settings)
 }
@@ -65,8 +75,9 @@ class ICloudDestination(private val containerId: String = CONTAINER_ID) : Backup
     private val files get() = NSFileManager.defaultManager
 
     private fun folder(): NSURL {
-        val base = files.URLForUbiquityContainerIdentifier(containerId)
-            ?: throw BackupNotReadyException("iCloud Drive isn't available. Turn on iCloud Drive in the Settings app and try again.")
+        // issue #756 — no iCloud account, or iCloud Drive off: the "iCloud Drive is off" card.
+        if (files.ubiquityIdentityToken == null) throw ICloudOffException(ICLOUD_OFF)
+        val base = files.URLForUbiquityContainerIdentifier(containerId) ?: throw ICloudOffException(ICLOUD_OFF)
         val docs = base.URLByAppendingPathComponent("Documents") ?: base
         files.createDirectoryAtURL(docs, withIntermediateDirectories = true, attributes = null, error = null)
         return docs
@@ -92,9 +103,32 @@ class ICloudDestination(private val containerId: String = CONTAINER_ID) : Backup
 
     @OptIn(BetaInteropApi::class)
     override suspend fun upload(name: String, bytes: ByteArray) = withContext(Dispatchers.Default) {
-        val url = folder().URLByAppendingPathComponent(name) ?: throw BackupNotReadyException("iCloud Drive couldn't be written to.")
+        val dir = folder()
+        // issue #756 — an earlier backup that iCloud couldn't upload for want of space means the
+        // account is full: say so rather than pile up copies that never leave this device.
+        if (overQuota(dir)) throw CloudStorageFullException(ICLOUD_FULL)
+        val url = dir.URLByAppendingPathComponent(name) ?: throw BackupNotReadyException("iCloud Drive couldn't be written to.")
         val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
-        if (!data.writeToURL(url, atomically = true)) throw BackupNotReadyException("iCloud Drive couldn't save the backup.")
+        val code = memScoped {
+            val error = alloc<ObjCObjectVar<NSError?>>()
+            if (data.writeToURL(url, options = NSDataWritingAtomic, error = error.ptr)) null else (error.value?.code ?: -1L)
+        }
+        when (code) {
+            null -> Unit
+            // NSFileWriteOutOfSpaceError: this device has no room for the file.
+            FILE_WRITE_OUT_OF_SPACE -> throw CloudStorageFullException("This device is full, so the backup wasn't saved.")
+            else -> throw BackupNotReadyException("iCloud Drive couldn't save the backup.")
+        }
+    }
+
+    /** Whether any backup here is waiting with NSUbiquitousFileNotUploadedDueToQuotaError. */
+    private fun overQuota(dir: NSURL): Boolean {
+        val names = files.contentsOfDirectoryAtPath(dir.path ?: "", error = null).orEmpty().filterIsInstance<String>()
+        return names.filter { BackupNames.parse(it) != null }.any { name ->
+            val url = dir.URLByAppendingPathComponent(name) ?: return@any false
+            val values = url.resourceValuesForKeys(listOf(NSURLUbiquitousItemUploadingErrorKey), error = null)
+            (values?.get(NSURLUbiquitousItemUploadingErrorKey) as? NSError)?.code == NOT_UPLOADED_DUE_TO_QUOTA
+        }
     }
 
     override suspend fun download(backup: RemoteBackup): ByteArray = withContext(Dispatchers.Default) {
@@ -124,6 +158,10 @@ class ICloudDestination(private val containerId: String = CONTAINER_ID) : Backup
 
     companion object {
         const val CONTAINER_ID = "iCloud.net.dexxicon.reader"
+        private const val ICLOUD_OFF = "iCloud Drive is off on this device."
+        private const val ICLOUD_FULL = "Your iCloud storage is full, so the backup wasn't saved."
+        private const val FILE_WRITE_OUT_OF_SPACE = 640L
+        private const val NOT_UPLOADED_DUE_TO_QUOTA = 4354L
         private const val DOWNLOAD_WAIT_MS = 30_000L
     }
 }

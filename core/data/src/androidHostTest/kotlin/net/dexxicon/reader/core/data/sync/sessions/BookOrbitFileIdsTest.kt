@@ -2,6 +2,7 @@ package net.dexxicon.reader.core.data.sync.sessions
 
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
+import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import net.dexxicon.reader.core.database.entity.ReadingSessionEntity
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Server
@@ -97,5 +98,15 @@ class BookOrbitFileIdsTest {
         assertThat(ids.resolve(orbit, row(SessionKind.LISTEN, ContentFormat.AUDIOBOOK))).isEqualTo(71L)
         assertThat(ids.resolve(orbit, row(SessionKind.LISTEN, ContentFormat.AUDIOBOOK))).isEqualTo(71L)
         assertThat(bookCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun `a merged book's audiobook half is sent as its book's audio file`() = runTest {
+        // issue #755 — the half's id is the app's; the server knows the book by its own.
+        val asked = mutableListOf<String>()
+        val ids = BookOrbitFileIds(knownUrls = { _, _ -> emptyList() }, book = { _, id -> asked += id; mixedBook })
+        val half = row(SessionKind.LISTEN, ContentFormat.AUDIOBOOK).copy(bookId = AudiobookHalf.idOf("42"))
+        assertThat(ids.resolve(orbit, half)).isEqualTo(82L)
+        assertThat(asked).containsExactly("42")
     }
 }

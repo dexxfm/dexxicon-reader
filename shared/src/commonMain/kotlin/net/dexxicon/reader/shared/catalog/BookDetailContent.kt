@@ -842,7 +842,7 @@ private fun ActionButtons(
 ) {
     val format = detail.summary.format
     // issue #298 — an OPDS book's actions are the catalog's own: Read (an open-access file)
-    // now, Borrow later (#294). No highlights list; its file can be kept or saved (#545).
+    // now, Borrow later (#294). Its file can be kept or saved (#545).
     val catalogOnly = copies.isCatalogOnly()
     val isAudio = format == ContentFormat.AUDIOBOOK
     val canOpen = format == ContentFormat.EPUB ||
@@ -948,14 +948,15 @@ private fun ActionButtons(
     // issue #266 — EPUB only: both servers expose EPUB highlights as structured, listable
     // records; Grimmory's PDF annotations are one opaque blob for its own PDF.js viewer, so a
     // PDF list couldn't be offered on both servers alike.
-    if (format == ContentFormat.EPUB && !catalogOnly) {
+    // issue #619 — a catalog's book has it too: its highlights and saved words stay on this device.
+    if (format == ContentFormat.EPUB) {
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
             onClick = onOpenHighlights,
             shape = Pill,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
-            ButtonLabel({ Icon(Icons.Filled.FormatQuote, contentDescription = null) }, "Highlights")
+            ButtonLabel({ Icon(Icons.Filled.FormatQuote, contentDescription = null) }, "Highlights and words")
         }
     }
 

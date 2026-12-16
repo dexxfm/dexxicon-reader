@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader
 
+import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import net.dexxicon.reader.core.data.pairing.keepsPlaceOnDevice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -179,25 +180,29 @@ class AudiobookProgressSync(
         durationMs: Long,
         localMs: Long,
     ): Long {
-        // issue #617 — a book's narration is kept on this device only.
-        if (durationMs <= 0L || keepsPlaceOnDevice(bookId)) return localMs
+        // issue #617 — a book's narration is kept on this device only (issue #755 — so is an
+        // audiobook half, except on BookOrbit).
+        if (durationMs <= 0L) return localMs
         val server = serverRepository.get(serverId) ?: return localMs
+        if (keepsPlaceOnDevice(bookId, server.type)) return localMs
         val remoteMs = pull(server, bookId, durationMs) ?: return localMs
         return maxOf(localMs, remoteMs)
     }
 
     private suspend fun pull(server: Server, bookId: String, durationMs: Long): Long? = when (server.type) {
         ServerType.BOOKORBIT -> {
-            val manifest = bookOrbitBrowseApi.audiobookManifestOrNull(server.resolve("/api/v1/audiobooks/$bookId/manifest"))
+            // issue #755 — a merged book's audiobook half is the book, on the server.
+            val serverBookId = AudiobookHalf.serverBookId(bookId)
+            val manifest = bookOrbitBrowseApi.audiobookManifestOrNull(server.resolve("/api/v1/audiobooks/$serverBookId/manifest"))
             if (manifest != null) {
-                val dto = api.bookOrbitPlaybackState(server.resolve("/api/v1/audiobooks/$bookId/playback-state"))
+                val dto = api.bookOrbitPlaybackState(server.resolve("/api/v1/audiobooks/$serverBookId/playback-state"))
                     .takeIf { it.isSuccessful }?.body()
                 // issue #640 — the server's place is within one file; this is the whole book's.
                 dto?.positionMs?.let { manifest.bookPositionMs(dto.assetId, it) }
                     ?: dto?.percentage?.let { (it / 100.0).coerceIn(0.0, 1.0) * durationMs }?.toLong()
             } else {
                 // <=2.9 — see NativeProgressApi's doc comment.
-                val dto = api.bookOrbitAudioProgress(server.resolve("/api/v1/books/$bookId/audio-progress"))
+                val dto = api.bookOrbitAudioProgress(server.resolve("/api/v1/books/$serverBookId/audio-progress"))
                     .takeIf { it.isSuccessful }?.body()
                 dto?.positionSeconds?.let { (it * 1000).toLong() }
                     ?: dto?.percentage?.let { (it / 100.0).coerceIn(0.0, 1.0) * durationMs }?.toLong()

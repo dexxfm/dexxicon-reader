@@ -59,8 +59,12 @@ object CatalogModule {
 
     @Provides
     @Singleton
-    fun provideBookOrbitCatalogSource(api: BookOrbitBrowseApi): BookOrbitCatalogSource =
-        BookOrbitCatalogSource(api)
+    fun provideBookOrbitCatalogSource(
+        api: BookOrbitBrowseApi,
+        // issue #755 — Lazy: only reached once a merged book turns up, long after startup.
+        progress: dagger.Lazy<net.dexxicon.reader.core.data.ReadingProgressRepository>,
+    ): BookOrbitCatalogSource =
+        BookOrbitCatalogSource(api) { serverId, bookIds -> progress.get().moveAudiobooksToHalves(serverId, bookIds) }
 
     @Provides
     @Singleton
