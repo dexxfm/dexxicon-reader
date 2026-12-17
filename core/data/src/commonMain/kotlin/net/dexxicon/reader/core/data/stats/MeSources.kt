@@ -64,18 +64,24 @@ internal object BookOrbitWindows {
 
 /**
  * BookOrbit: everything from its open `user-statistics` routes. The goal and the server's own
- * streaks come from `activity-overview`; days, hours and genres from their own routes.
+ * streaks come from `activity-overview`; days, hours and genres from their own routes. From
+ * 3.13.0 those routes are gone and the My Reading ones are read instead (issue #782).
  */
 class BookOrbitMeSource(
     private val api: BookOrbitStatsApi,
     private val zone: () -> TimeZone = { TimeZone.currentSystemDefault() },
 ) : MeSource {
     override suspend fun me(server: Server, today: LocalDate): MeResult = meCall {
+        oldOrNew(old = { oldMe(server, today) }, new = { newMe(server, today) })
+    }
+
+    /** Up to BookOrbit 3.12: the look-back routes 3.13.0 removed. */
+    private suspend fun oldMe(server: Server, today: LocalDate): ServerMe {
         fun path(name: String, vararg params: Pair<String, String>) =
             URLBuilder(server.resolve("/api/v1/user-statistics/$name")).apply {
                 params.forEach { (k, v) -> parameters.append(k, v) }
             }.buildString()
-        coroutineScope {
+        return coroutineScope {
             val overview = async { extra { api.activityOverview(path("activity-overview")) } }
             val hours = async { extra { api.peakHours(path("peak-hours", "days" to "${BookOrbitWindows.ALL}")) } }
             val weekdays = async { extra { api.favoriteDays(path("favorite-days", "days" to "${BookOrbitWindows.ALL}")) } }
@@ -97,6 +103,38 @@ class BookOrbitMeSource(
                 funnel = funnel.await(),
                 latency = latency.await(),
                 genres = genres.await(),
+                zone = zone(),
+            )
+        }
+    }
+
+    /**
+     * issue #782 — BookOrbit 3.13.0's My Reading routes. Days come from this year's and last
+     * year's calendars (two years, as before); hours, weekdays, genres, the funnel and the time to
+     * finish cover the last 12 months, the longest period these routes take.
+     */
+    private suspend fun newMe(server: Server, today: LocalDate): ServerMe {
+        val last12 = BookOrbitNewRoutes.LAST_12_MONTHS
+        return coroutineScope {
+            val year = async { extra { api.readingYear(server.readingStatsUrl("reading-year", today.year.toString())) } }
+            val rhythm = async { extra { api.readingRhythm(server.readingStatsUrl("reading-rhythm", last12)) } }
+            val funnel = async { extra { api.whereYouStop(server.readingStatsUrl("where-you-stop", last12)) } }
+            val finished = async { extra { api.finishedBooks(server.readingStatsUrl("finished-books", last12)) } }
+            val genres = async { extra { api.genreHours(server.readingStatsUrl("genre-hours", last12)) } }
+            val (lastYear, thisYear) = calendarYears(today)
+            val earlier = async { extra { api.readingCalendar(server.readingStatsUrl("reading-calendar", lastYear.toString())) } }
+            // The one route that must answer; the rest are extras.
+            val current = api.readingCalendar(server.readingStatsUrl("reading-calendar", thisYear.toString()))
+            val r = rhythm.await()
+            bookOrbitMe(
+                today = today,
+                daily = earlier.await()?.toDaily().orEmpty() + current.toDaily(),
+                overview = year.await()?.toOverview(today.year),
+                hours = r?.toHours(),
+                weekdays = r?.toWeekdays(),
+                funnel = funnel.await()?.toFunnel(),
+                latency = finished.await()?.toLatency(zone()),
+                genres = genres.await()?.toGenres(),
                 zone = zone(),
             )
         }

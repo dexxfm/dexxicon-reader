@@ -54,8 +54,9 @@ interface YearSource {
  * BookOrbit's own year review is locked to its own apps, so this works from the open
  * `user-statistics` routes. They only take "the last N days", so day-by-day numbers are
  * clipped to 1 January – 20 December ([YearWindow.bookOrbit]); hours, weekdays and sessions
- * come as totals over the whole look-back and can't be. Finished books come from the book
- * query, by their own finish dates.
+ * come as totals over the whole look-back and can't be. From 3.13.0 those routes are gone and
+ * the My Reading ones, which take the year itself, are read instead (issue #782). Finished books
+ * come from the book query, by their own finish dates.
  */
 class BookOrbitYearSource(
     private val stats: BookOrbitStatsApi,
@@ -65,29 +66,58 @@ class BookOrbitYearSource(
 
     override suspend fun year(server: Server, year: Int, today: LocalDate, refresh: Boolean): YearResult = yearCall {
         val window = YearWindow.bookOrbit(year)
-        val days = YearInReview.lookBackDays(today, window.start)
-        fun path(name: String) = URLBuilder(server.resolve("/api/v1/user-statistics/$name")).apply {
-            parameters.append("days", days.toString())
-        }.buildString()
         coroutineScope {
-            val daily = async { stats.dailyReading(path("daily-reading")) }
-            val hours = async { optional { stats.peakHours(path("peak-hours")) } }
-            val weekdays = async { optional { stats.favoriteDays(path("favorite-days")) } }
-            val sessions = async { optional { stats.sessionArchetypes(path("session-archetypes")) } }
+            val time = async { oldOrNew(old = { oldTime(server, window, today) }, new = { newTime(server, year) }) }
             val books = finishedBooks(server, window)
             val seriesNames = books.mapNotNull { it.series?.trim()?.takeIf(String::isNotEmpty) }.distinct()
             val members = if (seriesNames.isEmpty()) emptyList() else optional { seriesMembers(server, seriesNames) }.orEmpty()
+            val t = time.await()
             bookOrbitYear(
                 window = window,
                 books = books,
-                daily = daily.await(),
-                hours = hours.await().orEmpty(),
-                weekdays = weekdays.await().orEmpty(),
-                sessions = sessions.await().orEmpty(),
+                daily = t.daily,
+                hours = t.hours,
+                weekdays = t.weekdays,
+                sessions = t.sessions,
                 series = seriesTally(books, members),
                 zone = zone(),
             )
         }
+    }
+
+    /** The year's reading time, the part of a BookOrbit year that 3.13.0 moved. */
+    private class Time(
+        val daily: List<BookOrbitDailyReading>,
+        val hours: List<BookOrbitHourStat>,
+        val weekdays: List<BookOrbitWeekdayStat>,
+        val sessions: List<BookOrbitSessionPoint>,
+    )
+
+    /** Up to BookOrbit 3.12: look-back routes that end today. */
+    private suspend fun oldTime(server: Server, window: YearWindow, today: LocalDate): Time {
+        val days = YearInReview.lookBackDays(today, window.start)
+        fun path(name: String) = URLBuilder(server.resolve("/api/v1/user-statistics/$name")).apply {
+            parameters.append("days", days.toString())
+        }.buildString()
+        return coroutineScope {
+            val hours = async { optional { stats.peakHours(path("peak-hours")) } }
+            val weekdays = async { optional { stats.favoriteDays(path("favorite-days")) } }
+            val sessions = async { optional { stats.sessionArchetypes(path("session-archetypes")) } }
+            val daily = stats.dailyReading(path("daily-reading"))
+            Time(daily, hours.await().orEmpty(), weekdays.await().orEmpty(), sessions.await().orEmpty())
+        }
+    }
+
+    /**
+     * issue #782 — BookOrbit 3.13.0's My Reading routes take the year itself, so hours and
+     * weekdays are the year's own now. They give no single sittings, so the sittings card is empty.
+     */
+    private suspend fun newTime(server: Server, year: Int): Time = coroutineScope {
+        val period = year.toString()
+        val rhythm = async { optional { stats.readingRhythm(server.readingStatsUrl("reading-rhythm", period)) } }
+        val calendar = stats.readingCalendar(server.readingStatsUrl("reading-calendar", period))
+        val r = rhythm.await()
+        Time(calendar.toDaily(), r?.toHours().orEmpty(), r?.toWeekdays().orEmpty(), emptyList())
     }
 
     /** Books marked read, latest first, until they're older than the window. */

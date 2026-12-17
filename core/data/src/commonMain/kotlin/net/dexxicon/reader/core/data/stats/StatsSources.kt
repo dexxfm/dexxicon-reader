@@ -18,6 +18,7 @@ import net.dexxicon.reader.core.model.stats.YearCount
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryBook
 import net.dexxicon.reader.core.serverapi.stats.BookOrbitStatsApi
 import net.dexxicon.reader.core.serverapi.stats.GrimmoryStatsApi
+import net.dexxicon.reader.core.serverapi.stats.RawMonthCount
 import net.dexxicon.reader.core.serverapi.stats.monthCounts
 
 /** issue #455 — one server family's statistics. */
@@ -32,6 +33,11 @@ interface StatsSource {
 class BookOrbitStatsSource(private val api: BookOrbitStatsApi) : StatsSource {
 
     override suspend fun library(server: Server, refresh: Boolean): Outcome<LibraryStats> = statsCall {
+        oldOrNew(old = { oldLibrary(server) }, new = { newLibrary(server) })
+    }
+
+    /** Up to BookOrbit 3.12: the routes 3.13.0 removed. */
+    private suspend fun oldLibrary(server: Server): LibraryStats =
         coroutineScope {
             fun path(name: String) = server.resolve("/api/v1/statistics/$name")
             val summary = async { api.summary(path("summary")) }
@@ -55,21 +61,55 @@ class BookOrbitStatsSource(private val api: BookOrbitStatsApi) : StatsSource {
                 publicationYears = years.await().items.map { YearCount(it.year, it.count) }.sortedBy { it.year },
             )
         }
-    }
+
+    /** issue #782 — BookOrbit 3.13.0's Library Stats cards. */
+    private suspend fun newLibrary(server: Server): LibraryStats =
+        coroutineScope {
+            fun path(name: String) = server.resolve("/api/v1/statistics/$name")
+            val overview = async { api.libraryOverview(path("library-overview")) }
+            val languages = async { api.libraryLanguages(path("library-languages")) }
+            val formats = async { api.libraryFormats(path("library-formats")) }
+            val authors = async { api.libraryAuthors(path("library-authors")) }
+            val genres = async { api.libraryGenres(path("library-genres")) }
+            val years = async { api.libraryPublished(path("library-published")) }
+            val o = overview.await()
+            LibraryStats(
+                books = o.books,
+                authors = o.authors,
+                series = o.series,
+                publishers = o.publishers,
+                languages = languages.await().languageTotal,
+                storageBytes = o.storageBytes,
+                formats = formats.await().formats.filter { it.format.isNotBlank() }
+                    .map { NameCount(it.format.lowercase(), it.books) }
+                    .sortedByDescending { it.count },
+                topAuthors = authors.await().authors.map { NameCount(it.name, it.books) },
+                genres = genres.await().genres.map { NameCount(it.name, it.books) },
+                publicationYears = years.await().years.map { YearCount(it.year, it.books) }.sortedBy { it.year },
+            )
+        }
 
     override suspend fun reading(server: Server, year: Int, refresh: Boolean): Outcome<ReadingStats> = statsCall {
         coroutineScope {
             fun path(name: String) = server.resolve("/api/v1/user-statistics/$name")
             val summary = async { api.readingSummary(path("summary")) }
             // The chart is extra: a server without it still has the summary to show.
-            val timeline = async { runCatching { api.completionTimeline(path("completion-timeline")) }.getOrNull() }
+            val timeline = async {
+                runCatching { monthCounts(api.completionTimeline(path("completion-timeline"))) }.getOrNull()
+                    // issue #782 — 3.13.0 has the months on its finished-books card instead.
+                    ?: runCatching {
+                        api.finishedBooks(server.readingStatsUrl("finished-books", year.toString())).months
+                            .filter { it.month in 1..12 }
+                            .map { RawMonthCount(it.year, it.month, it.count) }
+                    }.getOrNull()
+            }
             val s = summary.await()
             ReadingStats(
                 started = s.startedBooks,
                 inProgress = s.inProgressBooks,
                 finished = s.completedBooks,
                 averageProgress = s.meanProgressPercent?.takeIf { s.startedBooks > 0 },
-                finishedByMonth = timeline.await()?.let(::monthCounts).orEmpty()
+                finishedByMonth = timeline.await().orEmpty()
                     .map { MonthCount(it.year, it.month, it.count) },
             )
         }
