@@ -8,6 +8,7 @@ import net.dexxicon.reader.core.database.entity.ReadingProgressEntity
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.MagazineIssue
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.core.model.Server
@@ -275,5 +276,40 @@ class ComicLastPageTest {
         assertThat(local.dirty).isFalse()
         // A row still waiting to send stays that way.
         assertThat(correctedComicRow(before.copy(dirty = true), 2.0 / 3, 3, send = false).dirty).isTrue()
+    }
+
+    // ---- issue #792: a magazine issue finished on its last page stays on its own server ----
+
+    private fun issue() = comic().let {
+        it.copy(summary = it.summary.copy(issue = MagazineIssue(magazineId = "7", magazineName = "Field & Lantern")))
+    }
+
+    @Test
+    fun `a book's last-page Read reaches Hardcover and the sites, an issue's doesn't`() {
+        assertThat(tellsOthersOfFinish(comic())).isTrue()
+        assertThat(tellsOthersOfFinish(issue())).isFalse()
+        // Known as an issue from its opening, even before its details say so.
+        assertThat(tellsOthersOfFinish(comic(), openedAsIssue = true)).isFalse()
+        assertThat(tellsOthersOfFinish(null)).isTrue()
+    }
+
+    @Test
+    fun `an issue goes to its own What's next, a book to the page between issues when the stream has the end`() {
+        assertThat(endsBetweenIssues(streamHandlesEnd = true, isMagazineIssue = false)).isTrue()
+        assertThat(endsBetweenIssues(streamHandlesEnd = true, isMagazineIssue = true)).isFalse()
+        assertThat(endsBetweenIssues(streamHandlesEnd = false, isMagazineIssue = false)).isFalse()
+        assertThat(endsBetweenIssues(streamHandlesEnd = false, isMagazineIssue = true)).isFalse()
+    }
+
+    @Test
+    fun `closing on an issue's last page tells no reading site`() = runTest {
+        val finishes = LastPageFinishes(backgroundScope)
+        val mal = FakeSite()
+        finishes.start("s::b") { FinishedBefore(ReadingStatus.READING, 2.0 / 3, issue()) }
+
+        finishes.tellSitesOnClose("s", "b", listOf(mal))
+
+        assertThat(mal.ends).isEmpty()
+        assertThat(mal.statuses).isEmpty()
     }
 }

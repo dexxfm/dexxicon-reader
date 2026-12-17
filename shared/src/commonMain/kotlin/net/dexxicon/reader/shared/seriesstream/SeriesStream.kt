@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.seriesstream
 
+import net.dexxicon.reader.core.data.endsBetweenIssues
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,7 +61,9 @@ class SeriesStream(internal val container: AppContainer) {
         // issue #656 — the page that follows takes the reader's last-page mark (and tells the sites).
         container.bookActions.lastPageHandedOver(serverId, bookId)
         flushSites()
-        if (!SeriesStreamRules.handlesEnd(settings.value)) {
+        // issue #792 — a magazine issue goes to its own What's next, never the page between issues.
+        val between = endsBetweenIssues(SeriesStreamRules.handlesEnd(settings.value), container.bookActions.isMagazineIssue(serverId, bookId))
+        if (!between) {
             container.bookFinished(serverId, bookId)
             return
         }

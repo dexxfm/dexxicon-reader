@@ -180,6 +180,15 @@ class BookActions(
 
     private val lastPageFinishes = LastPageFinishes(scope)
 
+    /** issue #792 — books opened in a reader that are magazine issues (BookOrbit 3.13.0), by "serverId::bookId". */
+    private val openedIssues = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * issue #792 — whether the book open in a reader is a magazine issue, known from its opening
+     * ([noteOpened]): its last page then leads to its own What's next, not the page between issues.
+     */
+    fun isMagazineIssue(serverId: String, bookId: String): Boolean = reviewKey(serverId, bookId) in openedIssues.value
+
     /**
      * issue #656 — reaching a comic's last page marks it Read, on both platforms. The reader
      * saves the place itself (the last page, as finished); this sends the status, held back from
@@ -192,7 +201,10 @@ class BookActions(
             if (ReadingStatus.READ !in server.type.readingStatuses) return@start null
             val detail = detailOf(serverId, bookId) ?: return@start null
             if (detail.readingStatus == ReadingStatus.READ) return@start null
-            hardcover?.onStatus(listOf(serverId to bookId), ReadingStatus.READ)
+            // issue #792 — a magazine issue's Read stays on its own server (as at its end page, #784).
+            if (tellsOthersOfFinish(detail, isMagazineIssue(serverId, bookId))) {
+                hardcover?.onStatus(listOf(serverId to bookId), ReadingStatus.READ)
+            }
             runCatching { nativeProgressSync.pushStatus(server, bookId, ReadingStatus.READ) }
                 .onFailure { Logger.w("BookActions", "last page read failed: ${it.message}") }
             FinishedBefore(detail.readingStatus, place, detail)
@@ -256,6 +268,8 @@ class BookActions(
      * is what lets iOS's readers, which have no equivalent of their own yet, get it too).
      */
     fun noteOpened(serverId: String, bookId: String, detail: BookDetail): Job {
+        val key = reviewKey(serverId, bookId)
+        openedIssues.update { if (detail.summary.issue != null) it + key else it - key }
         return scope.launch {
             val s = detail.summary
             progressRepository.save(

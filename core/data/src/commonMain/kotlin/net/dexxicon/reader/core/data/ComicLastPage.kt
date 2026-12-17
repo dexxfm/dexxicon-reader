@@ -75,8 +75,26 @@ class LastPageFinishes(private val scope: CoroutineScope) {
 suspend fun LastPageFinishes.tellSitesOnClose(serverId: String, bookId: String, sites: List<SiteListener>) {
     val before = takeOnClose("$serverId::$bookId") ?: return
     val detail = before.detail ?: return
+    // issue #792 — a magazine issue's Read stays on its own server.
+    if (!tellsOthersOfFinish(detail)) return
     sites.forEach { it.onEnd(serverId, detail, null) }
 }
+
+/**
+ * issue #792 — whether a book marked Read on its last page is also sent to Hardcover and the
+ * reading sites (MyAnimeList, AniList, Metron). A magazine issue isn't: its Read stays on its own
+ * server, as at its end page (#784). [openedAsIssue]: the reader opened it as one.
+ */
+fun tellsOthersOfFinish(detail: BookDetail?, openedAsIssue: Boolean = false): Boolean =
+    !openedAsIssue && detail?.summary?.issue == null
+
+/**
+ * issue #792 — after a comic's last page: the page between issues when the series stream has
+ * the end ([streamHandlesEnd]), except for a magazine issue, which always gets its own What's
+ * next (the next issue, or up to date) on the end-of-book page.
+ */
+fun endsBetweenIssues(streamHandlesEnd: Boolean, isMagazineIssue: Boolean): Boolean =
+    streamHandlesEnd && !isMagazineIssue
 
 /**
  * issue #656 — the last page is reached when it shows (alone or in a spread) after the reader
