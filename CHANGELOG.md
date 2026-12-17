@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.2 — 2026-12-16
+
+- **New: magazines for BookOrbit 3.13.0** (#784): Library › View › Magazines lists a server's magazines, newest issue first. A magazine opens to a row per year and each issue is named by its date ("July–August 2024"). Finishing an issue offers the next one, and new issues of one magazine stack together on Home. Reading status and stars for an issue stay on its own server (#792).
+- **New: CAWPILE ratings for BookOrbit** (#783): turn on Rate with CAWPILE in a BookOrbit server's Edit screen to score a book on seven parts that set its stars.
+- **PDF bookmarks sync with BookOrbit 3.13.0** (#785): they're shared both ways with BookOrbit's web reader as page bookmarks.
+- **Stats, Me and Year in Review work on BookOrbit 3.13.0** (#782), which removed the statistics routes they used.
+- **Read aloud explains Samsung's voices** (#773): Samsung keeps its speech engine for its own apps, so the voice list now says that read aloud uses Google's voices instead.
+- **After a restore, Sign in goes away once a server is signed in** (#776), reported by RobinD42, and catalogs with no account aren't listed.
+
 ## 2.4.1 — 2026-12-16
 
 - **New: bigger dictionaries** (#768), suggested by RobinD42: download reader.dict's full English dictionary, with about 1.5 million words, pronunciations and word histories, or keep Open English WordNet as the compact choice. A book in another language offers that language's own dictionary, and you can add StarDict dictionaries of your own. When two dictionaries have a word, a menu switches between them; Settings lists them by book language, in an order you choose.
