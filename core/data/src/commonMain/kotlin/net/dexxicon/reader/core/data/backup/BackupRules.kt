@@ -139,7 +139,7 @@ object BackupRestore {
             clearProgress = BackupPart.READING in parts,
             clearAnnotations = BackupPart.HIGHLIGHTS in parts,
             settings = backup.settings.takeIf { BackupPart.SETTINGS in parts },
-            needSignIn = backup.servers.filter { it.id !in localIds },
+            needSignIn = backup.servers.filter { it.id !in localIds && it.hasAccount },
         )
     }
 
@@ -193,7 +193,7 @@ object BackupRestore {
             clearProgress = false,
             clearAnnotations = false,
             settings = backup.settings.takeIf { BackupPart.SETTINGS in BackupPart.of(backup.parts) },
-            needSignIn = newServers,
+            needSignIn = newServers.filter { it.hasAccount },
         )
     }
 
@@ -276,3 +276,10 @@ object BackupSchedule {
         now: Long,
     ): Boolean = isDue(location, frequency, lastBackupAt, now) && networkAllows(wifiOnly, status)
 }
+
+/**
+ * issue #776 — whether the server was signed in to: a native or SSO sign-in, or a saved user. A
+ * catalog with no account (Project Gutenberg, Open Library) works as soon as it's restored.
+ */
+internal val BackupServer.hasAccount: Boolean
+    get() = authMode == "NATIVE" || authMode == "OIDC" || username.isNotBlank()

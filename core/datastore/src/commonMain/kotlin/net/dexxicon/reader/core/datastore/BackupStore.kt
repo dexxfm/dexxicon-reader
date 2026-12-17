@@ -173,6 +173,23 @@ class BackupStore(path: String) {
         }
     }
 
+    /**
+     * issue #776 — [serverId] is signed in again: off the restore's Sign in list, and the notice
+     * goes once the list is empty.
+     */
+    suspend fun restoreSignedIn(serverId: String) {
+        dataStore.edit {
+            val left = it[RESTORE_SIGN_IN] ?: return@edit
+            if (serverId !in left) return@edit
+            if (left.size == 1) {
+                it.remove(RESTORE_SIGN_IN)
+                it.remove(RESTORE_NOTICE)
+            } else {
+                it[RESTORE_SIGN_IN] = left - serverId
+            }
+        }
+    }
+
     suspend fun setPartIncluded(part: String, included: Boolean) {
         dataStore.edit {
             val now = it[EXCLUDED].orEmpty()

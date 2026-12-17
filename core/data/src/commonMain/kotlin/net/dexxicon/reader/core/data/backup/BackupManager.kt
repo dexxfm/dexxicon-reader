@@ -220,6 +220,9 @@ class BackupManager(
 
     suspend fun dismissRestoreNotice() = store.setRestoreNotice(null)
 
+    /** issue #776 — [serverId] was signed in again after a restore: it leaves the Sign in list. */
+    suspend fun signedIn(serverId: String) = store.restoreSignedIn(serverId)
+
     // --- Backing up and restoring ------------------------------------------------------------
 
     /** Everything that goes into a backup made now, secrets taken out. */

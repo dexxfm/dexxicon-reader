@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,7 +28,8 @@ import net.dexxicon.reader.shared.di.AppContainer
 
 /**
  * issue #628 — Manage servers after a restore: passwords never come back from a backup, so each
- * server the restore added is listed with Sign in (its edit form) until the notice is dismissed.
+ * server the restore added is listed with Sign in (its edit form) until it is signed in again
+ * (issue #776) or the notice is dismissed. Catalogs with no account aren't listed.
  * The restore's count ("Restored 4 servers, …") shows once in [snackbar].
  */
 @Composable
@@ -77,7 +78,11 @@ fun RestoreNotice(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
-        TextButton(onClick = { scope.launch { manager.dismissRestoreNotice() } }) { Text("Done") }
+        // issue #776 — easy to miss as a text link under a long list.
+        OutlinedButton(
+            onClick = { scope.launch { manager.dismissRestoreNotice() } },
+            modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
+        ) { Text("Done") }
     }
 }
 
