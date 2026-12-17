@@ -191,6 +191,39 @@ object ReadAloudVoices {
         return saved - moving.keys + moved
     }
 
+    /**
+     * issue #773 — the picks saved under [from] (a preferred engine closed to other apps, whose
+     * voices were really [to]'s all along) moved under [to], when [to] lists their voices. A
+     * pick already saved under [to] wins.
+     */
+    fun moveEngine(saved: Map<String, String>, from: String, to: String, voices: List<ReadAloudVoice>): Map<String, String> {
+        if (from == to) return saved
+        val listed = voices.mapTo(HashSet()) { it.id }
+        val moving = saved.filter { (key, id) -> baseOf(key, from) != null && id in listed }
+        if (moving.isEmpty()) return saved
+        val moved = moving.mapKeys { pickKey(to, baseOf(it.key, from)!!) }.filterKeys { it !in saved }
+        return saved - moving.keys + moved
+    }
+
+    /**
+     * issue #773 — the line under "Voices from …" when the phone's preferred engine ([blocked],
+     * named [blockedLabel]) is kept for its maker's own apps and [inUseLabel]'s voices are used.
+     */
+    fun engineNote(blocked: String, blockedLabel: String?, inUseLabel: String?): String {
+        val samsung = blocked.startsWith("com.samsung.") || blockedLabel?.contains("Samsung", ignoreCase = true) == true
+        val google = inUseLabel?.contains("Google", ignoreCase = true) == true
+        val voices = when {
+            google -> "Google's voices"
+            inUseLabel != null -> "the voices from $inUseLabel"
+            else -> "another engine's voices"
+        }
+        return if (samsung) {
+            "This phone's Samsung voices are only for Samsung's own apps, so read aloud uses $voices."
+        } else {
+            "This phone's preferred voices${blockedLabel?.let { " ($it)" }.orEmpty()} are only for its maker's own apps, so read aloud uses $voices."
+        }
+    }
+
     private fun baseOf(key: String, engine: String): String? =
         key.takeIf { it.startsWith("$engine$ENGINE_SEPARATOR") }?.substringAfter(ENGINE_SEPARATOR)?.takeIf { it.isNotEmpty() }
 

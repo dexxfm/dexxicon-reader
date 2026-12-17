@@ -364,6 +364,26 @@ class ReadAloudControllerTest {
     }
 
     @Test
+    fun aClosedPreferredEngineIsExplainedAndItsPicksMove() {
+        // issue #773 — the Fold: Samsung's engine is preferred but closed, so Google's reads.
+        preferences.value = ReadAloudPreferences(voices = mapOf("com.samsung.SMT/en" to "en-gb-x-rjs-network"))
+        val google = ReadAloudVoice("en-gb-x-rjs-network", "en-GB", "English (UK)", rank = 4, needsInternet = true)
+        val googleUs = ReadAloudVoice("en-us-x-sfg-local", "en-US", "English (US)", rank = 3)
+        val reader = controllerFor(bookLanguage = "en")
+        reader.onVoices(listOf(google, googleUs), "com.google.android.tts", "Speech Services by Google", "com.samsung.SMT", null)
+        assertEquals("Speech Services by Google", reader.engineLabel.value)
+        assertEquals(
+            "This phone's Samsung voices are only for Samsung's own apps, so read aloud uses Google's voices.",
+            reader.engineNote.value,
+        )
+        assertEquals(mapOf("com.google.android.tts/en" to "en-gb-x-rjs-network"), preferences.value.voices)
+        assertEquals("voices en-GB {en=en-gb-x-rjs-network}", calls.last())
+        // An engine open to the app has no note.
+        reader.onVoices(listOf(google, googleUs), "com.google.android.tts", "Speech Services by Google")
+        assertNull(reader.engineNote.value)
+    }
+
+    @Test
     fun picksBelongToTheEngineTheyWereMadeOn() {
         // Saved before engines were told apart: a Google voice.
         preferences.value = ReadAloudPreferences(voices = mapOf("en" to "en-gb-x-rjs-network"))

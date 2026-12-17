@@ -186,6 +186,7 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
     controller.chosenLanguage.collectAsState().value
     val language = controller.readingLanguage
     val engineLabel by controller.engineLabel.collectAsState()
+    val engineNote by controller.engineNote.collectAsState()
     val online by controller.online.collectAsState()
     val downloading by controller.downloading.collectAsState()
     val note by controller.voiceNote.collectAsState()
@@ -215,6 +216,10 @@ fun ReadAloudVoiceSheet(controller: ReadAloudController, onDismiss: () -> Unit) 
             // issue #764 — Android phones can have more than one speech engine; the phone's settings choose it.
             engineLabel?.let {
                 Text("Voices from $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // issue #773 — Samsung keeps its own engine for Samsung's apps, even when it's the phone's choice.
+            engineNote?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (locales.isNotEmpty()) {
                 var menuOpen by remember { mutableStateOf(false) }

@@ -108,6 +108,10 @@ class ReadAloudController(
     /** issue #764 — that engine's name, "Samsung text-to-speech engine", for the picker. */
     val engineLabel: StateFlow<String?> = _engineLabel.asStateFlow()
 
+    private val _engineNote = MutableStateFlow<String?>(null)
+    /** issue #773 — why the voices aren't from the phone's preferred engine, when it's closed to apps. */
+    val engineNote: StateFlow<String?> = _engineNote.asStateFlow()
+
     private val _voices = MutableStateFlow<List<ReadAloudVoice>>(emptyList())
     /** The phone's voices, once the engine has listed them. */
     val voices: StateFlow<List<ReadAloudVoice>> = _voices.asStateFlow()
@@ -457,17 +461,32 @@ class ReadAloudController(
      * The engine has listed the phone's voices. issue #764 — on Android, [engineId] is the speech
      * engine they're from ("com.samsung.SMT", the phone's preferred one), named [engineLabel]:
      * only picks of its voices count.
+     *
+     * issue #773 — [blockedEngineId] is the phone's preferred engine when it's closed to other
+     * apps (Samsung's), named [blockedEngineLabel]; [engineId] is then the one Android gave the
+     * app instead, and picks saved under the closed one move to it.
      */
-    fun onVoices(voices: List<ReadAloudVoice>, engineId: String? = null, engineLabel: String? = null) {
+    fun onVoices(
+        voices: List<ReadAloudVoice>,
+        engineId: String? = null,
+        engineLabel: String? = null,
+        blockedEngineId: String? = null,
+        blockedEngineLabel: String? = null,
+    ) {
         if (released) return
         voiceEngine = engineId
         _engineLabel.value = engineLabel
+        _engineNote.value = blockedEngineId?.let { ReadAloudVoices.engineNote(blockedEngineId, blockedEngineLabel, engineLabel) }
         _voices.value = voices
         if (engineId != null) {
-            val adopted = ReadAloudVoices.adopt(saved, engineId, voices)
+            fun Map<String, String>.settled(): Map<String, String> {
+                val moved = if (blockedEngineId == null) this else ReadAloudVoices.moveEngine(this, blockedEngineId, engineId, voices)
+                return ReadAloudVoices.adopt(moved, engineId, voices)
+            }
+            val adopted = saved.settled()
             if (adopted != saved) {
                 saved = adopted
-                scope.launch { updatePreferences { it.copy(voices = ReadAloudVoices.adopt(it.voices, engineId, voices)) } }
+                scope.launch { updatePreferences { it.copy(voices = it.voices.settled()) } }
             }
         }
         refreshPicks()

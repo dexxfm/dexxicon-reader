@@ -1,6 +1,8 @@
 package net.dexxicon.reader.feature.reader.epub
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import java.util.Locale
@@ -36,6 +38,18 @@ internal class PhoneVoices(private val context: Context) {
     var engineLabel: String? = null
         private set
 
+    /**
+     * issue #773 — the phone's preferred engine when it's closed to other apps (Samsung's, on
+     * Samsung phones), so [engineName] is the one Android gave the app instead; else null.
+     */
+    @Volatile
+    var blockedName: String? = null
+        private set
+
+    @Volatile
+    var blockedLabel: String? = null
+        private set
+
     /** The voices last listed: only these are ever asked for (issue #764). */
     @Volatile
     var listed: List<ReadAloudVoice> = emptyList()
@@ -45,7 +59,7 @@ internal class PhoneVoices(private val context: Context) {
         engine?.let { tts ->
             // Read from the phone's settings each time it's asked.
             val preferred = runCatching { tts.defaultEngine }.getOrNull()
-            if (preferred == null || preferred == engineName) return@withLock tts
+            if (preferred == null || preferred == engineName || preferred == blockedName) return@withLock tts
             Logger.i("ReadAloud", "The phone's speech engine is now $preferred, not $engineName")
             tts.shutdown()
             engine = null
@@ -57,8 +71,14 @@ internal class PhoneVoices(private val context: Context) {
             return@withLock null
         }
         engine = tts
-        engineName = runCatching { tts.defaultEngine }.getOrNull()
-        engineLabel = runCatching { tts.engines.firstOrNull { it.name == engineName }?.label }.getOrNull()
+        val inUse = inUse(tts)
+        engineName = inUse.name
+        engineLabel = inUse.label
+        blockedName = inUse.blockedName
+        blockedLabel = inUse.blockedLabel
+        if (inUse.blockedName != null) {
+            Logger.i("ReadAloud", "The phone's speech engine ${inUse.blockedName} is closed to other apps: using ${inUse.name}")
+        }
         tts
     }
 
@@ -81,6 +101,26 @@ internal class PhoneVoices(private val context: Context) {
         Logger.w("ReadAloud", "Voice $id wasn't downloaded in time")
         return false
     }
+
+    /** issue #773 — which engine Android really connected [tts] to. */
+    private fun inUse(tts: TextToSpeech): EngineInUse {
+        val preferred = runCatching { tts.defaultEngine }.getOrNull()
+        val pm = context.packageManager
+        val engines = runCatching { tts.engines }.getOrNull().orEmpty().map { info ->
+            SpeechEngine(info.name, info.label, usable = info.name == context.packageName || isOpen(pm, info.name))
+        }
+        val found = SpeechEngines.inUse(preferred, engines)
+        // A preferred engine the app can't see has no label in the engine list.
+        val blocked = found.blockedName
+        if (blocked == null || found.blockedLabel != null) return found
+        val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(blocked, 0)).toString() }.getOrNull()
+        return found.copy(blockedLabel = label)
+    }
+
+    private fun isOpen(pm: PackageManager, name: String): Boolean = runCatching {
+        val intent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE).setPackage(name)
+        pm.queryIntentServices(intent, 0).any { it.serviceInfo?.exported == true }
+    }.getOrDefault(false)
 
     fun close() {
         engine?.shutdown()
