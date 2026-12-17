@@ -152,6 +152,8 @@ import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.core.model.HomeSection
 import net.dexxicon.reader.core.model.SeriesEntry
 import net.dexxicon.reader.core.model.Server
+import net.dexxicon.reader.shared.cawpile.CawpileEditorScreen
+import net.dexxicon.reader.shared.cawpile.CawpileServerSwitch
 import net.dexxicon.reader.shared.catalog.BookDetailScreen
 import net.dexxicon.reader.shared.catalog.BooksScreen
 import net.dexxicon.reader.shared.catalog.HighlightsScreen
@@ -312,6 +314,8 @@ import net.dexxicon.reader.shared.tour.tipDue
 /** issue #551 — your review of a book, and its editor. */
 @Serializable private data class ReviewRoute(val serverId: String, val bookId: String)
 @Serializable private data class ReviewEditRoute(val serverId: String, val bookId: String)
+/** issue #783 — Rate with CAWPILE; [fromEnd] when opened from the end of the book. */
+@Serializable private data class CawpileRoute(val serverId: String, val bookId: String, val fromEnd: Boolean = false)
 /** issue #553 — your review of a Kavita series, and its editor. */
 @Serializable private data class SeriesReviewRoute(val serverId: String, val seriesId: String, val name: String, val coverUrl: String? = null)
 @Serializable private data class SeriesReviewEditRoute(val serverId: String, val seriesId: String, val name: String, val coverUrl: String? = null)
@@ -919,6 +923,7 @@ fun App(
                                     nav.navigate(BookDetailRoute(route.serverId, route.bookId))
                                 },
                                 onConnectHardcover = { nav.navigate(HardcoverRoute) },
+                                onOpenCawpile = { nav.navigate(CawpileRoute(route.serverId, route.bookId, fromEnd = true)) },
                                 onCustomize = { nav.navigate(WhatsNextSetupRoute) },
                                 onOpenBook = { link -> link.bookId?.let { nav.navigate(BookDetailRoute(link.serverId, it)) } },
                                 onOpenHardcoverBook = { nav.navigate(TrendingBookRoute(it)) },
@@ -1095,6 +1100,7 @@ fun App(
                                 onOpenSessions = { title -> nav.navigate(BookSessionsRoute(route.serverId, route.bookId, title)) },
                                 onOpenReview = { nav.navigate(ReviewRoute(route.serverId, route.bookId)) },
                                 onWriteReview = { nav.navigate(ReviewEditRoute(route.serverId, route.bookId)) },
+                                onOpenCawpile = { nav.navigate(CawpileRoute(route.serverId, route.bookId)) },
                                 onOpenSeriesReview = { nav.navigate(it.route()) },
                                 onWriteSeriesReview = { nav.navigate(it.editRoute()) },
                                 onOpenArc = { id, name -> nav.navigate(SiteListRoute(SiteListRef.CV_ARC, name, id)) },
@@ -1117,6 +1123,16 @@ fun App(
                                 onClose = { nav.popBackStack() },
                                 // A deleted review leaves nothing to show: back to book details.
                                 onDeleted = { nav.popBackStack<BookDetailRoute>(inclusive = false) },
+                            )
+                        }
+                        composable<CawpileRoute> { entry ->
+                            val route = entry.toRoute<CawpileRoute>()
+                            CawpileEditorScreen(
+                                container = container,
+                                serverId = route.serverId,
+                                bookId = route.bookId,
+                                fromEnd = route.fromEnd,
+                                onClose = { nav.popBackStack() },
                             )
                         }
                         composable<SeriesReviewRoute> { entry ->
@@ -1919,6 +1935,8 @@ fun AddServerScreen(
                     note = enabledNote(state.enabled, state.needsTest),
                     onChange = state::onEnabledChange,
                 )
+                // issue #783 — a BookOrbit server's own "Rate with CAWPILE" setting.
+                if (editingId != null && !reauth) CawpileServerSwitch(container, editingId)
 
                 Button(
                     onClick = { localNetwork.run(state.baseUrl, state::localNetworkRefused, state::test) },

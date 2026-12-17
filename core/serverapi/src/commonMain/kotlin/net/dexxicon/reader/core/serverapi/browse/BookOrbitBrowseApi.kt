@@ -214,6 +214,8 @@ data class BookOrbitBook(
      *  API calls it a personal note). Only on the book detail, and only yours. */
     val personalNote: String? = null,
     val personalNoteUpdatedAt: String? = null,
+    /** issue #783 — your CAWPILE scores (BookOrbit 3.13.0 and later); null when there are none. */
+    val cawpile: net.dexxicon.reader.core.serverapi.review.BookOrbitCawpile? = null,
     val files: List<BookOrbitFile> = emptyList(),
     val audioMetadata: BookOrbitAudioMeta? = null,
 ) {

@@ -98,6 +98,9 @@ import coil3.request.ImageRequest
 import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.nav.LocalFloatingBarsHeight
 import net.dexxicon.reader.shared.share.ShareButton
+import net.dexxicon.reader.shared.cawpile.CawpileArea
+import net.dexxicon.reader.shared.cawpile.CawpileChip
+import net.dexxicon.reader.shared.cawpile.CawpileUnderStars
 import net.dexxicon.reader.core.designsystem.theme.CoverShapeMedium
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.model.BookCopy
@@ -180,6 +183,8 @@ fun BookDetailContent(
     siteArea: (@Composable (BookDetail) -> Unit)? = null,
     /** issue #732 — the chip beside the reading status; null where the server's collections can't be changed. */
     collections: CollectionsSlot? = null,
+    /** issue #783 — the CAWPILE editor for this book. */
+    onOpenCawpile: () -> Unit = {},
 ) {
     val download by state.download.collectAsState()
     val progress by state.progress.collectAsState()
@@ -288,6 +293,7 @@ fun BookDetailContent(
                             onCoverClick = { if (detail.summary.coverUrl != null) showCover = true },
                             onShare = onShare,
                             collections = collections,
+                            cawpile = state.cawpileServerName?.let { CawpileArea(detail.cawpile, it, onOpenCawpile) },
                             modifier = Modifier.padding(padding),
                         )
                     }
@@ -388,6 +394,7 @@ private fun DetailContent(
     onCoverClick: () -> Unit,
     onShare: (() -> Unit)?,
     collections: CollectionsSlot?,
+    cawpile: CawpileArea?,
     modifier: Modifier = Modifier,
 ) {
     // issue #567 — Back on the left, Share on the right.
@@ -447,7 +454,7 @@ private fun DetailContent(
                 ) {
                     topBar()
                     Spacer(Modifier.height(12.dp))
-                    HeroBlock(detail, copies, onSetStatus, onSetRating, onOpenSeries, collections, stacked = true, onCoverClick = onCoverClick)
+                    HeroBlock(detail, copies, onSetStatus, onSetRating, onOpenSeries, collections, stacked = true, onCoverClick = onCoverClick, cawpile = cawpile)
                     Spacer(Modifier.height(16.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
@@ -479,7 +486,7 @@ private fun DetailContent(
                 ) {
                     topBar()
                     Spacer(Modifier.height(12.dp))
-                    HeroBlock(detail, copies, onSetStatus, onSetRating, onOpenSeries, collections, stacked = false, onCoverClick = onCoverClick)
+                    HeroBlock(detail, copies, onSetStatus, onSetRating, onOpenSeries, collections, stacked = false, onCoverClick = onCoverClick, cawpile = cawpile)
                     Spacer(Modifier.height(20.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
@@ -584,6 +591,7 @@ private fun HeroBlock(
     collections: CollectionsSlot?,
     stacked: Boolean,
     onCoverClick: () -> Unit,
+    cawpile: CawpileArea? = null,
 ) {
     val s = detail.summary
     val coverShape = s.coverAspect ?: CoverAspects.shapeOf(s.coverUrl)
@@ -700,7 +708,12 @@ private fun HeroBlock(
             }
             if (!catalogOnly && rates) {
                 Spacer(Modifier.height(6.dp))
-                RatingRow(detail.rating, onSetRating)
+                // issue #783 — the CAWPILE score beside the stars, and its scores (or the button) under them.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RatingRow(detail.rating, onSetRating)
+                    cawpile?.rating?.let { CawpileChip(it.score, cawpile.onOpen) }
+                }
+                cawpile?.let { CawpileUnderStars(it, alignment) }
             }
             val serverNames = copies.map { it.serverName }.distinct()
             if (serverNames.isNotEmpty()) {

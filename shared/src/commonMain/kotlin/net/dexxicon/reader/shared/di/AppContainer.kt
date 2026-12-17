@@ -12,6 +12,8 @@ import net.dexxicon.reader.core.serverapi.review.KavitaReviewApi
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverApi
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverAuthApi
 import net.dexxicon.reader.core.data.SeriesReviews
+import net.dexxicon.reader.core.data.CawpileRatings
+import net.dexxicon.reader.core.serverapi.review.BookOrbitCawpileApi
 import net.dexxicon.reader.core.data.catalog.KomgaCatalogSource
 import net.dexxicon.reader.core.data.catalog.CalibreCatalogSource
 import net.dexxicon.reader.core.data.catalog.StumpCatalogSource
@@ -952,6 +954,9 @@ class AppContainer(
 
     /** issue #553 — your review of a series, on Kavita. */
     val seriesReviews: SeriesReviews = SeriesReviews(KavitaReviewApi(httpClient), { serverRepository.get(it) }, scope)
+
+    /** issue #783 — CAWPILE ratings, on BookOrbit 3.13.0 and later. */
+    val cawpile: CawpileRatings = CawpileRatings(BookOrbitCawpileApi(httpClient), { serverRepository.get(it) })
 
     /** issue #534 — reading and listening sessions, reported to BookOrbit and Grimmory. One per
      *  app: Android's readers and player reach this same instance through Hilt. */

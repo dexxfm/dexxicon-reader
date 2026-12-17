@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data.catalog
 
+import net.dexxicon.reader.core.data.bookOrbitCawpile
 import net.dexxicon.reader.core.data.bookOrbitReview
 import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import net.dexxicon.reader.core.common.DexxiconError
@@ -244,6 +245,7 @@ class BookOrbitCatalogSource(
             readingStatus = net.dexxicon.reader.core.model.ReadingStatus.fromServer(book.readStatus?.status),
             rating = book.rating,
             review = bookOrbitReview(book.personalNote, book.personalNoteUpdatedAt),
+            cawpile = bookOrbitCawpile(book.cawpile),
             fileExtension = if (multiFile != null) {
                 multiFile.tracks.first().fileExtension
             } else {

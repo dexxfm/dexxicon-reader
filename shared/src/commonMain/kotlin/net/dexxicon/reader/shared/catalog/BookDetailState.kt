@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -31,6 +32,7 @@ import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Download
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ReadingStatus
+import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.model.stats.BookReading
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
@@ -132,6 +134,13 @@ class BookDetailState(
         private set
     private var seriesReviewJob: Job? = null
 
+    /**
+     * issue #783 — the server's name when CAWPILE shows for this book: a BookOrbit server that
+     * has it, with the reader's own "Rate with CAWPILE" setting on. Null hides it.
+     */
+    var cawpileServerName by mutableStateOf<String?>(null)
+        private set
+
     /** The server name for the series review card. */
     val seriesReviewServerName: String
         get() = copies.firstOrNull { it.serverId == serverId }?.serverName ?: "your server"
@@ -142,6 +151,20 @@ class BookDetailState(
             load()
         }
         scope.launch { loadReading() }
+        // issue #783 — whether CAWPILE shows, and the scores just saved in its editor.
+        scope.launch {
+            val server = container.serverRepository.get(serverId) ?: return@launch
+            if (server.type != ServerType.BOOKORBIT) return@launch
+            launch { container.cawpile.load(serverId) }
+            container.cawpile.access(serverId).collect { access ->
+                cawpileServerName = server.displayName.takeIf { access?.on == true }
+            }
+        }
+        scope.launch {
+            container.cawpile.edit(serverId, bookId).drop(1).collect { edit ->
+                if (edit != null) detail = detail?.copy(cawpile = edit.cawpile, rating = edit.stars ?: detail?.rating)
+            }
+        }
         scope.launch {
             container.bookActions.reviewEdit(serverId, bookId).collect { edit ->
                 lastReviewEdit = edit

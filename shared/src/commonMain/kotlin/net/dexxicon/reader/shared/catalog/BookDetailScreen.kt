@@ -48,6 +48,8 @@ fun BookDetailScreen(
     onWriteSeriesReview: (ReviewTarget.Series) -> Unit = {},
     /** issue #586 — a Comic Vine story arc, from the issue's Comic Vine part. */
     onOpenArc: (id: Int, name: String) -> Unit = { _, _ -> },
+    /** issue #783 — the CAWPILE editor for this book. */
+    onOpenCawpile: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val state = remember(serverId, bookId) {
@@ -74,6 +76,7 @@ fun BookDetailScreen(
         onWriteReview = onWriteReview,
         onOpenSeriesReview = onOpenSeriesReview,
         onWriteSeriesReview = onWriteSeriesReview,
+        onOpenCawpile = onOpenCawpile,
         onShare = { sharing = true },
         collections = collections?.let { CollectionsSlot(it.count) { addingToCollection = true } },
         siteArea = { detail ->
