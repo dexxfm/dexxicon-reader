@@ -4,6 +4,8 @@ import net.dexxicon.reader.core.common.currentTimeMillis
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
+import net.dexxicon.reader.core.serverapi.browse.BookOrbitMagazineApi
+import net.dexxicon.reader.core.data.catalog.BookOrbitMagazines
 import net.dexxicon.reader.core.data.catalog.AudiobookshelfCatalogSource
 import net.dexxicon.reader.core.model.PageStreamInfo
 import net.dexxicon.reader.core.data.catalog.KavitaCatalogSource
@@ -554,10 +556,13 @@ class AppContainer(
         readAlongRepository,
         EmbeddedNarration(downloadRepository, narrationDirectory, io),
     )
+    /** issue #784 — magazines, on BookOrbit 3.13.0 and later. */
+    val magazines: BookOrbitMagazines = BookOrbitMagazines(BookOrbitMagazineApi(httpClient)) { serverRepository.get(it) }
+
     val catalogRepository: CatalogRepository = CatalogRepository(
         serverRepository = serverRepository,
         grimmorySource = GrimmoryCatalogSource(grimmoryBrowseApi),
-        bookOrbitSource = BookOrbitCatalogSource(bookOrbitBrowseApi) { serverId, bookIds ->
+        bookOrbitSource = BookOrbitCatalogSource(bookOrbitBrowseApi, hasMagazines = { magazines.supports(it) }) { serverId, bookIds ->
             // issue #755 — what was kept for a merged book as an audiobook moves to its half.
             progressRepository.moveAudiobooksToHalves(serverId, bookIds)
         },

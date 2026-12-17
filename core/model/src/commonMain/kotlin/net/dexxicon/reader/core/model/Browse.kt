@@ -113,6 +113,8 @@ data class AggregatedBook(
     val coverAspect: Float? = null,
     /** See [BookSummary.detailsPending]. */
     val detailsPending: Boolean = false,
+    /** See [BookSummary.issue]. */
+    val issue: MagazineIssue? = null,
 ) {
     val authorLine: String get() = authors.joinToString(", ")
 
@@ -162,6 +164,8 @@ data class BookSummary(
      * its file yet: it shows its file name, and "Details not loaded" where the author goes.
      */
     val detailsPending: Boolean = false,
+    /** issue #784 — the issue of a magazine this book is (BookOrbit 3.13.0 and later). */
+    val issue: MagazineIssue? = null,
 ) {
     val authorLine: String get() = authors.joinToString(", ")
 }

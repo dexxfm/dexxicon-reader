@@ -65,6 +65,10 @@ import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.HomeSection
 import net.dexxicon.reader.core.model.HomeShelf
 import net.dexxicon.reader.core.model.ReadingStatus
+import net.dexxicon.reader.core.model.IssueStacks
+import net.dexxicon.reader.core.model.ShelfSlot
+import net.dexxicon.reader.shared.library.MagazineRef
+import net.dexxicon.reader.shared.library.magazineRefOf
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.collections.LocalCollections
 
@@ -102,6 +106,7 @@ fun HomeContent(
     onOpenGroup: (BookGroup) -> Unit,
     modifier: Modifier = Modifier,
     siteShelf: (@Composable () -> Unit)? = null,
+    onOpenMagazine: (MagazineRef) -> Unit = {},
 ) {
     val uiState by state.uiState.collectAsState()
     val layout by state.layout.collectAsState()
@@ -302,6 +307,9 @@ fun HomeContent(
                                     shelf.title, pinned[shelf.key]?.books.orEmpty(), onOpenBook, ::onDeckActions,
                                     count = pinned[shelf.key]?.count,
                                     onSeeAll = { onOpenGroup(shelf.group) },
+                                    // issue #784 — a pinned shelf lists its newest books first:
+                                    // several new issues of one magazine stack into one card.
+                                    onOpenMagazine = onOpenMagazine,
                                 )
                                 is HomeShelf.Section -> when (val section = shelf.section) {
                                     HomeSection.CONTINUE_READING -> continueShelf(
@@ -405,6 +413,8 @@ private fun LazyGridScope.onDeckShelf(
     wantToRead: Boolean = false,
     count: Int? = items.size,
     onSeeAll: () -> Unit,
+    /** issue #784 — set on a shelf of new books: issues of one magazine stack, and open it. */
+    onOpenMagazine: ((MagazineRef) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     fullWidthItem { SectionHeader(title, count, onSeeAll) }
@@ -413,14 +423,21 @@ private fun LazyGridScope.onDeckShelf(
         val slot = CoverAspects.slotOf(items.map { it.coverAspect ?: CoverAspects.shapeOf(it.coverUrl) })
         EdgeFadeRow(listState) {
             LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(items, key = { "${it.serverId}:${it.bookId}" }) { entry ->
-                    OnDeckCard(
-                        entry = entry,
-                        slotAspect = slot,
-                        onClick = { onOpenBook(entry.serverId, entry.bookId) },
-                        actions = actionsFor(entry),
-                        wantToRead = wantToRead,
-                    )
+                val slots = if (onOpenMagazine == null) items.map { ShelfSlot.One(it) } else IssueStacks.stack(items) { it.stackKey() }
+                items(slots, key = { place -> place.key() }) { place ->
+                    when (place) {
+                        is ShelfSlot.One -> OnDeckCard(
+                            entry = place.item,
+                            slotAspect = slot,
+                            onClick = { onOpenBook(place.item.serverId, place.item.bookId) },
+                            actions = actionsFor(place.item),
+                            wantToRead = wantToRead,
+                        )
+                        is ShelfSlot.Stack -> IssueStackCard(place.items) {
+                            val first = place.items.first()
+                            magazineRefOf(first.serverId, first.issue)?.let { onOpenMagazine?.invoke(it) }
+                        }
+                    }
                 }
             }
         }

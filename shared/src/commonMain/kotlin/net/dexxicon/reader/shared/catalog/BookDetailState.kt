@@ -1,6 +1,8 @@
 package net.dexxicon.reader.shared.catalog
 
 import net.dexxicon.reader.shared.detailForOpening
+import net.dexxicon.reader.core.model.IssueEntry
+import net.dexxicon.reader.shared.library.ALL_ISSUES
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -73,6 +75,13 @@ class BookDetailState(
     /** issue #256 — the rest of this book's series (every server's copy of it, merged), for
      *  the "More in <series>" shelf. Empty until loaded, and for a book in no series. */
     var seriesBooks by mutableStateOf<List<AggregatedBook>>(emptyList())
+        private set
+
+    /**
+     * issue #784 — for an issue of a magazine: the next issue, then the ones before it, for the
+     * "More issues" shelf. Null for any other book.
+     */
+    var moreIssues by mutableStateOf<MoreIssues?>(null)
         private set
 
     /** Every server carrying this exact book. Size 1 unless opened from merged Browse. */
@@ -287,7 +296,18 @@ class BookDetailState(
         }
     }
 
+    /** issue #784 — the magazine's issues, for the "More issues" shelf. */
+    private fun loadIssues(detail: BookDetail) {
+        val magazineId = detail.summary.issue?.magazineId ?: return
+        scope.launch {
+            val all = container.magazines.issues(serverId, magazineId, ALL_ISSUES, newestFirst = false).getOrNull() ?: return@launch
+            moreIssues = moreIssuesOf(all, bookId)
+        }
+    }
+
     private fun loadSeries(detail: BookDetail) {
+        // issue #784 — an issue gets the magazine's own shelf in place of "More in".
+        if (detail.summary.issue != null) return loadIssues(detail)
         val name = detail.summary.series?.takeIf { it.isNotBlank() } ?: return
         scope.launch {
             val groups = container.catalogRepository.seriesNamed(name)
@@ -428,3 +448,19 @@ class BookDetailState(
  * found to hold separate books can't: its files are listed one by one from now on.
  */
 internal fun retryHelps(error: DexxiconError): Boolean = error.message != WebDavCatalogSource.SEPARATE_BOOKS
+
+/** issue #784 — an issue's "More issues" shelf: [issues] in shelf order, [next] the one after it, [total] in the magazine. */
+data class MoreIssues(val issues: List<IssueEntry>, val next: IssueEntry?, val total: Int)
+
+/** issue #784 — the shelf for [bookId] among [all] (date order): the next issue, then the earlier ones newest first, then later ones. */
+internal fun moreIssuesOf(all: List<IssueEntry>, bookId: String, shown: Int = 10): MoreIssues? {
+    val at = all.indexOfFirst { it.bookId == bookId }
+    if (at < 0 || all.size < 2) return null
+    // As at the end of an issue: after a dated one, the next is the next dated one.
+    val current = all[at]
+    val sequence = if (current.issue.date != null) all.filter { it.issue.date != null } else all
+    val next = sequence.getOrNull(sequence.indexOf(current) + 1)
+    val earlier = all.take(at).asReversed()
+    val later = all.drop(at + 1).filter { it != next }
+    return MoreIssues((listOfNotNull(next) + earlier + later).take(shown), next, all.size)
+}
