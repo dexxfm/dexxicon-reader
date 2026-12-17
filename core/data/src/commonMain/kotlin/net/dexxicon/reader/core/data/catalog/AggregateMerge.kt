@@ -44,6 +44,7 @@ internal fun mergeAggregated(
                     opensGroup = book.opensGroup,
                     coverAspect = book.coverAspect,
                     detailsPending = book.detailsPending,
+                    issue = book.issue,
                 )
             } else if (existing.copies.any { it.serverId == server.id }) {
                 existing // same server returned the book twice — keep one copy

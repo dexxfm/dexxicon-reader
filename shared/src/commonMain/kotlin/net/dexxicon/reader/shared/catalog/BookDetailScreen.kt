@@ -50,6 +50,8 @@ fun BookDetailScreen(
     onOpenArc: (id: Int, name: String) -> Unit = { _, _ -> },
     /** issue #783 — the CAWPILE editor for this book. */
     onOpenCawpile: () -> Unit = {},
+    /** issue #784 — an issue's magazine. */
+    onOpenMagazine: (net.dexxicon.reader.shared.library.MagazineRef) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val state = remember(serverId, bookId) {
@@ -77,6 +79,7 @@ fun BookDetailScreen(
         onOpenSeriesReview = onOpenSeriesReview,
         onWriteSeriesReview = onWriteSeriesReview,
         onOpenCawpile = onOpenCawpile,
+        onOpenMagazine = onOpenMagazine,
         onShare = { sharing = true },
         collections = collections?.let { CollectionsSlot(it.count) { addingToCollection = true } },
         siteArea = { detail ->

@@ -96,6 +96,9 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.model.IssueText
+import net.dexxicon.reader.shared.library.MagazineRef
+import net.dexxicon.reader.shared.library.magazineRefOf
 import net.dexxicon.reader.core.designsystem.nav.LocalFloatingBarsHeight
 import net.dexxicon.reader.shared.share.ShareButton
 import net.dexxicon.reader.shared.cawpile.CawpileArea
@@ -185,6 +188,8 @@ fun BookDetailContent(
     collections: CollectionsSlot? = null,
     /** issue #783 — the CAWPILE editor for this book. */
     onOpenCawpile: () -> Unit = {},
+    /** issue #784 — an issue's magazine, from its "More issues" shelf. */
+    onOpenMagazine: (MagazineRef) -> Unit = {},
 ) {
     val download by state.download.collectAsState()
     val progress by state.progress.collectAsState()
@@ -294,6 +299,8 @@ fun BookDetailContent(
                             onShare = onShare,
                             collections = collections,
                             cawpile = state.cawpileServerName?.let { CawpileArea(detail.cawpile, it, onOpenCawpile) },
+                            moreIssues = state.moreIssues,
+                            onOpenMagazine = { magazineRefOf(detail.summary.serverId, detail.summary.issue)?.let(onOpenMagazine) },
                             modifier = Modifier.padding(padding),
                         )
                     }
@@ -395,6 +402,8 @@ private fun DetailContent(
     onShare: (() -> Unit)?,
     collections: CollectionsSlot?,
     cawpile: CawpileArea?,
+    moreIssues: MoreIssues?,
+    onOpenMagazine: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // issue #567 — Back on the left, Share on the right.
@@ -429,6 +438,11 @@ private fun DetailContent(
         }
     }
     val seriesShelf: @Composable () -> Unit = {
+        // issue #784 — an issue's "More issues", with "All N" to its magazine.
+        moreIssues?.let {
+            Spacer(Modifier.height(20.dp))
+            MoreIssuesShelf(it, onSeeAll = onOpenMagazine, onOpenBook = onOpenBook)
+        }
         detail.summary.series?.takeIf { seriesBooks.isNotEmpty() }?.let { name ->
             Spacer(Modifier.height(20.dp))
             SeriesShelf(name, seriesBooks, onSeeAll = { onOpenSeries(name) }, onOpenBook = onOpenBook)
@@ -665,8 +679,21 @@ private fun HeroBlock(
         val centred = alignment == Alignment.CenterHorizontally
         val textAlign = if (centred) TextAlign.Center else TextAlign.Start
         val gap = 8.dp
+        // issue #784 — an issue is headed by its magazine, with its date and number under it.
+        val issue = s.issue
         Column(horizontalAlignment = alignment) {
-            Text(s.title, style = MaterialTheme.typography.headlineMedium, textAlign = textAlign)
+            Text(issue?.magazineName ?: s.title, style = MaterialTheme.typography.headlineMedium, textAlign = textAlign)
+            if (issue != null) {
+                Text(
+                    IssueText.detailLine(issue, s.title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = textAlign,
+                )
+                IssueText.note(issue)?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = textAlign)
+                }
+            }
             if (s.authorLine.isNotBlank()) {
                 Text(
                     s.authorLine,
@@ -675,7 +702,7 @@ private fun HeroBlock(
                     textAlign = textAlign,
                 )
             }
-            s.series?.let {
+            s.series?.takeIf { issue == null }?.let {
                 // issue #256 — tap the series to see the whole thing, in order.
                 Text(
                     buildString {

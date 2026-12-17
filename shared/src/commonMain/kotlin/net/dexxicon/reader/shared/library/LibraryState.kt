@@ -68,7 +68,14 @@ sealed interface LibraryScope {
 }
 
 /** The main Library's tabs (Batch B — issues #253, #254, #256). */
-enum class LibraryTab(val label: String) { BOOKS("Books"), SERIES("Series"), COLLECTIONS("Collections") }
+enum class LibraryTab(val label: String) {
+    BOOKS("Books"),
+    SERIES("Series"),
+
+    /** issue #784 — only while a server has magazines (BookOrbit 3.13.0 and later); see [LibraryState.tabs]. */
+    MAGAZINES("Magazines"),
+    COLLECTIONS("Collections"),
+}
 
 data class LibraryUiState(
     val scope: LibraryScope = LibraryScope.All,
@@ -142,6 +149,15 @@ class LibraryState(
     /** Created on first use, i.e. the first time each tab is opened. */
     val series: SeriesListState by lazy { SeriesListState(container, scope) }
     val collections: CollectionsState by lazy { CollectionsState(container, scope) }
+    val magazines: MagazinesListState by lazy { MagazinesListState(container, scope) }
+
+    /**
+     * issue #784 — the View menu's choices: Magazines only while a server has a magazine. When
+     * none has any more, a Library left on Magazines goes back to Books.
+     */
+    val tabs: StateFlow<List<LibraryTab>> = container.magazines.withMagazines
+        .map { servers -> LibraryTab.entries.filter { it != LibraryTab.MAGAZINES || servers.isNotEmpty() } }
+        .stateIn(scope, SharingStarted.Eagerly, LibraryTab.entries - LibraryTab.MAGAZINES)
 
     val overlays: StateFlow<BookOverlays> =
         combine(
@@ -183,6 +199,15 @@ class LibraryState(
             }
         }
         if (browsesAll) loadLibraries()
+        // issue #784 — which servers have magazines, asked again whenever the servers change.
+        if (browsesAll) {
+            scope.launch {
+                container.serverRepository.servers.collect { servers -> container.magazines.refresh(servers) }
+            }
+            scope.launch {
+                tabs.collect { shown -> if (tab !in shown) tab = LibraryTab.BOOKS }
+            }
+        }
         scope.launch {
             container.appPreferences.preferences.map { it.browseView }.distinctUntilChanged().collect { mode ->
                 _uiState.update { it.copy(viewMode = mode) }

@@ -128,12 +128,15 @@ fun LibraryContent(
     onOpenGroup: (BookGroup) -> Unit,
     modifier: Modifier = Modifier,
     onOpenSiteList: (net.dexxicon.reader.shared.sites.SiteListRef) -> Unit = {},
+    /** issue #784 — a magazine from Library › Magazines. */
+    onOpenMagazine: (net.dexxicon.reader.core.model.Magazine) -> Unit = {},
 ) {
+    val tabs by state.tabs.collectAsState()
     // issue #405 — the choice of view opens the controls row of whichever view is showing, under
     // its search field. issue #450 — without a "Library" title; the menu pill names the screen.
     val lead: @Composable () -> Unit = {
         Box(Modifier.tourTarget(LibraryTip.VIEW)) {
-            ChoicePill(LibraryTab.entries, state.tab, { it.label }, { state.tab = it }, name = "View")
+            ChoicePill(tabs, state.tab, { it.label }, { state.tab = it }, name = "View")
         }
     }
     Column(modifier.fillMaxSize()) {
@@ -148,6 +151,7 @@ fun LibraryContent(
                 trailing = { LibraryPicker(state) },
             )
             LibraryTab.SERIES -> SeriesPane(state.series, onOpenSeries, lead)
+            LibraryTab.MAGAZINES -> MagazinesPane(state.magazines, onOpenMagazine, lead)
             LibraryTab.COLLECTIONS -> CollectionsPane(state.collections, onOpenGroup, lead, onOpenSiteList)
         }
     }

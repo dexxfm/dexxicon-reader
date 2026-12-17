@@ -91,6 +91,8 @@ fun EndOfBookScreen(
     onRead: (SocialLibraryLink) -> Unit,
     /** issue #783 — Rate with CAWPILE instead, under the stars. */
     onOpenCawpile: () -> Unit = {},
+    /** issue #784 — "All issues of <magazine>". */
+    onOpenMagazine: (net.dexxicon.reader.shared.library.MagazineRef) -> Unit = {},
 ) {
     LaunchedEffect(state.stage) {
         if (state.stage == EndStage.DONE) onShowDetails()
@@ -98,7 +100,9 @@ fun EndOfBookScreen(
     when (state.stage) {
         EndStage.LOADING, EndStage.DONE -> Frame { Box(Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
         EndStage.REVIEW -> ReviewPage(state, onConnectHardcover, onOpenCawpile)
-        EndStage.WHATS_NEXT -> WhatsNext(state, onClose, onConnectHardcover, onCustomize, onOpenBook, onOpenHardcoverBook, onOpenMalBook, onRead)
+        EndStage.WHATS_NEXT -> if (state.isIssue) {
+            IssueWhatsNext(state, onClose, onOpenBook, onRead, onOpenMagazine)
+        } else WhatsNext(state, onClose, onConnectHardcover, onCustomize, onOpenBook, onOpenHardcoverBook, onOpenMalBook, onRead)
     }
 }
 
@@ -503,7 +507,7 @@ private fun Section(title: String, where: String, content: @Composable ColumnSco
 }
 
 @Composable
-private fun Card(content: @Composable ColumnScope.() -> Unit) {
+internal fun Card(content: @Composable ColumnScope.() -> Unit) {
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
@@ -518,7 +522,7 @@ private fun HardcoverBadge() {
 
 /** Tap star N for N stars. */
 @Composable
-private fun StarPicker(rating: Int, onPick: (Int) -> Unit) {
+internal fun StarPicker(rating: Int, onPick: (Int) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for (star in 1..5) {
             val filled = star <= rating
@@ -534,7 +538,7 @@ private fun StarPicker(rating: Int, onPick: (Int) -> Unit) {
 
 /** A scrolling column, as wide as book details at most. */
 @Composable
-private fun Frame(imePadding: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+internal fun Frame(imePadding: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Scaffold { padding ->
         Box(
             Modifier.fillMaxSize().padding(padding).let { if (imePadding) it.imePadding() else it },

@@ -80,6 +80,8 @@ data class OnDeckItem(
     val downloadStatus: DownloadStatus? = null,
     /** See [BookSummary.coverAspect]. */
     val coverAspect: Float? = null,
+    /** issue #784 — the magazine issue this is, for stacking new issues on a pinned shelf. */
+    val issue: net.dexxicon.reader.core.model.MagazineIssue? = null,
 )
 
 data class HomeUiState(
@@ -202,6 +204,7 @@ class HomeState(
                         seriesIndex = book.seriesIndex,
                         downloadStatus = status["${copy.serverId}::${copy.bookId}"],
                         coverAspect = book.coverAspect,
+                        issue = book.issue,
                     )
                 }
                 PinnedShelfItems(items, shelf.count)

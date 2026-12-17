@@ -29,6 +29,10 @@ import net.dexxicon.reader.core.datastore.EndOfBookSettings
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadingStatus
+import net.dexxicon.reader.core.model.DownloadStatus
+import net.dexxicon.reader.core.model.IssueEnd
+import net.dexxicon.reader.core.model.IssueEndPlan
+import net.dexxicon.reader.core.data.catalog.BookOrbitMagazines
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.shared.detailForOpening
 import net.dexxicon.reader.shared.di.AppContainer
@@ -154,6 +158,42 @@ class EndOfBookState(
 
     val isAudiobook: Boolean get() = detail?.let(EndOfBookRules::isAudiobook) == true
 
+    /** issue #784 — the finished book is an issue of a magazine. */
+    val isIssue: Boolean get() = detail?.summary?.issue != null
+
+    /** issue #784 — the next issue, or up to date; null while it loads. */
+    var issuePlan by mutableStateOf<IssueEndPlan?>(null)
+        private set
+    var issuePlanFailed by mutableStateOf(false)
+        private set
+
+    /** issue #784 — the magazine's issues downloaded on this device, by book id. */
+    var downloadedIssues by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    private suspend fun loadIssueEnd(book: BookDetail) {
+        val magazineId = book.summary.issue?.magazineId
+        downloadedIssues = container.downloadRepository.downloads.first()
+            .filter { it.serverId == serverId && it.status == DownloadStatus.DONE }
+            .map { it.bookId }
+            .toSet()
+        val issues = magazineId?.let {
+            container.magazines.issues(serverId, it, BookOrbitMagazines.ALL, newestFirst = false).getOrNull()
+        }
+        if (issues == null) {
+            issuePlanFailed = true
+            return
+        }
+        issuePlan = IssueEnd.plan(issues, bookId)
+    }
+
+    /** issue #784 — an issue's optional stars, on its server only. */
+    fun rateIssue(rating: Int) {
+        if (rating !in 1..5 || rating == stars) return
+        stars = rating
+        container.bookActions.rateIssue(serverId, bookId, rating)
+    }
+
     private suspend fun load() {
         container.serverRepository.get(serverId)?.let { server ->
             serverName = server.displayName
@@ -181,6 +221,18 @@ class EndOfBookState(
         claimed?.let {
             statusBefore = it.status
             percentBefore = it.place
+        }
+
+        // issue #784 — an issue of a magazine goes straight to its own What's next: the next issue,
+        // optional stars at the bottom, and nothing sent to Hardcover or the reading sites.
+        if (loaded.summary.issue != null) {
+            if (markRead && claimed == null) container.bookActions.setIssueStatus(serverId, bookId, ReadingStatus.READ, 1.0)
+            markedRead = markRead
+            kind = EndReviewKind.NONE
+            stars = loaded.rating ?: 0
+            stage = EndStage.WHATS_NEXT
+            loadIssueEnd(loaded)
+            return
         }
 
         var effective = kind
@@ -301,7 +353,11 @@ class EndOfBookState(
 
     fun undo() {
         if (!markedRead || undone) return
-        container.bookActions.undoFinished(serverId, bookId, statusBefore, percentBefore)
+        if (isIssue) {
+            container.bookActions.setIssueStatus(serverId, bookId, statusBefore ?: ReadingStatus.READING, percentBefore)
+        } else {
+            container.bookActions.undoFinished(serverId, bookId, statusBefore, percentBefore)
+        }
         undone = true
     }
 

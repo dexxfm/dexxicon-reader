@@ -162,6 +162,10 @@ import net.dexxicon.reader.shared.home.HomeScreen
 import net.dexxicon.reader.shared.home.HomeState
 import net.dexxicon.reader.shared.home.title
 import net.dexxicon.reader.shared.library.BookGroupScreen
+import net.dexxicon.reader.shared.library.MagazineScreen
+import net.dexxicon.reader.shared.library.MagazineYearScreen
+import net.dexxicon.reader.shared.library.MagazineRef
+import net.dexxicon.reader.core.model.Magazine
 import net.dexxicon.reader.shared.library.LibraryScope
 import net.dexxicon.reader.shared.library.LibraryScreen
 import net.dexxicon.reader.shared.library.LibraryState
@@ -351,6 +355,10 @@ private fun SeriesReviewEditRoute.target() = ReviewTarget.Series(serverId, serie
     val ids: List<String> = emptyList(),
 )
 
+/** issue #784 — a magazine (a BookOrbit series of issues), and one year of it ([year] null: no date). */
+@Serializable private data class MagazineRoute(val serverId: String, val id: String, val name: String, val serverName: String? = null)
+@Serializable private data class MagazineYearRoute(val serverId: String, val id: String, val name: String, val year: Int? = null)
+
 /** Same breakpoint as native's `DexxiconApp.kt` — Material's "medium" window-width class. */
 private val RAIL_BREAKPOINT = 600.dp
 
@@ -467,6 +475,14 @@ fun App(
             nav.navigate(GroupRoute(group.serverId, group.kind.name, group.id, group.name, group.serverName, group.coverUrl))
         }
         val openBookDetail: (String, String) -> Unit = { serverId, bookId -> nav.navigate(BookDetailRoute(serverId, bookId)) }
+        // issue #784 — a magazine, from Library, Home, an issue's details or the end of an issue.
+        val openMagazine: (Magazine) -> Unit = { m -> nav.navigate(MagazineRoute(m.serverId, m.id, m.name, m.serverName)) }
+        val openMagazineOf: (MagazineRef) -> Unit = { ref ->
+            appScope.launch {
+                val serverName = container.serverRepository.get(ref.serverId)?.displayName
+                nav.navigate(MagazineRoute(ref.serverId, ref.id, ref.name, serverName))
+            }
+        }
         val openSiteList: (SiteListRef) -> Unit = { ref ->
             if (ref.kind == SiteListRef.HC_ALLOW) nav.navigate(HardcoverAllowListsRoute)
             else nav.navigate(SiteListRoute(ref.kind, ref.name, ref.id, ref.sub))
@@ -646,6 +662,7 @@ fun App(
                                     onOpenSeries = openSeries,
                                     onOpenGroup = openGroup,
                                     onOpenSiteList = openSiteList,
+                                    onOpenMagazine = openMagazine,
                                 )
                             }
                             Spacer(Modifier.width(16.dp))
@@ -666,6 +683,7 @@ fun App(
                                 onOpenReader = onOpenReader,
                                 onOpenSection = { nav.navigate(HomeSectionRoute(it.name)) },
                                 onOpenGroup = openGroup,
+                                onOpenMagazine = openMagazineOf,
                                 siteShelf = {
                                     MetronNewThisWeek(container, openBookDetail) {
                                         nav.navigate(SiteListRoute(SiteListRef.MT_PULL, "Pull list"))
@@ -696,6 +714,7 @@ fun App(
                                     onOpenSeries = openSeries,
                                     onOpenGroup = openGroup,
                                     onOpenSiteList = openSiteList,
+                                    onOpenMagazine = openMagazine,
                                 )
                             }
                         }
@@ -741,6 +760,30 @@ fun App(
                                 onOpenReader = onOpenReader,
                                 onOpenSeriesReview = { nav.navigate(it.route()) },
                                 onWriteSeriesReview = { nav.navigate(it.editRoute()) },
+                            )
+                        }
+                        composable<MagazineRoute> { entry ->
+                            val route = entry.toRoute<MagazineRoute>()
+                            MagazineScreen(
+                                container = container,
+                                serverId = route.serverId,
+                                magazineId = route.id,
+                                name = route.name,
+                                serverName = route.serverName,
+                                onBack = { nav.popBackStack() },
+                                onOpenYear = { year -> nav.navigate(MagazineYearRoute(route.serverId, route.id, route.name, year)) },
+                            )
+                        }
+                        composable<MagazineYearRoute> { entry ->
+                            val route = entry.toRoute<MagazineYearRoute>()
+                            MagazineYearScreen(
+                                container = container,
+                                serverId = route.serverId,
+                                magazineId = route.id,
+                                name = route.name,
+                                year = route.year,
+                                onBack = { nav.popBackStack() },
+                                onOpenBook = openBookDetail,
                             )
                         }
                         composable<ManageServersRoute> {
@@ -924,6 +967,7 @@ fun App(
                                 },
                                 onConnectHardcover = { nav.navigate(HardcoverRoute) },
                                 onOpenCawpile = { nav.navigate(CawpileRoute(route.serverId, route.bookId, fromEnd = true)) },
+                                onOpenMagazine = openMagazineOf,
                                 onCustomize = { nav.navigate(WhatsNextSetupRoute) },
                                 onOpenBook = { link -> link.bookId?.let { nav.navigate(BookDetailRoute(link.serverId, it)) } },
                                 onOpenHardcoverBook = { nav.navigate(TrendingBookRoute(it)) },
@@ -1105,6 +1149,7 @@ fun App(
                                 onOpenReview = { nav.navigate(ReviewRoute(route.serverId, route.bookId)) },
                                 onWriteReview = { nav.navigate(ReviewEditRoute(route.serverId, route.bookId)) },
                                 onOpenCawpile = { nav.navigate(CawpileRoute(route.serverId, route.bookId)) },
+                                onOpenMagazine = openMagazineOf,
                                 onOpenSeriesReview = { nav.navigate(it.route()) },
                                 onWriteSeriesReview = { nav.navigate(it.editRoute()) },
                                 onOpenArc = { id, name -> nav.navigate(SiteListRoute(SiteListRef.CV_ARC, name, id)) },

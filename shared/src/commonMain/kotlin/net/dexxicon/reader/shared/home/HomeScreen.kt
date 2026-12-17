@@ -21,7 +21,9 @@ fun HomeScreen(
     onOpenGroup: (BookGroup) -> Unit,
     /** issue #587 — Metron's New this week, under the other shelves when Metron is connected. */
     siteShelf: (@Composable () -> Unit)? = null,
+    /** issue #784 — a stack of new issues opens their magazine. */
+    onOpenMagazine: (net.dexxicon.reader.shared.library.MagazineRef) -> Unit = {},
 ) {
     HomeContent(state = state, onOpenBook = onOpenBook, onOpenReader = onOpenReader,
-        onOpenSection = onOpenSection, onOpenGroup = onOpenGroup, siteShelf = siteShelf)
+        onOpenSection = onOpenSection, onOpenGroup = onOpenGroup, siteShelf = siteShelf, onOpenMagazine = onOpenMagazine)
 }

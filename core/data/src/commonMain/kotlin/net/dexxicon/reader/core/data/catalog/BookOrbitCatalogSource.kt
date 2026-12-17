@@ -45,6 +45,11 @@ import kotlinx.io.IOException
 class BookOrbitCatalogSource(
     private val api: BookOrbitBrowseApi,
     /**
+     * issue #784 — whether a server has magazines (BookOrbit 3.13.0): its Series then lists book
+     * series only, as magazines have their own view.
+     */
+    private val hasMagazines: suspend (Server) -> Boolean = { false },
+    /**
      * issue #755 — merged books (on [serverId]) whose primary file is the audiobook. The app
      * listed them as audiobooks under the book's own id before, which is now the text's; what it
      * kept for them as audiobooks moves to the [AudiobookHalf].
@@ -132,6 +137,7 @@ class BookOrbitCatalogSource(
             parameters.append("sort", "name")
             parameters.append("order", "asc")
             query?.trim()?.takeIf { it.isNotEmpty() }?.let { parameters.append("q", it) }
+            if (hasMagazines(server)) parameters.append("kind", "books")
         }.buildString()
         val response = api.series(url)
         BookGroupPage(
@@ -321,6 +327,7 @@ class BookOrbitCatalogSource(
             coverAspectRatio != null -> BOOK_COVER_ASPECT
             else -> null
         },
+        issue = magazineIssue(),
     )
 
     /** issue #755 — a merged book's audiobook, listed beside its text. */

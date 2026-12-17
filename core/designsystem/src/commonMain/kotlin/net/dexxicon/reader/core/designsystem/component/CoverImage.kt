@@ -3,6 +3,7 @@ package net.dexxicon.reader.core.designsystem.component
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +44,9 @@ import net.dexxicon.reader.core.model.seriesNumberLabel
  * "downloaded" badge (top-right), a color-coded format badge (bottom-right), and the book's
  * series number (top-left). Used on the catalog and library grids so both look the same.
  */
+/** Narrower than this, the no-cover placeholder drops its words (issue #784). */
+private val SMALL_COVER = 72.dp
+
 @Composable
 fun CoverImage(
     coverUrl: String?,
@@ -108,21 +112,27 @@ fun CoverImage(
                 },
             )
         } else {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.MenuBook,
-                    contentDescription = contentDescription,
-                    modifier = Modifier.size(32.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "No Cover",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            // issue #784 — a small cover (a list row's) has no room for the words: the icon alone, smaller.
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val small = maxWidth < SMALL_COVER
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.MenuBook,
+                        contentDescription = contentDescription,
+                        modifier = Modifier.size(if (small) 20.dp else 32.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!small) {
+                        Text(
+                            "No Cover",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
 

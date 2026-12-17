@@ -155,6 +155,29 @@ class BookActions(
         }
     }
 
+    /**
+     * issue #784 — the end of a magazine issue: its [status] (Read, or what Undo puts back) and
+     * [percent] go to its own server only. Hardcover and the reading sites don't list magazines,
+     * so they're told nothing.
+     */
+    fun setIssueStatus(serverId: String, bookId: String, status: ReadingStatus, percent: Double?) {
+        scope.launch {
+            val server = serverRepository.get(serverId) ?: return@launch
+            runCatching { nativeProgressSync.pushStatus(server, bookId, status) }
+                .onFailure { Logger.w("BookActions", "issue status failed: ${it.message}") }
+            if (percent != null) pushProgress(serverId, bookId, percent)
+        }
+    }
+
+    /** issue #784 — an issue's optional stars, kept on its own server only (see [setIssueStatus]). */
+    fun rateIssue(serverId: String, bookId: String, rating: Int) {
+        scope.launch {
+            val server = serverRepository.get(serverId) ?: return@launch
+            runCatching { nativeProgressSync.pushRating(server, bookId, rating) }
+                .onFailure { Logger.w("BookActions", "issue rating failed: ${it.message}") }
+        }
+    }
+
     private val lastPageFinishes = LastPageFinishes(scope)
 
     /**

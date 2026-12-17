@@ -190,6 +190,10 @@ data class BookOrbitBook(
     @SerialName("seriesIndex") val seriesIndex: String? = null,
     /** issue #256 — what `/api/v1/series/{id}/books` is keyed by. */
     val seriesId: Long? = null,
+    /** issue #784 — the issue this book is, when it's in a magazine (BookOrbit 3.13.0 and later). */
+    val issue: BookOrbitIssue? = null,
+    /** issue #784 — every series the book is in, and of what kind (books or a magazine). */
+    val seriesMemberships: List<BookOrbitSeriesMembership> = emptyList(),
     val publisher: String? = null,
     val publishedYear: Int? = null,
     val publishedDate: String? = null,
