@@ -131,7 +131,7 @@ abstract class DataModule {
             serverRepository: ServerRepository,
             @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
             webDav: net.dexxicon.reader.core.data.webdav.WebDavAnnotationSync,
-        ): BookmarkRepository = BookmarkRepository(dao, api, serverRepository, io, webDav)
+        ): BookmarkRepository = BookmarkRepository(dao, api, serverRepository, io, webDav, pdfLocatorsMayBeLegacy = true)
 
         @Provides
         @Singleton

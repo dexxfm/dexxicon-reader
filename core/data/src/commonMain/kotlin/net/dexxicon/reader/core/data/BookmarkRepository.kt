@@ -20,6 +20,8 @@ import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.serverapi.bookmark.BookOrbitBookmarkBody
+import net.dexxicon.reader.core.serverapi.bookmark.BookOrbitPageBookmarkBody
+import net.dexxicon.reader.core.serverapi.bookmark.BookmarkDto
 import net.dexxicon.reader.core.serverapi.bookmark.BookmarkApi
 import net.dexxicon.reader.core.serverapi.bookmark.GrimmoryBookmarkBody
 import kotlin.uuid.ExperimentalUuidApi
@@ -37,6 +39,10 @@ import kotlin.uuid.Uuid
  * (issue #126): `org.json.JSONObject` (Android/JVM-only) replaced with
  * `kotlinx.serialization.json`, `@Inject`/`@Singleton` dropped (`:app`'s `DataModule` and
  * `:shared`'s `AppContainer` each build this by hand now, same as that repository).
+ *
+ * issue #785 — on a BookOrbit server with page bookmarks (3.13.0), a PDF bookmark is a page
+ * bookmark there instead (see [BookOrbitPageBookmarks]), so BookOrbit's web reader shows it and
+ * its own page bookmarks come back here. PDF bookmarks this app saved the old way are moved once.
  */
 @OptIn(ExperimentalUuidApi::class)
 class BookmarkRepository(
@@ -46,7 +52,15 @@ class BookmarkRepository(
     private val io: CoroutineDispatcher,
     /** issue #616 — a WebDAV book's bookmarks live in its progress file. */
     private val webDav: WebDavAnnotationSync? = null,
+    /**
+     * issue #785 — Android only: a PDF locator saved before Readium 3.4.0 may be a page high
+     * until its book opens and corrects it (issue #502), so it isn't made a page bookmark before.
+     * iOS never had that bug, and its locators carry no stamp to tell.
+     */
+    private val pdfLocatorsMayBeLegacy: Boolean = false,
 ) {
+    private val pages = BookOrbitPageBookmarks(api)
+
     fun observe(serverId: String, bookId: String): Flow<List<Bookmark>> =
         dao.observeForBook(serverId, bookId).map { list -> list.map { it.toDomain() } }
 
@@ -123,6 +137,15 @@ class BookmarkRepository(
             }
 
             val (loc, prog) = unpackCfi(dto.cfi)
+            // issue #785 — an old-form PDF bookmark whose page already has a bookmark here (one
+            // moved, whose old copy was left behind): removed from the server, not added twice.
+            val page = loc?.let(::syncedPage)
+            if (page != null && pages.supported(server) &&
+                local.any { it.foreignCfi == null && syncedPage(it.locatorJson) == page }
+            ) {
+                runCatching { api.delete(server.deleteUrl(bookId, remoteId)) }
+                return@forEach
+            }
             dao.upsert(
                 BookmarkEntity(
                     id = Uuid.random().toString(),
@@ -139,7 +162,77 @@ class BookmarkRepository(
                 ),
             )
         }
+        if (pages.supported(server)) syncPageBookmarks(server, bookId, remote)
     }
+
+    /**
+     * issue #785 — BookOrbit's page bookmarks for [bookId]: each one not here yet is added (or
+     * matched by page to one here), then this app's old-form PDF bookmarks in [cfiRemote] are moved.
+     */
+    private suspend fun syncPageBookmarks(server: Server, bookId: String, cfiRemote: List<BookmarkDto>) {
+        val remote = runCatching { api.list(server.listUrl(bookId) + "?kind=page") }.getOrNull() ?: return
+        val oldForm = cfiRemote.mapNotNull { it.id?.toString() }.toSet()
+        val pageIds = remote.mapNotNull { it.id?.toString() }.toSet()
+        var local = dao.forBook(server.id, bookId)
+        for (dto in remote) {
+            val remoteId = dto.id?.toString() ?: continue
+            val index = dto.pageIndex ?: continue
+            if (local.any { it.remoteId == remoteId }) continue
+            val samePage = local.firstOrNull { it.foreignCfi == null && syncedPage(it.locatorJson) == index + 1 }
+            when {
+                samePage == null -> {
+                    val pageCount = pages.pdfFile(server, bookId)?.pageCount
+                    dao.upsert(
+                        BookmarkEntity(
+                            id = Uuid.random().toString(),
+                            serverId = server.id,
+                            bookId = bookId,
+                            locatorJson = pageBookmarkLocator(index, pageCount),
+                            progression = pageBookmarkProgression(index, pageCount),
+                            title = pageBookmarkTitle(dto.title, index),
+                            foreignCfi = null,
+                            createdAt = currentTimeMillis(),
+                            remoteId = remoteId,
+                            dirty = false,
+                        ),
+                    )
+                }
+                // This page already has a page bookmark here: the server has two, and only one is shown.
+                samePage.remoteId in pageIds -> Unit
+                else -> {
+                    // Moved earlier (here, or on another device) with its old copy left behind:
+                    // the move is finished. Linked to nothing the server still has: linked to this.
+                    // A copy left behind again is removed by the next sync's old-form pass above.
+                    if (samePage.remoteId in oldForm) runCatching { api.delete(server.deleteUrl(bookId, samePage.remoteId!!)) }
+                    dao.upsert(samePage.copy(remoteId = remoteId, dirty = false))
+                }
+            }
+            local = dao.forBook(server.id, bookId)
+        }
+        // The app's PDF bookmarks still in the old form: made page bookmarks, then the old ones removed.
+        local.filter { it.remoteId in oldForm && it.foreignCfi == null && !it.deleted }.forEach { e ->
+            runCatching {
+                val created = createPage(server, bookId, e) ?: return@forEach
+                api.delete(server.deleteUrl(bookId, e.remoteId!!))
+                dao.upsert(e.copy(remoteId = created, dirty = false))
+            }
+        }
+    }
+
+    /** issue #785 — [e] as a BookOrbit page bookmark; its id, or null when it can't be one. */
+    private suspend fun createPage(server: Server, bookId: String, e: BookmarkEntity): String? {
+        val page = syncedPage(e.locatorJson) ?: return null
+        if (!pages.supported(server)) return null
+        val file = pages.pdfFile(server, bookId) ?: return null
+        return api.createBookOrbitPage(
+            server.resolve("/api/v1/books/$bookId/bookmarks"),
+            BookOrbitPageBookmarkBody(page = page - 1, bookFileId = file.id, title = e.title),
+        ).id?.toString()
+    }
+
+    /** issue #785 — the PDF page of [locatorJson], unless it may be a page high still (see [pdfLocatorsMayBeLegacy]). */
+    private fun syncedPage(locatorJson: String): Int? =
+        if (pdfLocatorsMayBeLegacy && isLegacyPdfiumLocator(locatorJson)) null else pdfPageOf(locatorJson)
 
     private suspend fun push(serverId: String) {
         val server = serverRepository.get(serverId) ?: return
@@ -159,6 +252,17 @@ class BookmarkRepository(
                     e.deleted -> dao.hardDelete(e.id)
                     remoteId == null -> {
                         val bookIdNum = e.bookId.toLongOrNull() ?: return@forEach
+                        // issue #785 — a PDF page bookmark where the server has them.
+                        // A refusal (say the book's PDF was replaced by another format) falls back to the old form.
+                        val page = if (server.type != ServerType.BOOKORBIT) null else try {
+                            createPage(server, e.bookId, e)
+                        } catch (ex: ResponseException) {
+                            if (ex.response.status.value in 400..499) null else throw ex
+                        }
+                        if (page != null) {
+                            dao.upsert(e.copy(remoteId = page, dirty = false))
+                            return@forEach
+                        }
                         val cfi = packCfi(e.locatorJson, e.progression)
                         val created = createRemote(server, bookIdNum, cfi, e.title)
                         if (created != null) dao.upsert(e.copy(remoteId = created, dirty = false))
