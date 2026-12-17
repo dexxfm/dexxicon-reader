@@ -198,6 +198,8 @@ data class BookDetail(
     val readAlong: ReadAlongInfo? = null,
     /** issue #551 — your own review of this book, on a server that keeps one. */
     val review: BookReview? = null,
+    /** issue #783 — your CAWPILE scores for this book (BookOrbit 3.13.0 and later). */
+    val cawpile: CawpileRating? = null,
     /**
      * issue #616 — more label/value rows for the Details card, where the server says something
      * the fields above don't (a WebDAV book's file and when it changed).

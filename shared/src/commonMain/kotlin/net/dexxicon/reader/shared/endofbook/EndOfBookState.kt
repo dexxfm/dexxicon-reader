@@ -29,6 +29,7 @@ import net.dexxicon.reader.core.datastore.EndOfBookSettings
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadingStatus
+import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.shared.detailForOpening
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.seriesstream.placeBeforeFinish
@@ -134,6 +135,16 @@ class EndOfBookState(
     var shelveError by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * issue #783 — "Rate with CAWPILE instead" shows under the stars: a BookOrbit book whose
+     * server has CAWPILE, with the reader's own setting on.
+     */
+    var cawpileOn by mutableStateOf(false)
+        private set
+
+    /** issue #783 — the stars the server set from CAWPILE scores saved from this page. */
+    private var cawpileStars: Int? = null
+
     private var settings = EndOfBookSettings()
     private var nextJob: Job? = null
 
@@ -200,12 +211,26 @@ class EndOfBookState(
         when (start) {
             EndStart.REVIEW -> {
                 sitesPending = true
+                if (server.type == ServerType.BOOKORBIT && effective != EndReviewKind.NONE && effective != EndReviewKind.SERIES) watchCawpile()
                 stage = EndStage.REVIEW
                 watchHardcover()
                 watchSites(loaded)
             }
             EndStart.WHATS_NEXT -> showNext()
             EndStart.NOTHING -> stage = EndStage.DONE
+        }
+    }
+
+    /** issue #783 — CAWPILE's access, and the stars its editor just set (they replace the picked ones). */
+    private fun watchCawpile() {
+        scope.launch { cawpileOn = container.cawpile.load(serverId).on }
+        scope.launch {
+            container.cawpile.edit(serverId, bookId).drop(1).collect { edit ->
+                val saved = edit?.stars ?: return@collect
+                cawpileStars = saved
+                stars = saved
+                detail = detail?.copy(rating = saved, cawpile = edit.cawpile)
+            }
         }
     }
 
@@ -248,8 +273,12 @@ class EndOfBookState(
         sitesPending = false
         val d = detail ?: return
         if (undone) return
+        // issue #783 — stars set by CAWPILE are saved on the server already: Hardcover hears them
+        // too when the page is left without Save (Save posts them there itself).
+        val fromCawpile = cawpileStars
+        if (rating == null && fromCawpile != null) container.hardcoverSync.onRating(listOf(serverId to bookId), fromCawpile)
         val off = siteCards.filterNot { it.on }.map { it.listener }.toSet()
-        container.bookActions.readingSites.filterNot { it in off }.forEach { it.onEnd(serverId, d, rating) }
+        container.bookActions.readingSites.filterNot { it in off }.forEach { it.onEnd(serverId, d, rating ?: fromCawpile) }
     }
 
     /** The page is going away without Save or Not now (closed, or replaced by another book's end). */
@@ -260,6 +289,8 @@ class EndOfBookState(
         get() {
             val d = detail ?: return false
             val wrote = reviewToSave(text) != null
+            // issue #783 — after CAWPILE, Save moves on with "Rating saved" (the stars are saved already).
+            if (cawpileStars != null && kind != EndReviewKind.NONE) return true
             return when (kind) {
                 EndReviewKind.BOOK -> stars != (d.rating ?: 0) || (wrote && text.trim() != d.review?.text?.trim())
                 EndReviewKind.STARS -> stars != (d.rating ?: 0) || (wrote && hardcover == HardcoverReach.FOUND)
