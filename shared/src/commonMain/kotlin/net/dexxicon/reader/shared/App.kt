@@ -1059,7 +1059,11 @@ fun App(
                                 container = container,
                                 editingId = route.serverId,
                                 onBack = { nav.popBackStack() },
-                                onSaved = { nav.popBackStack() },
+                                onSaved = {
+                                    // issue #776 — signed in again after a restore: off its Sign in list.
+                                    appScope.launch { container.backupManager?.signedIn(route.serverId) }
+                                    nav.popBackStack()
+                                },
                                 reauth = route.reauth,
                             )
                         }

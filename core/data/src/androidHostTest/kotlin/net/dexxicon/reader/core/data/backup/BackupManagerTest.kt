@@ -205,6 +205,35 @@ class BackupManagerTest {
     }
 
     @Test
+    fun `a server signed in again leaves the list, and the notice goes with the last one`() = runTest {
+        // issue #776 — RobinD42 and the owner: Sign in stayed after signing in, until Done.
+        val m = manager()
+        m.useICloud()
+        val backup = BackupFile(
+            createdAt = clock,
+            servers = listOf(
+                BackupServer("s2", "Kavita", "https://comics.example.org", "KAVITA", "NATIVE", username = "reader"),
+                BackupServer("s3", "Home Library", "https://books.example.org", "BOOKORBIT", "OIDC"),
+                BackupServer("s4", "Project Gutenberg", "https://www.gutenberg.org", "GENERIC", "BASIC"),
+            ),
+        )
+        destination.files[BackupNames.fileName(clock, "Pixel 9")] = BackupCodec.encode(backup)
+        val summary = m.restore(m.list().getOrThrow().single(), RestoreMode.MERGE).getOrThrow()
+        // A catalog with no account needs no sign-in.
+        assertThat(summary.needSignIn).isEqualTo(2)
+        assertThat(store.settings.first().restoreSignIn).containsExactly("s2", "s3")
+
+        m.signedIn("s2")
+        assertThat(store.settings.first().restoreSignIn).containsExactly("s3")
+        assertThat(store.settings.first().restoreNotice).isNotNull()
+        m.signedIn("s9")
+        assertThat(store.settings.first().restoreSignIn).containsExactly("s3")
+        m.signedIn("s3")
+        assertThat(store.settings.first().restoreSignIn).isEmpty()
+        assertThat(store.settings.first().restoreNotice).isNull()
+    }
+
+    @Test
     fun `an automatic backup waits for Wi-Fi and runs only when due`() = runTest {
         val m = manager()
         m.useICloud()
