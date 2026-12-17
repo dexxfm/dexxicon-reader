@@ -30,7 +30,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.barteksc.pdfviewer.PDFView
 import net.dexxicon.reader.core.datastore.ReaderTapZone
-import net.dexxicon.reader.core.designsystem.component.pageSnapshot
 import net.dexxicon.reader.core.designsystem.component.pageTurnGesture
 import net.dexxicon.reader.core.designsystem.component.rememberPageTurnState
 import net.dexxicon.reader.core.designsystem.theme.ReaderSystemBars
@@ -270,7 +269,9 @@ private fun ReaderContent(
                         state = pageTurn,
                         enabled = !preferences.scroll,
                         commitFraction = preferences.swipeSensitivity.commitFraction,
-                        snapshot = { pageView?.pageSnapshot() },
+                        // issue #739 — the PDFView itself, which draws the page from its own
+                        // bitmaps, so the still is a recording of those rather than a copy.
+                        snapshot = { findPdfView(pageView) },
                         onTurn = { forward ->
                             (if (forward) navigator?.goForward(false) else navigator?.goBackward(false)) == true
                         },
