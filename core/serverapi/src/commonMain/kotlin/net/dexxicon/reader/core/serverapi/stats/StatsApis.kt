@@ -48,7 +48,128 @@ class BookOrbitStatsApi(private val client: HttpClient) {
 
     /** `session-timeline?year=&week=`: one ISO week's sessions (UTC weeks). */
     suspend fun sessionTimeline(url: String): List<BookOrbitTimelineSession> = lenientList(client.get(url).body())
+
+    // issue #782 — BookOrbit 3.13.0 removed most of the routes above and rebuilt its stats as the
+    // web's Library Stats (`/api/v1/statistics/library-*`) and My Reading (`/api/v1/user-statistics/…`,
+    // each taking `period`: a year or `last-12-months`) pages. Shapes from its
+    // `packages/types/src/library-statistics.ts` and `my-reading-statistics.ts`.
+    suspend fun libraryOverview(url: String): BookOrbitLibraryOverview = lenientObject(client.get(url).body())
+    suspend fun libraryLanguages(url: String): BookOrbitLibraryLanguages = lenientObject(client.get(url).body())
+    suspend fun libraryFormats(url: String): BookOrbitLibraryFormats = lenientObject(client.get(url).body())
+    suspend fun libraryAuthors(url: String): BookOrbitLibraryAuthors = lenientObject(client.get(url).body())
+    suspend fun libraryGenres(url: String): BookOrbitLibraryGenres = lenientObject(client.get(url).body())
+    suspend fun libraryPublished(url: String): BookOrbitLibraryPublished = lenientObject(client.get(url).body())
+    suspend fun readingYear(url: String): BookOrbitReadingYear = lenientObject(client.get(url).body())
+    suspend fun readingCalendar(url: String): BookOrbitReadingCalendar = lenientObject(client.get(url).body())
+    suspend fun readingRhythm(url: String): BookOrbitReadingRhythm = lenientObject(client.get(url).body())
+    suspend fun finishedBooks(url: String): BookOrbitFinishedBooks = lenientObject(client.get(url).body())
+    suspend fun genreHours(url: String): BookOrbitGenreHours = lenientObject(client.get(url).body())
+    suspend fun whereYouStop(url: String): BookOrbitWhereYouStop = lenientObject(client.get(url).body())
 }
+
+/** `LibraryStatsOverviewResponse`, trimmed. */
+@Serializable
+data class BookOrbitLibraryOverview(
+    val books: Int = 0,
+    val authors: Int = 0,
+    val series: Int = 0,
+    val publishers: Int = 0,
+    val storageBytes: Long? = null,
+)
+
+/** `LibraryStatsLanguagesResponse`: [languageTotal] counts every language, listed or not. */
+@Serializable
+data class BookOrbitLibraryLanguages(val languageTotal: Int = 0)
+
+/** `LibraryStatsFormatsResponse`: books per lower-case format. */
+@Serializable
+data class BookOrbitLibraryFormats(val formats: List<BookOrbitLibraryCount> = emptyList())
+
+@Serializable
+data class BookOrbitLibraryAuthors(val authors: List<BookOrbitLibraryCount> = emptyList())
+
+@Serializable
+data class BookOrbitLibraryGenres(val genres: List<BookOrbitLibraryCount> = emptyList())
+
+/** One row of a Library Stats card: a format (in [format]) or a name, and its books. */
+@Serializable
+data class BookOrbitLibraryCount(val format: String = "", val name: String = "", val books: Int = 0)
+
+/** `LibraryStatsPublishedResponse`: only years with books. */
+@Serializable
+data class BookOrbitLibraryPublished(val years: List<BookOrbitLibraryYear> = emptyList())
+
+@Serializable
+data class BookOrbitLibraryYear(val year: Int = 0, val books: Int = 0)
+
+/** `ReadingYearResponse`, trimmed: the goal and the streaks, which run to today whatever the period. */
+@Serializable
+data class BookOrbitReadingYear(
+    val finishedCount: Int = 0,
+    val goalBooks: Int? = null,
+    val currentStreak: Int = 0,
+    val longestStreak: Int = 0,
+)
+
+/** `ReadingCalendarResponse`: only days with reading, [BookOrbitCalendarDay.day] `2026-03-14`. */
+@Serializable
+data class BookOrbitReadingCalendar(val days: List<BookOrbitCalendarDay> = emptyList())
+
+@Serializable
+data class BookOrbitCalendarDay(val day: String = "", val readingSeconds: Long = 0, val listeningSeconds: Long = 0)
+
+/** `ReadingRhythmResponse`: only cells with reading; [BookOrbitRhythmCell.dayOfWeek] 0 = Sunday. */
+@Serializable
+data class BookOrbitReadingRhythm(val cells: List<BookOrbitRhythmCell> = emptyList())
+
+@Serializable
+data class BookOrbitRhythmCell(
+    val dayOfWeek: Int = 0,
+    val hour: Int = 0,
+    val readingSeconds: Long = 0,
+    val listeningSeconds: Long = 0,
+)
+
+/** `FinishedBooksResponse`: the period's books, and [months] with a finished book, all time. */
+@Serializable
+data class BookOrbitFinishedBooks(
+    val books: List<BookOrbitFinishedBook> = emptyList(),
+    val months: List<BookOrbitFinishedMonth> = emptyList(),
+)
+
+/** Days are `2026-03-14`; [startedOn] is null when the start isn't known. */
+@Serializable
+data class BookOrbitFinishedBook(val startedOn: String? = null, val endedOn: String = "")
+
+@Serializable
+data class BookOrbitFinishedMonth(val year: Int = 0, val month: Int = 0, val count: Int = 0)
+
+/** `GenreHoursResponse`: the six genres with the most time; a null [BookOrbitGenreHour.name] is "no genre". */
+@Serializable
+data class BookOrbitGenreHours(val genres: List<BookOrbitGenreHour> = emptyList())
+
+@Serializable
+data class BookOrbitGenreHour(val name: String? = null, val seconds: Long = 0)
+
+/** `WhereYouStopResponse`: books with a session in the period, by the furthest they got, and the period before. */
+@Serializable
+data class BookOrbitWhereYouStop(
+    val current: BookOrbitStopFunnels = BookOrbitStopFunnels(),
+    val previous: BookOrbitStopFunnels? = null,
+)
+
+/** `StopFunnels`: only [all] (reading and listening together) is read. */
+@Serializable
+data class BookOrbitStopFunnels(val all: BookOrbitStopFunnel = BookOrbitStopFunnel())
+
+@Serializable
+data class BookOrbitStopFunnel(
+    val started: Int = 0,
+    val reached25: Int = 0,
+    val reached50: Int = 0,
+    val reached75: Int = 0,
+    val finished: Int = 0,
+)
 
 /** `UserDailyReadingStat`: [day] is `2026-03-14`. */
 @Serializable
