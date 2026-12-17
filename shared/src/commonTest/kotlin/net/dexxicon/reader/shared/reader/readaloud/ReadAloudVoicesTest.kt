@@ -247,6 +247,36 @@ class ReadAloudVoicesTest {
     }
 
     @Test
+    fun picksSavedUnderAClosedEngineMoveToTheOneInUse() {
+        // issue #773 — the owner's Fold: picks saved under Samsung's name were Google's voices.
+        val saved = mapOf("$SAMSUNG/en" to "en-gb-x-rjs-network", "$SAMSUNG/fr" to "SMTf01", "it" to "Luca")
+        assertEquals(
+            mapOf("$GOOGLE/en" to "en-gb-x-rjs-network", "$SAMSUNG/fr" to "SMTf01", "it" to "Luca"),
+            ReadAloudVoices.moveEngine(saved, SAMSUNG, GOOGLE, google),
+        )
+        // The engine's own pick wins over a moved one.
+        val both = saved + ("$GOOGLE/en" to "en-us-x-sfg-local")
+        assertEquals(both - "$SAMSUNG/en", ReadAloudVoices.moveEngine(both, SAMSUNG, GOOGLE, google))
+        assertEquals(saved, ReadAloudVoices.moveEngine(saved, GOOGLE, GOOGLE, google))
+    }
+
+    @Test
+    fun theNoteSaysWhySamsungsVoicesArentUsed() {
+        assertEquals(
+            "This phone's Samsung voices are only for Samsung's own apps, so read aloud uses Google's voices.",
+            ReadAloudVoices.engineNote(SAMSUNG, "Samsung text-to-speech engine", "Speech Services by Google"),
+        )
+        assertEquals(
+            "This phone's Samsung voices are only for Samsung's own apps, so read aloud uses Google's voices.",
+            ReadAloudVoices.engineNote(SAMSUNG, null, "Speech Services by Google"),
+        )
+        assertEquals(
+            "This phone's preferred voices (Acme Speech) are only for its maker's own apps, so read aloud uses the voices from eSpeak.",
+            ReadAloudVoices.engineNote("com.acme.tts", "Acme Speech", "eSpeak"),
+        )
+    }
+
+    @Test
     fun theListenButtonAsksOnlyWhenTheBookHasItsOwnNarration() {
         val along = controls()
         val aloud = controls()

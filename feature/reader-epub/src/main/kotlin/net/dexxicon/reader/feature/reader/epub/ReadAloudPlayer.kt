@@ -110,7 +110,7 @@ internal class ReadAloudPlayer(
 
     private suspend fun listVoices() {
         val voices = phoneVoices.list()
-        if (!released && voices.isNotEmpty()) controller.onVoices(voices, phoneVoices.engineName, phoneVoices.engineLabel)
+        if (!released && voices.isNotEmpty()) controller.onVoices(voices, phoneVoices.engineName, phoneVoices.engineLabel, phoneVoices.blockedName, phoneVoices.blockedLabel)
     }
 
     /**
