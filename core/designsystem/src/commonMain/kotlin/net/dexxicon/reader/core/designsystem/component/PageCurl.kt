@@ -81,7 +81,7 @@ fun DrawScope.drawPageCurl(
     band(curl, 0f, 1f, -far, 0f, side = FRONT, shade = false)
 
     // The tube's shadow on the page under it, alongside the fold.
-    val shadowBounds = shadowBounds(page, spine)
+    val shadowBounds = shadowBounds(page, spine, overSpine = back != null)
     clipRect(shadowBounds.left, shadowBounds.top, shadowBounds.right, shadowBounds.bottom) {
         withTransform({
             translate(fold.axisX, fold.axisY)
@@ -109,7 +109,11 @@ fun DrawScope.drawPageCurl(
     }
 
     // The page lying turned over past the tube: first its shadow, then the page, back side up.
-    flatBackShadow(curl, r)
+    // issue #807 — the shadow falls only on paper: it stuck out past the page's top and bottom
+    // edges as dark tabs either side of the fold.
+    clipRect(shadowBounds.left, shadowBounds.top, shadowBounds.right, shadowBounds.bottom) {
+        flatBackShadow(curl, r)
+    }
     band(curl, PI.toFloat() * r, -1f, -far, 0f, side = BACK, shade = true)
 }
 
@@ -201,8 +205,11 @@ private fun DrawScope.flatBackShadow(c: Curl, r: Float) = with(c) {
         rotate(-degrees, Offset.Zero)
         translate(-fold.axisX, -fold.axisY)
     }) {
-        // A soft fade out from each of its edges, drawn where the page lies turned over.
-        val alpha = fold.strength.coerceAtLeast(0.35f)
+        // A soft fade out from each of its edges, drawn where the page lies turned over. issue
+        // #807 — as strong as the tube is thick, so it comes and goes with the lift: it had a
+        // floor, so the whole lifted edge darkened at once the moment the page lifted (and
+        // went again when the finger came back to the start).
+        val alpha = fold.strength
         withTransform({ translate(page.right, page.top); scale(soft, 1f, Offset.Zero) }) {
             drawRect(EDGE_FADE_X, Offset.Zero, Size(1f, page.height), alpha = alpha)
         }
@@ -218,8 +225,13 @@ private fun DrawScope.flatBackShadow(c: Curl, r: Float) = with(c) {
     }
 }
 
-/** Where the tube's shadow can fall: the page and, past its spine, where it lands turned over. */
-private fun shadowBounds(page: Rect, spine: Float): Rect {
+/**
+ * Where the curl's shadows can fall: on paper, so the page and, when it turns over onto the
+ * facing page of a spread ([overSpine]), where it lands past its spine. issue #807 — a page on
+ * its own has only the backdrop past its spine, and nothing above or below it.
+ */
+internal fun shadowBounds(page: Rect, spine: Float, overSpine: Boolean): Rect {
+    if (!overSpine) return page
     val mirrorLeft = 2f * spine - page.right
     val mirrorRight = 2f * spine - page.left
     return Rect(min(page.left, mirrorLeft), page.top, max(page.right, mirrorRight), page.bottom)

@@ -3,6 +3,7 @@ package net.dexxicon.reader.core.designsystem.component
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.PI
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -87,10 +88,15 @@ fun computeCurlFold(
  * the page never tears off: no further from the spine's corner on the same side ([spineX],
  * [nearY]) than the page is wide, nor from the spine's other corner ([spineX], [farY]) than
  * the page's diagonal.
+ *
+ * issue #807 — nor past the edge it rests on ([nearY]): a bottom corner pulled below the page
+ * (a top one above it) slides along that edge instead. Pulled out past its own edge, the fold
+ * would swing round to lie along that edge and turn the whole page over at once, so a finger
+ * straying a few pixels outwards made the page vanish and come back.
  */
 fun constrainCorner(x: Float, y: Float, spineX: Float, nearY: Float, farY: Float, width: Float, height: Float): Offset {
     var cx = x
-    var cy = y
+    var cy = if (nearY >= farY) min(y, nearY) else max(y, nearY)
     fun pullInside(centreX: Float, centreY: Float, limit: Float) {
         val dx = cx - centreX
         val dy = cy - centreY
@@ -103,6 +109,30 @@ fun constrainCorner(x: Float, y: Float, spineX: Float, nearY: Float, farY: Float
     pullInside(spineX, nearY, width)
     pullInside(spineX, farY, hypot(width, height))
     return Offset(cx, cy)
+}
+
+/**
+ * issue #807 — keeps the spine's corners ([spineX], [topY]) and ([spineX], [bottomY]) lying flat
+ * by thinning the tube when the fold comes near one. [constrainCorner] lets the fold reach a
+ * spine corner when the corner is pulled as far as it goes, but the tube starts a quarter of its
+ * round before the fold, so the spine's corner rolled up onto it and the page came away from its
+ * spine. The lifted point still lands where it did: only the tube's thickness changes, and
+ * [CurlFold.strength] (the shadows) is left as it was so they don't fade.
+ */
+internal fun CurlFold.keepSpineFlat(spineX: Float, topY: Float, bottomY: Float) {
+    if (!curling || radius <= 0f) return
+    val quarter = PI.toFloat() / 2f
+    // Halfway between the lifted point's rest and where it is: the same whatever the tube.
+    val midX = axisX + quarter * radius * dirX
+    val midY = axisY + quarter * radius * dirY
+    val top = (spineX - midX) * dirX + (topY - midY) * dirY
+    val bottom = (spineX - midX) * dirX + (bottomY - midY) * dirY
+    // A spine corner `m` from there (negative: on the flat side) stays flat for a tube up to -2m/π.
+    val limit = (-2f * max(top, bottom) / PI.toFloat()).coerceAtLeast(0f)
+    if (limit >= radius) return
+    radius = limit
+    axisX = midX - quarter * limit * dirX
+    axisY = midY - quarter * limit * dirY
 }
 
 /**
