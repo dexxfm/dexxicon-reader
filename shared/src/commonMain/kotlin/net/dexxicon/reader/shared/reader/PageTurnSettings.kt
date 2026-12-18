@@ -39,7 +39,8 @@ internal fun PageTurnSettings(
         // issue #805 — under E-ink a saved Curl shows as the Instant it uses, and comes back after.
         selected = preferences.effectivePageTurn,
         label = { it.label },
-        onSelect = { turn -> onChange { it.copy(pageTurn = turn) } },
+        // issue #817 — a pick is a choice, so the one-time Curl question isn't asked after it.
+        onSelect = { turn -> onChange { PageTurnQuestion.picked(it, turn) } },
         optionEnabled = { !eink || it != ReaderPageTurn.CURL },
     )
     if (eink) {

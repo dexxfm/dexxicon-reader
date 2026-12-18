@@ -23,6 +23,7 @@ import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderScreenRefresh
 import net.dexxicon.reader.core.datastore.ReaderPageTurn
 import net.dexxicon.reader.core.datastore.ReaderTheme
+import net.dexxicon.reader.shared.reader.PageTurnQuestion
 import net.dexxicon.reader.shared.settings.applyAppTheme
 import net.dexxicon.reader.shared.settings.applyEinkDeviceDefault
 import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
@@ -268,7 +269,8 @@ class ReaderPreferencesMigrationTest {
         val store = ReaderPreferencesStore(storageContext)
         val old = store.preferences.first()
         assertThat(old.theme).isEqualTo(ReaderTheme.SEPIA)
-        assertThat(old.pageTurn).isEqualTo(ReaderPageTurn.SLIDE)
+        // issue #814 — no page turn saved: the new default, Curl.
+        assertThat(old.pageTurn).isEqualTo(ReaderPageTurn.CURL)
         assertThat(old.screenRefresh).isEqualTo(ReaderScreenRefresh.EVERY_5_PAGES)
         assertThat(old.themeBeforeEink).isNull()
 
@@ -279,16 +281,109 @@ class ReaderPreferencesMigrationTest {
         assertThat(eink.pageTurn).isEqualTo(ReaderPageTurn.INSTANT)
         assertThat(eink.screenRefresh).isEqualTo(ReaderScreenRefresh.EVERY_PAGE)
         assertThat(eink.themeBeforeEink).isEqualTo(ReaderTheme.SEPIA)
-        assertThat(eink.pageTurnBeforeEink).isEqualTo(ReaderPageTurn.SLIDE)
+        assertThat(eink.pageTurnBeforeEink).isEqualTo(ReaderPageTurn.CURL)
 
         // Leaving it clears the remembered values from the store too.
         store.update { it.withoutAppEink() }
         val back = store.preferences.first()
         assertThat(back.theme).isEqualTo(ReaderTheme.SEPIA)
-        assertThat(back.pageTurn).isEqualTo(ReaderPageTurn.SLIDE)
+        assertThat(back.pageTurn).isEqualTo(ReaderPageTurn.CURL)
         assertThat(back.screenRefresh).isEqualTo(ReaderScreenRefresh.EVERY_PAGE)
         assertThat(back.themeBeforeEink).isNull()
         assertThat(back.pageTurnBeforeEink).isNull()
+    }
+
+    @Test
+    fun `issue 814 - a saved page turn is kept, and one never picked stays unsaved and follows the default`() = runBlocking {
+        val storageContext = storageContext()
+        val job = SupervisorJob()
+        val legacy = PreferenceDataStoreFactory.createWithPath(
+            scope = CoroutineScope(job + Dispatchers.IO),
+            produceFile = { readerPreferencesFilePath(storageContext).toPath() },
+        )
+        // What a 2.4.x install holds after any reader setting changed: Slide, saved alongside it.
+        legacy.edit {
+            it[stringPreferencesKey("theme")] = ReaderTheme.SEPIA.name
+            it[stringPreferencesKey("page_turn")] = ReaderPageTurn.SLIDE.name
+        }
+        job.cancelAndJoin()
+
+        val store = ReaderPreferencesStore(storageContext)
+        assertThat(store.preferences.first().pageTurn).isEqualTo(ReaderPageTurn.SLIDE)
+        store.update { it.copy(theme = ReaderTheme.DARK) }
+        assertThat(store.preferences.first().pageTurn).isEqualTo(ReaderPageTurn.SLIDE)
+        store.update { it.copy(pageTurn = ReaderPageTurn.INSTANT) }
+        store.update { it.copy(fontScale = 1.2) }
+        assertThat(store.preferences.first().pageTurn).isEqualTo(ReaderPageTurn.INSTANT)
+    }
+
+    @Test
+    fun `issue 814 - a new store saves no page turn until one is picked`() = runBlocking {
+        val store = ReaderPreferencesStore(storageContext())
+        assertThat(store.preferences.first().pageTurn).isEqualTo(ReaderPageTurn.CURL)
+        store.update { it.copy(theme = ReaderTheme.DARK, fontScale = 1.3) }
+        assertThat(store.preferences.first().pageTurn).isEqualTo(ReaderPageTurn.CURL)
+        assertThat(store.exportForBackup().keys).doesNotContain("page_turn")
+
+        store.update { it.copy(pageTurn = ReaderPageTurn.SLIDE) }
+        assertThat(store.exportForBackup().keys).contains("page_turn")
+        // Picking Curl again keeps it saved, as a choice.
+        store.update { it.copy(pageTurn = ReaderPageTurn.CURL) }
+        store.update { it.copy(theme = ReaderTheme.SEPIA) }
+        assertThat(store.preferences.first().pageTurn).isEqualTo(ReaderPageTurn.CURL)
+        assertThat(store.exportForBackup().keys).contains("page_turn")
+    }
+
+    @Test
+    fun `issue 817 - an updated Slide is asked once, and Use Curl is saved for good`() = updatedSlideAnswered(useCurl = true)
+
+    @Test
+    fun `issue 817 - an updated Slide is asked once, and Keep Slide is saved for good`() = updatedSlideAnswered(useCurl = false)
+
+    private fun updatedSlideAnswered(useCurl: Boolean): Unit = runBlocking {
+        val storageContext = storageContext()
+        val job = SupervisorJob()
+        val legacy = PreferenceDataStoreFactory.createWithPath(
+            scope = CoroutineScope(job + Dispatchers.IO),
+            produceFile = { readerPreferencesFilePath(storageContext).toPath() },
+        )
+        // A 2.4.x install: Slide saved with some other setting, never asked.
+        legacy.edit {
+            it[stringPreferencesKey("theme")] = ReaderTheme.SEPIA.name
+            it[stringPreferencesKey("page_turn")] = ReaderPageTurn.SLIDE.name
+        }
+        job.cancelAndJoin()
+
+        val store = ReaderPreferencesStore(storageContext)
+        val before = store.preferences.first()
+        assertThat(before.pageTurnAsked).isFalse()
+        assertThat(PageTurnQuestion.asks(before, turnsPages = true, reduceMotion = false)).isTrue()
+        // Other changes don't answer it.
+        store.update { it.copy(fontScale = 1.2) }
+        assertThat(store.preferences.first().pageTurnAsked).isFalse()
+
+        store.update { PageTurnQuestion.answer(it, useCurl) }
+        store.update { it.copy(theme = ReaderTheme.DARK) }
+        val after = store.preferences.first()
+        assertThat(after.pageTurn).isEqualTo(if (useCurl) ReaderPageTurn.CURL else ReaderPageTurn.SLIDE)
+        assertThat(after.pageTurnAsked).isTrue()
+        assertThat(PageTurnQuestion.asks(after, turnsPages = true, reduceMotion = false)).isFalse()
+        // The answer goes into a backup too.
+        assertThat(store.exportForBackup().keys).contains("page_turn_asked")
+    }
+
+    @Test
+    fun `issue 817 - a new store isn't asked, and a page turn picked in the settings counts as answered`() = runBlocking {
+        val store = ReaderPreferencesStore(storageContext())
+        store.update { it.copy(theme = ReaderTheme.DARK) }
+        assertThat(store.exportForBackup().keys).doesNotContain("page_turn_asked")
+        assertThat(PageTurnQuestion.asks(store.preferences.first(), turnsPages = true, reduceMotion = false)).isFalse()
+
+        store.update { PageTurnQuestion.picked(it, ReaderPageTurn.SLIDE) }
+        val slide = store.preferences.first()
+        assertThat(slide.pageTurn).isEqualTo(ReaderPageTurn.SLIDE)
+        assertThat(slide.pageTurnAsked).isTrue()
+        assertThat(PageTurnQuestion.asks(slide, turnsPages = true, reduceMotion = false)).isFalse()
     }
 
     @Test
@@ -302,12 +397,16 @@ class ReaderPreferencesMigrationTest {
         assertThat(applyEinkDeviceDefault(app, reader, isEinkDevice = true)).isTrue()
         assertThat(app.preferences.first().theme).isEqualTo(AppTheme.EINK)
         assertThat(reader.preferences.first().theme).isEqualTo(ReaderTheme.EINK)
+        // issue #814 — a fresh install on an e-ink device turns pages instantly.
+        assertThat(reader.preferences.first().effectivePageTurn).isEqualTo(ReaderPageTurn.INSTANT)
 
         // The user goes back to System; the next start doesn't switch it again.
         applyAppTheme(app, reader, AppTheme.SYSTEM)
         assertThat(applyEinkDeviceDefault(app, reader, isEinkDevice = true)).isFalse()
         assertThat(app.preferences.first().theme).isEqualTo(AppTheme.SYSTEM)
         assertThat(reader.preferences.first().theme).isEqualTo(ReaderTheme.SYSTEM)
+        // issue #814 — and gets the default it never changed, Curl, back.
+        assertThat(reader.preferences.first().pageTurn).isEqualTo(ReaderPageTurn.CURL)
     }
 
     @Test

@@ -3,6 +3,7 @@ package net.dexxicon.reader.shared.reader.comic
 import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
 import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
+import net.dexxicon.reader.shared.reader.PageTurnQuestionHost
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderBars
@@ -178,6 +179,8 @@ fun ComicReaderScreen(
             readerContent = readerContent,
         )
     }
+    // issue #817 — the one-time Curl question; comics always turn page by page.
+    if (state is ComicReaderUiState.Ready) PageTurnQuestionHost(preferences, turnsPages = true, onUpdatePreferences)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
