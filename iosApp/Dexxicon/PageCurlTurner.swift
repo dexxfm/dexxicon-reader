@@ -229,7 +229,8 @@ final class PageCurlTurner: NSObject {
         let drawn = view.drawHierarchy(in: bounds, afterScreenUpdates: false)
         UIGraphicsPopContext()
         guard drawn, let pixels = context.data else { return nil }
-        let data = NSData(bytesNoCopy: pixels, length: context.bytesPerRow * height, freeWhenDone: false)
+        // Read in place: Kotlin copies the pixels before this returns.
+        let data = Data(bytesNoCopy: pixels, count: context.bytesPerRow * height, deallocator: .none)
         return PageCurlOverlayKt.pageCurlStill(
             pixels: data, width: Int32(width), height: Int32(height), bytesPerRow: Int32(context.bytesPerRow)
         )
