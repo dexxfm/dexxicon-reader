@@ -29,6 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -71,6 +74,10 @@ import net.dexxicon.reader.core.model.stats.LibraryStats
 import net.dexxicon.reader.core.model.stats.NameCount
 import net.dexxicon.reader.core.model.stats.MeMore
 import net.dexxicon.reader.core.model.stats.ReadingStats
+import net.dexxicon.reader.core.model.stats.HistoryRead
+import net.dexxicon.reader.core.model.stats.StatsCard
+import net.dexxicon.reader.core.model.stats.StatsCardTab
+import net.dexxicon.reader.core.model.stats.twoColumns
 import net.dexxicon.reader.core.data.stats.MeLimits
 import net.dexxicon.reader.shared.nav.rememberFieldMenuWidth
 import net.dexxicon.reader.shared.share.ShareButton
@@ -101,6 +108,13 @@ fun StatsScreen(
     onShareMonth: (() -> Unit)? = null,
     /** issue #568 — READING GOALS from Hardcover, at the top of Me. */
     goals: @Composable () -> Unit = {},
+    /** issue #798 — Reading history's "See reading history", and one of its reads. */
+    onOpenHistory: () -> Unit = {},
+    onOpenRead: (HistoryRead) -> Unit = {},
+    /** issue #799 — the CAWPILE card's "See scored reads". */
+    onOpenScored: () -> Unit = {},
+    /** issue #800 — Arrange cards, at the bottom of each tab. */
+    onArrange: (StatsCardTab) -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= TWO_COLUMN_BREAKPOINT
@@ -135,9 +149,13 @@ fun StatsScreen(
                         !state.anyWithStats -> NoStatsYet()
                         state.tab == StatsTab.ME -> {
                             goals()
-                            MeTab(state, wide, onOpenBook, onOpenAllSessions, onShareMonth)
+                            MeTab(state, wide, MeActions(onOpenBook, onOpenAllSessions, onOpenHistory, onOpenRead, onOpenScored), onShareMonth)
+                            ArrangeCardsButton { onArrange(StatsCardTab.ME) }
                         }
-                        else -> ServerTab(state, wide)
+                        else -> {
+                            ServerTab(state, wide)
+                            ArrangeCardsButton { onArrange(StatsCardTab.SERVER) }
+                        }
                     }
                 }
             }
@@ -208,28 +226,71 @@ private fun Problem(message: String, onRetry: () -> Unit) {
     }
 }
 
-/** Two columns on a wide screen, one on a phone. */
+/**
+ * issue #800 — a tab's cards in the reader's order: one column on a phone; on a wide screen two,
+ * filled in order, left then right. Nothing switched on: a line saying how to bring them back.
+ */
 @Composable
-private fun ColumnScope.Columns(wide: Boolean, left: @Composable ColumnScope.() -> Unit, right: @Composable ColumnScope.() -> Unit) {
+private fun ArrangedCards(cards: List<@Composable () -> Unit>, wide: Boolean) {
+    if (cards.isEmpty()) {
+        Text(
+            "Every card on this tab is switched off. Use Arrange cards to show them again.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 16.dp),
+        )
+        return
+    }
     if (wide) {
+        val (left, right) = twoColumns(cards)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp), content = left)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp), content = right)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) { left.forEach { it() } }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) { right.forEach { it() } }
         }
     } else {
-        left()
-        right()
+        cards.forEach { it() }
+    }
+}
+
+/** issue #800 — Arrange cards, under a tab's last card. */
+@Composable
+private fun ArrangeCardsButton(onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        FilledTonalButton(onClick = onClick, modifier = Modifier.heightIn(min = 44.dp)) {
+            Icon(Icons.Filled.DragHandle, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Arrange cards", fontWeight = FontWeight.Bold)
+        }
+        Text(
+            "Show, hide and reorder the cards on this tab.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
 // ---- Me ---------------------------------------------------------------------------------------
 
+/** What the Me tab's cards open. */
+private class MeActions(
+    val onOpenBook: (serverId: String, bookId: String) -> Unit,
+    val onOpenAllSessions: () -> Unit,
+    val onOpenHistory: () -> Unit,
+    val onOpenRead: (HistoryRead) -> Unit,
+    val onOpenScored: () -> Unit,
+)
+
 @Composable
-private fun ColumnScope.MeTab(
+private fun MeTab(
     state: StatsState,
     wide: Boolean,
-    onOpenBook: (serverId: String, bookId: String) -> Unit,
-    onOpenAllSessions: () -> Unit,
+    actions: MeActions,
     onShareMonth: (() -> Unit)?,
 ) {
     // issue #506 — Year in Review, from 20 December to 20 January.
@@ -252,61 +313,53 @@ private fun ColumnScope.MeTab(
             val extra = (state.more as? Load.Ready)?.value
             // Year in Review's own note already names the servers the account can't see.
             if (extra != null && storyYear == null) MeLeftOutNote(extra.noPermission)
-            val cards = meCards(extra?.more ?: MeMore.EMPTY, reading.servers.map { it.type }.toSet(), state, onOpenBook, onOpenAllSessions)
-            if (wide) {
-                Columns(
-                    wide = true,
-                    left = {
-                        ProgressCard(reading.stats)
-                        MeTiles(reading.stats, state.year)
-                        cards.left.forEach { it() }
-                    },
-                    right = {
-                        MonthChart(reading.stats, state.year)
-                        cards.right.forEach { it() }
-                    },
-                )
-            } else {
-                ProgressCard(reading.stats)
-                MeTiles(reading.stats, state.year)
-                MonthChart(reading.stats, state.year)
-                cards.all.forEach { it() }
-            }
+            val userTypes = reading.servers.map { it.type }.toSet()
+            val cards = meCards(reading, extra?.more ?: MeMore.EMPTY, userTypes, state, actions)
+            ArrangedCards(state.meOrder.shown.mapNotNull { cards[it] }, wide)
         }
     }
 }
 
-/** issue #535 — Me's extra cards, in the mockup's order, and how they split into two columns. */
-private class MeCardList(val all: List<@Composable () -> Unit>, val left: List<@Composable () -> Unit>, val right: List<@Composable () -> Unit>)
-
+/**
+ * issues #535, #798, #799, #800 — Me's cards by name. A card with nothing to show is left out,
+ * whatever Arrange Stats says.
+ */
 private fun meCards(
+    reading: CombinedReading,
     more: MeMore,
     userTypes: Set<ServerType>,
     state: StatsState,
-    onOpenBook: (serverId: String, bookId: String) -> Unit,
-    onOpenAllSessions: () -> Unit,
-): MeCardList {
+    actions: MeActions,
+): Map<StatsCard, @Composable () -> Unit> {
     val zone = TimeZone.currentSystemDefault()
     val today = state.todayDate
-    val left = ArrayList<@Composable () -> Unit>()
-    val right = ArrayList<@Composable () -> Unit>()
-    val all = ArrayList<@Composable () -> Unit>()
-    fun add(column: MutableList<@Composable () -> Unit>, card: @Composable () -> Unit) {
-        column += card
-        all += card
+    val cards = LinkedHashMap<StatsCard, @Composable () -> Unit>()
+    cards[StatsCard.PROGRESS] = { ProgressCard(reading.stats) }
+    cards[StatsCard.YEAR_TILES] = { MeTiles(reading.stats, state.year) }
+    cards[StatsCard.FINISHED_PER_MONTH] = { MonthChart(reading.stats, state.year) }
+    val history = state.historyOverview
+    // The history cards come from BookOrbit alone: named when other servers add to Me too.
+    val bookOrbitLabel = if (userTypes.size > 1) "BookOrbit" else null
+    if (history != null && history.anyReads) {
+        cards[StatsCard.READING_HISTORY] = { ReadingHistoryCard(history, bookOrbitLabel, actions.onOpenHistory, actions.onOpenRead) }
     }
-    more.goal?.let { add(left) { GoalCard(it.value, sourceLabel(it, userTypes)) } }
-    more.time?.let { add(left) { ReadingTimeCard(it.value, sourceLabel(it, userTypes), readingTimeNote(state.timeSince, today.year)) } }
+    if (history != null && history.cawpile.isNotEmpty()) {
+        cards[StatsCard.CAWPILE] = { CawpileCard(history.cawpile, bookOrbitLabel, today.year, actions.onOpenRead, actions.onOpenScored) }
+    }
+    more.goal?.let { cards[StatsCard.GOAL] = { GoalCard(it.value, sourceLabel(it, userTypes)) } }
+    more.time?.let { cards[StatsCard.READING_TIME] = { ReadingTimeCard(it.value, sourceLabel(it, userTypes), readingTimeNote(state.timeSince, today.year)) } }
     more.recent?.let {
-        add(left) { RecentSessionsCard(it.value, sourceLabel(it, userTypes), today, zone, onOpenBook, onOpenAllSessions) }
+        cards[StatsCard.RECENT_SESSIONS] = {
+            RecentSessionsCard(it.value, sourceLabel(it, userTypes), today, zone, actions.onOpenBook, actions.onOpenAllSessions)
+        }
     }
-    more.rhythm?.let { add(right) { RhythmCard(it.value, sourceLabel(it, userTypes)) } }
-    more.funnel?.let { add(left) { FunnelCard(it.value, sourceLabel(it, userTypes)) } }
-    more.latency?.let { add(right) { LatencyCard(it.value, sourceLabel(it, userTypes)) } }
-    more.genres?.let { add(right) { GenresTimeCard(it.value.take(MeLimits.GENRES), sourceLabel(it, userTypes)) } }
-    more.ratings?.let { add(right) { RatingsCard(it.value, sourceLabel(it, userTypes)) } }
-    more.pageTurners?.let { add(left) { PageTurnersCard(it.value, sourceLabel(it, userTypes), onOpenBook) } }
-    return MeCardList(all, left, right)
+    more.rhythm?.let { cards[StatsCard.RHYTHM] = { RhythmCard(it.value, sourceLabel(it, userTypes)) } }
+    more.funnel?.let { cards[StatsCard.FUNNEL] = { FunnelCard(it.value, sourceLabel(it, userTypes)) } }
+    more.latency?.let { cards[StatsCard.LATENCY] = { LatencyCard(it.value, sourceLabel(it, userTypes)) } }
+    more.genres?.let { cards[StatsCard.GENRE_TIME] = { GenresTimeCard(it.value.take(MeLimits.GENRES), sourceLabel(it, userTypes)) } }
+    more.ratings?.takeIf { it.value.average != null }?.let { cards[StatsCard.RATINGS] = { RatingsCard(it.value, sourceLabel(it, userTypes)) } }
+    more.pageTurners?.let { cards[StatsCard.PAGE_TURNERS] = { PageTurnersCard(it.value, sourceLabel(it, userTypes), actions.onOpenBook) } }
+    return cards
 }
 
 @Composable
@@ -447,25 +500,30 @@ private fun MonthChart(stats: ReadingStats, year: Int) {
 // ---- My Server --------------------------------------------------------------------------------
 
 @Composable
-private fun ColumnScope.ServerTab(state: StatsState, wide: Boolean) {
+private fun ServerTab(state: StatsState, wide: Boolean) {
     if (!wide) ServerPicker(state, Modifier.fillMaxWidth())
     val server = state.selected ?: return
     when (val library = state.library(server.id)) {
         is Load.Loading -> Loading()
         is Load.Failed -> Problem(library.message, state::refresh)
-        is Load.Ready -> Columns(
-            wide,
-            left = {
-                LibraryTotals(library.value)
-                FormatsCard(library.value)
-            },
-            right = {
-                TopAuthorsCard(library.value.topAuthors)
-                GenresCard(library.value.genres)
-                YearsCard(library.value)
-            },
-        )
+        is Load.Ready -> {
+            val cards = serverCards(library.value)
+            ArrangedCards(state.serverOrder.shown.mapNotNull { cards[it] }, wide)
+        }
     }
+}
+
+/** issue #800 — My Server's cards by name; one with nothing to show is left out. */
+private fun serverCards(stats: LibraryStats): Map<StatsCard, @Composable () -> Unit> {
+    val cards = LinkedHashMap<StatsCard, @Composable () -> Unit>()
+    cards[StatsCard.LIBRARY_TOTALS] = {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { LibraryTotals(stats) }
+    }
+    if (stats.formatGroups.isNotEmpty()) cards[StatsCard.FORMATS] = { FormatsCard(stats) }
+    if (stats.topAuthors.isNotEmpty()) cards[StatsCard.TOP_AUTHORS] = { TopAuthorsCard(stats.topAuthors) }
+    if (stats.genres.isNotEmpty()) cards[StatsCard.GENRES] = { GenresCard(stats.genres) }
+    if (stats.peakYear != null) cards[StatsCard.PUBLICATION_YEARS] = { YearsCard(stats) }
+    return cards
 }
 
 private fun typeLabel(type: ServerType): String = when (type) {

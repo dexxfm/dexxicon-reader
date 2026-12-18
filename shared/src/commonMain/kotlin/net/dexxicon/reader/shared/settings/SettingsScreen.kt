@@ -122,6 +122,8 @@ fun SettingsScreen(
     /** issue #619 — the EPUB reader's dictionary and translation. */
     onOpenDictionary: () -> Unit,
     onOpenHomeLayout: () -> Unit,
+    /** issue #800 — Arrange Stats: the cards on Stats › Me and My Server. */
+    onOpenStatsLayout: () -> Unit = {},
     /** issue #567 — Settings › Sharing: the hashtags added to every post. */
     onOpenSharing: () -> Unit = {},
     /** issue #568 — Settings › Hardcover. */
@@ -173,6 +175,11 @@ fun SettingsScreen(
                     title = "Arrange Home",
                     subtitle = "Reorder or hide Continue reading, On Deck, Downloaded and the rest.",
                     onClick = onOpenHomeLayout,
+                )
+                NavRow(
+                    title = "Arrange Stats",
+                    subtitle = "Reorder or hide the cards on Stats › Me and My Server.",
+                    onClick = onOpenStatsLayout,
                 )
             }
         }

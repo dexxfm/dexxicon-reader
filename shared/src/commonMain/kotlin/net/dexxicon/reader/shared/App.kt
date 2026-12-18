@@ -204,6 +204,14 @@ import net.dexxicon.reader.shared.settings.DictionaryAddScreen
 import net.dexxicon.reader.shared.settings.DictionarySettingsScreen
 import net.dexxicon.reader.shared.settings.FontsScreen
 import net.dexxicon.reader.shared.settings.HomeLayoutScreen
+import net.dexxicon.reader.shared.settings.StatsLayoutScreen
+import net.dexxicon.reader.core.model.stats.HistoryPeriod
+import net.dexxicon.reader.core.model.stats.StatsCardTab
+import net.dexxicon.reader.shared.stats.ReadCawpileScreen
+import net.dexxicon.reader.shared.stats.ReadPageScreen
+import net.dexxicon.reader.shared.stats.ReadingHistoryScreen
+import net.dexxicon.reader.shared.stats.ReadsScreen
+import net.dexxicon.reader.shared.stats.ScoredReadsScreen
 import net.dexxicon.reader.shared.hardcover.BookOrbitQuestion
 import net.dexxicon.reader.shared.hardcover.HardcoverGoals
 import net.dexxicon.reader.shared.hardcover.HardcoverNotFoundScreen
@@ -320,6 +328,16 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private data class ReviewEditRoute(val serverId: String, val bookId: String)
 /** issue #783 — Rate with CAWPILE; [fromEnd] when opened from the end of the book. */
 @Serializable private data class CawpileRoute(val serverId: String, val bookId: String, val fromEnd: Boolean = false)
+
+/** issue #798 — Reading history: its summary, a period's reads, one read and its CAWPILE. */
+@Serializable private data class ReadingHistoryRoute(val serverId: String = "")
+@Serializable private data class HistoryReadsRoute(val serverId: String, val year: Int = 0, val quarter: Int = 0)
+@Serializable private object ScoredReadsRoute
+@Serializable private data class HistoryReadRoute(val serverId: String, val readId: Long)
+@Serializable private data class ReadCawpileRoute(val serverId: String, val readId: Long)
+
+/** issue #800 — Arrange Stats, opened on Me or My Server. */
+@Serializable private data class StatsLayoutRoute(val server: Boolean = false)
 /** issue #553 — your review of a Kavita series, and its editor. */
 @Serializable private data class SeriesReviewRoute(val serverId: String, val seriesId: String, val name: String, val coverUrl: String? = null)
 @Serializable private data class SeriesReviewEditRoute(val serverId: String, val seriesId: String, val name: String, val coverUrl: String? = null)
@@ -429,7 +447,16 @@ fun App(
     val libraryState = remember { lazy { LibraryState(container, appScope) } }
     val homeState = remember { lazy { HomeState(container, appScope) } }
     // issue #455 — kept for the session, like Library's, so switching tabs doesn't reload it.
-    val statsState = remember { lazy { StatsState(container.statsRepository, appScope) } }
+    val statsState = remember {
+        lazy {
+            StatsState(
+                container.statsRepository,
+                appScope,
+                history = container.readingHistory,
+                layouts = container.appPreferences::statsLayout,
+            )
+        }
+    }
     // issue #569 — likewise Social's feed: lazy, so nothing is asked until the tab is opened.
     val socialState = remember { lazy { SocialFeedState(container.social, appScope, now = { currentTimeMillis() }) } }
     // issue #576 — Social › Trending; also lazy.
@@ -894,6 +921,10 @@ fun App(
                                 onOpenAllSessions = { nav.navigate(AllSessionsRoute) },
                                 onShareMonth = { sharingMonth = true },
                                 goals = { HardcoverGoals(container) },
+                                onOpenHistory = { nav.navigate(ReadingHistoryRoute()) },
+                                onOpenRead = { read -> nav.navigate(HistoryReadRoute(read.serverId, read.id)) },
+                                onOpenScored = { nav.navigate(ScoredReadsRoute) },
+                                onArrange = { tab -> nav.navigate(StatsLayoutRoute(server = tab == StatsCardTab.SERVER)) },
                             )
                             if (sharingMonth) {
                                 ShareSheet(
@@ -913,6 +944,7 @@ fun App(
                                 onOpenFonts = { nav.navigate(FontsRoute) },
                                 onOpenDictionary = { nav.navigate(DictionaryRoute) },
                                 onOpenHomeLayout = { nav.navigate(HomeLayoutRoute) },
+                                onOpenStatsLayout = { nav.navigate(StatsLayoutRoute()) },
                                 onOpenSharing = { nav.navigate(SharingRoute) },
                                 onOpenHardcover = { nav.navigate(ReadingSitesRoute) },
                                 onShowWelcome = { welcomeAgain = true },
@@ -1029,6 +1061,70 @@ fun App(
                         }
                         composable<HomeLayoutRoute> {
                             HomeLayoutScreen(container = container, onBack = { nav.popBackStack() })
+                        }
+                        composable<StatsLayoutRoute> { entry ->
+                            val route = entry.toRoute<StatsLayoutRoute>()
+                            StatsLayoutScreen(
+                                container = container,
+                                initialTab = if (route.server) StatsCardTab.SERVER else StatsCardTab.ME,
+                                onBack = { nav.popBackStack() },
+                            )
+                        }
+                        composable<ReadingHistoryRoute> { entry ->
+                            val route = entry.toRoute<ReadingHistoryRoute>()
+                            ReadingHistoryScreen(
+                                repository = container.readingHistory,
+                                serverId = route.serverId.ifEmpty { null },
+                                thisYear = statsState.value.todayDate.year,
+                                onBack = { nav.popBackStack() },
+                                onOpenReads = { serverId, period ->
+                                    nav.navigate(HistoryReadsRoute(serverId, period.year ?: 0, period.quarter ?: 0))
+                                },
+                                onOpenBook = openBookDetail,
+                            )
+                        }
+                        composable<HistoryReadsRoute> { entry ->
+                            val route = entry.toRoute<HistoryReadsRoute>()
+                            ReadsScreen(
+                                repository = container.readingHistory,
+                                serverId = route.serverId,
+                                period = HistoryPeriod(route.year.takeIf { it > 0 }, route.quarter.takeIf { it > 0 && route.year > 0 }),
+                                thisYear = statsState.value.todayDate.year,
+                                onBack = { nav.popBackStack() },
+                                onOpenRead = { read -> nav.navigate(HistoryReadRoute(read.serverId, read.id)) },
+                            )
+                        }
+                        composable<ScoredReadsRoute> {
+                            ScoredReadsScreen(
+                                repository = container.readingHistory,
+                                thisYear = statsState.value.todayDate.year,
+                                onBack = { nav.popBackStack() },
+                                onOpenRead = { read -> nav.navigate(HistoryReadRoute(read.serverId, read.id)) },
+                            )
+                        }
+                        composable<HistoryReadRoute> { entry ->
+                            val route = entry.toRoute<HistoryReadRoute>()
+                            ReadPageScreen(
+                                container = container,
+                                repository = container.readingHistory,
+                                serverId = route.serverId,
+                                readId = route.readId,
+                                thisYear = statsState.value.todayDate.year,
+                                onBack = { nav.popBackStack() },
+                                onOpenBook = openBookDetail,
+                                onOpenHighlights = { serverId, bookId, title -> nav.navigate(HighlightsRoute(serverId, bookId, title)) },
+                                onEditCawpile = { serverId, readId -> nav.navigate(ReadCawpileRoute(serverId, readId)) },
+                            )
+                        }
+                        composable<ReadCawpileRoute> { entry ->
+                            val route = entry.toRoute<ReadCawpileRoute>()
+                            ReadCawpileScreen(
+                                container = container,
+                                repository = container.readingHistory,
+                                serverId = route.serverId,
+                                readId = route.readId,
+                                onClose = { nav.popBackStack() },
+                            )
                         }
                         composable<SharingRoute> {
                             SharingSettingsScreen(container = container, onBack = { nav.popBackStack() })
