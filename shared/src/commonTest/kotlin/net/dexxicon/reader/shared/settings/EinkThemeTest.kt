@@ -124,4 +124,43 @@ class EinkThemeTest {
     fun inkPalmMatchesByModelUnderAnyMaker() {
         assertTrue(EinkDevices.matches("Xiaomi", "Xiaomi", "InkPalm Plus"))
     }
+
+    // issue #805 — Curl, and how E-ink and reduce motion change it.
+
+    @Test
+    fun curlIsTheThirdPageTurn() {
+        assertEquals(listOf("Slide", "Instant", "Curl"), ReaderPageTurn.entries.map { it.label })
+        val curl = ReaderDisplayPreferences(pageTurn = ReaderPageTurn.CURL)
+        assertEquals(ReaderPageTurn.CURL, curl.effectivePageTurn)
+        assertFalse(curl.turnsInstantly)
+        assertTrue(curl.curls(reduceMotion = false))
+    }
+
+    @Test
+    fun reduceMotionTurnsCurlIntoSlide() {
+        val curl = ReaderDisplayPreferences(pageTurn = ReaderPageTurn.CURL)
+        assertFalse(curl.curls(reduceMotion = true))
+        // Still not instant: the readers slide instead.
+        assertFalse(curl.turnsInstantly)
+    }
+
+    @Test
+    fun theEinkThemeTurnsCurlIntoInstantAndKeepsTheChoice() {
+        val eink = ReaderDisplayPreferences(theme = ReaderTheme.EINK, pageTurn = ReaderPageTurn.CURL)
+        assertEquals(ReaderPageTurn.INSTANT, eink.effectivePageTurn)
+        assertTrue(eink.turnsInstantly)
+        assertFalse(eink.curls(reduceMotion = false))
+        // Leaving E-ink, Curl is back.
+        val after = eink.copy(theme = ReaderTheme.SEPIA)
+        assertEquals(ReaderPageTurn.CURL, after.effectivePageTurn)
+        assertTrue(after.curls(reduceMotion = false))
+    }
+
+    @Test
+    fun appWideEinkPutsCurlBackWhenItEnds() {
+        val curl = ReaderDisplayPreferences(theme = ReaderTheme.SEPIA, pageTurn = ReaderPageTurn.CURL)
+        val eink = curl.withAppEink()
+        assertTrue(eink.turnsInstantly)
+        assertEquals(ReaderPageTurn.CURL, eink.withoutAppEink().pageTurn)
+    }
 }

@@ -92,8 +92,22 @@ data class ReaderDisplayPreferences(
     val alwaysShowBars: Boolean = false,
     val keepScreenOnWhileReading: Boolean = false,
 ) {
+    /**
+     * issue #805 — the page turn in use: Curl isn't offered with the E-ink theme, which uses
+     * Instant then. The saved choice stays, so Curl comes back when the theme changes.
+     */
+    val effectivePageTurn: ReaderPageTurn
+        get() = if (theme == ReaderTheme.EINK && pageTurn == ReaderPageTurn.CURL) ReaderPageTurn.INSTANT else pageTurn
+
     /** issue #613 — whether page turns should skip the slide. */
-    val turnsInstantly: Boolean get() = pageTurn == ReaderPageTurn.INSTANT
+    val turnsInstantly: Boolean get() = effectivePageTurn == ReaderPageTurn.INSTANT
+
+    /**
+     * issue #805 — whether a reader that can draw the curl should: Curl chosen, not under the
+     * E-ink theme, and the system isn't asking apps to [reduceMotion] (then it slides). A
+     * reader that can't curl yet treats Curl as Slide.
+     */
+    fun curls(reduceMotion: Boolean): Boolean = effectivePageTurn == ReaderPageTurn.CURL && !reduceMotion
 
     /**
      * issue #613 — the app-wide E-ink choice: the E-ink reader theme and Instant page turns,
@@ -278,10 +292,14 @@ enum class ReaderTheme {
     EINK, CUSTOM_1, CUSTOM_2,
 }
 
-/** issue #613 — how a page turn looks: the usual slide, or the next page instantly. */
+/**
+ * issue #613 — how a page turn looks: the usual slide, or the next page instantly. issue #805 —
+ * or the page curls back under the finger like paper.
+ */
 enum class ReaderPageTurn(val label: String) {
     SLIDE("Slide"),
     INSTANT("Instant"),
+    CURL("Curl"),
 }
 
 /**

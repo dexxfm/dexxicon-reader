@@ -32,15 +32,23 @@ internal fun PageTurnSettings(
     preferences: ReaderDisplayPreferences,
     onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
 ) {
+    val eink = preferences.theme == ReaderTheme.EINK
     ReaderChoice(
         title = "Page turns",
         entries = ReaderPageTurn.entries,
-        selected = preferences.pageTurn,
+        // issue #805 — under E-ink a saved Curl shows as the Instant it uses, and comes back after.
+        selected = preferences.effectivePageTurn,
         label = { it.label },
         onSelect = { turn -> onChange { it.copy(pageTurn = turn) } },
+        optionEnabled = { !eink || it != ReaderPageTurn.CURL },
     )
-    SettingNote("Choose how the page changes. Instant works best on e-ink screens. This setting applies to all themes.")
-    if (preferences.theme == ReaderTheme.EINK) {
+    if (eink) {
+        SettingNote("Choose how the page changes. Instant works best on e-ink screens. This setting applies to all themes.")
+        SettingNote("Curl isn't available with the E-ink theme.")
+    } else {
+        SettingNote("Curl folds the page back under your finger, like paper. Instant works best on e-ink screens. This setting applies to all themes.")
+    }
+    if (eink) {
         ReaderChoice(
             title = "Screen refresh",
             entries = ReaderScreenRefresh.entries,
