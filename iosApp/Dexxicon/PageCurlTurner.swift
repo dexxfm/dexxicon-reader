@@ -152,6 +152,8 @@ final class PageCurlTurner: NSObject {
             if !turn.blocked { controller.drag(dx: Double(travel.x), dy: Double(travel.y)) }
         default:
             let velocity = state == .ended ? pan.velocity(in: space).x : 0
+            // A quick flick can end with no move reported since it began: the page catches up first.
+            if state == .ended, !turn.blocked { controller.drag(dx: Double(travel.x), dy: Double(travel.y)) }
             let width = space.bounds.width
             Task { await self.letGo(turn, travel: travel.x, velocity: velocity, width: width) }
         }
