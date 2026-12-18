@@ -51,6 +51,9 @@ final class PageCurlTurner: NSObject {
     /// pan was recognized (UIKit leaves out the first few points), so the page stays under the finger.
     private var touchDownPoint = CGPoint.zero
     private var dragTurn: DragTurn?
+    /// issue #809 — counts the turns `cancel()` has stopped: a turn begun before the last one leaves
+    /// the page and the overlay alone from then on.
+    private var generation = 0
 
     /// What happened to a turn played without a finger.
     enum Played {
@@ -76,6 +79,27 @@ final class PageCurlTurner: NSObject {
         pan.isEnabled = isOn()
     }
 
+    /// issue #809 — the layout is changing (the device turns, a window resizes): a turn under way
+    /// stops where it is, as on Android. Its stills are of the old layout, so the overlay goes at
+    /// once, and nothing is undone: the page stays wherever the navigator has it, for the new
+    /// layout to place.
+    func cancel() {
+        guard controller.busy || dragTurn != nil else { return }
+        generation += 1
+        dragTurn = nil
+        // The finger's pan ends too, so the rest of it doesn't slide the page or start a turn.
+        if pan.state == .began || pan.state == .changed {
+            pan.isEnabled = false
+            refresh()
+        }
+        controller.end()
+    }
+
+    /// The turn begun at [generation] hasn't been stopped by `cancel()`.
+    private func live(_ generation: Int) -> Bool {
+        generation == self.generation
+    }
+
     // MARK: Turns played without a finger
 
     /// A tap (or a margin swipe) turns the page.
@@ -83,15 +107,20 @@ final class PageCurlTurner: NSObject {
         guard isOn() else { return .notCurled }
         if controller.busy { return .dropped }
         guard !isSelecting(), !isZoomed(), let still = takeStill(), cover(with: still) else { return .notCurled }
+        let turn = generation
         _ = controller.beginPlayed(readingForward: readingForward, rtl: isRTL(), spread: isSpread())
         await coverShown()
+        // Stopped before the page moved: it stays where it is.
+        guard live(turn) else { return .dropped }
         guard await move(readingForward) else {
-            controller.end()
+            if live(turn) { controller.end() }
             return .curled(turned: false)
         }
-        await showOther()
+        guard live(turn) else { return .curled(turned: true) }
+        await showOther(turn)
+        guard live(turn) else { return .curled(turned: true) }
         await play()
-        controller.end()
+        if live(turn) { controller.end() }
         return .curled(turned: true)
     }
 
@@ -101,9 +130,11 @@ final class PageCurlTurner: NSObject {
             await go()
             return
         }
+        let turn = generation
         let before = place()
         await coverShown()
         await go()
+        guard live(turn) else { return }
         let after = place()
         let direction = StillCurlKt.pageCurlMoveDirection(
             before: before.progression.map { KotlinDouble(double: $0) },
@@ -115,9 +146,10 @@ final class PageCurlTurner: NSObject {
             controller.end()
             return
         }
-        await showOther()
+        await showOther(turn)
+        guard live(turn) else { return }
         await play()
-        controller.end()
+        if live(turn) { controller.end() }
     }
 
     // MARK: Turns made by a finger
@@ -146,14 +178,14 @@ final class PageCurlTurner: NSObject {
             }
             controller.drag(dx: Double(travel.x), dy: Double(travel.y))
             let readingForward = turn.readingForward
-            let moving = Task { await self.moveAndShowOther(readingForward) }
+            let moving = Task { await self.moveAndShowOther(readingForward, turn.generation) }
             turn.moveTask = moving
             Task {
-                guard !(await moving.value) else { return }
+                guard !(await moving.value), self.live(turn.generation) else { return }
                 // No page that way (the start or end of the book): the page lies back down.
                 turn.blocked = true
                 await self.layBack()
-                self.controller.end()
+                if self.live(turn.generation) { self.controller.end() }
             }
         case .changed:
             if !turn.blocked { controller.drag(dx: Double(travel.x), dy: Double(travel.y)) }
@@ -174,6 +206,8 @@ final class PageCurlTurner: NSObject {
     private func letGo(_ turn: DragTurn, travel: CGFloat, velocity: CGFloat, width: CGFloat) async {
         let turned = turn.blocked ? false : await release(velocityX: Double(velocity))
         let moved = await turn.moveTask?.value ?? false
+        // Stopped by a change of layout: the page stays wherever the navigator has it.
+        guard live(turn.generation) else { return }
         guard moved else {
             // A forward turn past the last page goes on to the end of the book, as a tap does.
             if turn.readingForward {
@@ -191,20 +225,20 @@ final class PageCurlTurner: NSObject {
             _ = await move(!turn.readingForward)
             await settle()
         }
-        controller.end()
+        if live(turn.generation) { controller.end() }
     }
 
-    private func moveAndShowOther(_ readingForward: Bool) async -> Bool {
+    private func moveAndShowOther(_ readingForward: Bool, _ generation: Int) async -> Bool {
         await coverShown()
-        guard await move(readingForward) else { return false }
-        await showOther()
+        guard live(generation), await move(readingForward) else { return false }
+        await showOther(generation)
         return true
     }
 
     /// The navigator has moved: once it has drawn the page, a still of it goes under (or over) the curl.
-    private func showOther() async {
+    private func showOther(_ generation: Int) async {
         await settle()
-        controller.setOther(still: takeStill())
+        if live(generation) { controller.setOther(still: takeStill()) }
     }
 
     /// Whether a scroll view in [view] is zoomed in past its smallest scale: a fixed-layout page, say.
@@ -322,13 +356,13 @@ extension PageCurlTurner: UIGestureRecognizerDelegate {
         ) else { return false }
         // A swipe while a turn is still finishing is swallowed, so the navigator doesn't slide under it.
         if controller.busy {
-            dragTurn = DragTurn(ignored: true, physicallyForward: travel.x < 0)
+            dragTurn = DragTurn(ignored: true, physicallyForward: travel.x < 0, generation: generation)
             return true
         }
         // Without a still in time, the swipe is left to the navigator, which slides the page.
         guard let still = takeStill(), cover(with: still) else { return false }
         // Which way the page goes: from the finger's travel so far, before the pan starts.
-        dragTurn = DragTurn(ignored: false, physicallyForward: travel.x < 0)
+        dragTurn = DragTurn(ignored: false, physicallyForward: travel.x < 0, generation: generation)
         return true
     }
 
@@ -356,10 +390,13 @@ private final class DragTurn {
     var moveTask: Task<Bool, Never>?
     /// There was no page that way: the page has been laid back down.
     var blocked = false
+    /// issue #809 — `PageCurlTurner`'s count of stopped turns when this one began.
+    let generation: Int
 
-    init(ignored: Bool, physicallyForward: Bool) {
+    init(ignored: Bool, physicallyForward: Bool, generation: Int) {
         self.ignored = ignored
         self.physicallyForward = physicallyForward
+        self.generation = generation
     }
 }
 

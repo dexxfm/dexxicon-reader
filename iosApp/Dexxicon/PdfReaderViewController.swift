@@ -59,6 +59,8 @@ final class PdfReaderViewController: UIViewController {
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        // issue #809 — a curl under way stops first: its stills are of the old layout.
+        curlTurner.cancel()
         spreadKeeper.sizeWillChange()
         super.viewWillTransition(to: size, with: coordinator)
         coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.spreadKeeper.sizeDidChange() }

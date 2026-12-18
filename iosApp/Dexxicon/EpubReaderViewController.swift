@@ -121,6 +121,13 @@ final class EpubReaderViewController: UIViewController {
         fatalError("init(coder:) is not supported")
     }
 
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        // issue #809 — a curl under way stops: its stills are of the old layout, and the new one
+        // places the page (EpubSpreadKeeper).
+        curlTurner.cancel()
+        super.viewWillTransition(to: size, with: coordinator)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
