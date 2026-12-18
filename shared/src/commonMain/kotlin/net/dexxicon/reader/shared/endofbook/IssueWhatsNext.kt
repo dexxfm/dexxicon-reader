@@ -37,6 +37,7 @@ import net.dexxicon.reader.core.data.social.SocialLibraryLink
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.model.IssueEntry
 import net.dexxicon.reader.core.model.IssueText
+import net.dexxicon.reader.shared.cawpile.RateWithCawpileButton
 import net.dexxicon.reader.shared.library.MagazineRef
 import net.dexxicon.reader.shared.library.magazineRefOf
 
@@ -56,8 +57,8 @@ fun issueFileLine(issue: IssueEntry, downloaded: Boolean): String? =
         .joinToString(" · ").ifEmpty { null }
 
 /** A row's second line: "No. 29", "No. 31 · Special issue", "Downloaded". */
-fun issueRowLine(issue: IssueEntry, downloaded: Boolean): String? =
-    listOfNotNull(IssueText.number(issue.issue), IssueText.note(issue.issue), "Downloaded".takeIf { downloaded })
+fun issueRowLine(issue: IssueEntry, downloaded: Boolean, usualMonths: Int? = null): String? =
+    listOfNotNull(IssueText.number(issue.issue), IssueText.note(issue.issue, usualMonths), "Downloaded".takeIf { downloaded })
         .joinToString(" · ").ifEmpty { null }
 
 /** "5 more unread". */
@@ -75,6 +76,8 @@ internal fun IssueWhatsNext(
     onOpenBook: (SocialLibraryLink) -> Unit,
     onRead: (SocialLibraryLink) -> Unit,
     onOpenMagazine: (MagazineRef) -> Unit,
+    /** issue #802 — the CAWPILE editor, from "Rate with CAWPILE" under the stars. */
+    onOpenCawpile: () -> Unit,
 ) {
     val detail = state.detail ?: return
     val issue = detail.summary.issue ?: return
@@ -127,7 +130,7 @@ internal fun IssueWhatsNext(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         IssueSectionTitle("OLDER ISSUES YOU HAVEN'T READ")
                         plan.olderUnread.forEach { older ->
-                            IssueRow(older, state.downloadedIssues, onOpen = { onOpenBook(link(older)) }, onRead = { onRead(link(older)) })
+                            IssueRow(older, state.downloadedIssues, plan.usualMonths, onOpen = { onOpenBook(link(older)) }, onRead = { onRead(link(older)) })
                         }
                     }
                 }
@@ -143,7 +146,7 @@ internal fun IssueWhatsNext(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         IssueSectionTitle("AFTER THAT", moreUnreadText(plan.moreUnread))
                         plan.afterThat.forEach { after ->
-                            IssueRow(after, state.downloadedIssues, onOpen = { onOpenBook(link(after)) }, onRead = null)
+                            IssueRow(after, state.downloadedIssues, plan.usualMonths, onOpen = { onOpenBook(link(after)) }, onRead = null)
                         }
                     }
                 }
@@ -158,6 +161,7 @@ internal fun IssueWhatsNext(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             IssueSectionTitle("RATE THIS ISSUE", "optional · on ${state.serverName}", trailingEnd = false)
             StarPicker(state.stars) { state.rateIssue(it) }
+            if (state.cawpileOn) RateWithCawpileButton(onOpenCawpile)
         }
     }
 }
@@ -199,7 +203,7 @@ private fun NextIssueCard(next: IssueEntry, magazine: String?, downloaded: Boole
 }
 
 @Composable
-private fun IssueRow(issue: IssueEntry, downloaded: Set<String>, onOpen: () -> Unit, onRead: (() -> Unit)?) {
+private fun IssueRow(issue: IssueEntry, downloaded: Set<String>, usualMonths: Int?, onOpen: () -> Unit, onRead: (() -> Unit)?) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -212,7 +216,7 @@ private fun IssueRow(issue: IssueEntry, downloaded: Set<String>, onOpen: () -> U
         Box(Modifier.width(40.dp)) { CoverImage(issue.coverUrl, contentDescription = null, aspectRatio = issue.coverAspect ?: (3f / 4f)) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(issue.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            issueRowLine(issue, issue.bookId in downloaded)?.let {
+            issueRowLine(issue, issue.bookId in downloaded, usualMonths)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

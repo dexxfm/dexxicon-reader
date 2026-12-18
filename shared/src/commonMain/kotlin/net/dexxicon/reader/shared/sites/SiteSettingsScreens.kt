@@ -21,6 +21,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -89,6 +92,9 @@ enum class SiteBrand(val mark: String, val dark: Color, val light: Color, val on
 
     /** issue #603. */
     ANILIST("A", Color(0xFF3DB4F2), Color(0xFF0A5A8C), Color(0xFF0B1622), Color.White),
+
+    /** issue #796 — Settings › Export highlights. */
+    READWISE("Rw", Color(0xFF5B7BE0), Color(0xFF2F4FB8), Color.White, Color.White),
 }
 
 /** A site's mark in its colour, for rows and covers. */
@@ -424,9 +430,9 @@ private fun ColumnScope.MalConnect(start: () -> Unit, failure: String?) {
 
 // ---- Comic Vine and Metron (boards 10 and 13) ---------------------------------------------
 
-/** The paste-a-key card both comic sites use. */
+/** The paste-a-key card both comic sites use, and Readwise (issue #796). */
 @Composable
-private fun KeyCard(
+internal fun KeyCard(
     brand: SiteBrand,
     title: String,
     text: String,
@@ -436,6 +442,9 @@ private fun KeyCard(
     getUrl: String,
     checkLabel: String,
     withName: Boolean,
+    /** The line once the key works; with [savedMark], a tick goes before it. */
+    savedLine: String = "Saved. It stays on this device.",
+    savedMark: Boolean = false,
     onSave: suspend (key: String, name: String) -> Result<Unit>,
 ) {
     val scope = rememberCoroutineScope()
@@ -488,7 +497,14 @@ private fun KeyCard(
                 ) { Text(if (checking) "Checking…" else checkLabel) }
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            if (saved) Muted("Saved. It stays on this device.")
+            if (saved && savedMark) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(savedLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+            } else if (saved) {
+                Muted(savedLine)
+            }
         }
     }
 }

@@ -3,6 +3,8 @@ package net.dexxicon.reader.core.data
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -59,6 +61,14 @@ class CawpileRatings(
 
     private val access = MutableStateFlow<Map<String, Access>>(emptyMap())
     private val edits = MutableStateFlow<Map<String, Edit>>(emptyMap())
+    private val recorded = MutableStateFlow(0)
+
+    /**
+     * issue #802 — how many saves and removals this run has recorded, any book: a screen left
+     * behind the CAWPILE editor compares it with the count when the editor opened to tell
+     * whether something was saved there (the same scores saved again count too).
+     */
+    val saveCount: StateFlow<Int> = recorded.asStateFlow()
 
     /** The server's CAWPILE access once known (see [load]). */
     fun access(serverId: String): Flow<Access?> = access.map { it[serverId] }.distinctUntilChanged()
@@ -122,6 +132,7 @@ class CawpileRatings(
     private fun record(serverId: String, bookId: String, book: BookOrbitBook?, fallback: Edit): Edit {
         val edit = if (book == null) fallback else Edit(bookOrbitCawpile(book.cawpile), book.rating ?: fallback.stars)
         edits.update { it + (key(serverId, bookId) to edit) }
+        recorded.update { it + 1 }
         return edit
     }
 

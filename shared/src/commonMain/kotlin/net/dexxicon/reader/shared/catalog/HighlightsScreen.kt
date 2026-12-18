@@ -60,20 +60,20 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import net.dexxicon.reader.core.data.PendingReaderJump
 import net.dexxicon.reader.core.data.ReaderJumpTarget
 import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.ChoiceRow
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.Highlight
+import net.dexxicon.reader.core.model.HighlightPages
 import net.dexxicon.reader.core.model.SavedWord
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.openReader
+import net.dexxicon.reader.shared.readwise.ExportButton
+import net.dexxicon.reader.shared.readwise.ExportHighlightsSheet
+import net.dexxicon.reader.shared.readwise.ReadwiseBookRef
 
 enum class HighlightsTab(val label: String) { HIGHLIGHTS("Highlights"), WORDS("Words") }
 
@@ -154,10 +154,7 @@ internal fun List<SavedWord>.matchingWords(query: String): List<SavedWord> {
 
 /** The page to show for [highlight]: the server's own page number (KOReader), else the
  *  Readium position in its locator — close to a printed page in Readium's paginated EPUBs. */
-internal fun pageOf(highlight: Highlight): Int? = highlight.pageNumber ?: runCatching {
-    Json.parseToJsonElement(highlight.locatorJson).jsonObject["locations"]?.jsonObject
-        ?.get("position")?.jsonPrimitive?.int
-}.getOrNull()
+internal fun pageOf(highlight: Highlight): Int? = HighlightPages.pageOf(highlight)
 
 @OptIn(ExperimentalTime::class)
 internal fun formatHighlightDate(millis: Long): String? {
@@ -175,12 +172,15 @@ fun HighlightsScreen(
     bookTitle: String,
     onBack: () -> Unit,
     onOpenReader: OnOpenReader,
+    /** issue #796 — Export › Readwise before a token is added (or after it was turned down). */
+    onConnectReadwise: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val state = remember(serverId, bookId) { HighlightsState(container, serverId, bookId, scope) }
     val all by state.highlights.collectAsState()
     val words by state.words.collectAsState()
     val wordsShown = state.tab == HighlightsTab.WORDS
+    var exporting by remember { mutableStateOf(false) }
 
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -196,6 +196,22 @@ fun HighlightsScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
+                )
+                // issue #796 — Export highlights (board 1): Readwise, for now.
+                if (!all.isNullOrEmpty()) {
+                    Spacer(Modifier.width(12.dp))
+                    ExportButton { exporting = true }
+                }
+            }
+            if (exporting) {
+                val list = all.orEmpty()
+                ExportHighlightsSheet(
+                    container = container,
+                    book = ReadwiseBookRef(serverId, bookId, bookTitle),
+                    highlights = list.size,
+                    notes = list.count { !it.note.isNullOrBlank() },
+                    onDismiss = { exporting = false },
+                    onConnectReadwise = onConnectReadwise,
                 )
             }
             ChoiceRow(

@@ -42,6 +42,18 @@ import coil3.network.httpHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.request.get
+import io.ktor.client.statement.readRawBytes
+import io.ktor.http.HttpHeaders
+import io.ktor.http.isSuccess
+import net.dexxicon.reader.core.data.readwise.HighlightedBook
+import net.dexxicon.reader.core.data.readwise.ReadwiseBookInfo
+import net.dexxicon.reader.core.data.readwise.ReadwiseCover
+import net.dexxicon.reader.core.data.readwise.ReadwiseLibrary
+import net.dexxicon.reader.core.data.readwise.ReadwiseSync
+import net.dexxicon.reader.core.data.readwise.SiteReadwiseStore
+import net.dexxicon.reader.core.serverapi.readwise.Readwise
+import net.dexxicon.reader.core.serverapi.readwise.ReadwiseApi
 import io.ktor.utils.io.readAvailable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.first
@@ -773,6 +785,44 @@ class AppContainer(
         now = { currentTimeMillis() },
     )
     val metronNotFound = metronMatches.unmatched
+
+    /** issue #796 — Readwise: each book's highlights and notes, sent with the reader's own token. */
+    val readwiseStore: SiteStore = siteStore(SiteReadwiseStore.CREDENTIAL_ID)
+
+    /** issue #796 — debug builds only (Android's MainActivity): a local stand-in for Readwise. */
+    var readwiseBaseUrlOverride: String? = null
+    private val readwiseApi = ReadwiseApi(httpClient) { readwiseBaseUrlOverride ?: Readwise.API_URL }
+    val readwise: ReadwiseSync = ReadwiseSync(
+        api = readwiseApi,
+        store = SiteReadwiseStore(readwiseStore, credentialStore),
+        library = object : ReadwiseLibrary {
+            override suspend fun highlights(serverId: String, bookId: String) = highlightRepository.forBook(serverId, bookId)
+
+            override suspend fun highlightedBooks() = highlightRepository.highlightedBooks()
+                .map { HighlightedBook(it.serverId, it.bookId, it.highlights, it.notes) }
+
+            override suspend fun book(serverId: String, bookId: String): ReadwiseBookInfo? {
+                (catalogRepository.detail(serverId, bookId) as? Outcome.Success)?.value?.summary?.let { book ->
+                    return ReadwiseBookInfo(book.title, book.authors.joinToString(", ").ifBlank { null }, book.coverUrl)
+                }
+                return downloadRepository.get(serverId, bookId)?.let { d ->
+                    ReadwiseBookInfo(d.title, d.authors.joinToString(", ").ifBlank { null }, d.coverUrl)
+                }
+            }
+
+            override suspend fun serverExists(serverId: String) = serverRepository.get(serverId) != null
+
+            override suspend fun cover(url: String): ReadwiseCover? = runCatching {
+                val response = httpClient.get(url)
+                if (!response.status.isSuccess()) return@runCatching null
+                val type = response.headers[HttpHeaders.ContentType]?.substringBefore(';')?.trim()
+                    ?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+                ReadwiseCover(response.readRawBytes(), type)
+            }.getOrNull()
+        },
+        scope = scope,
+        now = { currentTimeMillis() },
+    ).also { sync -> scope.launch { HighlightRepository.changes.collect { sync.onChange(it) } } }
 
     /** issue #568 — Hardcover: sign-in, one-way sync from the servers, and what's shown from it. */
     val hardcoverStore: HardcoverStore = hardcoverStore

@@ -5,6 +5,9 @@ import net.dexxicon.reader.core.data.webdav.WebDavAnnotationSync
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,6 +20,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.common.Logger
+import net.dexxicon.reader.core.database.dao.HighlightBookCount
 import net.dexxicon.reader.core.database.dao.HighlightDao
 import net.dexxicon.reader.core.database.entity.HighlightEntity
 import net.dexxicon.reader.core.model.Highlight
@@ -64,6 +68,14 @@ class HighlightRepository(
     fun observe(serverId: String, bookId: String): Flow<List<Highlight>> =
         dao.observeForBook(serverId, bookId).map { list -> list.map { it.toDomain() } }
 
+    /** issue #796 — a book's highlights as they are now. */
+    suspend fun forBook(serverId: String, bookId: String): List<Highlight> = withContext(io) {
+        dao.forBook(serverId, bookId).map { it.toDomain() }
+    }
+
+    /** issue #796 — every book with highlights, with how many and how many have notes. */
+    suspend fun highlightedBooks(): List<HighlightBookCount> = withContext(io) { dao.bookCounts() }
+
     /** issue #506 — highlights in every book made in [from, to) (epoch millis). */
     suspend fun createdBetween(from: Long, to: Long): List<Highlight> = withContext(io) {
         dao.createdBetween(from, to).map { it.toDomain() }
@@ -103,6 +115,7 @@ class HighlightRepository(
         mutationMutex.withLock {
             dao.upsert(HighlightEntity.fromDomain(highlight).copy(bookOrbitFileId = fileId))
         }
+        changed(serverId, bookId, HighlightChange.Kind.ADDED)
         push(serverId)
         highlight
     }
@@ -111,6 +124,7 @@ class HighlightRepository(
         val serverId = mutationMutex.withLock {
             val existing = dao.find(id) ?: return@withContext
             dao.upsert(existing.copy(note = note, dirty = true, pendingNote = true, updatedAt = currentTimeMillis()))
+            changed(existing.serverId, existing.bookId, HighlightChange.Kind.EDITED)
             existing.serverId
         }
         push(serverId)
@@ -120,6 +134,7 @@ class HighlightRepository(
         val serverId = mutationMutex.withLock {
             val existing = dao.find(id) ?: return@withContext
             dao.upsert(existing.copy(color = color.name, dirty = true, pendingColor = true, updatedAt = currentTimeMillis()))
+            changed(existing.serverId, existing.bookId, HighlightChange.Kind.EDITED)
             existing.serverId
         }
         push(serverId)
@@ -129,6 +144,7 @@ class HighlightRepository(
         val serverId = mutationMutex.withLock {
             val existing = dao.find(id) ?: return@withContext
             dao.upsert(existing.copy(style = style.serverValue, dirty = true, pendingStyle = true, updatedAt = currentTimeMillis()))
+            changed(existing.serverId, existing.bookId, HighlightChange.Kind.EDITED)
             existing.serverId
         }
         push(serverId)
@@ -136,6 +152,7 @@ class HighlightRepository(
 
     suspend fun delete(id: String, localOnly: Boolean = false) = withContext(io) {
         val initial = mutationMutex.withLock { dao.find(id) } ?: return@withContext
+        changed(initial.serverId, initial.bookId, HighlightChange.Kind.DELETED)
         val server = serverRepository.get(initial.serverId)
         if (server?.type == ServerType.BOOKORBIT) {
             bookOrbitSyncMutex.withLock {
@@ -265,11 +282,31 @@ class HighlightRepository(
         }
     }
 
+    private fun changed(serverId: String, bookId: String, kind: HighlightChange.Kind) {
+        changeEvents.tryEmit(HighlightChange(serverId, bookId, kind))
+    }
+
+    companion object {
+        private val changeEvents = MutableSharedFlow<HighlightChange>(extraBufferCapacity = 64)
+
+        /**
+         * issue #796 — highlights made, changed or deleted here (not ones a server sync brings
+         * in), from every instance: Android's readers get their own from Hilt, so this is
+         * shared, for Readwise to hear them all.
+         */
+        val changes: SharedFlow<HighlightChange> = changeEvents.asSharedFlow()
+    }
+
     private fun packCfi(locatorJson: String, progression: Double): String =
         buildJsonObject {
             put("l", Json.parseToJsonElement(locatorJson))
             put("p", progression)
         }.toString()
+}
+
+/** issue #796 — a highlight made, changed or deleted in the app. */
+data class HighlightChange(val serverId: String, val bookId: String, val kind: Kind) {
+    enum class Kind { ADDED, EDITED, DELETED }
 }
 
 /**

@@ -11,6 +11,8 @@ import net.dexxicon.reader.core.serverapi.mal.MalApiException
 import net.dexxicon.reader.core.serverapi.mal.MalAuthException
 import net.dexxicon.reader.core.serverapi.metron.MetronApiException
 import net.dexxicon.reader.core.serverapi.metron.MetronAuthException
+import net.dexxicon.reader.core.serverapi.readwise.ReadwiseApiException
+import net.dexxicon.reader.core.serverapi.readwise.ReadwiseAuthException
 
 /**
  * issues #585, #586, #587 — what went wrong with a reading site, said so a reader knows what
@@ -27,6 +29,8 @@ object SiteErrors {
         is AniListAuthException -> "Your AniList sign-in has run out. Sign in again in Settings › Reading sites › AniList."
         is ComicVineKeyException -> "Comic Vine turned your key down. Check it in Settings › Reading sites › Comic Vine."
         is MetronAuthException -> "Metron turned your token down. Check it in Settings › Reading sites › Metron."
+        // issue #796
+        is ReadwiseAuthException -> "Readwise turned the token down. Check that it's copied in full, or get a new one on readwise.io."
         is MalApiException -> http("MyAnimeList", e.status, e.message, "MyAnimeList's request limit was reached. Try again in a few minutes.")
         is AniListApiException -> http(
             "AniList", e.status, e.message,
@@ -37,6 +41,11 @@ object SiteErrors {
             "Metron", e.status, e.message,
             e.retryAfterSeconds?.let { "Metron's request limit was reached. Try again in ${waitText(it)}." }
                 ?: "Metron's request limit was reached. Try again in a minute.",
+        )
+        is ReadwiseApiException -> http(
+            "Readwise", e.status, e.message,
+            e.retryAfterSeconds?.let { "Readwise asked the app to slow down. It tries again in ${waitText(it)}." }
+                ?: "Readwise asked the app to slow down. It tries again in a minute.",
         )
         is ServerUnreachableException -> "The site isn't answering right now. Check your connection, or try again in a minute."
         is IOException -> when {
@@ -55,14 +64,15 @@ object SiteErrors {
         is AniListApiException -> busy(e.status)
         is ComicVineApiException -> busy(e.status)
         is MetronApiException -> busy(e.status)
-        is MalAuthException, is AniListAuthException, is ComicVineKeyException, is MetronAuthException, is SiteSignedOutException -> false
+        is ReadwiseApiException -> busy(e.status)
+        is MalAuthException, is AniListAuthException, is ComicVineKeyException, is MetronAuthException, is ReadwiseAuthException, is SiteSignedOutException -> false
         is IOException -> true
         else -> HardcoverErrors.looksLikeTimeout(e)
     }
 
     /** Whether [e] means the saved sign-in, key or token no longer works. */
     fun isSignedOut(e: Throwable): Boolean =
-        e is MalAuthException || e is AniListAuthException || e is ComicVineKeyException || e is MetronAuthException || e is SiteSignedOutException
+        e is MalAuthException || e is AniListAuthException || e is ComicVineKeyException || e is MetronAuthException || e is ReadwiseAuthException || e is SiteSignedOutException
 
     private fun busy(status: Int?) = status == 429 || (status ?: 0) >= 500
 

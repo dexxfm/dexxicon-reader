@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.currentTimeMillis
@@ -22,6 +23,7 @@ import net.dexxicon.reader.core.datastore.BetweenIssues
 import net.dexxicon.reader.core.datastore.StreamAsk
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.ReadingStatus
+import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.shared.detailForOpening
 import net.dexxicon.reader.shared.endofbook.SiteEndCard
 
@@ -48,6 +50,13 @@ internal enum class Leave {
 
 internal fun leaveStep(loading: Boolean, markedRead: Boolean): Leave =
     if (loading && !markedRead) Leave.QUIETLY else Leave.STOP_RUN
+
+/**
+ * issue #802 — the CAWPILE stars Hardcover still has to hear once the issue is passed: those
+ * saved from the page between issues, unless other stars were picked after them (those are sent
+ * as any picked stars are).
+ */
+internal fun cawpileStarsToPass(rated: Int?, cawpileStars: Int?): Int? = cawpileStars?.takeIf { it == rated }
 
 /**
  * issue #645 — where Undo puts a finished issue back: the place it had before the finish. A place
@@ -95,6 +104,16 @@ class SeriesBetweenState(
         private set
     var stars by mutableIntStateOf(0)
     private var starsBefore = 0
+
+    /**
+     * issue #802 — "Rate with CAWPILE" under the stars: a BookOrbit issue whose server has CAWPILE,
+     * with the reader's own setting on.
+     */
+    var cawpileOn by mutableStateOf(false)
+        private set
+
+    /** issue #802 — the stars the server set from CAWPILE scores saved from this page. */
+    private var cawpileStars: Int? = null
 
     /** The server keeps your own review of a book (BookOrbit). */
     var reviewOn by mutableStateOf(false)
@@ -160,6 +179,7 @@ class SeriesBetweenState(
         reviewOn = server.type.hasReviews
         stars = book.rating ?: 0
         starsBefore = stars
+        if (ratingOn && server.type == ServerType.BOOKORBIT) watchCawpile()
         rightToLeft = book.categories.any { it.contains("manga", ignoreCase = true) } ||
             container.readerPreferences.preferences.first().comicRightToLeft
         stream.tracker.runFor(ref, seriesKey, name)
@@ -172,6 +192,23 @@ class SeriesBetweenState(
             nextTitle = issueTitle(name, found.issue.index ?: foundDetail.summary.seriesIndex, foundDetail.summary.title)
         }
         advance(direct = stream.settings.value.between == BetweenIssues.DIRECT, sinceOpened = opened)
+    }
+
+    /**
+     * issue #802 — CAWPILE's access, and the stars its editor just set: they replace the picked
+     * ones, and the server has them already (so passing the issue doesn't send them again).
+     */
+    private fun watchCawpile() {
+        scope.launch { cawpileOn = container.cawpile.load(ref.serverId).on }
+        scope.launch {
+            container.cawpile.edit(ref.serverId, ref.bookId).drop(1).collect { edit ->
+                val saved = edit?.stars ?: return@collect
+                cawpileStars = saved
+                stars = saved
+                starsBefore = saved
+                detail = detail?.copy(rating = saved, cawpile = edit.cawpile)
+            }
+        }
     }
 
     /** On to the next question, or to the next issue. */
@@ -354,6 +391,9 @@ class SeriesBetweenState(
         } else if (rated != null && rated != starsBefore) {
             container.bookActions.setRating(listOf(ref.serverId to ref.bookId), rated, toSites = false)
         }
+        // issue #802 — stars set by CAWPILE are on the server already: Hardcover hears them here,
+        // as it would a tap (the reading sites hear them with Read, by their switches).
+        cawpileStarsToPass(rated, cawpileStars)?.let { container.hardcoverSync.onRating(listOf(ref.serverId to ref.bookId), it) }
         stream.tracker.passed(issue)
         return issue
     }
