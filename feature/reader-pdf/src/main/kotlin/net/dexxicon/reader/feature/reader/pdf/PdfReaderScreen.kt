@@ -1,6 +1,7 @@
 package net.dexxicon.reader.feature.reader.pdf
 
 import net.dexxicon.reader.core.common.trace.OpenBookTrace
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.withFrameNanos
 import android.view.View
 import android.view.ViewGroup
@@ -288,6 +289,8 @@ private fun ReaderContent(
                             if (forward) page >= state.pageCount else page <= 1
                         },
                         curl = curl,
+                        // issue #813 — the page turns from its own edges, not the grey round it.
+                        pageBounds = { view -> (view as? PDFView)?.let(::shownPageBounds) },
                     ),
             ) {
                 AndroidView(
@@ -340,6 +343,25 @@ private fun flatten(links: List<Link>, depth: Int = 0): List<Pair<Int, Link>> =
  * the comic reader's per-page pager, there's exactly one for the whole viewport, so no
  * hit-testing by touch point is needed to pick the right one.
  */
+/**
+ * issue #813 — where the page the PDF view shows lies in it, in pixels: the view fits the page
+ * and centres it, letterboxing it in grey when its shape isn't the view's. Null when zoomed in
+ * (the page then fills the view) or there's no page yet.
+ */
+private fun shownPageBounds(pdf: PDFView): Rect? {
+    if (pdf.pageCount == 0 || pdf.zoom > pdf.minZoom * 1.01f) return null
+    val size = runCatching { pdf.getPageSize(pdf.currentPage) }.getOrNull() ?: return null
+    return centredPage(pdf.width.toFloat(), pdf.height.toFloat(), pdf.toCurrentScale(size.width), pdf.toCurrentScale(size.height))
+}
+
+/** issue #813 — a page [pageWidth] by [pageHeight] centred in a view [viewWidth] by [viewHeight]; null if either is empty. */
+internal fun centredPage(viewWidth: Float, viewHeight: Float, pageWidth: Float, pageHeight: Float): Rect? {
+    if (viewWidth <= 0f || viewHeight <= 0f || pageWidth <= 0f || pageHeight <= 0f) return null
+    val left = (viewWidth - pageWidth) / 2f
+    val top = (viewHeight - pageHeight) / 2f
+    return Rect(left, top, left + pageWidth, top + pageHeight)
+}
+
 private fun findPdfView(root: View?): PDFView? {
     if (root == null) return null
     if (root is PDFView) return root
