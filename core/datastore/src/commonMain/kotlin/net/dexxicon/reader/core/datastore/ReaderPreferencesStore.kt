@@ -70,8 +70,11 @@ data class ReaderDisplayPreferences(
     val comicGuidedView: Boolean = false,
     /** Comics only: manga-style right-to-left panel order and page turns. */
     val comicRightToLeft: Boolean = false,
-    /** issue #613 — slide to the next page, or show it instantly (every theme). */
-    val pageTurn: ReaderPageTurn = ReaderPageTurn.SLIDE,
+    /**
+     * issue #613 — slide to the next page, or show it instantly (every theme). issue #814 —
+     * Curl is the default for a reader who has never saved a page turn.
+     */
+    val pageTurn: ReaderPageTurn = DEFAULT_PAGE_TURN,
     /** issue #613 — "Screen refresh", the black flash that clears e-ink ghosting; only used by the E-ink theme. */
     val screenRefresh: ReaderScreenRefresh = ReaderScreenRefresh.EVERY_5_PAGES,
     /**
@@ -203,6 +206,9 @@ data class ReaderDisplayPreferences(
         const val MAX_FONT_SCALE = 3.0
         const val SCALE_STEP = 0.1
         const val DEFAULT_FONT_SCALE = 1.0
+
+        /** issue #814 — the page turn of a reader who has never saved one. */
+        val DEFAULT_PAGE_TURN = ReaderPageTurn.CURL
         const val MIN_LINE_SPACING = 1.0
         const val MAX_LINE_SPACING = 3.0
         const val DEFAULT_LINE_SPACING = 1.0
@@ -294,12 +300,13 @@ enum class ReaderTheme {
 
 /**
  * issue #613 — how a page turn looks: the usual slide, or the next page instantly. issue #805 —
- * or the page curls back under the finger like paper.
+ * or the page curls back under the finger like paper. issue #814 — in the order the settings
+ * list them; saved by name, so the order can change freely.
  */
 enum class ReaderPageTurn(val label: String) {
+    CURL("Curl"),
     SLIDE("Slide"),
     INSTANT("Instant"),
-    CURL("Curl"),
 }
 
 /**
@@ -453,7 +460,8 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
 
     suspend fun update(transform: (ReaderDisplayPreferences) -> ReaderDisplayPreferences) {
         dataStore.edit { prefs ->
-            val next = transform(prefs.toPrefs())
+            val current = prefs.toPrefs()
+            val next = transform(current)
             prefs[Keys.FONT_SCALE] = normalizeFontScale(next.fontScale)
             next.lineSpacing?.let { prefs[Keys.LINE_SPACING_OVERRIDE] = normalizeLineSpacing(it) }
                 ?: prefs.remove(Keys.LINE_SPACING_OVERRIDE)
@@ -490,7 +498,13 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
             prefs[Keys.SWIPE_SENSITIVITY] = next.swipeSensitivity.name
             prefs[Keys.COMIC_GUIDED_VIEW] = next.comicGuidedView
             prefs[Keys.COMIC_RIGHT_TO_LEFT] = next.comicRightToLeft
-            prefs[Keys.PAGE_TURN] = next.pageTurn.name
+            // issue #814 — saved only once it differs from what was read, so a reader who never
+            // picks a page turn keeps following the default (Curl) even as other settings change.
+            // A page turn already saved stays saved: builds before #814 wrote Slide with every
+            // change, so a saved Slide may be a choice or the old default, and it's kept.
+            if (Keys.PAGE_TURN in prefs || next.pageTurn != current.pageTurn) {
+                prefs[Keys.PAGE_TURN] = next.pageTurn.name
+            }
             prefs[Keys.SCREEN_REFRESH] = next.screenRefresh.name
             next.themeBeforeEink?.let { prefs[Keys.THEME_BEFORE_EINK] = it.name }
                 ?: prefs.remove(Keys.THEME_BEFORE_EINK)
@@ -589,7 +603,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
             ?: ReaderSwipeSensitivity.MEDIUM,
         comicGuidedView = this[Keys.COMIC_GUIDED_VIEW] ?: false,
         comicRightToLeft = this[Keys.COMIC_RIGHT_TO_LEFT] ?: false,
-        pageTurn = this[Keys.PAGE_TURN]?.let { enumOrNull<ReaderPageTurn>(it) } ?: ReaderPageTurn.SLIDE,
+        pageTurn = this[Keys.PAGE_TURN]?.let { enumOrNull<ReaderPageTurn>(it) } ?: ReaderDisplayPreferences.DEFAULT_PAGE_TURN,
         screenRefresh = this[Keys.SCREEN_REFRESH]?.let { enumOrNull<ReaderScreenRefresh>(it) }
             ?: ReaderScreenRefresh.EVERY_5_PAGES,
         themeBeforeEink = this[Keys.THEME_BEFORE_EINK]?.let { enumOrNull<ReaderTheme>(it) },

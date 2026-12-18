@@ -43,10 +43,10 @@ class EinkThemeTest {
     }
 
     @Test
-    fun ghostingDefaultsToEveryFivePagesAndTurnsSlide() {
+    fun ghostingDefaultsToEveryFivePagesAndTurnsCurl() {
         val defaults = ReaderDisplayPreferences()
         assertEquals(ReaderScreenRefresh.EVERY_5_PAGES, defaults.screenRefresh)
-        assertEquals(ReaderPageTurn.SLIDE, defaults.pageTurn)
+        assertEquals(ReaderPageTurn.CURL, defaults.pageTurn)
         assertFalse(defaults.turnsInstantly)
     }
 
@@ -128,8 +128,7 @@ class EinkThemeTest {
     // issue #805 — Curl, and how E-ink and reduce motion change it.
 
     @Test
-    fun curlIsTheThirdPageTurn() {
-        assertEquals(listOf("Slide", "Instant", "Curl"), ReaderPageTurn.entries.map { it.label })
+    fun curlIsAPageTurn() {
         val curl = ReaderDisplayPreferences(pageTurn = ReaderPageTurn.CURL)
         assertEquals(ReaderPageTurn.CURL, curl.effectivePageTurn)
         assertFalse(curl.turnsInstantly)
@@ -154,6 +153,51 @@ class EinkThemeTest {
         val after = eink.copy(theme = ReaderTheme.SEPIA)
         assertEquals(ReaderPageTurn.CURL, after.effectivePageTurn)
         assertTrue(after.curls(reduceMotion = false))
+    }
+
+    // issue #814 — Curl is the default, listed first, and E-ink still starts on Instant.
+
+    @Test
+    fun pageTurnsAreListedCurlSlideInstant() {
+        assertEquals(listOf("Curl", "Slide", "Instant"), ReaderPageTurn.entries.map { it.label })
+    }
+
+    @Test
+    fun curlIsTheDefaultPageTurn() {
+        val defaults = ReaderDisplayPreferences()
+        assertEquals(ReaderPageTurn.CURL, ReaderDisplayPreferences.DEFAULT_PAGE_TURN)
+        assertEquals(ReaderPageTurn.CURL, defaults.effectivePageTurn)
+        assertTrue(defaults.curls(reduceMotion = false))
+        // Reduce motion still slides.
+        assertFalse(defaults.curls(reduceMotion = true))
+        assertFalse(defaults.turnsInstantly)
+    }
+
+    @Test
+    fun aNewReaderWhoseFirstThemeIsAppEinkTurnsInstantlyAndGetsCurlBack() {
+        val eink = ReaderDisplayPreferences().withAppEink()
+        assertEquals(ReaderPageTurn.INSTANT, eink.pageTurn)
+        assertEquals(ReaderPageTurn.INSTANT, eink.effectivePageTurn)
+        assertEquals(ReaderPageTurn.CURL, eink.pageTurnBeforeEink)
+        val after = eink.withoutAppEink()
+        assertEquals(ReaderPageTurn.CURL, after.pageTurn)
+        assertTrue(after.curls(reduceMotion = false))
+    }
+
+    @Test
+    fun aNewReaderChoosingTheEinkPageThemeTurnsInstantlyAndGetsCurlBack() {
+        val eink = ReaderDisplayPreferences().copy(theme = ReaderTheme.EINK)
+        assertEquals(ReaderPageTurn.INSTANT, eink.effectivePageTurn)
+        assertTrue(eink.turnsInstantly)
+        assertEquals(ReaderPageTurn.CURL, eink.copy(theme = ReaderTheme.SEPIA).effectivePageTurn)
+    }
+
+    @Test
+    fun leavingAppEinkPutsBackAPickedSlideOrInstant() {
+        for (picked in listOf(ReaderPageTurn.SLIDE, ReaderPageTurn.INSTANT)) {
+            val prefs = ReaderDisplayPreferences(theme = ReaderTheme.SEPIA, pageTurn = picked)
+            assertEquals(picked, prefs.withAppEink().withoutAppEink().pageTurn)
+        }
     }
 
     @Test
