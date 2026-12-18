@@ -566,7 +566,8 @@ final class EpubReaderViewController: UIViewController {
         }
         // issue #583 — a forward swipe on the last page goes on to the end of the book, as a tap does.
         curlTurner.onForwardDrag = { turned in MainViewControllerKt.epubReaderForwardTurn(turned: turned) }
-        curlTurner.install(on: nav.view)
+        curlTurner.pageView = { [weak nav] in nav?.view }
+        curlTurner.install(on: view)
         curlTurner.refresh()
     }
 

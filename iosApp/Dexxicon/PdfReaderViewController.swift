@@ -246,7 +246,8 @@ final class PdfReaderViewController: UIViewController {
         }
         curlTurner.move = { [weak self] readingForward in await self?.movePage(readingForward) ?? false }
         curlTurner.stillView = { [weak nav] in nav?.view }
-        curlTurner.install(on: nav.view)
+        curlTurner.pageView = { [weak nav] in nav?.view }
+        curlTurner.install(on: view)
         curlTurner.refresh()
     }
 

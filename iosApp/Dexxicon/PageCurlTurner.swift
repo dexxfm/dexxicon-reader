@@ -35,6 +35,8 @@ final class PageCurlTurner: NSObject {
     var move: (_ readingForward: Bool) async -> Bool = { _ in false }
     /// The view that fills the overlay's box: its stills are what curls.
     var stillView: () -> UIView? = { nil }
+    /// The navigator's view: a finger on it can turn the page.
+    var pageView: () -> UIView? = { nil }
     /// Where in the book the navigator is (0 to 1), and what it shows, for turns made elsewhere.
     var place: () -> (progression: Double?, key: String?) = { (nil, nil) }
     /// A forward turn made by a finger: whether it turned (the EPUB reader's end of the book).
@@ -54,7 +56,8 @@ final class PageCurlTurner: NSObject {
         case dropped
     }
 
-    /// Takes clear sideways pans on [view] (the navigator's) for the curl.
+    /// Takes clear sideways pans for the curl, on [view]: the reader's, which holds both the
+    /// navigator and the margins round it (Compose's), where a page is grabbed by its corner.
     func install(on view: UIView) {
         pan.addTarget(self, action: #selector(panned(_:)))
         pan.delegate = self
@@ -259,8 +262,16 @@ final class PageCurlTurner: NSObject {
 }
 
 extension PageCurlTurner: UIGestureRecognizerDelegate {
+    /// A finger on the page, or on its margins when the reader's bars are hidden.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        if gestureRecognizer === pan { touchDownAt = touch.timestamp }
+        guard gestureRecognizer === pan else { return true }
+        guard let page = pageView(), let space = stillView() else { return false }
+        let at = touch.location(in: space)
+        let onPage = touch.view?.isDescendant(of: page) == true
+        // Off the page view: only its margins, never something drawn over the page (a popup, say).
+        let onMargin = !space.bounds.contains(at) && controller.grabsMargin(x: Double(at.x), y: Double(at.y))
+        guard onPage || onMargin else { return false }
+        touchDownAt = touch.timestamp
         return true
     }
 

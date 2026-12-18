@@ -859,7 +859,16 @@ fun EpubReaderViewController(
                     )
                     // issue #805 — the whole page curls, its margins too.
                     val page = preferences.iosEpubBackground(isSystemInDarkTheme())
-                    PageCurlOverlay(curl, backdrop = page, paper = page, geometry.left, geometry.top, geometry.right, geometry.bottom)
+                    PageCurlOverlay(
+                        curl,
+                        backdrop = page,
+                        paper = page,
+                        geometry.left,
+                        geometry.top,
+                        geometry.right,
+                        geometry.bottom,
+                        barsVisible = chromeVisible,
+                    )
                 },
             )
         }
@@ -1003,7 +1012,7 @@ fun PdfReaderViewController(
                         modifier = Modifier.fillMaxSize(),
                     )
                     // issue #805 — a PDF page is printed on white, whatever the theme.
-                    PageCurlOverlay(curl, backdrop = PrintedPaper, paper = PrintedPaper)
+                    PageCurlOverlay(curl, backdrop = PrintedPaper, paper = PrintedPaper, barsVisible = chromeVisible)
                 },
             )
         }

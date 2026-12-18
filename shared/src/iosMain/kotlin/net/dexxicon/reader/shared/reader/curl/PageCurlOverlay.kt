@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,10 +85,24 @@ class PageCurlController {
     internal var turn by mutableStateOf<StillCurlTurn?>(null)
         private set
 
-    /** The page view's size in pixels, the page area round it, and pixels a point. */
+    /** The page view's size in pixels, the margins round it (pixels: left, top, right, bottom), and pixels a point. */
     internal var size = IntSize.Zero
-    internal var sheet = Rect.Zero
+    internal var margins = Rect.Zero
     internal var density = 1f
+
+    /** The page area: the page view and its margins, in pixels from the page view's top left. */
+    internal val sheet: Rect
+        get() = Rect(-margins.left, -margins.top, size.width + margins.right, size.height + margins.bottom)
+
+    /** The reader's bars are hidden, so a finger in the margins is on the page. */
+    internal var marginsOnPage = false
+
+    /**
+     * Whether a finger at ([x], [y]), in points from the page view's top left, is on the page's
+     * margins with nothing over them: there it can take hold of the page as on the page itself.
+     */
+    fun grabsMargin(x: Double, y: Double): Boolean =
+        marginsOnPage && ready && sheet.contains(Offset(x.toFloat() * density, y.toFloat() * density))
 
     private var scope: CoroutineScope? = null
     private var job: Job? = null
@@ -225,6 +240,7 @@ fun PageCurlOverlay(
     marginTop: Float = 0f,
     marginRight: Float = 0f,
     marginBottom: Float = 0f,
+    barsVisible: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -232,19 +248,15 @@ fun PageCurlOverlay(
         controller.attach(scope)
         onDispose { controller.detach(scope) }
     }
+    SideEffect {
+        val px = density.density
+        controller.density = px
+        controller.margins = Rect(marginLeft * px, marginTop * px, marginRight * px, marginBottom * px)
+        controller.marginsOnPage = !barsVisible
+    }
     Spacer(
         Modifier.fillMaxSize()
-            .onSizeChanged { size ->
-                val px = density.density
-                controller.density = px
-                controller.size = size
-                controller.sheet = Rect(
-                    -marginLeft * px,
-                    -marginTop * px,
-                    size.width + marginRight * px,
-                    size.height + marginBottom * px,
-                )
-            }
+            .onSizeChanged { controller.size = it }
             .drawBehind { drawStillCurl(controller, backdrop, paper) },
     )
 }
