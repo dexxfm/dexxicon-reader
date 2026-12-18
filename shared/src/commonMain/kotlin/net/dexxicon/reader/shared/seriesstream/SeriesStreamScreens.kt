@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.core.data.REVIEW_MAX_CHARS
 import net.dexxicon.reader.core.data.series.StreamQuestion
 import net.dexxicon.reader.core.designsystem.component.CoverImage
+import net.dexxicon.reader.shared.cawpile.RateWithCawpileButton
 import net.dexxicon.reader.shared.endofbook.readLine
 import net.dexxicon.reader.shared.sites.SiteBadge
 import net.dexxicon.reader.shared.sites.brand
@@ -73,7 +74,12 @@ import net.dexxicon.reader.shared.sites.brand
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun SeriesBetweenScreen(state: SeriesBetweenState, onExit: (BetweenExit) -> Unit) {
+fun SeriesBetweenScreen(
+    state: SeriesBetweenState,
+    /** issue #802 — the CAWPILE editor, from "Rate with CAWPILE" under the stars. */
+    onOpenCawpile: () -> Unit = {},
+    onExit: (BetweenExit) -> Unit,
+) {
     LaunchedEffect(state.exit) { state.exit?.let(onExit) }
     BackHandler(enabled = state.exit == null) { state.leave() }
     Scaffold { padding ->
@@ -85,7 +91,7 @@ fun SeriesBetweenScreen(state: SeriesBetweenState, onExit: (BetweenExit) -> Unit
                     Box(Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
             } else {
-                BetweenPage(state)
+                BetweenPage(state, onOpenCawpile)
             }
         }
     }
@@ -95,7 +101,7 @@ fun SeriesBetweenScreen(state: SeriesBetweenState, onExit: (BetweenExit) -> Unit
 }
 
 @Composable
-private fun BetweenPage(state: SeriesBetweenState) {
+private fun BetweenPage(state: SeriesBetweenState, onOpenCawpile: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     // Turning the page: a swipe the way the comic reads.
     var dragged = 0f
@@ -137,6 +143,7 @@ private fun BetweenPage(state: SeriesBetweenState) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Rate ${state.title}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     StarPicker(state.stars) { state.stars = it }
+                    if (state.cawpileOn) RateWithCawpileButton(onOpenCawpile)
                 }
             }
             if (state.markedRead && !state.undone) {

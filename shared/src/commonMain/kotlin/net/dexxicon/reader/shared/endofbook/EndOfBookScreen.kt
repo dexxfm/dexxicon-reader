@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -24,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Button
@@ -57,7 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.core.data.EndReviewKind
-import net.dexxicon.reader.shared.cawpile.CawpileTexts
+import net.dexxicon.reader.shared.cawpile.RateWithCawpileButton
 import net.dexxicon.reader.core.data.sites.ReadingSite
 import net.dexxicon.reader.shared.sites.SiteBadge
 import net.dexxicon.reader.shared.sites.brand
@@ -101,7 +99,7 @@ fun EndOfBookScreen(
         EndStage.LOADING, EndStage.DONE -> Frame { Box(Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
         EndStage.REVIEW -> ReviewPage(state, onConnectHardcover, onOpenCawpile)
         EndStage.WHATS_NEXT -> if (state.isIssue) {
-            IssueWhatsNext(state, onClose, onOpenBook, onRead, onOpenMagazine)
+            IssueWhatsNext(state, onClose, onOpenBook, onRead, onOpenMagazine, onOpenCawpile)
         } else WhatsNext(state, onClose, onConnectHardcover, onCustomize, onOpenBook, onOpenHardcoverBook, onOpenMalBook, onRead)
     }
 }
@@ -143,13 +141,7 @@ private fun ReviewPage(state: EndOfBookState, onConnectHardcover: () -> Unit, on
         val metronOn = state.siteCards.any { it.preview.site == ReadingSite.METRON && it.preview.found && it.on }
         Section(ratingLabel(kind), ratingWhere(state.serverName, malOn?.preview?.score?.invoke(state.starsToSend), metronOn)) {
             StarPicker(state.stars) { state.stars = it }
-            if (state.cawpileOn) {
-                OutlinedButton(onClick = onOpenCawpile, modifier = Modifier.heightIn(min = 44.dp)) {
-                    Icon(Icons.Filled.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(CawpileTexts.END_BUTTON)
-                }
-            }
+            if (state.cawpileOn) RateWithCawpileButton(onOpenCawpile)
         }
 
         val showsReview = kind == EndReviewKind.BOOK || kind == EndReviewKind.SERIES ||

@@ -140,8 +140,8 @@ class EndOfBookState(
         private set
 
     /**
-     * issue #783 — "Rate with CAWPILE instead" shows under the stars: a BookOrbit book whose
-     * server has CAWPILE, with the reader's own setting on.
+     * issue #783 — "Rate with CAWPILE" shows under the stars (issue #802: on an issue's What's
+     * next too): a BookOrbit book whose server has CAWPILE, with the reader's own setting on.
      */
     var cawpileOn by mutableStateOf(false)
         private set
@@ -230,6 +230,8 @@ class EndOfBookState(
             markedRead = markRead
             kind = EndReviewKind.NONE
             stars = loaded.rating ?: 0
+            // issue #802 — "Rate with CAWPILE" under its stars; nothing is sent on to Hardcover or the sites.
+            if (server.type == ServerType.BOOKORBIT) watchCawpile()
             stage = EndStage.WHATS_NEXT
             loadIssueEnd(loaded)
             return

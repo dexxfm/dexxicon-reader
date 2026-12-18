@@ -993,7 +993,8 @@ fun App(
                             val route = entry.toRoute<SeriesBetweenRoute>()
                             val stream = container.seriesStream
                             val state = remember(route.token) { stream.between(route.token, route.serverId, route.bookId) }
-                            SeriesBetweenScreen(state) { exit ->
+                            // issue #802 — the page passes CAWPILE's stars on itself, as the end of a book does.
+                            SeriesBetweenScreen(state, onOpenCawpile = { nav.navigate(CawpileRoute(route.serverId, route.bookId, fromEnd = true)) }) { exit ->
                                 stream.closeBetween(route.token)
                                 if (nav.currentBackStackEntry?.id == entry.id) nav.popBackStack()
                                 when (exit) {
@@ -1172,6 +1173,7 @@ fun App(
                                 onClose = { nav.popBackStack() },
                                 // A deleted review leaves nothing to show: back to book details.
                                 onDeleted = { nav.popBackStack<BookDetailRoute>(inclusive = false) },
+                                onOpenCawpile = { nav.navigate(CawpileRoute(route.serverId, route.bookId)) },
                             )
                         }
                         composable<CawpileRoute> { entry ->
