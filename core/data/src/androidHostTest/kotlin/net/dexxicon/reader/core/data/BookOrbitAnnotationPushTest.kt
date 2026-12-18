@@ -549,4 +549,8 @@ internal class FakeHighlightDao(vararg initial: HighlightEntity) : HighlightDao 
     override suspend fun deleteOrphaned() = Unit
     override suspend fun allKept(): List<HighlightEntity> = rows.values.filter { !it.deleted }
     override suspend fun deleteAll() { rows.clear() }
+    override suspend fun bookCounts(): List<net.dexxicon.reader.core.database.dao.HighlightBookCount> =
+        rows.values.filter { !it.deleted }.groupBy { it.serverId to it.bookId }.map { (k, v) ->
+            net.dexxicon.reader.core.database.dao.HighlightBookCount(k.first, k.second, v.size, v.count { !it.note.isNullOrBlank() })
+        }
 }

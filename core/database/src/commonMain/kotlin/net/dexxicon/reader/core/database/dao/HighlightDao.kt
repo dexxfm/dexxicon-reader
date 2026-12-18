@@ -6,6 +6,9 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import net.dexxicon.reader.core.database.entity.HighlightEntity
 
+/** issue #796 — one book's highlights, counted ([HighlightDao.bookCounts]). */
+data class HighlightBookCount(val serverId: String, val bookId: String, val highlights: Int, val notes: Int)
+
 @Dao
 interface HighlightDao {
 
@@ -25,6 +28,14 @@ interface HighlightDao {
 
     @Query("SELECT * FROM highlights WHERE serverId = :serverId AND bookId = :bookId")
     suspend fun forBookIncludingDeleted(serverId: String, bookId: String): List<HighlightEntity>
+
+    /** issue #796 — each book with highlights (and how many, and how many have notes), for Readwise. */
+    @Query(
+        "SELECT serverId, bookId, COUNT(*) AS highlights, " +
+            "SUM(CASE WHEN note IS NOT NULL AND TRIM(note) != '' THEN 1 ELSE 0 END) AS notes " +
+            "FROM highlights WHERE deleted = 0 AND TRIM(text) != '' GROUP BY serverId, bookId",
+    )
+    suspend fun bookCounts(): List<HighlightBookCount>
 
     @Query("SELECT * FROM highlights WHERE id = :id")
     suspend fun find(id: String): HighlightEntity?

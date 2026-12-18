@@ -221,6 +221,9 @@ import net.dexxicon.reader.shared.sites.SiteNotFoundScreen
 import net.dexxicon.reader.shared.sites.SiteScreen
 import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.settings.SharingSettingsScreen
+import net.dexxicon.reader.shared.readwise.ReadwiseBookRef
+import net.dexxicon.reader.shared.readwise.ReadwiseConnectScreen
+import net.dexxicon.reader.shared.readwise.ReadwiseSettingsScreen
 import net.dexxicon.reader.shared.backup.BackupScreen
 import net.dexxicon.reader.shared.backup.BackupWording
 import net.dexxicon.reader.shared.backup.RestoreNotice
@@ -288,6 +291,14 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private object HomeLayoutRoute
 @Serializable private object SharingRoute
 @Serializable private object BackupRoute
+/** issue #796 — Settings › Export highlights › Readwise, and connecting it (from a book, or to change the token). */
+@Serializable private object ReadwiseRoute
+@Serializable private data class ReadwiseConnectRoute(
+    val serverId: String? = null,
+    val bookId: String? = null,
+    val title: String? = null,
+    val changing: Boolean = false,
+)
 /** issue #568 — Settings › Hardcover, and its Not found list. */
 @Serializable private object HardcoverRoute
 @Serializable private object HardcoverNotFoundRoute
@@ -532,6 +543,20 @@ fun App(
                     nav.switchTopLevel(TopLevelDestination.SETTINGS)
                     nav.navigate(BackupRoute)
                 }
+            }
+        }
+
+        // issue #796 — after a send the reader asked for: what went, with Open to the book in Readwise.
+        val readwiseUri = LocalUriHandler.current
+        LaunchedEffect(container.readwise) {
+            container.readwise.notices.collect { notice ->
+                val result = appSnackbar.showSnackbar(
+                    notice.text,
+                    actionLabel = notice.url?.let { "Open" },
+                    withDismissAction = notice.url == null,
+                    duration = SnackbarDuration.Long,
+                )
+                if (result == SnackbarResult.ActionPerformed) notice.url?.let { runCatching { readwiseUri.openUri(it) } }
             }
         }
 
@@ -917,6 +942,7 @@ fun App(
                                 onOpenHardcover = { nav.navigate(ReadingSitesRoute) },
                                 onShowWelcome = { welcomeAgain = true },
                                 onOpenBackup = { nav.navigate(BackupRoute) },
+                                onOpenReadwise = { nav.navigate(ReadwiseRoute) },
                                 onReportProblem = onReportProblem,
                                 onRateApp = onRateApp,
                                 onPickSaveFolder = onPickSaveFolder,
@@ -1029,6 +1055,28 @@ fun App(
                         }
                         composable<HomeLayoutRoute> {
                             HomeLayoutScreen(container = container, onBack = { nav.popBackStack() })
+                        }
+                        composable<ReadwiseRoute> {
+                            ReadwiseSettingsScreen(
+                                container = container,
+                                onBack = { nav.popBackStack() },
+                                onChangeToken = { nav.navigate(ReadwiseConnectRoute(changing = true)) },
+                            )
+                        }
+                        composable<ReadwiseConnectRoute> { entry ->
+                            val route = entry.toRoute<ReadwiseConnectRoute>()
+                            val book = if (route.serverId != null && route.bookId != null) {
+                                ReadwiseBookRef(route.serverId, route.bookId, route.title.orEmpty())
+                            } else {
+                                null
+                            }
+                            ReadwiseConnectScreen(
+                                container = container,
+                                book = book,
+                                changing = route.changing,
+                                onBack = { nav.popBackStack() },
+                                onDone = { nav.popBackStack() },
+                            )
                         }
                         composable<SharingRoute> {
                             SharingSettingsScreen(container = container, onBack = { nav.popBackStack() })
@@ -1231,6 +1279,7 @@ fun App(
                                 bookTitle = route.title,
                                 onBack = { nav.popBackStack() },
                                 onOpenReader = onOpenReader,
+                                onConnectReadwise = { nav.navigate(ReadwiseConnectRoute(route.serverId, route.bookId, route.title)) },
                             )
                         }
                     }

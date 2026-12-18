@@ -4,6 +4,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.review.askForPlayRating
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         bookWasOpened = savedInstanceState?.getBoolean(STATE_BOOK_OPENED) ?: false
         handleReauthIntent(intent)
+        useLocalReadwise(intent)
 
         setContent {
             val container = remember { AndroidAppContainer.get(applicationContext, database, okHttpClient) }
@@ -75,6 +77,18 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /**
+     * issue #796 — debug builds only: a `readwise_base_url` extra on the launch intent (from
+     * `adb shell am start --es readwise_base_url http://127.0.0.1:8796/api/v2/ ...`) sends
+     * Readwise's calls to a local stand-in, for testing without a real Readwise account.
+     * Release builds ignore it.
+     */
+    private fun useLocalReadwise(intent: Intent?) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val url = intent?.getStringExtra(EXTRA_READWISE_BASE_URL)?.takeIf { it.startsWith("http") } ?: return
+        AndroidAppContainer.get(applicationContext, database, okHttpClient).readwiseBaseUrlOverride = url
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_BOOK_OPENED, bookWasOpened)
@@ -94,3 +108,4 @@ class MainActivity : FragmentActivity() {
 }
 
 private const val STATE_BOOK_OPENED = "bookWasOpened"
+private const val EXTRA_READWISE_BASE_URL = "readwise_base_url"
