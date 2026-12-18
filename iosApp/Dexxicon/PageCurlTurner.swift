@@ -218,12 +218,7 @@ final class PageCurlTurner: NSObject {
     /// A still of the page view as it shows now, at the screen's resolution; nil if it can't be taken.
     private func takeStill() -> PageCurlStill? {
         guard let view = stillView() else { return nil }
-        let started = CACurrentMediaTime()
-        let still = Self.still(of: view)
-        #if DEBUG
-        NSLog("[Curl] still in %.1f ms", (CACurrentMediaTime() - started) * 1000)
-        #endif
-        return still
+        return Self.still(of: view)
     }
 
     private static func still(of view: UIView) -> PageCurlStill? {
