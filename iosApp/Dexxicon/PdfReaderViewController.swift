@@ -46,6 +46,8 @@ final class PdfReaderViewController: UIViewController {
     /// The settings last given to Readium, to lay the PDF out again for a new size (issue #809).
     private var pdfPreferences: PDFPreferences?
     private var spreadTask: Task<Void, Never>?
+    /// issue #823 — holds settings back while Readium shows no page (opening, or laying out again).
+    private let layoutGate = PdfLayoutGate()
 
     init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?) {
         self.url = url
@@ -421,16 +423,38 @@ final class PdfReaderViewController: UIViewController {
     /// The Swift-side equivalent of Android's `PdfPreferencesMapping.kt` — deliberately as
     /// narrow as that one: PDFKit/PDFium both only honour fit + scroll axis here, and the page
     /// background comes from the shared chrome's own `Scaffold` colour, not the engine.
+    ///
+    /// issue #823 — Readium lays the PDF out again for them at the page it shows, or at page 1 while
+    /// it shows none: still opening the book (the settings arrive just as it does) or laying it out
+    /// again. Until it shows a page they wait, for `locationDidChange` to hand them over.
     private func submitPreferences(_ prefs: DatastoreReaderDisplayPreferences) {
         curlPreferences = prefs
         curlTurner.refresh()
+        let showing = navigator?.currentLocation != nil
+        if let layout = layoutGate.offer(preferences: prefs, showing: showing) {
+            give(layout)
+        }
+    }
+
+    private func give(_ layout: PdfLayout) {
         let pdfPrefs = PDFPreferences(
-            fit: prefs.pdfFitMode == DatastoreReaderFitMode.pageWidth ? .width : .page,
-            scroll: prefs.scroll,
-            scrollAxis: prefs.scrollMode.scrolling ? .vertical : .horizontal
+            fit: layout.fitWidth ? .width : .page,
+            scroll: layout.scroll,
+            scrollAxis: layout.scroll ? .vertical : .horizontal
         )
         pdfPreferences = pdfPrefs
         navigator?.submitPreferences(pdfPrefs)
+    }
+
+    /// issue #823 — settings that waited for a page, once Readium shows one. Not from within
+    /// `locationDidChange` itself: Readium reports page 1 there as it gives its view the document,
+    /// before it goes to the page it opens at.
+    private func giveHeldLayout() {
+        guard layoutGate.holding else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.navigator?.currentLocation != nil, let layout = self.layoutGate.showing() else { return }
+            self.give(layout)
+        }
     }
 
     private func showError(_ message: String) {
@@ -487,6 +511,7 @@ extension PdfReaderViewController: PDFNavigatorDelegate {
         if let page = spreadKeeper.locationChanged() {
             goToPage(page)
         }
+        giveHeldLayout()
 
         saveTask?.cancel()
         saveTask = Task { [serverId, bookId] in
