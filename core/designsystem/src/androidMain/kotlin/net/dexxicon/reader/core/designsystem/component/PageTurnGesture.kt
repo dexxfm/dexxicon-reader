@@ -72,6 +72,17 @@ internal fun stillBounds(viewInWindow: Offset, viewSize: IntSize, boxInWindow: O
     Rect(viewInWindow - boxInWindow, Size(viewSize.width.toFloat(), viewSize.height.toFloat()))
 
 /**
+ * issue #813 — the sheet the curl turns in a box of [size]: the page ([page], in the box) when
+ * the view draws it smaller than itself, so its own corner lifts and the grey round it stays
+ * still; the whole box when there's no page, or it's empty. The page is kept inside the box.
+ */
+internal fun curlSheet(size: IntSize, page: Rect?): Rect {
+    val box = Rect(0f, 0f, size.width.toFloat(), size.height.toFloat())
+    val inside = page?.intersect(box) ?: return box
+    return if (inside.width < 1f || inside.height < 1f) box else inside
+}
+
+/**
  * issue #739 — records [view]'s current look into this layer as drawing commands, clipped to
  * [bounds]. Nothing is drawn into pixels here: the commands point at the bitmaps the view
  * already drew its page from, and keep them alive, so this takes well under a millisecond
@@ -143,6 +154,7 @@ fun Modifier.pageTurnGesture(
     canTurn: (forward: Boolean, touchX: Float, touchY: Float) -> Boolean = { _, _, _ -> true },
     atBoundary: (forward: Boolean) -> Boolean = { false },
     curl: Boolean = false,
+    pageBounds: (View) -> Rect? = { null },
 ): Modifier = composed {
     if (!enabled) return@composed this
     val scope = rememberCoroutineScope()
@@ -158,6 +170,7 @@ fun Modifier.pageTurnGesture(
     val commit by rememberUpdatedState(commitFraction)
     val allowTurn by rememberUpdatedState(canTurn)
     val boundary by rememberUpdatedState(atBoundary)
+    val pageIn by rememberUpdatedState(pageBounds)
     val density = LocalDensity.current
     val flickVelocityPxPerSec = with(density) { 450.dp.toPx() }
     val shadowPx = with(density) { 20.dp.toPx() }
@@ -222,8 +235,12 @@ fun Modifier.pageTurnGesture(
             val width = size.width.toFloat().coerceAtLeast(1f)
             val slop = viewConfiguration.touchSlop
             val flickDistancePx = with(density) { 16.dp.toPx() }
+            // issue #813 — where the page lies in this box when the view draws it smaller than
+            // itself (a PDF page letterboxed in grey), from the last still: the curl turns that.
+            var stillPage: Rect? = null
             // The still of the page as it is now, or null (no lift) if there's nothing laid out.
             fun grabStill(): GraphicsLayer? {
+                stillPage = null
                 val view = grab() ?: return null
                 val box = placed[0]?.takeIf { it.isAttached } ?: return null
                 if (view.width <= 0 || view.height <= 0) return null
@@ -233,6 +250,7 @@ fun Modifier.pageTurnGesture(
                     viewSize = IntSize(view.width, view.height),
                     boxInWindow = box.positionInWindow(),
                 )
+                stillPage = pageIn(view)?.translate(bounds.topLeft)
                 return runCatching { still.recordStill(view, bounds, size, density, layoutDirection) }
                     .map { still }
                     .getOrNull()
@@ -317,7 +335,7 @@ fun Modifier.pageTurnGesture(
                                 curling = curls && state.outgoing != null
                                 if (curling) {
                                     state.curl.begin(
-                                        page = Rect(0f, 0f, size.width.toFloat(), size.height.toFloat()),
+                                        page = curlSheet(size, stillPage),
                                         freeEdgeRight = true,
                                         backward = !forward,
                                         grabY = down.position.y,

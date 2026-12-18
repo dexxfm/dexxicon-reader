@@ -43,6 +43,10 @@ final class EpubReaderViewController: UIViewController {
     private var turnsInstantly = false
     /// issue #699 — "Tap edges to turn pages", for taps on the text as well as in the margins.
     private var tapTurnsPages = true
+    /// issue #805 — the Curl page turn, and the settings it goes by.
+    private let curlTurner = PageCurlTurner()
+    private var curlPreferences: DatastoreReaderDisplayPreferences?
+    private var curlTwoColumns = false
     /// The margins the navigator's view sits inside.
     private var pageMargins: (left: CGFloat, right: CGFloat) = (0, 0)
     private let serverId: String
@@ -458,6 +462,7 @@ final class EpubReaderViewController: UIViewController {
         nav.observeDecorationInteractions(inGroup: "highlights") { event in
             MainViewControllerKt.epubReaderSetActiveHighlight(id: Self.highlightId(fromDecorationId: event.decoration.id))
         }
+        setUpCurl(nav)
 
         let chrome = MainViewControllerKt.EpubReaderViewController(
             onBack: { [weak self] in self?.dismiss(animated: true) },
@@ -467,7 +472,8 @@ final class EpubReaderViewController: UIViewController {
             onFullscreenChange: { [weak self] fullscreen in
                 guard let self else { return }
                 FullScreenReaderPresentation.setFullscreen(fullscreen.boolValue, for: self)
-            }
+            },
+            curl: curlTurner.controller
         )
         addChild(chrome)
         chrome.view.frame = view.bounds
@@ -535,6 +541,38 @@ final class EpubReaderViewController: UIViewController {
         }
     }
 
+    /// issue #805 — Curl: swipes and taps on the page curl it over, in a paginated book.
+    private func setUpCurl(_ nav: EPUBNavigatorViewController) {
+        let fixed = publication?.metadata.layout == .fixed
+        curlTurner.isOn = { [weak self] in
+            guard let prefs = self?.curlPreferences else { return false }
+            return prefs.curls(reduceMotion: UIAccessibility.isReduceMotionEnabled) && (fixed || !prefs.scroll)
+        }
+        curlTurner.isRTL = { [weak nav] in nav?.presentation.readingProgression == .rtl }
+        // Two columns of a reflowable book are two pages; a fixed-layout spread turns as one sheet.
+        curlTurner.isSpread = { [weak self] in !fixed && self?.curlTwoColumns == true }
+        curlTurner.isSelecting = { [weak nav] in nav?.currentSelection != nil }
+        curlTurner.isZoomed = { [weak nav] in nav.map { PageCurlTurner.zoomedIn($0.view) } ?? false }
+        curlTurner.move = { [weak nav] readingForward in
+            guard let nav else { return false }
+            return readingForward
+                ? await nav.goForward(options: NavigatorGoOptions())
+                : await nav.goBackward(options: NavigatorGoOptions())
+        }
+        // The page view sits in a holder that draws it smaller while the controls show (issue #699).
+        curlTurner.stillView = { [weak nav] in nav?.view.superview ?? nav?.view }
+        curlTurner.place = { [weak nav] in
+            guard let location = nav?.currentLocation else { return (nil, nil) }
+            let key = "\(location.href.string)|\(location.locations.position ?? -1)|\(location.locations.progression ?? -1)"
+            return (location.locations.totalProgression, key)
+        }
+        // issue #583 — a forward swipe on the last page goes on to the end of the book, as a tap does.
+        curlTurner.onForwardDrag = { turned in MainViewControllerKt.epubReaderForwardTurn(turned: turned) }
+        curlTurner.pageView = { [weak nav] in nav?.view }
+        curlTurner.install(on: view)
+        curlTurner.refresh()
+    }
+
     private func goToBookmark(_ bookmark: ModelBookmark) {
         if bookmark.isForeign {
             // Chapter-level jump: match the label to a table-of-contents entry — same fallback
@@ -588,6 +626,10 @@ final class EpubReaderViewController: UIViewController {
         }
         turnsInstantly = prefs.turnsInstantly
         tapTurnsPages = prefs.tapNavigation
+        curlPreferences = prefs
+        curlTwoColumns = prefs.pageLayout == DatastoreReaderPageLayout.double_ ||
+            (prefs.pageLayout == DatastoreReaderPageLayout.auto_ && geometry.spread)
+        curlTurner.refresh()
         pageMargins = (left: CGFloat(geometry.left), right: CGFloat(geometry.right))
         if let navigator, let publication {
             spreadKeeper.layoutWillChange(toSpread: geometry.spread, navigator: navigator, publication: publication)
@@ -1135,6 +1177,16 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
         let readingForward = physicallyForward != (navigator.presentation.readingProgression == .rtl)
         let options: NavigatorGoOptions = turnsInstantly ? NavigatorGoOptions() : .animated
         Task {
+            // issue #805 — with Curl, a short curl.
+            switch await curlTurner.playTurn(readingForward: readingForward) {
+            case let .curled(turned):
+                if readingForward { MainViewControllerKt.epubReaderForwardTurn(turned: turned) }
+                return
+            case .dropped:
+                return
+            case .notCurled:
+                break
+            }
             if readingForward {
                 // issue #583 — the shared chrome decides whether this turn went past the end.
                 let turned = await navigator.goForward(options: options)
@@ -1347,7 +1399,8 @@ extension EpubReaderViewController {
                 return
             }
             guard let locator = await self.narrationLocator(href: href, fragment: fragment) else { return }
-            _ = await navigator.go(to: locator, options: .init())
+            // issue #805 — a page turn curls.
+            await self.curlTurner.follow { _ = await navigator.go(to: locator, options: .init()) }
         }
     }
 
@@ -1516,6 +1569,7 @@ extension EpubReaderViewController {
     /// Turns to the sentence being read aloud.
     fileprivate func followSpokenSentence(_ json: String) {
         guard let navigator, let locator = try? Locator(jsonString: json) else { return }
-        Task { @MainActor in _ = await navigator.go(to: locator, options: .init()) }
+        // issue #805 — a page turn curls.
+        Task { @MainActor in await self.curlTurner.follow { _ = await navigator.go(to: locator, options: .init()) } }
     }
 }

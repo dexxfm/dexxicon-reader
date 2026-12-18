@@ -40,6 +40,9 @@ final class PdfReaderViewController: UIViewController {
     private var saveTask: Task<Void, Never>?
     /// issue #809 — the page to show when one page becomes two, or back.
     private let spreadKeeper = PdfSpreadKeeper()
+    /// issue #805 — the Curl page turn, and the settings it goes by.
+    private let curlTurner = PageCurlTurner()
+    private var curlPreferences: DatastoreReaderDisplayPreferences?
 
     init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?) {
         self.url = url
@@ -207,8 +210,10 @@ final class PdfReaderViewController: UIViewController {
             onFullscreenChange: { [weak self] fullscreen in
                 guard let self else { return }
                 FullScreenReaderPresentation.setFullscreen(fullscreen.boolValue, for: self)
-            }
+            },
+            curl: curlTurner.controller
         )
+        setUpCurl(nav)
         addChild(chrome)
         chrome.view.frame = view.bounds
         chrome.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -231,6 +236,97 @@ final class PdfReaderViewController: UIViewController {
                 currentLocatorJson: try? currentLocator?.jsonString()
             )
         )
+    }
+
+    /// issue #805 — Curl: a swipe on the page curls it over, when the PDF is paginated. Its pages
+    /// don't turn on a tap here (as on Android), so it's swipes only.
+    private func setUpCurl(_ nav: PDFNavigatorViewController) {
+        curlTurner.isOn = { [weak self] in
+            guard let prefs = self?.curlPreferences else { return false }
+            return prefs.curls(reduceMotion: UIAccessibility.isReduceMotionEnabled) && !prefs.scroll
+        }
+        curlTurner.isRTL = { [weak nav] in nav?.settings.readingProgression == .rtl }
+        // Two pages side by side: the right one turns over the spine between them.
+        curlTurner.isSpread = { [weak nav] in nav.map { Self.curlPages(of: $0).count == 2 } ?? false }
+        curlTurner.isSelecting = { [weak nav] in nav?.pdfView?.currentSelection != nil }
+        curlTurner.isZoomed = { [weak nav] in
+            guard let pdfView = nav?.pdfView else { return false }
+            return pdfView.scaleFactor > pdfView.minScaleFactor * 1.01
+        }
+        curlTurner.move = { [weak self] readingForward in await self?.movePage(readingForward) ?? false }
+        curlTurner.stillView = { [weak nav] in nav?.view }
+        curlTurner.pageView = { [weak nav] in nav?.view }
+        // issue #813 — the page turns from its own edges, not the grey round it.
+        curlTurner.pageRect = { [weak nav] in
+            guard let nav else { return nil }
+            let pages = Self.curlPages(of: nav)
+            guard let first = pages.first else { return nil }
+            let rect = pages.dropFirst().reduce(first) { $0.union($1) }
+            let spine = pages.count == 2 ? (pages[0].maxX + pages[1].minX) / 2 : nil
+            return (rect, spine)
+        }
+        curlTurner.install(on: view)
+        // issue #813 — the reader's bars give the PDF view more or less room, and Readium only fits
+        // the page to it again when the page changes: the first curl after the bars hid would lay
+        // the next page out bigger than the one turning over it. Fit it again as soon as the room
+        // changes, with Readium's own fit (it does so when the visible pages change), unless the
+        // reader has zoomed in.
+        let watcher = CurlSizeWatcher(frame: nav.view.bounds)
+        watcher.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        watcher.isUserInteractionEnabled = false
+        watcher.resized = { [weak self, weak nav] in
+            guard let self, let pdfView = nav?.pdfView, self.curlTurner.isOn() else { return }
+            guard pdfView.scaleFactor <= pdfView.minScaleFactor * 1.01 else { return }
+            NotificationCenter.default.post(name: .PDFViewVisiblePagesChanged, object: pdfView)
+        }
+        nav.view.insertSubview(watcher, at: 0)
+        curlTurner.refresh()
+    }
+
+    /// issue #813 — where the page (or the two pages of a spread, left to right) the PDF view shows
+    /// lies in the navigator's view: PDFKit letterboxes a page whose shape isn't the screen's.
+    private static func curlPages(of nav: PDFNavigatorViewController) -> [CGRect] {
+        guard let pdfView = nav.pdfView else { return [] }
+        let shown: [PDFPage]
+        if pdfView.displayMode == .twoUp {
+            shown = pdfView.visiblePages
+        } else {
+            shown = pdfView.currentPage.map { [$0] } ?? []
+        }
+        let bounds = nav.view.bounds
+        let rects = shown
+            .map { page in pdfView.convert(pdfView.convert(page.bounds(for: pdfView.displayBox), from: page), to: nav.view) }
+            .filter { $0.width >= 1 && $0.height >= 1 && $0.intersects(bounds) }
+            .sorted { $0.minX < $1.minX }
+        return Array(rects.prefix(2))
+    }
+
+    /// issue #805 — a page on or back with no animation, under the curl.
+    private func movePage(_ readingForward: Bool) async -> Bool {
+        guard let navigator else { return false }
+        if let pdfView = navigator.pdfView, let document = pdfView.document, let page = pdfView.currentPage {
+            if pdfView.displayMode == .twoUp {
+                // PDFKit knows how its spreads pair the pages.
+                if readingForward, pdfView.canGoToNextPage {
+                    pdfView.goToNextPage(nil)
+                    return true
+                }
+                if !readingForward, pdfView.canGoToPreviousPage {
+                    pdfView.goToPreviousPage(nil)
+                    return true
+                }
+            } else {
+                let index = document.index(for: page) + (readingForward ? 1 : -1)
+                if index >= 0, index < document.pageCount, let target = document.page(at: index) {
+                    pdfView.go(to: target)
+                    return true
+                }
+            }
+        }
+        // A publication of several PDF files: the next or last one.
+        return readingForward
+            ? await navigator.goForward(options: NavigatorGoOptions())
+            : await navigator.goBackward(options: NavigatorGoOptions())
     }
 
     private func currentTocRef() -> String? {
@@ -283,6 +379,8 @@ final class PdfReaderViewController: UIViewController {
     /// narrow as that one: PDFKit/PDFium both only honour fit + scroll axis here, and the page
     /// background comes from the shared chrome's own `Scaffold` colour, not the engine.
     private func submitPreferences(_ prefs: DatastoreReaderDisplayPreferences) {
+        curlPreferences = prefs
+        curlTurner.refresh()
         let pdfPrefs = PDFPreferences(
             fit: prefs.pdfFitMode == DatastoreReaderFitMode.pageWidth ? .width : .page,
             scroll: prefs.scroll,
@@ -366,4 +464,18 @@ extension PdfReaderViewController: PDFNavigatorDelegate {
     /// `NavigatorDelegate`'s one method with no default implementation. Non-fatal — nothing to
     /// surface yet in this reader.
     func navigator(_ navigator: Navigator, presentError error: NavigatorError) {}
+}
+
+/// issue #813 — tells when its superview (the PDF navigator's view) changes size.
+private final class CurlSizeWatcher: UIView {
+    var resized: () -> Void = {}
+    private var lastSize = CGSize.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != lastSize else { return }
+        let first = lastSize == .zero
+        lastSize = bounds.size
+        if !first { resized() }
+    }
 }
