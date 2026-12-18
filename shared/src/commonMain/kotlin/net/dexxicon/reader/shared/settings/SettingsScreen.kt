@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -50,6 +52,8 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.relativeTime
+import net.dexxicon.reader.shared.readwise.NewMark
+import net.dexxicon.reader.shared.readwise.readwiseSettingsLine
 
 private const val GB = 1024L * 1024 * 1024
 
@@ -130,6 +134,8 @@ fun SettingsScreen(
     onShowWelcome: () -> Unit = {},
     /** issue #628 — Settings › Backup. */
     onOpenBackup: () -> Unit = {},
+    /** issue #796 — Settings › Export highlights › Readwise. */
+    onOpenReadwise: () -> Unit = {},
     onReportProblem: (() -> Unit)? = null,
     /** issue #408 — opens this app's page in the device's store; null hides the row. */
     onRateApp: (() -> Unit)? = null,
@@ -397,6 +403,12 @@ fun SettingsScreen(
                 )
             }
         }
+        // issue #796 — highlights sent out of the app: Readwise, for now.
+        val exportHighlights: @Composable (Boolean) -> Unit = { first ->
+            SettingsSection("Export highlights", first, isNew = true) {
+                NavRow(title = "Readwise", subtitle = readwiseSettingsLine(container), onClick = onOpenReadwise)
+            }
+        }
         // issue #628 — backups of the app's own data.
         val backup: @Composable (Boolean) -> Unit = { first ->
             val manager = container.backupManager
@@ -501,6 +513,7 @@ fun SettingsScreen(
                             downloads(false)
                             coverBadges(false)
                             sharing(false)
+                            exportHighlights(false)
                             backup(false)
                             help(false)
                             feedback(false)
@@ -518,6 +531,7 @@ fun SettingsScreen(
                         hardcover(false)
                         coverBadges(false)
                         sharing(false)
+                        exportHighlights(false)
                         backup(false)
                         help(false)
                         feedback(false)
@@ -578,16 +592,18 @@ private val TWO_COLUMNS = 720.dp
  * its settings' titles, with a rule above it unless it's the [first] in its column.
  */
 @Composable
-private fun SettingsSection(title: String, first: Boolean, content: @Composable () -> Unit) {
+private fun SettingsSection(title: String, first: Boolean, isNew: Boolean = false, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         if (!first) {
             HorizontalDivider(Modifier.padding(bottom = 22.dp), color = MaterialTheme.colorScheme.outlineVariant)
         }
-        Text(
-            title,
-            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp),
-            modifier = Modifier.padding(bottom = 12.dp),
-        )
+        Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp))
+            if (isNew) {
+                Spacer(Modifier.width(10.dp))
+                NewMark()
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(SETTING_GAP)) { content() }
     }
 }

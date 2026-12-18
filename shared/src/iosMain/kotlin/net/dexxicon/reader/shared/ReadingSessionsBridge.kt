@@ -18,9 +18,12 @@ import platform.UIKit.UIApplicationWillEnterForegroundNotification
  */
 
 /** `FullScreenReaderPresentation` calls this when a reader (or the player screen) is closed:
- *  the reading session ends. A listening session goes on while the book plays. */
+ *  the reading session ends. A listening session goes on while the book plays. Readwise hears
+ *  it too (issue #796). */
 fun readingSessionReaderClosed() {
     appContainer.readingSessions.bookClosed()
+    // issue #796 — new or changed highlights go to Readwise, when that's on.
+    appContainer.readwise.readerClosed()
 }
 
 /** Reading time stops while the app is in the background; open sessions are saved then. */

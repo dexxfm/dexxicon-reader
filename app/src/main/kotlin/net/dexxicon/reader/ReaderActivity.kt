@@ -132,11 +132,16 @@ class ReaderActivity : FragmentActivity() {
         return super.dispatchGenericMotionEvent(event)
     }
 
-    /** issue #612 — a comic closed before its last page stops a run of issues there. */
+    /** issue #612 — a comic closed before its last page stops a run of issues there.
+     *  issue #796 — any book closed: new or changed highlights go to Readwise, when that's on. */
     override fun onDestroy() {
-        if (isFinishing && openedFormat == ContentFormat.COMIC) {
-            AndroidAppContainer.get(applicationContext, database, okHttpClient).seriesStream
-                .readerClosed(intent.getStringExtra(EXTRA_SERVER_ID).orEmpty(), intent.getStringExtra(EXTRA_BOOK_ID).orEmpty())
+        if (isFinishing) {
+            val container = AndroidAppContainer.get(applicationContext, database, okHttpClient)
+            if (openedFormat == ContentFormat.COMIC) {
+                container.seriesStream
+                    .readerClosed(intent.getStringExtra(EXTRA_SERVER_ID).orEmpty(), intent.getStringExtra(EXTRA_BOOK_ID).orEmpty())
+            }
+            container.readwise.readerClosed()
         }
         super.onDestroy()
     }
