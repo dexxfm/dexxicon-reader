@@ -46,6 +46,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.dexxicon.reader.core.reader.EdgeTapNavigator
 import net.dexxicon.reader.core.designsystem.theme.ReaderSystemBars
+import net.dexxicon.reader.core.designsystem.component.rememberReduceMotion
+import org.readium.r2.navigator.preferences.ReadingProgression
 import net.dexxicon.reader.shared.reader.epub.EpubReaderScreen as SharedEpubReaderScreen
 import net.dexxicon.reader.shared.reader.epub.EpubMarginGeometry
 import net.dexxicon.reader.shared.reader.epub.EpubPageZoom
@@ -255,6 +257,10 @@ private fun ReaderContent(
     // issue #611 — "Read from here" in a narrated book: which to start is asked first.
     var pendingListen by remember { mutableStateOf<PendingListen?>(null) }
     val scope = rememberCoroutineScope()
+    // issue #805 — Curl, unless the system asks for less motion (then it slides).
+    val curlSetting = preferences.curls(reduceMotion = rememberReduceMotion())
+    val curlTurns = remember { EpubCurlTurns(scope) }
+    DisposableEffect(curlTurns) { onDispose { curlTurns.release() } }
 
     // The same flattened order backs both the shared TOC sheet (as portable TocEntry rows,
     // ref = index into this list as a string) and this embed's own "go to ref" resolution —
@@ -378,6 +384,7 @@ private fun ReaderContent(
         val nav = navigator ?: return@LaunchedEffect
         nav.currentLocator.collect {
             currentLocator = it
+            curlTurns.readerChanged()
             onLocator(it, nav)
         }
     }
@@ -521,7 +528,10 @@ private fun ReaderContent(
                             }
                         }
                     },
-                    followSentence = { clip -> scope.launch { runCatching { nav.followNarration(state.publication, clip) } } },
+                    // issue #805 — a page change curls, when page turns curl.
+                    followSentence = { clip ->
+                        scope.launch { runCatching { nav.followNarration(state.publication, clip) { move -> curlTurns.follow(move) } } }
+                    },
                 ),
             )
         }
@@ -540,7 +550,20 @@ private fun ReaderContent(
                         }
                     },
                     followSentence = { json ->
-                        readAloudLocator(json)?.let { locator -> scope.launch { runCatching { nav.go(locator, animated = false) } } }
+                        readAloudLocator(json)?.let { locator ->
+                            scope.launch {
+                                runCatching {
+                                    // issue #805 — with Curl, a sentence on the next page turns it with a
+                                    // curl; when that can't be told, the page changes as before.
+                                    val onScreen = if (curlTurns.curls()) nav.readAloudOnScreen(locator) else null
+                                    when (onScreen) {
+                                        true -> Unit
+                                        false -> curlTurns.follow { nav.go(locator, animated = false) }
+                                        null -> nav.go(locator, animated = false)
+                                    }
+                                }
+                            }
+                        }
                     },
                 ),
                 { nav.readAloudStart() },
@@ -562,6 +585,36 @@ private fun ReaderContent(
     var pageZoom by remember { mutableStateOf(EpubPageZoom.None) }
     var pageGeometry by remember { mutableStateOf(EpubMarginGeometry(0f, 0f, 0f, 0f, 0.0, spread = false)) }
     val density = LocalDensity.current.density
+
+    // issue #805 — what the curl needs to know of the reader, kept up to date.
+    val curlOn by rememberUpdatedState(curlSetting)
+    val textSelectedNow by rememberUpdatedState(textSelected)
+    SideEffect {
+        curlTurns.window = activity.window
+        curlTurns.navigator = navigator
+        curlTurns.paper = Color(preferences.epubBackgroundColor(darkTheme, wideViewport))
+    }
+    curlTurns.curls = {
+        val nav = navHolder[0]
+        epubCurls(curlOn, scroll = nav == null || nav.overflow.value.scroll, verticalText = verticalText)
+    }
+    curlTurns.rightToLeft = { navHolder[0]?.overflow?.value?.readingProgression == ReadingProgression.RTL }
+    curlTurns.spread = { pageGeometry.spread }
+    curlTurns.atEnd = { atEndNow }
+    curlTurns.atStart = {
+        val here = currentLocator
+        here == null || (
+            here.href.toString() == state.publication.readingOrder.firstOrNull()?.url()?.toString() &&
+                (here.locations.progression ?: 0.0) <= 0.0
+            )
+    }
+    curlTurns.textSelected = { textSelectedNow }
+    // The paper round the page turns with it, unless the controls (or the narration bar) lie
+    // over it and the page is drawn smaller.
+    curlTurns.zoomed = { controlsVisible || pageZoom != EpubPageZoom.None }
+    // Anything that changes how the page looks makes a still taken before it stale.
+    LaunchedEffect(highlights, pageZoom, preferences, darkTheme) { curlTurns.readerChanged() }
+
     DisposableEffect(navigator, density) {
         val nav = navigator
         val listener = nav?.let {
@@ -575,6 +628,7 @@ private fun ReaderContent(
                 tapPosition = { x, width ->
                     epubTapPosition(pageGeometry, pageZoom, x, width.toFloat(), density)
                 },
+                curlTurn = { forward -> curlTurns.tap(forward) },
             ).also { l -> it.addInputListener(l) }
         }
         onDispose { if (nav != null && listener != null) nav.removeInputListener(listener) }
@@ -618,13 +672,15 @@ private fun ReaderContent(
         onMarginTap = { position ->
             val nav = navigator
             when (if (tapNavEnabled) ReaderTapZone.at(position) else ReaderTapZone.MIDDLE) {
-                ReaderTapZone.LEFT -> nav?.goBackward(slideTurns)
-                ReaderTapZone.RIGHT -> nav?.goForward(slideTurns)?.let(forwardTurn)
+                ReaderTapZone.LEFT -> if (!curlTurns.tap(false)) nav?.goBackward(slideTurns)
+                ReaderTapZone.RIGHT -> if (!curlTurns.tap(true)) nav?.goForward(slideTurns)?.let(forwardTurn)
                 ReaderTapZone.MIDDLE -> chromeVisible = !chromeVisible
             }
         },
         onMarginSwipe = { forward ->
-            if (forward) {
+            if (curlTurns.tap(forward)) {
+                Unit
+            } else if (forward) {
                 navigator?.goForward(slideTurns)?.let(forwardTurn)
             } else {
                 navigator?.goBackward(slideTurns)
@@ -659,6 +715,8 @@ private fun ReaderContent(
         pageKey = currentLocator,
         chapters = chapterMarks,
         onGoToPosition = { p -> positions.getOrNull(p - 1)?.let { navigator?.go(it, false) } },
+        // issue #805 — curl drags start anywhere on the page, its margins too.
+        pageGestures = Modifier.epubCurlDrags(curlTurns),
         readerContent = { geometry, zoom ->
             var nudge by remember { mutableStateOf(false) }
             SideEffect {
@@ -690,7 +748,8 @@ private fun ReaderContent(
                 spreadKeeper.changing = false
             }
             androidx.compose.foundation.layout.Box(
-                Modifier.fillMaxSize().padding(bottom = if (nudge) 1.dp else 0.dp),
+                // issue #805 — draws the curl over the reader.
+                Modifier.fillMaxSize().padding(bottom = if (nudge) 1.dp else 0.dp).epubCurl(curlTurns),
             ) {
                 AndroidView(
                     factory = { ctx ->
@@ -701,6 +760,7 @@ private fun ReaderContent(
                                 FrameLayout.LayoutParams.MATCH_PARENT,
                             )
                         }
+                        curlTurns.pageView = container
                         // issue #479 — fixed-layout pages narrowed to fit their slot's height.
                         if (fixedLayout) {
                             container.viewTreeObserver.addOnGlobalLayoutListener { fitFixedLayoutPages(container) }

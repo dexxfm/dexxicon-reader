@@ -249,6 +249,8 @@ fun EpubReaderScreen(
     onGoToPosition: (Int) -> Unit = {},
     /** issue #613 — changes with every page shown (the current locator), for the ghosting flash. */
     pageKey: Any? = null,
+    /** issue #805 — gestures over the whole page, margins included (Android's curl drags). */
+    pageGestures: Modifier = Modifier,
     readerContent: @Composable (EpubMarginGeometry, EpubPageZoom) -> Unit = { _, _ -> },
 ) {
     val brightness = rememberReaderBrightness(preferences.brightnessGesture)
@@ -307,6 +309,7 @@ fun EpubReaderScreen(
             onGoToPosition = onGoToPosition,
             pageKey = pageKey,
             brightness = brightness,
+            pageGestures = pageGestures,
             readerContent = readerContent,
         )
     }
@@ -409,6 +412,7 @@ private fun ReaderContent(
     chapters: List<EpubChapterMark>,
     onGoToPosition: (Int) -> Unit,
     pageKey: Any?,
+    pageGestures: Modifier,
     readerContent: @Composable (EpubMarginGeometry, EpubPageZoom) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -512,7 +516,7 @@ private fun ReaderContent(
                 }
             }
             val around = geometry.zoomed(zoom, maxWidth.value, maxHeight.value)
-            Box(Modifier.fillMaxSize().background(epubMarginBackground(preferences))) {
+            Box(Modifier.fillMaxSize().background(epubMarginBackground(preferences)).then(pageGestures)) {
                 Box(
                     Modifier.fillMaxSize().absolutePadding(
                         left = geometry.left.dp,
