@@ -3,6 +3,7 @@ package net.dexxicon.reader.shared.reader.epub
 import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
 import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
+import net.dexxicon.reader.shared.reader.PageTurnQuestionHost
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.core.designsystem.theme.einkBorder
 import net.dexxicon.reader.core.designsystem.theme.einkShadow
@@ -313,6 +314,8 @@ fun EpubReaderScreen(
             readerContent = readerContent,
         )
     }
+    // issue #817 — the one-time Curl question, in a book read in pages.
+    if (state is EpubReaderUiState.Ready) PageTurnQuestionHost(preferences, turnsPages = !preferences.scroll, onUpdatePreferences)
     lookUp?.let { LookUpSheet(it) }
 }
 

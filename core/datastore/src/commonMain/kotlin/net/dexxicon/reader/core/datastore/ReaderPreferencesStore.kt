@@ -75,6 +75,12 @@ data class ReaderDisplayPreferences(
      * Curl is the default for a reader who has never saved a page turn.
      */
     val pageTurn: ReaderPageTurn = DEFAULT_PAGE_TURN,
+    /**
+     * issue #817 — whether "Choose how pages turn" has been answered, or a page turn picked in
+     * the settings since #814: a Slide saved before then may be the old default, so it is asked
+     * once whether to switch to Curl.
+     */
+    val pageTurnAsked: Boolean = false,
     /** issue #613 — "Screen refresh", the black flash that clears e-ink ghosting; only used by the E-ink theme. */
     val screenRefresh: ReaderScreenRefresh = ReaderScreenRefresh.EVERY_5_PAGES,
     /**
@@ -442,6 +448,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         val COMIC_GUIDED_VIEW = booleanPreferencesKey("comic_smart_zoom")
         val COMIC_RIGHT_TO_LEFT = booleanPreferencesKey("comic_right_to_left")
         val PAGE_TURN = stringPreferencesKey("page_turn")
+        val PAGE_TURN_ASKED = booleanPreferencesKey("page_turn_asked")
         val SCREEN_REFRESH = stringPreferencesKey("screen_refresh")
         val THEME_BEFORE_EINK = stringPreferencesKey("theme_before_eink")
         val PAGE_TURN_BEFORE_EINK = stringPreferencesKey("page_turn_before_eink")
@@ -505,6 +512,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
             if (Keys.PAGE_TURN in prefs || next.pageTurn != current.pageTurn) {
                 prefs[Keys.PAGE_TURN] = next.pageTurn.name
             }
+            if (next.pageTurnAsked) prefs[Keys.PAGE_TURN_ASKED] = true else prefs.remove(Keys.PAGE_TURN_ASKED)
             prefs[Keys.SCREEN_REFRESH] = next.screenRefresh.name
             next.themeBeforeEink?.let { prefs[Keys.THEME_BEFORE_EINK] = it.name }
                 ?: prefs.remove(Keys.THEME_BEFORE_EINK)
@@ -604,6 +612,7 @@ class ReaderPreferencesStore(context: PlatformStorageContext) : BackupPrefsSecti
         comicGuidedView = this[Keys.COMIC_GUIDED_VIEW] ?: false,
         comicRightToLeft = this[Keys.COMIC_RIGHT_TO_LEFT] ?: false,
         pageTurn = this[Keys.PAGE_TURN]?.let { enumOrNull<ReaderPageTurn>(it) } ?: ReaderDisplayPreferences.DEFAULT_PAGE_TURN,
+        pageTurnAsked = this[Keys.PAGE_TURN_ASKED] ?: false,
         screenRefresh = this[Keys.SCREEN_REFRESH]?.let { enumOrNull<ReaderScreenRefresh>(it) }
             ?: ReaderScreenRefresh.EVERY_5_PAGES,
         themeBeforeEink = this[Keys.THEME_BEFORE_EINK]?.let { enumOrNull<ReaderTheme>(it) },
