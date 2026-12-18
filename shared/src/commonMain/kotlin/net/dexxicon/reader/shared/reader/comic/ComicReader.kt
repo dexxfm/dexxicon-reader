@@ -164,10 +164,11 @@ fun ComicReader(
                 preferences = preferences,
                 jumpRequest = jumpRequest,
                 onJumpHandled = { jumpRequest = null },
-                onSpreadChanged = { spread ->
+                onSpreadChanged = { spread, byLayout ->
                     currentPage = spread.first
                     lastVisiblePage = spread.pages.max()
-                    if (openedAt == null) openedAt = spread.first else if (spread.first != openedAt) moved = true
+                    // issue #809 — turning the device isn't moving through the book.
+                    if (openedAt == null) openedAt = spread.first else if (!byLayout && spread.first != openedAt) moved = true
                     val finish = onLastPage
                     if (finish != null && reachesLastPage(lastVisiblePage, pageCount, moved)) finish(spread.first) else onPageChanged(spread.first)
                 },

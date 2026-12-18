@@ -261,6 +261,13 @@ private fun ReaderContent(
     // built once per publication so both stay in lockstep.
     val flatToc = remember(state.publication) { flatten(state.publication.tableOfContents) }
     val fixedLayout = state.publication.metadata.layout == Layout.FIXED
+    // issue #809 — what's on screen after each turn, for when one page becomes two or back.
+    val spreadKeeper = remember(state.publication) { EpubSpreadKeeper(state.publication, fixedLayout) }
+    LaunchedEffect(navigator, currentLocator) {
+        val nav = navigator ?: return@LaunchedEffect
+        delay(SPREAD_MEASURE_DELAY_MS)
+        spreadKeeper.measure(nav, byLayout = false)
+    }
     val tocEntries = remember(flatToc) {
         flatToc.mapIndexed { index, (depth, link) -> TocEntry(depth, link.title ?: link.href.toString(), index.toString()) }
     }
@@ -660,6 +667,10 @@ private fun ReaderContent(
             }
             LaunchedEffect(preferences, darkTheme, geometry, navigator) {
                 val nav = navigator ?: return@LaunchedEffect
+                // issue #809 — two pages becoming one show the furthest; see EpubSpreadKeeper.
+                // (A newer change restarts this, and clears `changing` once it's done.)
+                val keep = spreadKeeper.target(geometry.spread, nav.currentLocator.value)
+                spreadKeeper.changing = true
                 nav.submitPreferences(
                     preferences.toEpubPreferences(
                         darkTheme, geometry.spread, geometry.spreadPageMargin, availableFontIds = fontIds,
@@ -673,7 +684,10 @@ private fun ReaderContent(
                 kotlinx.coroutines.delay(150)
                 nudge = false
                 kotlinx.coroutines.delay(150)
-                nav.go(nav.currentLocator.value, false)
+                nav.go(keep ?: nav.currentLocator.value, false)
+                kotlinx.coroutines.delay(SPREAD_MEASURE_DELAY_MS)
+                spreadKeeper.measure(nav, byLayout = true)
+                spreadKeeper.changing = false
             }
             androidx.compose.foundation.layout.Box(
                 Modifier.fillMaxSize().padding(bottom = if (nudge) 1.dp else 0.dp),
