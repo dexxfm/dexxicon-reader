@@ -258,6 +258,20 @@ final class PdfReaderViewController: UIViewController {
             return (rect, spine)
         }
         curlTurner.install(on: view)
+        // issue #813 — the reader's bars give the PDF view more or less room, and Readium only fits
+        // the page to it again when the page changes: the first curl after the bars hid would lay
+        // the next page out bigger than the one turning over it. Fit it again as soon as the room
+        // changes, with Readium's own fit (it does so when the visible pages change), unless the
+        // reader has zoomed in.
+        let watcher = CurlSizeWatcher(frame: nav.view.bounds)
+        watcher.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        watcher.isUserInteractionEnabled = false
+        watcher.resized = { [weak self, weak nav] in
+            guard let self, let pdfView = nav?.pdfView, self.curlTurner.isOn() else { return }
+            guard pdfView.scaleFactor <= pdfView.minScaleFactor * 1.01 else { return }
+            NotificationCenter.default.post(name: .PDFViewVisiblePagesChanged, object: pdfView)
+        }
+        nav.view.insertSubview(watcher, at: 0)
         curlTurner.refresh()
     }
 
@@ -435,4 +449,18 @@ extension PdfReaderViewController: PDFNavigatorDelegate {
     /// `NavigatorDelegate`'s one method with no default implementation. Non-fatal — nothing to
     /// surface yet in this reader.
     func navigator(_ navigator: Navigator, presentError error: NavigatorError) {}
+}
+
+/// issue #813 — tells when its superview (the PDF navigator's view) changes size.
+private final class CurlSizeWatcher: UIView {
+    var resized: () -> Void = {}
+    private var lastSize = CGSize.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != lastSize else { return }
+        let first = lastSize == .zero
+        lastSize = bounds.size
+        if !first { resized() }
+    }
 }
