@@ -338,8 +338,8 @@ private fun SummaryBody(summary: HistorySummary, onOpenBook: (String) -> Unit) {
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         figures.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { (value, label, accent) -> SummaryFigure(value, label, accent, Modifier.weight(1f)) }
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (value, label, accent) -> SummaryFigure(value, label, accent, Modifier.weight(1f).fillMaxHeight()) }
             }
         }
     }

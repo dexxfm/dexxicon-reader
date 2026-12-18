@@ -130,7 +130,13 @@ fun sourceName(source: String): String = when (source.lowercase()) {
 /** `Started 8 Dec. Read on the Android app and in BookOrbit.` */
 fun readStartedLine(read: HistoryRead, thisYear: Int): String? {
     val started = historyDate(read.startedOn)?.let { "Started ${formatShortDate(it, thisYear)}." }
-    val places = read.sources.map(::sourceName).distinct().map { if (it == "BookOrbit") "in BookOrbit" else "on the $it" }
+    val places = read.sources.map(::sourceName).distinct().map { name ->
+        when (name) {
+            "BookOrbit", "KOReader" -> "in $name"
+            "Kobo" -> "on a Kobo"
+            else -> "on the $name"
+        }
+    }
     val where = if (places.isEmpty()) null else "Read ${joinAnd(places)}."
     return listOfNotNull(started, where).joinToString(" ").ifEmpty { null }
 }

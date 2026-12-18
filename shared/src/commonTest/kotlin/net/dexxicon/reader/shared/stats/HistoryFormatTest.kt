@@ -87,6 +87,10 @@ class HistoryFormatTest {
             "Started 8 Dec. Read on the Android app and in BookOrbit.",
             readStartedLine(read(sources = listOf("android", "bookorbit", "web")), 2026),
         )
+        assertEquals(
+            "Started 8 Dec. Read in KOReader and on a Kobo.",
+            readStartedLine(read(sources = listOf("koreader", "kobo")), 2026),
+        )
         assertNull(readStartedLine(read(startedOn = null), 2026))
     }
 

@@ -10,7 +10,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,10 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.designsystem.component.ChoiceRow
 import net.dexxicon.reader.core.model.stats.StatsCard
 import net.dexxicon.reader.core.model.stats.StatsCardOrder
@@ -42,11 +40,13 @@ fun StatsLayoutScreen(container: AppContainer, initialTab: StatsCardTab, onBack:
     val prefs = container.appPreferences
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     val layout by remember(tab) { prefs.statsLayout(tab) }.collectAsState(initial = null)
-    // Cards new since the reader last came here are marked NEW until they leave.
-    val seen by remember { prefs.statsCardsSeen }.collectAsState(initial = null)
-    val fresh = remember(seen) { seen?.let { s -> StatsCard.entries.filter { it !in s }.toSet() } }
-    DisposableEffect(Unit) {
-        onDispose { markSeen(scope, container) }
+    // Cards new since the reader last came here are marked NEW for this visit: the ones not
+    // seen when it opened. Every card counts as seen from then on.
+    var fresh by remember { mutableStateOf<Set<StatsCard>?>(null) }
+    LaunchedEffect(Unit) {
+        val seen = prefs.statsCardsSeen.first()
+        fresh = StatsCard.entries.filter { it !in seen }.toSet()
+        prefs.markStatsCardsSeen(StatsCard.entries.toSet())
     }
     DefaultsScaffold("Arrange Stats", onBack) {
         ChoiceRow(
@@ -67,13 +67,6 @@ fun StatsLayoutScreen(container: AppContainer, initialTab: StatsCardTab, onBack:
         layout?.let { current ->
             ArrangedCardRows(current, fresh.orEmpty()) { changed -> scope.launch { prefs.setStatsLayout(changed) } }
         }
-    }
-}
-
-/** Every card counts as seen once Arrange Stats closes, so NEW shows on one visit only. */
-private fun markSeen(scope: CoroutineScope, container: AppContainer) {
-    scope.launch {
-        withContext(NonCancellable) { container.appPreferences.markStatsCardsSeen(StatsCard.entries.toSet()) }
     }
 }
 
