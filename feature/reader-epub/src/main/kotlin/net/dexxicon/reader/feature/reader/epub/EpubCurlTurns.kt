@@ -89,10 +89,20 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
     var atEnd: () -> Boolean = { false }
     var textSelected: () -> Boolean = { false }
 
-    /** The reader's margins round the page view in pixels (as outsets), or null while it's zoomed. */
-    var paperMargins: () -> Rect? = { null }
+    /** Whether the page is drawn smaller under the controls: then only the page view turns. */
+    var zoomed: () -> Boolean = { true }
 
     internal var box: LayoutCoordinates? = null
+
+    /** Where drags are taken: the reader's box and its margins round it. */
+    internal var dragBox: LayoutCoordinates? = null
+
+    /** [point] in [dragBox] as a point in the reader's [box], where the curl is drawn. */
+    internal fun inReader(point: Offset): Offset {
+        val reader = box?.takeIf { it.isAttached } ?: return point
+        val drags = dragBox?.takeIf { it.isAttached } ?: return point
+        return reader.localPositionOf(drags, point)
+    }
     internal var live: GraphicsLayer? = null
 
     /** A turn is under way, from the drag (or tap) that started it until the curl has gone. */
@@ -142,7 +152,7 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
             androidx.compose.ui.geometry.Size(view.width * view.scaleX, view.height * view.scaleY),
         )
         val decor = window.decorView
-        val paperRect = curlPaperRect(viewRect, paperMargins(), decor.width.toFloat(), decor.height.toFloat())
+        val paperRect = curlPaperRect(viewRect, zoomed(), decor.width.toFloat(), decor.height.toFloat())
         val left = paperRect.left.roundToInt()
         val top = paperRect.top.roundToInt()
         val width = paperRect.right.roundToInt() - left
@@ -454,10 +464,15 @@ private val CURL_FLICK_VELOCITY = 450.dp
 private val CURL_FLICK_DISTANCE = 16.dp
 
 /**
- * issue #805 — draws [turns]' curl over the reader while a page turns, and takes clear sideways
- * drags from Readium to curl the page with them. Everything else (taps, long presses, text
- * selection, scrolling, two fingers) goes on to the page untouched.
+ * issue #805 — takes clear sideways drags, anywhere on the page or its margins, from Readium and
+ * the margins' own swipes, to curl the page with them. Everything else (taps, long presses, text
+ * selection, scrolling, two fingers) goes on to the page untouched. Set on the box round the
+ * reader and its margins; [epubCurl] draws.
  */
+internal fun Modifier.epubCurlDrags(turns: EpubCurlTurns): Modifier =
+    onPlaced { turns.dragBox = it }.pointerInput(turns) { curlDrags(turns) }
+
+/** issue #805 — draws [turns]' curl over the reader while a page turns. */
 internal fun Modifier.epubCurl(turns: EpubCurlTurns): Modifier = composed {
     val live = rememberGraphicsLayer()
     turns.live = live
@@ -478,7 +493,6 @@ internal fun Modifier.epubCurl(turns: EpubCurlTurns): Modifier = composed {
             live.record { this@drawWithContent.drawContent() }
             drawPageCurl(turns.curl, curlMaxRadius(plan.sheet.page.width), turns.paper, plan.under, plan.front, plan.back)
         }
-        .pointerInput(turns) { curlDrags(turns) }
 }
 
 private suspend fun PointerInputScope.curlDrags(turns: EpubCurlTurns) {
@@ -514,7 +528,8 @@ private suspend fun PointerInputScope.curlDrags(turns: EpubCurlTurns) {
                     }
                     CurlDrag.LEAVE -> break
                     CurlDrag.CLAIM -> {
-                        if (!turns.startDrag(curlForward(totalX, turns.rightToLeft()), down.position.y, totalX, totalY)) break
+                        val grabY = turns.inReader(down.position).y
+                        if (!turns.startDrag(curlForward(totalX, turns.rightToLeft()), grabY, totalX, totalY)) break
                         claimed = true
                     }
                 }

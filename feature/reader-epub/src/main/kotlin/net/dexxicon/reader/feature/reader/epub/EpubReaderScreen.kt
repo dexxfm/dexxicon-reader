@@ -602,13 +602,9 @@ private fun ReaderContent(
             )
     }
     curlTurns.textSelected = { textSelectedNow }
-    // The margins round the page are the same paper, so they turn with it, unless the page is
-    // drawn smaller for the controls (bars lie over the margins then).
-    curlTurns.paperMargins = {
-        pageGeometry.takeIf { pageZoom == EpubPageZoom.None }?.let { g ->
-            androidx.compose.ui.geometry.Rect(g.left * density, g.top * density, g.right * density, g.bottom * density)
-        }
-    }
+    // The paper round the page turns with it, unless the controls (or the narration bar) lie
+    // over it and the page is drawn smaller.
+    curlTurns.zoomed = { controlsVisible || pageZoom != EpubPageZoom.None }
     // Anything that changes how the page looks makes a still taken before it stale.
     LaunchedEffect(highlights, pageZoom, preferences, darkTheme) { curlTurns.readerChanged() }
 
@@ -712,6 +708,8 @@ private fun ReaderContent(
         pageKey = currentLocator,
         chapters = chapterMarks,
         onGoToPosition = { p -> positions.getOrNull(p - 1)?.let { navigator?.go(it, false) } },
+        // issue #805 — curl drags start anywhere on the page, its margins too.
+        pageGestures = Modifier.epubCurlDrags(curlTurns),
         readerContent = { geometry, zoom ->
             var nudge by remember { mutableStateOf(false) }
             SideEffect {
@@ -736,7 +734,7 @@ private fun ReaderContent(
                 nav.go(nav.currentLocator.value, false)
             }
             androidx.compose.foundation.layout.Box(
-                // issue #805 — curls the page over the reader, and takes sideways drags for it.
+                // issue #805 — draws the curl over the reader.
                 Modifier.fillMaxSize().padding(bottom = if (nudge) 1.dp else 0.dp).epubCurl(curlTurns),
             ) {
                 AndroidView(

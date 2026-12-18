@@ -158,18 +158,12 @@ internal fun stillUsable(ageMillis: Long, changedSinceMillis: Long?, maxAgeMilli
 internal const val STILL_MAX_AGE_MILLIS = 1_500L
 
 /**
- * issue #805 — the paper that turns, in the window: Readium's page view ([view]) and, when the
- * page isn't zoomed for the controls, the reader's margins round it ([margins], as outsets), which
- * are the same paper. Its edges are then the screen's, as in the mockups, rather than a sheet
- * smaller than the paper with its edges and shadows showing in the margins. Kept in the window
- * ([windowWidth] x [windowHeight]).
+ * issue #805 — the paper that turns, in the window ([windowWidth] x [windowHeight]). The reader's
+ * paper runs to the screen's edges round Readium's page view ([view]): its margins, and the
+ * strips kept clear for the system bars, all painted the page's colour. So the whole window turns,
+ * and the sheet's edges (and the shadows past them) are the screen's, as in the mockups. While
+ * the page is drawn smaller for the controls ([zoomed]) the bars lie over that paper, and only the
+ * page view turns.
  */
-internal fun curlPaperRect(view: Rect, margins: Rect?, windowWidth: Float, windowHeight: Float): Rect {
-    if (margins == null) return view
-    return Rect(
-        (view.left - margins.left).coerceAtLeast(0f),
-        (view.top - margins.top).coerceAtLeast(0f),
-        (view.right + margins.right).coerceAtMost(windowWidth),
-        (view.bottom + margins.bottom).coerceAtMost(windowHeight),
-    )
-}
+internal fun curlPaperRect(view: Rect, zoomed: Boolean, windowWidth: Float, windowHeight: Float): Rect =
+    if (zoomed || windowWidth <= 0f || windowHeight <= 0f) view else Rect(0f, 0f, windowWidth, windowHeight)
