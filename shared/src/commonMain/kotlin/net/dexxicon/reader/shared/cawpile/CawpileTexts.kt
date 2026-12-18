@@ -16,7 +16,8 @@ object CawpileTexts {
     const val DETAIL_HINT = "Score it on seven counts out of 10, and %s sets the stars."
     const val SWITCH_TITLE = "Rate with CAWPILE"
     const val SWITCH_NOTE = "Score a book on seven counts out of 10 and let BookOrbit set the stars. Turning it off keeps saved scores."
-    const val END_BUTTON = "Rate with CAWPILE instead"
+    /** issue #802 — the button under the stars on every screen that rates a book. */
+    const val BUTTON = "Rate with CAWPILE"
 
     private val FICTION = listOf(
         CawpileSlot('C', "Characters", "Did the people feel real?"),

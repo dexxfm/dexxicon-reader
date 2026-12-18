@@ -37,6 +37,7 @@ import net.dexxicon.reader.core.data.social.SocialLibraryLink
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.model.IssueEntry
 import net.dexxicon.reader.core.model.IssueText
+import net.dexxicon.reader.shared.cawpile.RateWithCawpileButton
 import net.dexxicon.reader.shared.library.MagazineRef
 import net.dexxicon.reader.shared.library.magazineRefOf
 
@@ -75,6 +76,8 @@ internal fun IssueWhatsNext(
     onOpenBook: (SocialLibraryLink) -> Unit,
     onRead: (SocialLibraryLink) -> Unit,
     onOpenMagazine: (MagazineRef) -> Unit,
+    /** issue #802 — the CAWPILE editor, from "Rate with CAWPILE" under the stars. */
+    onOpenCawpile: () -> Unit,
 ) {
     val detail = state.detail ?: return
     val issue = detail.summary.issue ?: return
@@ -158,6 +161,7 @@ internal fun IssueWhatsNext(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             IssueSectionTitle("RATE THIS ISSUE", "optional · on ${state.serverName}", trailingEnd = false)
             StarPicker(state.stars) { state.rateIssue(it) }
+            if (state.cawpileOn) RateWithCawpileButton(onOpenCawpile)
         }
     }
 }

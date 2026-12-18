@@ -175,5 +175,17 @@ class CawpileRatingsTest {
         val r = ratings { reply("""{"message":"locked"}""", HttpStatusCode.Forbidden) }
         assertThat(r.save("bo", "12", CawpileKind.FICTION, List(7) { 5 }).isFailure).isTrue()
         assertThat(r.edit("bo", "12").first()).isNull()
+        assertThat(r.saveCount.value).isEqualTo(0)
+    }
+
+    @Test
+    fun `every save and removal is counted, the same scores again too`() = runTest {
+        val r = ratings { reply("""{"id":12,"title":"T","rating":4}""") }
+        assertThat(r.saveCount.value).isEqualTo(0)
+        r.save("bo", "12", CawpileKind.FICTION, List(7) { 8 }).getOrThrow()
+        r.save("bo", "12", CawpileKind.FICTION, List(7) { 8 }).getOrThrow()
+        assertThat(r.saveCount.value).isEqualTo(2)
+        r.remove("bo", "12", stars = 4).getOrThrow()
+        assertThat(r.saveCount.value).isEqualTo(3)
     }
 }

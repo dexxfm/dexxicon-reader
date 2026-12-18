@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -76,6 +78,10 @@ import net.dexxicon.reader.core.data.withReviewEdit
 import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.BookReview
+import net.dexxicon.reader.shared.cawpile.CAWPILE_NOT_OPENED
+import net.dexxicon.reader.shared.cawpile.CawpileSaves
+import net.dexxicon.reader.shared.cawpile.RateWithCawpileButton
+import net.dexxicon.reader.shared.cawpile.cawpileStarsOnReturn
 import net.dexxicon.reader.shared.detailForOpening
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.stats.formatCount
@@ -210,6 +216,17 @@ class ReviewState(
     var saveError by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * issue #802 — "Rate with CAWPILE" under the stars: a book on a BookOrbit server with CAWPILE,
+     * with the reader's own setting on (never a series).
+     */
+    var cawpileOn by mutableStateOf(false)
+        private set
+
+    /** issue #802 — CAWPILE's save count and this book's last save; null until read. */
+    var cawpile by mutableStateOf<CawpileSaves?>(null)
+        private set
+
     init {
         scope.launch {
             container.serverRepository.get(target.serverId)?.displayName?.let { serverName = it }
@@ -243,6 +260,12 @@ class ReviewState(
                     subject = detail?.reviewSubject()
                 }
             }
+        }
+        scope.launch { cawpileOn = container.cawpile.load(target.serverId).on }
+        scope.launch {
+            container.cawpile.saveCount
+                .combine(container.cawpile.edit(target.serverId, target.bookId)) { count, edit -> CawpileSaves(count, edit) }
+                .collect { cawpile = it }
         }
     }
 
@@ -359,10 +382,15 @@ fun ReviewEditorScreen(
     target: ReviewTarget,
     onClose: () -> Unit,
     onDeleted: () -> Unit,
+    /** issue #802 — the CAWPILE editor for this book, from "Rate with CAWPILE" under the stars. */
+    onOpenCawpile: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val state = remember(target) { ReviewState(container, target, scope) }
     val subject = state.subject
+    // issue #802 — this screen is rebuilt once the CAWPILE editor closes: what was saved there is
+    // told by the save count it opened at, kept across that.
+    var cawpileOpenedAt by rememberSaveable { mutableIntStateOf(CAWPILE_NOT_OPENED) }
     when {
         state.loading -> ReviewFrame { Centered { CircularProgressIndicator() } }
         subject == null -> ReviewFrame {
@@ -379,6 +407,14 @@ fun ReviewEditorScreen(
             onCancel = onClose,
             onSave = { text, rating -> state.save(text, rating, onClose) },
             onDelete = { state.delete(onDeleted) },
+            onOpenCawpile = state.cawpile?.takeIf { state.cawpileOn }?.let { saves ->
+                {
+                    cawpileOpenedAt = saves.count
+                    onOpenCawpile()
+                }
+            },
+            cawpileStars = cawpileStarsOnReturn(cawpileOpenedAt, state.cawpile),
+            onCawpileStarsShown = { cawpileOpenedAt = CAWPILE_NOT_OPENED },
         )
     }
 }
@@ -393,10 +429,21 @@ fun ReviewEditorContent(
     onCancel: () -> Unit,
     onSave: (text: String, rating: Int) -> Unit,
     onDelete: () -> Unit,
+    /** issue #802 — opens the CAWPILE editor; null leaves "Rate with CAWPILE" off. */
+    onOpenCawpile: (() -> Unit)? = null,
+    /** issue #802 — stars a CAWPILE save just set: they replace the picked ones, then [onCawpileStarsShown]. */
+    cawpileStars: Int? = null,
+    onCawpileStarsShown: () -> Unit = {},
 ) {
     val original = subject.review?.text.orEmpty()
     var text by rememberSaveable { mutableStateOf(original) }
     var rating by rememberSaveable { mutableIntStateOf(subject.rating ?: 0) }
+    LaunchedEffect(cawpileStars) {
+        cawpileStars?.let {
+            rating = it
+            onCawpileStarsShown()
+        }
+    }
     var confirmDiscard by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val changed = text != original || rating != (subject.rating ?: 0)
@@ -432,6 +479,7 @@ fun ReviewEditorContent(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeader("Your rating")
                     StarPicker(rating, onPick = { rating = it })
+                    onOpenCawpile?.let { RateWithCawpileButton(it) }
                 }
                 SectionHeader("Your review")
                 OutlinedTextField(
