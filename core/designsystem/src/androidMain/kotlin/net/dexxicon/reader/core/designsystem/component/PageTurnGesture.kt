@@ -1,7 +1,5 @@
 package net.dexxicon.reader.core.designsystem.component
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -19,17 +17,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -40,7 +50,8 @@ import kotlin.math.abs
 @Stable
 class PageTurnState {
     internal val anim = Animatable(0f)
-    internal var outgoing by mutableStateOf<ImageBitmap?>(null)
+    /** The still of the page being turned away, while a turn is in flight. */
+    internal var outgoing by mutableStateOf<GraphicsLayer?>(null)
     internal var generation = 0
 
     /** Horizontal travel of the page being turned away, in pixels. */
@@ -51,16 +62,31 @@ class PageTurnState {
 fun rememberPageTurnState(): PageTurnState = remember { PageTurnState() }
 
 /**
- * A still of this view and its children, sized to its bounds — the page snapshot
- * [pageTurnGesture] paints while a turn is in flight. Null if the view isn't laid out yet.
+ * Where a view's still goes inside the gesture's own box, from both their places in the window:
+ * the view's bounds, shifted by how far the view sits from the box's top-left corner.
  */
-fun View.pageSnapshot(): ImageBitmap? {
-    if (width <= 0 || height <= 0) return null
-    return runCatching {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        draw(Canvas(bitmap))
-        bitmap.asImageBitmap()
-    }.getOrNull()
+internal fun stillBounds(viewInWindow: Offset, viewSize: IntSize, boxInWindow: Offset): Rect =
+    Rect(viewInWindow - boxInWindow, Size(viewSize.width.toFloat(), viewSize.height.toFloat()))
+
+/**
+ * issue #739 — records [view]'s current look into this layer as drawing commands, clipped to
+ * [bounds]. Nothing is drawn into pixels here: the commands point at the bitmaps the view
+ * already drew its page from, and keep them alive, so this takes well under a millisecond
+ * where drawing the page into a new bitmap took 40-50 ms on the main thread, at the start
+ * of every turn. The still stays as it was while the view moves on to the next page, as long
+ * as [view] draws its page itself: a child view would be recorded as a reference to the
+ * child's own, live, drawing.
+ */
+private fun GraphicsLayer.recordStill(
+    view: View,
+    bounds: Rect,
+    size: IntSize,
+    density: Density,
+    layoutDirection: LayoutDirection,
+) = record(density, layoutDirection, size) {
+    clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
+        translate(bounds.left, bounds.top) { drawIntoCanvas { view.draw(it.nativeCanvas) } }
+    }
 }
 
 /**
@@ -79,7 +105,9 @@ fun View.pageSnapshot(): ImageBitmap? {
  * A second finger (pinch) or a mostly-vertical drag is never claimed, so zoom and scrolling
  * still work. If [snapshot] returns null the turn still happens, just without the lift.
  *
- * @param snapshot a still of the current page, sized to this layout, or null if unavailable.
+ * @param snapshot the view that draws the current page, or null if there is none yet. The still
+ *   is recorded from it as drawing commands, not pixels (#739), so it has to draw the page
+ *   itself, not through a child view.
  * @param onTurn called with `forward = true` for a left swipe; **returns whether the navigator
  *   actually moved** (false at the first / last page). The caller moves the navigator with no
  *   animation of its own — this gesture owns the settle.
@@ -100,13 +128,18 @@ fun Modifier.pageTurnGesture(
     state: PageTurnState,
     enabled: Boolean,
     commitFraction: Float,
-    snapshot: () -> ImageBitmap?,
+    snapshot: () -> View?,
     onTurn: (forward: Boolean) -> Boolean,
     canTurn: (forward: Boolean, touchX: Float, touchY: Float) -> Boolean = { _, _, _ -> true },
     atBoundary: (forward: Boolean) -> Boolean = { false },
 ): Modifier = composed {
     if (!enabled) return@composed this
     val scope = rememberCoroutineScope()
+    val still = rememberGraphicsLayer()
+    val layoutDirection = LocalLayoutDirection.current
+    // Where this box is, to place the still of a view that may sit anywhere inside it. Read
+    // only at the start of a turn, so a plain holder rather than state.
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val turn by rememberUpdatedState(onTurn)
     val grab by rememberUpdatedState(snapshot)
     val commit by rememberUpdatedState(commitFraction)
@@ -121,6 +154,7 @@ fun Modifier.pageTurnGesture(
     val elasticMaxPx = with(density) { 72.dp.toPx() }
 
     this
+        .onPlaced { placed[0] = it }
         .drawWithContent {
             val page = state.outgoing
             if (page == null) {
@@ -156,12 +190,27 @@ fun Modifier.pageTurnGesture(
                     size = Size(offset.coerceAtMost(shadowPx), size.height),
                 )
             }
-            drawImage(image = page, topLeft = Offset(offset, 0f))
+            translate(left = offset) { drawLayer(page) }
         }
         .pointerInput(Unit) {
             val width = size.width.toFloat().coerceAtLeast(1f)
             val slop = viewConfiguration.touchSlop
             val flickDistancePx = with(density) { 16.dp.toPx() }
+            // The still of the page as it is now, or null (no lift) if there's nothing laid out.
+            fun grabStill(): GraphicsLayer? {
+                val view = grab() ?: return null
+                val box = placed[0]?.takeIf { it.isAttached } ?: return null
+                if (view.width <= 0 || view.height <= 0) return null
+                val at = IntArray(2).also(view::getLocationInWindow)
+                val bounds = stillBounds(
+                    viewInWindow = Offset(at[0].toFloat(), at[1].toFloat()),
+                    viewSize = IntSize(view.width, view.height),
+                    boxInWindow = box.positionInWindow(),
+                )
+                return runCatching { still.recordStill(view, bounds, size, density, layoutDirection) }
+                    .map { still }
+                    .getOrNull()
+            }
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var totalX = 0f
@@ -228,7 +277,7 @@ fun Modifier.pageTurnGesture(
                                 offsetPx = rubberBand(elasticRaw, elasticMaxPx)
                                 scope.launch { state.anim.snapTo(offsetPx) }
                             } else {
-                                state.outgoing = grab()
+                                state.outgoing = grabStill()
                                 // Seeded from the actual distance covered so far (usually just
                                 // past slop for an ordinary gradual drag) rather than always 0
                                 // — so a flick that claims and releases within this same
@@ -271,7 +320,12 @@ fun Modifier.pageTurnGesture(
                         false -> offset >= width * commit || (flick && offset > 0f)
                         null -> false
                     }
-                    scope.launch { settle(state, gen, tf, stands, offset, width, turn) }
+                    scope.launch {
+                        settle(state, gen, tf, stands, offset, width, turn) {
+                            // Lets go of the page's bitmaps the still was holding on to.
+                            still.record(density, layoutDirection, still.size) {}
+                        }
+                    }
                 }
             }
         }
@@ -300,6 +354,7 @@ private suspend fun settle(
     offset: Float,
     width: Float,
     turn: (Boolean) -> Boolean,
+    letGo: () -> Unit,
 ) {
     // The gesture's own snapTo() calls race this coroutine's dispatch (the last one may not
     // have run yet, especially for a flick claimed and released within a single event) — snap
@@ -318,5 +373,6 @@ private suspend fun settle(
     if (state.generation == gen) {
         state.outgoing = null
         state.anim.snapTo(0f)
+        letGo()
     }
 }

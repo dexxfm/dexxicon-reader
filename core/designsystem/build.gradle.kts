@@ -12,7 +12,7 @@ plugins {
 // tokens, shapes, the cover/format/context-menu/browse-controls components, and the pill nav
 // bar/rail — with no Hilt anywhere. Dynamic color (Android 12+ wallpaper-seeded theme) is the
 // one genuinely platform-specific piece, behind theme/DynamicColor.kt's expect/actual.
-// PageTurnGesture.kt stays androidMain-only: it draws on android.graphics.Bitmap/Canvas/View
+// PageTurnGesture.kt stays androidMain-only: it draws an android.view.View
 // directly (it embeds Readium's Android-only PDF/comic Fragment navigators), not something
 // any commonMain caller (including :shared, which has no reader UI at all — see
 // shared/ReaderLaunch.kt's OnOpenReader doc comment) will ever need.
