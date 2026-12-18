@@ -54,6 +54,9 @@ class PageTurnState {
     internal var outgoing by mutableStateOf<GraphicsLayer?>(null)
     internal var generation = 0
 
+    /** issue #805 — the curl, when page turns curl. */
+    internal val curl = PageCurlState()
+
     /** Horizontal travel of the page being turned away, in pixels. */
     val offsetX: Float get() = anim.value
 }
@@ -91,7 +94,14 @@ private fun GraphicsLayer.recordStill(
 
 /**
  * A drag-to-turn-page gesture for a reader whose view can't paginate itself when embedded in
- * an `AndroidView` (the PDF and comic navigators).
+ * an `AndroidView`: Android's PDF reader. (Comics, which it was also written for, moved to the
+ * shared Compose pager in #464.)
+ *
+ * issue #805 — with [curl] the page curls back under the finger ([drawPageCurl]) instead of
+ * sliding: going forward the still curls away over the next page, already showing beneath it;
+ * going back the page before (the navigator, already moved) curls back in over the still. A
+ * quick flick turns the page even from a short drag, the faster the flick the faster it
+ * finishes, and a slow release turns it past the middle of the page, or lays it back before.
  *
  * It watches pointer events on the **Initial** pass and, the moment a drag reads as clearly
  * horizontal and single-finger, claims it — consuming the events so the embedded pdfium view
@@ -132,10 +142,13 @@ fun Modifier.pageTurnGesture(
     onTurn: (forward: Boolean) -> Boolean,
     canTurn: (forward: Boolean, touchX: Float, touchY: Float) -> Boolean = { _, _, _ -> true },
     atBoundary: (forward: Boolean) -> Boolean = { false },
+    curl: Boolean = false,
 ): Modifier = composed {
     if (!enabled) return@composed this
     val scope = rememberCoroutineScope()
     val still = rememberGraphicsLayer()
+    val incoming = rememberGraphicsLayer()
+    val curls by rememberUpdatedState(curl)
     val layoutDirection = LocalLayoutDirection.current
     // Where this box is, to place the still of a view that may sit anywhere inside it. Read
     // only at the start of a turn, so a plain holder rather than state.
@@ -157,6 +170,19 @@ fun Modifier.pageTurnGesture(
         .onPlaced { placed[0] = it }
         .drawWithContent {
             val page = state.outgoing
+            if (page != null && state.curl.active) {
+                val maxRadius = curlMaxRadius(size.width)
+                if (!state.curl.backward) {
+                    // Forward: the still curls away; the navigator already shows the next page.
+                    drawPageCurl(state.curl, maxRadius, PrintedPaper, under = { this@drawWithContent.drawContent() }, front = { drawLayer(page) }, back = null)
+                } else {
+                    // Back: the page before, live, curls back in over the still. It's drawn
+                    // once per band of the curl, so record it once a frame.
+                    incoming.record { this@drawWithContent.drawContent() }
+                    drawPageCurl(state.curl, maxRadius, PrintedPaper, under = { drawLayer(page) }, front = { drawLayer(incoming) }, back = null)
+                }
+                return@drawWithContent
+            }
             if (page == null) {
                 // Idle (offset 0) or an elastic boundary pull in progress (offset != 0) —
                 // either way, no snapshot to lift: just translate the live page itself.
@@ -244,6 +270,10 @@ fun Modifier.pageTurnGesture(
                 // this each time, rather than compounding damping onto an already-damped
                 // offsetPx, which would stretch far more slowly than intended.
                 var elasticRaw = 0f
+                // issue #805 — this drag curls the page; or it came while the last curl was
+                // still finishing, and is swallowed (claimed, so the page view can't scroll).
+                var curling = false
+                var swallowed = false
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -268,6 +298,12 @@ fun Modifier.pageTurnGesture(
                             }
                             claimed = true
                             lastX = change.position.x
+                            if (curls && state.curl.active) {
+                                swallowed = true
+                                change.consume()
+                                if (!stillDown) break
+                                continue
+                            }
                             gen = ++state.generation
                             elastic = boundary(forward)
                             if (elastic) {
@@ -278,14 +314,26 @@ fun Modifier.pageTurnGesture(
                                 scope.launch { state.anim.snapTo(offsetPx) }
                             } else {
                                 state.outgoing = grabStill()
+                                curling = curls && state.outgoing != null
+                                if (curling) {
+                                    state.curl.begin(
+                                        page = Rect(0f, 0f, size.width.toFloat(), size.height.toFloat()),
+                                        freeEdgeRight = true,
+                                        backward = !forward,
+                                        grabY = down.position.y,
+                                    )
+                                    state.curl.drag(totalX, totalY)
+                                }
                                 // Seeded from the actual distance covered so far (usually just
                                 // past slop for an ordinary gradual drag) rather than always 0
                                 // — so a flick that claims and releases within this same
                                 // sample still has real travel to show for it, instead of
                                 // resetting to a flush 0 that no subsequent event is left to
                                 // move away from.
-                                offsetPx = totalX.coerceIn(-width, width)
-                                scope.launch { state.anim.snapTo(offsetPx) }
+                                if (!curling) {
+                                    offsetPx = totalX.coerceIn(-width, width)
+                                    scope.launch { state.anim.snapTo(offsetPx) }
+                                }
                                 // Move the navigator now, hidden under the still, so the drag
                                 // reveals the real next page instead of a copy of this one.
                                 if (turn(forward)) turnedForward = forward
@@ -299,6 +347,11 @@ fun Modifier.pageTurnGesture(
                     }
 
                     if (stillDown) change.consume()
+                    if (swallowed || curling) {
+                        if (curling) state.curl.drag(totalX, totalY)
+                        if (!stillDown) break
+                        continue
+                    }
                     if (elastic) {
                         elasticRaw += change.position.x - lastX
                         offsetPx = rubberBand(elasticRaw, elasticMaxPx)
@@ -310,7 +363,26 @@ fun Modifier.pageTurnGesture(
                     if (!stillDown) break
                 }
 
-                if (claimed) {
+                if (claimed && curling) {
+                    val velocityX = velocityTracker.calculateVelocity().x
+                    val tf = turnedForward
+                    scope.launch {
+                        val turned = if (tf == null) {
+                            state.curl.layBack()
+                            false
+                        } else {
+                            state.curl.release(velocityX, flickVelocityPxPerSec, flickDistancePx / width)
+                        }
+                        // Laid back: undo the move behind it.
+                        if (tf != null && !turned) turn(!tf)
+                        if (state.generation == gen) {
+                            state.outgoing = null
+                            state.curl.end()
+                            still.record(density, layoutDirection, still.size) {}
+                            incoming.record(density, layoutDirection, incoming.size) {}
+                        }
+                    }
+                } else if (claimed && !swallowed) {
                     val offset = offsetPx
                     val velocityX = velocityTracker.calculateVelocity().x
                     val flick = abs(velocityX) >= flickVelocityPxPerSec && abs(offset) >= flickDistancePx

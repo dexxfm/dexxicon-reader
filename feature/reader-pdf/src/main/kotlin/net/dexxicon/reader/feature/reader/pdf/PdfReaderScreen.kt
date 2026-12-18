@@ -32,6 +32,7 @@ import com.github.barteksc.pdfviewer.PDFView
 import net.dexxicon.reader.core.datastore.ReaderTapZone
 import net.dexxicon.reader.core.designsystem.component.pageTurnGesture
 import net.dexxicon.reader.core.designsystem.component.rememberPageTurnState
+import net.dexxicon.reader.core.designsystem.component.rememberReduceMotion
 import net.dexxicon.reader.core.designsystem.theme.ReaderSystemBars
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.pdf.PdfReaderScreen as SharedPdfReaderScreen
@@ -259,6 +260,8 @@ private fun ReaderContent(
         onEndOfBook = onFinished,
         readerContent = {
             val pageTurn = rememberPageTurnState()
+            // issue #805 — Curl, unless the system asks for less motion (then it slides).
+            val curl = preferences.curls(reduceMotion = rememberReduceMotion())
             Box(
                 Modifier
                     .fillMaxSize()
@@ -284,6 +287,7 @@ private fun ReaderContent(
                         atBoundary = { forward ->
                             if (forward) page >= state.pageCount else page <= 1
                         },
+                        curl = curl,
                     ),
             ) {
                 AndroidView(
