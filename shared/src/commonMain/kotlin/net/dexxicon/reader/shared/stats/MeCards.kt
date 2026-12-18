@@ -63,7 +63,7 @@ import net.dexxicon.reader.core.model.stats.ReadingTime
 private val INSET_SHAPE = RoundedCornerShape(14.dp)
 
 /** Hues that stay apart from the theme's primary in a bar, lighter on a dark background. */
-private object Hues {
+internal object Hues {
     @Composable fun dark() = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     @Composable fun orange() = if (dark()) Color(0xFFF0A24B) else Color(0xFFC46A12)
     @Composable fun blue() = if (dark()) Color(0xFF8FB4FF) else Color(0xFF3F63C4)
@@ -71,7 +71,7 @@ private object Hues {
 }
 
 @Composable
-private fun Muted(text: String, modifier: Modifier = Modifier) {
+internal fun Muted(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 }
 
@@ -86,7 +86,7 @@ private fun Headline(value: String, words: String) {
 
 /** A small figure in a tinted box: a streak, a peak hour. */
 @Composable
-private fun InsetFigure(value: String, label: String, modifier: Modifier = Modifier, accent: Boolean = false) {
+internal fun InsetFigure(value: String, label: String, modifier: Modifier = Modifier, accent: Boolean = false) {
     Column(
         modifier
             .clip(INSET_SHAPE)
@@ -299,7 +299,7 @@ internal fun SessionBookRow(session: ReadingSession, today: LocalDate, zone: Tim
  * placeholder is made for shelf-sized covers and gets cut off at this size.
  */
 @Composable
-private fun SmallCover(coverUrl: String?, modifier: Modifier) {
+internal fun SmallCover(coverUrl: String?, modifier: Modifier) {
     if (coverUrl != null) {
         CoverImage(coverUrl = coverUrl, contentDescription = null, modifier = modifier)
     } else {

@@ -113,7 +113,9 @@ import net.dexxicon.reader.core.data.stats.BookOrbitYearSource
 import net.dexxicon.reader.core.data.stats.GrimmoryYearSource
 import net.dexxicon.reader.core.data.stats.GrimmoryStatsSource
 import net.dexxicon.reader.core.data.stats.StatsRepository
+import net.dexxicon.reader.core.data.stats.ReadingHistoryRepository
 import net.dexxicon.reader.core.serverapi.stats.BookOrbitStatsApi
+import net.dexxicon.reader.core.serverapi.stats.BookOrbitReadingHistoryApi
 import net.dexxicon.reader.core.serverapi.stats.GrimmoryStatsApi
 import net.dexxicon.reader.core.serverapi.opds.OpdsClient
 import net.dexxicon.reader.core.data.download.DownloadRepository
@@ -1012,6 +1014,18 @@ class AppContainer(
 
     /** issue #783 — CAWPILE ratings, on BookOrbit 3.13.0 and later. */
     val cawpile: CawpileRatings = CawpileRatings(BookOrbitCawpileApi(httpClient), { serverRepository.get(it) })
+
+    /**
+     * issue #798 — BookOrbit's reading history (3.13.0 and later): every read, its own rating and
+     * CAWPILE scores (#799). The last copy loaded is kept beside the WebDAV details, for offline.
+     */
+    val readingHistory: ReadingHistoryRepository = ReadingHistoryRepository(
+        api = BookOrbitReadingHistoryApi(httpClient),
+        servers = serverRepository.servers,
+        io = io,
+        cawpileOn = { server -> runCatching { cawpile.load(server.id).on }.getOrDefault(false) },
+        directory = webDavDirectory.substringBeforeLast('/') + "/reading-history",
+    )
 
     /** issue #534 — reading and listening sessions, reported to BookOrbit and Grimmory. One per
      *  app: Android's readers and player reach this same instance through Hilt. */

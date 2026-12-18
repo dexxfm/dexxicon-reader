@@ -18,7 +18,14 @@ import net.dexxicon.reader.core.data.stats.StatsRepository
 import net.dexxicon.reader.core.data.stats.YearEverywhere
 import net.dexxicon.reader.core.data.stats.YearInReview
 import net.dexxicon.reader.core.data.stats.YearStory
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOf
+import net.dexxicon.reader.core.data.stats.HistoryOverview
+import net.dexxicon.reader.core.data.stats.ReadingHistoryRepository
 import net.dexxicon.reader.core.model.Server
+import net.dexxicon.reader.core.model.stats.StatsCardOrder
+import net.dexxicon.reader.core.model.stats.StatsCardTab
 import net.dexxicon.reader.core.model.stats.LibraryStats
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -54,6 +61,10 @@ class StatsState(
      * time-based cards; null words the note without a date.
      */
     private val readingTimeSince: suspend () -> LocalDate? = { null },
+    /** issues #798, #799 — BookOrbit's reading history, for the Reading history and CAWPILE cards. */
+    private val history: ReadingHistoryRepository? = null,
+    /** issue #800 — each tab's arrangement of its cards (Arrange Stats). */
+    layouts: (StatsCardTab) -> Flow<StatsCardOrder> = { flowOf(StatsCardOrder(it)) },
 ) {
     var tab by mutableStateOf(StatsTab.ME)
         private set
@@ -93,12 +104,29 @@ class StatsState(
         private set
     private var reviewJob: Job? = null
 
+    /** issues #798, #799 — the Reading history and CAWPILE cards; null when no server has history. */
+    var historyOverview by mutableStateOf<HistoryOverview?>(null)
+        private set
+    private var historyJob: Job? = null
+
+    /** issue #800 — Me's cards and My Server's, in the reader's order. */
+    var meOrder by mutableStateOf(StatsCardOrder(StatsCardTab.ME))
+        private set
+    var serverOrder by mutableStateOf(StatsCardOrder(StatsCardTab.SERVER))
+        private set
+
     val selected: Server? get() = servers.firstOrNull { it.id == selectedId }
     val anyWithStats: Boolean get() = servers.any(StatsRepository::hasStats)
 
     fun library(serverId: String): Load<LibraryStats> = libraries[serverId] ?: Load.Loading
 
     init {
+        scope.launch { layouts(StatsCardTab.ME).collect { meOrder = it } }
+        scope.launch { layouts(StatsCardTab.SERVER).collect { serverOrder = it } }
+        history?.let { repo ->
+            // A read rated or removed on its page shows on the cards at once.
+            scope.launch { repo.version.drop(1).collect { loadHistory(refresh = false) } }
+        }
         scope.launch {
             var known: Set<String>? = null
             repository.allServers.collect { list ->
@@ -190,10 +218,23 @@ class StatsState(
         meJob?.cancel()
         if (me !is Load.Ready) me = Load.Loading
         loadMore()
+        loadHistory(refresh)
         return scope.launch {
             me = Load.Ready(repository.readingEverywhere(year, refresh))
             moreJob?.join()
+            historyJob?.join()
         }.also { meJob = it }
+    }
+
+    private fun loadHistory(refresh: Boolean) {
+        val repo = history ?: return
+        historyJob?.cancel()
+        historyJob = scope.launch {
+            historyOverview = runCatching { repo.overview(year, refresh) }.getOrElse { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                historyOverview
+            }
+        }
     }
 
     private fun loadMore() {

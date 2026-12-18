@@ -93,6 +93,27 @@ class CawpileDraft(saved: CawpileRating?, genres: List<String>) {
 }
 
 /**
+ * What the CAWPILE editor shows and saves: a book's scores (#783), or one read's (#798). The
+ * editor screen draws either the same way.
+ */
+interface CawpileEditorModel {
+    val loading: Boolean
+    val error: String?
+    val title: String
+    val authorLine: String
+    val coverUrl: String?
+    val serverName: String
+    val saved: CawpileRating?
+    val draft: CawpileDraft?
+    val saving: Boolean
+    val saveError: String?
+
+    fun save(onDone: () -> Unit)
+
+    fun remove(onDone: () -> Unit)
+}
+
+/**
  * issue #783 — the CAWPILE editor's book and saving. [fromEnd]: opened from the end-of-book
  * page, which sends the stars on to Hardcover and the reading sites itself when it's saved.
  */
@@ -102,26 +123,26 @@ class CawpileEditorState(
     val bookId: String,
     private val fromEnd: Boolean,
     private val scope: CoroutineScope,
-) {
-    var loading by mutableStateOf(true)
+) : CawpileEditorModel {
+    override var loading by mutableStateOf(true)
         private set
-    var error by mutableStateOf<String?>(null)
+    override var error by mutableStateOf<String?>(null)
         private set
-    var title by mutableStateOf("")
+    override var title by mutableStateOf("")
         private set
-    var authorLine by mutableStateOf("")
+    override var authorLine by mutableStateOf("")
         private set
-    var coverUrl by mutableStateOf<String?>(null)
+    override var coverUrl by mutableStateOf<String?>(null)
         private set
-    var serverName by mutableStateOf("your server")
+    override var serverName by mutableStateOf("your server")
         private set
-    var saved by mutableStateOf<CawpileRating?>(null)
+    override var saved by mutableStateOf<CawpileRating?>(null)
         private set
-    var draft by mutableStateOf<CawpileDraft?>(null)
+    override var draft by mutableStateOf<CawpileDraft?>(null)
         private set
-    var saving by mutableStateOf(false)
+    override var saving by mutableStateOf(false)
         private set
-    var saveError by mutableStateOf<String?>(null)
+    override var saveError by mutableStateOf<String?>(null)
         private set
     private var stars: Int? = null
 
@@ -146,7 +167,7 @@ class CawpileEditorState(
         }
     }
 
-    fun save(onDone: () -> Unit) {
+    override fun save(onDone: () -> Unit) {
         val d = draft ?: return
         val rating = d.rating ?: return
         send(onDone) {
@@ -157,7 +178,7 @@ class CawpileEditorState(
         }
     }
 
-    fun remove(onDone: () -> Unit) = send(onDone) { container.cawpile.remove(serverId, bookId, stars) }
+    override fun remove(onDone: () -> Unit) = send(onDone) { container.cawpile.remove(serverId, bookId, stars) }
 
     private fun send(onDone: () -> Unit, block: suspend () -> Result<*>) {
         if (saving) return
@@ -184,6 +205,12 @@ fun CawpileEditorScreen(
 ) {
     val scope = rememberCoroutineScope()
     val state = remember(serverId, bookId) { CawpileEditorState(container, serverId, bookId, fromEnd, scope) }
+    CawpileEditorScreen(state, onClose)
+}
+
+/** The CAWPILE editor for any [CawpileEditorModel]: a book's scores or one read's. */
+@Composable
+fun CawpileEditorScreen(state: CawpileEditorModel, onClose: () -> Unit) {
     val draft = state.draft
     if (draft == null) {
         Scaffold { padding ->
@@ -212,7 +239,7 @@ fun CawpileEditorScreen(
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun CawpileEditorContent(
-    state: CawpileEditorState,
+    state: CawpileEditorModel,
     draft: CawpileDraft,
     onCancel: () -> Unit,
     onSave: () -> Unit,

@@ -11,11 +11,15 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.core.model.HomeLayout
+import net.dexxicon.reader.core.model.stats.StatsCard
+import net.dexxicon.reader.core.model.stats.StatsCardOrder
+import net.dexxicon.reader.core.model.stats.StatsCardTab
 import okio.Path.Companion.toPath
 
 /** issue #613 adds [EINK]: black on white everywhere, for e-ink screens. */
@@ -113,8 +117,8 @@ data class AppPreferences(
  * user preferences (theme, download limits, view mode), and getting the path wrong would
  * silently reset them all to defaults on upgrade.
  */
-class AppPreferencesStore(context: PlatformStorageContext) : BackupPrefsSection {
-    private val dataStore: DataStore<Preferences> = dataStoreFor(appPreferencesFilePath(context))
+class AppPreferencesStore internal constructor(private val dataStore: DataStore<Preferences>) : BackupPrefsSection {
+    constructor(context: PlatformStorageContext) : this(dataStoreFor(appPreferencesFilePath(context)))
 
     /** issue #628 — this file's part of a backup. */
     override val backupName: String = "app"
@@ -172,6 +176,9 @@ class AppPreferencesStore(context: PlatformStorageContext) : BackupPrefsSection 
         val SHOW_FORMAT_BADGES = booleanPreferencesKey("show_format_badges")
         val SHOW_SERIES_NUMBERS = booleanPreferencesKey("show_series_numbers")
         val HOME_LAYOUT = stringPreferencesKey("home_layout")
+        val STATS_LAYOUT_ME = stringPreferencesKey("stats_layout_me")
+        val STATS_LAYOUT_SERVER = stringPreferencesKey("stats_layout_server")
+        val STATS_CARDS_SEEN = stringSetPreferencesKey("stats_cards_seen")
         val SAVE_COPIES_FOLDER_URI = stringPreferencesKey("save_copies_folder_uri")
         val SAVE_COPIES_FOLDER_NAME = stringPreferencesKey("save_copies_folder_name")
         val COVER_SHAPES = stringPreferencesKey("cover_shapes")
@@ -401,6 +408,28 @@ class AppPreferencesStore(context: PlatformStorageContext) : BackupPrefsSection 
 
     suspend fun setHomeLayout(layout: HomeLayout) {
         dataStore.edit { it[Keys.HOME_LAYOUT] = layout.encode() }
+    }
+
+    /** issue #800 — Arrange Stats: one tab's cards, in order, with the switched-off ones. */
+    fun statsLayout(tab: StatsCardTab): Flow<StatsCardOrder> =
+        dataStore.data.map { StatsCardOrder.decode(tab, it[statsLayoutKey(tab)]) }.distinctUntilChanged()
+
+    suspend fun setStatsLayout(layout: StatsCardOrder) {
+        dataStore.edit { it[statsLayoutKey(layout.tab)] = layout.encode() }
+    }
+
+    /** issue #800 — the cards Arrange Stats has shown; any other card is marked NEW there. */
+    val statsCardsSeen: Flow<Set<StatsCard>> = dataStore.data.map { p ->
+        StatsCard.BEFORE_ARRANGING + p[Keys.STATS_CARDS_SEEN].orEmpty().mapNotNull { name -> StatsCard.entries.firstOrNull { it.name == name } }
+    }.distinctUntilChanged()
+
+    suspend fun markStatsCardsSeen(cards: Collection<StatsCard>) {
+        dataStore.edit { it[Keys.STATS_CARDS_SEEN] = it[Keys.STATS_CARDS_SEEN].orEmpty() + cards.map { c -> c.name } }
+    }
+
+    private fun statsLayoutKey(tab: StatsCardTab) = when (tab) {
+        StatsCardTab.ME -> Keys.STATS_LAYOUT_ME
+        StatsCardTab.SERVER -> Keys.STATS_LAYOUT_SERVER
     }
 
     /** issue #259 — a null [uri] goes back to the Downloads folder. */
