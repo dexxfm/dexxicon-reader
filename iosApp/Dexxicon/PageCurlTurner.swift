@@ -44,6 +44,9 @@ final class PageCurlTurner: NSObject {
 
     private let pan = UIPanGestureRecognizer()
     private var touchDownAt: TimeInterval = 0
+    /// Where the finger came down, in the page view: travel counts from here, not from where the
+    /// pan was recognized (UIKit leaves out the first few points), so the page stays under the finger.
+    private var touchDownPoint = CGPoint.zero
     private var dragTurn: DragTurn?
 
     /// What happened to a turn played without a finger.
@@ -123,13 +126,12 @@ final class PageCurlTurner: NSObject {
         }
         if over { dragTurn = nil }
         guard !turn.ignored else { return }
-        let travel = pan.translation(in: space)
+        let travel = travel(in: space)
         switch state {
         case .began:
-            turn.physicallyForward = travel.x < 0
             turn.readingForward = turn.physicallyForward != isRTL()
             // Where the finger came down: the curl takes the corner nearest to it.
-            let grabY = pan.location(in: space).y - travel.y
+            let grabY = touchDownPoint.y
             guard controller.beginDrag(
                 readingForward: turn.readingForward, rtl: isRTL(), spread: isSpread(), grabY: Double(grabY)
             ) else {
@@ -157,6 +159,11 @@ final class PageCurlTurner: NSObject {
             let width = space.bounds.width
             Task { await self.letGo(turn, travel: travel.x, velocity: velocity, width: width) }
         }
+    }
+
+    private func travel(in space: UIView) -> CGPoint {
+        let at = pan.location(in: space)
+        return CGPoint(x: at.x - touchDownPoint.x, y: at.y - touchDownPoint.y)
     }
 
     private func letGo(_ turn: DragTurn, travel: CGFloat, velocity: CGFloat, width: CGFloat) async {
@@ -273,13 +280,17 @@ extension PageCurlTurner: UIGestureRecognizerDelegate {
         // Off the page view: only its margins, never something drawn over the page (a popup, say).
         let onMargin = !space.bounds.contains(at) && controller.grabsMargin(x: Double(at.x), y: Double(at.y))
         guard onPage || onMargin else { return false }
-        touchDownAt = touch.timestamp
+        // A second finger while one is turning the page doesn't move where the first came down.
+        if pan.state == .possible {
+            touchDownAt = touch.timestamp
+            touchDownPoint = at
+        }
         return true
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === pan, isOn(), let space = stillView() else { return false }
-        let travel = pan.translation(in: space)
+        let travel = travel(in: space)
         guard StillCurlKt.pageCurlPanBegins(
             dx: Double(travel.x),
             dy: Double(travel.y),
@@ -289,12 +300,13 @@ extension PageCurlTurner: UIGestureRecognizerDelegate {
         ) else { return false }
         // A swipe while a turn is still finishing is swallowed, so the navigator doesn't slide under it.
         if controller.busy {
-            dragTurn = DragTurn(ignored: true)
+            dragTurn = DragTurn(ignored: true, physicallyForward: travel.x < 0)
             return true
         }
         // Without a still in time, the swipe is left to the navigator, which slides the page.
         guard let still = takeStill(), controller.cover(still: still) else { return false }
-        dragTurn = DragTurn(ignored: false)
+        // Which way the page goes: from the finger's travel so far, before the pan starts.
+        dragTurn = DragTurn(ignored: false, physicallyForward: travel.x < 0)
         return true
     }
 
@@ -315,15 +327,17 @@ extension PageCurlTurner: UIGestureRecognizerDelegate {
 private final class DragTurn {
     /// Swallowed: a turn was still finishing when it started.
     var ignored: Bool
-    var physicallyForward = true
+    /// Towards the left: the way the page goes, settled before the pan starts.
+    let physicallyForward: Bool
     var readingForward = true
     /// Moves the navigator and takes the other still; false when there was no page that way.
     var moveTask: Task<Bool, Never>?
     /// There was no page that way: the page has been laid back down.
     var blocked = false
 
-    init(ignored: Bool) {
+    init(ignored: Bool, physicallyForward: Bool) {
         self.ignored = ignored
+        self.physicallyForward = physicallyForward
     }
 }
 
