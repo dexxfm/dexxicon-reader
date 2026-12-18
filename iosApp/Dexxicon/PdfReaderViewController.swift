@@ -401,6 +401,8 @@ final class PdfReaderViewController: UIViewController {
                 target = await publication?.locate(firstLink)
             }
             target?.locations.position = page
+            // Readium goes by a `page=` fragment before the position: the current page's would win.
+            target?.locations.fragments = ["page=\(page)"]
             guard let target else { return }
             _ = await navigator?.go(to: target, options: .init())
         }
