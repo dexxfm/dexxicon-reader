@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.5.0 — 2026-12-18
+
+- **New: Curl page turn** (#805, #807, #813): the page folds back under your finger like paper, in comics, PDFs and EPUB books, on phones and tablets. Drag, flick or tap. A PDF page curls from its own corner. Curl is now the default, listed Curl, Slide, Instant; the E-ink theme uses Instant (#814). If you were using Slide, the app asks once whether to switch (#817).
+- **New: export highlights to Readwise** (#796, #618): send your highlights and notes to Readwise with your Readwise token, from a book or from Settings › Export highlights.
+- **New: BookOrbit reading history** (#798): every finished read by month, with a year or quarter summary, and each read's own stars and CAWPILE.
+- **New: CAWPILE card on Stats › Me** (#799), and **Arrange Stats** (#800): choose which Stats cards show and drag them into your own order.
+- **Rate with CAWPILE everywhere a book is rated** (#802): a button under the stars opens the same CAWPILE editor as the book's page.
+- **Turning the device keeps your page** (#809): going from two pages to one shows the later page, and turning back shows the pair that holds it. In comics, EPUB books and, on iPad, PDFs.
+- **Fixes**: PDF page turns no longer stutter now and then (#739); a quarterly magazine's seasons aren't labelled "Double issue" (#794).
+
 ## 2.4.2 — 2026-12-16
 
 - **New: magazines for BookOrbit 3.13.0** (#784): Library › View › Magazines lists a server's magazines, newest issue first. A magazine opens to a row per year and each issue is named by its date ("July–August 2024"). Finishing an issue offers the next one, and new issues of one magazine stack together on Home. Reading status and stars for an issue stay on its own server (#792).
