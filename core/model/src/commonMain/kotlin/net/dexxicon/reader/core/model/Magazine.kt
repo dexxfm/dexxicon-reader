@@ -54,10 +54,33 @@ data class MagazineIssue(
 ) {
     val year: Int? get() = date?.year
 
-    /** Two issues in one: two numbers, or a date running over two or more months. */
-    val isDouble: Boolean
-        get() = numberEnd != null ||
-            (endDate != null && date != null && precision != IssueDatePrecision.DAY && (endDate.year != date.year || endDate.month != date.month))
+    /**
+     * How many calendar months the issue covers: 1 for "March 2025", 2 for "July–August", 3 for a
+     * quarterly's "June–August". Null when that can't be told: no date, or a date given to the
+     * year or the day (a weekly crossing into the next month isn't two months' worth).
+     */
+    val monthSpan: Int?
+        get() {
+            val start = date ?: return null
+            if ((precision ?: IssueDatePrecision.MONTH) != IssueDatePrecision.MONTH) return null
+            val end = endDate?.takeIf { it > start } ?: return 1
+            return (end.year - start.year) * 12 + (end.month - start.month) + 1
+        }
+
+    /**
+     * issue #794 — two issues in one: two different numbers ("No. 7–8"), or, when the magazine's
+     * [usualMonths] are known, more months than its usual issue covers (a monthly's
+     * "July–August"). A quarterly's seasons and a bi-monthly's issues are ordinary issues.
+     */
+    fun isDouble(usualMonths: Int? = null): Boolean {
+        val first = number?.trim()?.takeIf { it.isNotEmpty() }
+        val second = numberEnd?.trim()?.takeIf { it.isNotEmpty() }
+        // "27" and "27.0" are the same number (BookOrbit stores decimals).
+        val same = second == first || (second?.toDoubleOrNull() != null && second.toDoubleOrNull() == first?.toDoubleOrNull())
+        if (second != null && !same) return true
+        val span = monthSpan ?: return false
+        return usualMonths != null && span > usualMonths
+    }
 }
 
 /** issue #784 — how issues are named on screen: "July–August 2024", "No. 27", "Double issue". */
@@ -129,11 +152,28 @@ object IssueText {
     fun shortTitle(issue: MagazineIssue, fallback: String): String =
         name(issue, withYear = false) ?: issue.year?.toString() ?: fallback
 
-    /** "Special issue" or "Double issue", under an issue's name; null for an ordinary one. */
-    fun note(issue: MagazineIssue): String? = when {
+    /**
+     * "Special issue" or "Double issue", under an issue's name; null for an ordinary one.
+     * [usualMonths] (from [usualMonths]) lets a longer-than-usual date range count as double.
+     */
+    fun note(issue: MagazineIssue, usualMonths: Int? = null): String? = when {
         issue.special -> "Special issue"
-        issue.isDouble -> "Double issue"
+        issue.isDouble(usualMonths) -> "Double issue"
         else -> null
+    }
+
+    /**
+     * issue #794 — how many months a magazine's issue usually covers: the most common
+     * [MagazineIssue.monthSpan] among [issues] (the shorter on a tie), so a monthly gives 1, a
+     * bi-monthly 2 and a quarterly 3. Null with fewer than two issues to go by, where only two
+     * numbers make a double issue.
+     */
+    fun usualMonths(issues: List<MagazineIssue>): Int? {
+        val spans = issues.filterNot { it.special }.mapNotNull { it.monthSpan }
+        if (spans.size < 2) return null
+        return spans.groupingBy { it }.eachCount().entries
+            .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })
+            .first().key
     }
 
     /** Book details' line under the name: "July–August 2024 · No. 27". */
@@ -231,6 +271,8 @@ data class IssueEndPlan(
     val newest: IssueEntry?,
     /** Unread issues older than the finished one, newest first, at most [IssueEnd.SHOWN]. */
     val olderUnread: List<IssueEntry>,
+    /** issue #794 — the magazine's usual months per issue, for the rows' "Double issue". */
+    val usualMonths: Int? = null,
 )
 
 object IssueEnd {
@@ -259,6 +301,7 @@ object IssueEnd {
             upToDate = next == null,
             newest = newest,
             olderUnread = older,
+            usualMonths = IssueText.usualMonths(all.map { it.issue }),
         )
     }
 }

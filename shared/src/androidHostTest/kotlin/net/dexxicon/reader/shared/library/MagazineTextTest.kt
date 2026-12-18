@@ -75,5 +75,9 @@ class MagazineTextTest {
         assertNull(issueFileLine(entry("a"), downloaded = false))
         val special = march.copy(number = "31", special = true)
         assertEquals("No. 31 · Special issue", issueRowLine(entry("b", issue = special), downloaded = false))
+        // issue #794 — "Double issue" only against a shorter usual issue.
+        val summer = march.copy(number = "32", date = IssueDay(2025, 6, 1), endDate = IssueDay(2025, 8, 1))
+        assertEquals("No. 32", issueRowLine(entry("c", issue = summer), downloaded = false, usualMonths = 3))
+        assertEquals("No. 32 · Double issue", issueRowLine(entry("c", issue = summer), downloaded = false, usualMonths = 1))
     }
 }

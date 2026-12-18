@@ -233,8 +233,9 @@ fun MagazineYearScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
+                        val usualMonths = IssueText.usualMonths(l.value.map { it.issue })
                         items(l.value, key = { it.bookId }) { issue ->
-                            IssueCard(issue, withYear = year == null) { onOpenBook(issue.serverId, issue.bookId) }
+                            IssueCard(issue, withYear = year == null, usualMonths) { onOpenBook(issue.serverId, issue.bookId) }
                         }
                     }
                 }
@@ -244,9 +245,9 @@ fun MagazineYearScreen(
 }
 
 @Composable
-private fun IssueCard(issue: IssueEntry, withYear: Boolean, onClick: () -> Unit) {
+private fun IssueCard(issue: IssueEntry, withYear: Boolean, usualMonths: Int?, onClick: () -> Unit) {
     val label = if (withYear) issue.name else IssueText.shortTitle(issue.issue, issue.title)
-    val note = IssueText.note(issue.issue)
+    val note = IssueText.note(issue.issue, usualMonths)
     Column(
         Modifier
             .clickable(role = Role.Button, onClick = onClick)
