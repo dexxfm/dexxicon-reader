@@ -75,6 +75,7 @@ import net.dexxicon.reader.core.designsystem.component.curlMaxRadius
 import net.dexxicon.reader.core.designsystem.component.drawPageCurl
 import net.dexxicon.reader.core.designsystem.component.rememberReduceMotion
 import net.dexxicon.reader.core.designsystem.theme.LocalEink
+import net.dexxicon.reader.shared.reader.SpreadLayoutAnchor
 
 /** A guided view swipe steps to the next panel past this distance, or a quick flick. */
 private val PANEL_SWIPE_DISTANCE = 48.dp
@@ -100,7 +101,7 @@ private val CURL_FLICK_DISTANCE = 16.dp
  * be found shows whole ([onNoPanels]) and its pages turn as usual.
  *
  * [onSpreadChanged] reports the spread showing whenever it changes (its leading page is the
- * reading position). [jumpRequest] moves straight to a page (the page slider).
+ * reading position), and whether a change of layout rather than a page turn brought it. [jumpRequest] moves straight to a page (the page slider).
  */
 @Composable
 fun ComicSpreadPager(
@@ -111,7 +112,7 @@ fun ComicSpreadPager(
     preferences: ReaderDisplayPreferences,
     jumpRequest: Int?,
     onJumpHandled: () -> Unit,
-    onSpreadChanged: (ComicSpread) -> Unit,
+    onSpreadChanged: (spread: ComicSpread, byLayout: Boolean) -> Unit,
     onToggleChrome: () -> Unit,
     modifier: Modifier = Modifier,
     /** issue #583 — set when the end of the book is offered: a page after the last one goes on to it. */
@@ -146,6 +147,11 @@ fun ComicSpreadPager(
     var arrival by remember { mutableStateOf<Arrival?>(null) }
     // Set when the slider or a layout change moves the pager: that isn't going back a page.
     var jumped by remember { mutableStateOf(false) }
+    // issue #809 — set when a layout change moves the pager, and which page that change keeps.
+    var relaid by remember { mutableStateOf(false) }
+    val layoutAnchor = remember { SpreadLayoutAnchor<Int>() }
+    // The spreads the page on screen was placed in (a change of layout places it again).
+    var laidOut by remember { mutableStateOf<List<ComicSpread>?>(null) }
     // The spread's panels, or null until they've been looked for.
     var panels by remember { mutableStateOf<List<Rect>?>(null) }
     var place by remember { mutableStateOf(GuidedPlace.Start) }
@@ -160,19 +166,21 @@ fun ComicSpreadPager(
     val curlOn = preferences.curls(reduceMotion = rememberReduceMotion())
     val curl = remember { PageCurlState() }
     var curlPlan by remember { mutableStateOf<CurlPlan?>(null) }
+    // issue #809 — a change of layout under a curl stops it; the page it was turning to is gone.
+    var curlCancelled by remember { mutableStateOf(false) }
     val backdrop = LocalReaderBackdrop.current
     val density = LocalDensity.current
     val curlSwipes = curlOn && !guided && zoom.transform?.isZoomed != true
 
     fun visualPages(spread: ComicSpread) = if (rightToLeft) spread.pages.asReversed() else spread.pages
     fun baseOf(spread: ComicSpread) = spreadBaseRect(viewport, visualPages(spread).map(cache::aspect), fitWidth)
-    fun report(spread: ComicSpread) {
+    fun report(spread: ComicSpread, byLayout: Boolean) {
         if (spread == reportedSpread) return
         reportedSpread = spread
         anchorPage = spread.first
-        onSpreadChanged(spread)
+        onSpreadChanged(spread, byLayout)
     }
-    fun arrive(spread: ComicSpread, back: Boolean) {
+    fun arrive(spread: ComicSpread, back: Boolean, byLayout: Boolean = false) {
         zoom.reset()
         dim.reset()
         zoomedByHand = false
@@ -180,7 +188,8 @@ fun ComicSpreadPager(
         place = GuidedPlace.Start
         pendingStep = null
         arrival = Arrival(spread, back)
-        report(spread)
+        layoutAnchor.arrived(spread.pages, byLayout)
+        report(spread, byLayout)
     }
 
     // A new spread settled: reset zoom and report it.
@@ -193,20 +202,42 @@ fun ComicSpreadPager(
             }
             val spread = currentSpreads.getOrNull(index) ?: return@collect
             val back = index < previous && !jumped
+            val byLayout = relaid
             previous = index
+            // issue #809 — the pager followed its page's key into the new layout by itself: that's
+            // no page turn. The layout effect below picks the page to show (and may have already).
+            val relaidHere = currentSpreads !== laidOut || spread == arrival?.spread
+            if (relaidHere && !relaid) return@collect
+            laidOut = currentSpreads
             jumped = false
-            arrive(spread, back)
+            relaid = false
+            arrive(spread, back, byLayout)
+        }
+    }
+
+    // issue #809 — turning the device (or any resize) mid-curl stops the curl where it is.
+    LaunchedEffect(twoPage, viewport) {
+        if (curl.active) {
+            curlCancelled = true
+            curl.end()
+            curlPlan = null
         }
     }
 
     // The spread list changed (layout switch, or a wide page found): keep showing the same page.
+    // issue #809 — going from two pages to one, that's the furthest page; see SpreadLayoutAnchor.
     LaunchedEffect(spreads) {
+        laidOut = spreads
+        val showing = arrival?.spread
+        val keep = if (showing != null && anchorPage in showing) layoutAnchor.toKeep(showing.pages, twoPage) else anchorPage
         val settled = spreads.getOrNull(pagerState.settledPage)
-        if (settled != null && anchorPage in settled) {
-            if (settled != arrival?.spread) arrive(settled, back = false)
+        if (settled != null && keep in settled) {
+            if (settled != showing) arrive(settled, back = false, byLayout = true)
         } else if (spreads.isNotEmpty()) {
             jumped = true
-            pagerState.scrollToPage(spreads.indexOfPage(anchorPage))
+            relaid = true
+            anchorPage = keep
+            pagerState.scrollToPage(spreads.indexOfPage(keep))
         }
     }
 
@@ -295,7 +326,8 @@ fun ComicSpreadPager(
 
     // issue #805 — the curl is over: the pager moves to where it went, under it, then it goes.
     suspend fun finishCurl(target: Int?) {
-        if (target != null) pagerState.scrollToPage(target)
+        if (target != null && !curlCancelled) pagerState.scrollToPage(target)
+        curlCancelled = false
         curl.end()
         curlPlan = null
     }
@@ -309,6 +341,7 @@ fun ComicSpreadPager(
         val plan = if (curlOn && zoom.transform?.isZoomed != true) planCurl(forward) else null
         if (plan != null) {
             curlPlan = plan
+            curlCancelled = false
             curl.begin(plan.page, plan.freeEdgeRight, backward = !forward, grabY = null, turnedInView = plan.back != null)
             scope.launch {
                 curl.play()
@@ -333,6 +366,7 @@ fun ComicSpreadPager(
             return false
         }
         curlPlan = plan
+        curlCancelled = false
         curl.begin(plan.page, plan.freeEdgeRight, backward = !forward, grabY = down.y, turnedInView = plan.back != null)
         return true
     }

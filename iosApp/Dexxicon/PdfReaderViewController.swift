@@ -38,9 +38,14 @@ final class PdfReaderViewController: UIViewController {
     private var tocEntries: [TocEntry] = []
     private var currentLocator: Locator?
     private var saveTask: Task<Void, Never>?
+    /// issue #809 — the page to show when one page becomes two, or back.
+    private let spreadKeeper = PdfSpreadKeeper()
     /// issue #805 — the Curl page turn, and the settings it goes by.
     private let curlTurner = PageCurlTurner()
     private var curlPreferences: DatastoreReaderDisplayPreferences?
+    /// The settings last given to Readium, to lay the PDF out again for a new size (issue #809).
+    private var pdfPreferences: PDFPreferences?
+    private var spreadTask: Task<Void, Never>?
 
     init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?) {
         self.url = url
@@ -54,6 +59,14 @@ final class PdfReaderViewController: UIViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        // issue #809 — a curl under way stops first: its stills are of the old layout.
+        curlTurner.cancel()
+        spreadKeeper.sizeWillChange()
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.spreadKeeper.sizeDidChange() }
     }
 
     override func viewDidLoad() {
@@ -267,12 +280,48 @@ final class PdfReaderViewController: UIViewController {
         watcher.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         watcher.isUserInteractionEnabled = false
         watcher.resized = { [weak self, weak nav] in
-            guard let self, let pdfView = nav?.pdfView, self.curlTurner.isOn() else { return }
+            guard let self, let nav else { return }
+            self.spreadFollowsSize(nav)
+            guard let pdfView = nav.pdfView, self.curlTurner.isOn() else { return }
             guard pdfView.scaleFactor <= pdfView.minScaleFactor * 1.01 else { return }
             NotificationCenter.default.post(name: .PDFViewVisiblePagesChanged, object: pdfView)
         }
         nav.view.insertSubview(watcher, at: 0)
         curlTurner.refresh()
+    }
+
+    /// issue #809 — Readium picks one page or two (its Auto spread) from its view's size while the
+    /// device turns, but the reader's chrome (Compose) gives that view its new size only afterwards:
+    /// the PDF came out two pages in portrait and one in landscape, a turn behind. Once the view has
+    /// its new size, a layout that doesn't fit it is made again, the page kept as for a turn.
+    private func spreadFollowsSize(_ nav: PDFNavigatorViewController) {
+        spreadTask?.cancel()
+        spreadTask = Task { [weak self, weak nav] in
+            // Readium's own layout for the turn, and the page the keeper picks for it, come first:
+            // until Readium has laid out it has no position, and laying out again then would open the
+            // PDF at its first page, or lose the page the keeper moves to.
+            for _ in 0..<30 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard !Task.isCancelled, let self, let nav else { return }
+                if !self.spreadKeeper.isChanging, nav.currentLocation != nil { break }
+            }
+            guard !Task.isCancelled, let self, let nav, !self.spreadKeeper.isChanging, nav.currentLocation != nil
+            else { return }
+            self.layOutForSize(nav)
+        }
+    }
+
+    private func layOutForSize(_ nav: PDFNavigatorViewController) {
+        guard nav.settings.spread == .auto, let pdfView = nav.pdfView, let prefs = pdfPreferences else { return }
+        let bounds = nav.view.bounds
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        // As Readium decides: two pages when wider than tall, but never in a sideways scroll.
+        let fitsTwo = bounds.width > bounds.height && !(nav.settings.scroll && pdfView.displayDirection != .vertical)
+        let twoUp = pdfView.displayMode == .twoUp || pdfView.displayMode == .twoUpContinuous
+        guard twoUp != fitsTwo else { return }
+        spreadKeeper.sizeWillChange()
+        nav.submitPreferences(prefs)
+        spreadKeeper.sizeDidChange()
     }
 
     /// issue #813 — where the page (or the two pages of a spread, left to right) the PDF view shows
@@ -352,6 +401,8 @@ final class PdfReaderViewController: UIViewController {
                 target = await publication?.locate(firstLink)
             }
             target?.locations.position = page
+            // Readium goes by a `page=` fragment before the position: the current page's would win.
+            target?.locations.fragments = ["page=\(page)"]
             guard let target else { return }
             _ = await navigator?.go(to: target, options: .init())
         }
@@ -378,6 +429,7 @@ final class PdfReaderViewController: UIViewController {
             scroll: prefs.scroll,
             scrollAxis: prefs.scrollMode.scrolling ? .vertical : .horizontal
         )
+        pdfPreferences = pdfPrefs
         navigator?.submitPreferences(pdfPrefs)
     }
 
@@ -432,6 +484,9 @@ extension PdfReaderViewController: PDFNavigatorDelegate {
         OpenBookTraceBridgeKt.openBookFirstPage()
         currentLocator = locator
         pushState()
+        if let page = spreadKeeper.locationChanged() {
+            goToPage(page)
+        }
 
         saveTask?.cancel()
         saveTask = Task { [serverId, bookId] in
@@ -446,12 +501,17 @@ extension PdfReaderViewController: PDFNavigatorDelegate {
         }
     }
 
+    func navigator(_ navigator: PDFNavigatorViewController, setupPDFView view: PDFDocumentView) {
+        spreadKeeper.setUp(view)
+    }
+
     /// `NavigatorDelegate`'s one method with no default implementation. Non-fatal — nothing to
     /// surface yet in this reader.
     func navigator(_ navigator: Navigator, presentError error: NavigatorError) {}
 }
 
-/// issue #813 — tells when its superview (the PDF navigator's view) changes size.
+/// issue #813 — tells when its superview (the PDF navigator's view) changes size; issue #809 uses it
+/// to lay the PDF out again once the device has turned.
 private final class CurlSizeWatcher: UIView {
     var resized: () -> Void = {}
     private var lastSize = CGSize.zero

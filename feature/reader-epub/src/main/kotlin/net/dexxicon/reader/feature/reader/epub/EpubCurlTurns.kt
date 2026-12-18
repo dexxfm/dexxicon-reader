@@ -121,6 +121,8 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
     private var dragY = 0f
     private var before: Locator? = null
     private var turnForward = true
+    // issue #809 — the layout changed under the turn: it stops, and nothing is undone.
+    private var cancelled = false
 
     /** The reader showed something else: stills taken before now no longer stand for the page. */
     fun readerChanged() {
@@ -206,12 +208,24 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
         val layer = live ?: return
         val sheet = epubCurlSheet(forward, rightToLeft(), still.rect, spread())
         plan = CurlPlan(sheet, still, layer)
+        cancelled = false
         curl.begin(sheet.page, sheet.freeEdgeRight, backward = !forward, grabY = grabY, turnedInView = sheet.turnedInView)
         turnForward = forward
         before = nav.currentLocator.value
         if (move) {
             if (forward) nav.goForward(false) else nav.goBackward(false)
         }
+    }
+
+    /**
+     * issue #809 — the layout changes (the device turned, a window resized): a curl under way stops
+     * where it is, and the page stays wherever Readium has it, for the new layout to place.
+     */
+    fun cancel() {
+        if (plan == null) return
+        cancelled = true
+        curl.end()
+        plan = null
     }
 
     private fun end() {
@@ -385,7 +399,7 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
                 }
                 val page = plan?.sheet?.page?.width ?: width
                 val turned = curl.release(velocityX, flickVelocity, flickDistance / page.coerceAtLeast(1f))
-                if (!turned) {
+                if (!turned && !cancelled) {
                     // Laid back: undo the move behind the still, and keep it until the page is back.
                     val nav = navigator
                     val from = before

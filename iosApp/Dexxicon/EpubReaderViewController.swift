@@ -66,6 +66,8 @@ final class EpubReaderViewController: UIViewController {
     private var remoteResumeLocator: Locator?
     private var currentLocator: Locator?
     private var currentLocatorJson: String?
+    /// issue #809 — the page to show when one page becomes two, or back.
+    private let spreadKeeper = EpubSpreadKeeper()
     private var tocEntries: [TocEntry] = []
     private var remoteResumePercentValue: Double?
     /// issue #462: "Jumping from A% to B% due to position sync." — the shared chrome shows it.
@@ -117,6 +119,13 @@ final class EpubReaderViewController: UIViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        // issue #809 — a curl under way stops: its stills are of the old layout, and the new one
+        // places the page (EpubSpreadKeeper).
+        curlTurner.cancel()
+        super.viewWillTransition(to: size, with: coordinator)
     }
 
     override func viewDidLoad() {
@@ -629,6 +638,9 @@ final class EpubReaderViewController: UIViewController {
             (prefs.pageLayout == DatastoreReaderPageLayout.auto_ && geometry.spread)
         curlTurner.refresh()
         pageMargins = (left: CGFloat(geometry.left), right: CGFloat(geometry.right))
+        if let navigator, let publication {
+            spreadKeeper.layoutWillChange(toSpread: geometry.spread, navigator: navigator, publication: publication)
+        }
         navigator?.submitPreferences(epubPreferences(for: prefs, geometry: geometry))
         updateChapterBar()
     }
@@ -1199,6 +1211,9 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
         currentLocator = locator
         pushState()
         updateChapterBar()
+        if let navigator = self.navigator, let publication {
+            spreadKeeper.locationChanged(navigator: navigator, publication: publication)
+        }
 
         // issue #278: a newly displayed resource gets the highlights re-applied (see
         // `applyDecorations` for the Readium race this works around).
