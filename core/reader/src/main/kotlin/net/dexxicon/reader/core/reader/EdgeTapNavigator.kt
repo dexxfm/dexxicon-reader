@@ -42,14 +42,20 @@ class EdgeTapNavigator(
      * controls), and its edges aren't the screen's then.
      */
     private val tapPosition: (x: Float, viewWidth: Int) -> Float = { x, viewWidth -> x / viewWidth },
+    /**
+     * issue #805 — turns the page with a curl instead, when page turns curl: true when it took
+     * the turn, false to turn as before.
+     */
+    private val curlTurn: (forward: Boolean) -> Boolean = { false },
 ) : InputListener {
 
     private fun turnForward(): Boolean {
+        if (curlTurn(true)) return true
         onForward(navigator.goForward(animated()))
         return true
     }
 
-    private fun turnBackward(): Boolean = navigator.goBackward(animated())
+    private fun turnBackward(): Boolean = curlTurn(false) || navigator.goBackward(animated())
 
     override fun onTap(event: TapEvent): Boolean {
         val width = viewWidth().takeIf { it > 0 }

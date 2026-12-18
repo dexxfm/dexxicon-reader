@@ -44,17 +44,93 @@ internal fun Publication.narrationDecorations(clip: NarrationClip?, style: ReadA
     return listOf(Decoration(id = "readalong", locator = locator, style = decorationStyle))
 }
 
-/** Turns to [clip]'s sentence unless it's already on screen. */
+/**
+ * Turns to [clip]'s sentence unless it's already on screen. issue #805 — [turn] makes the page
+ * change (with a curl, when page turns curl).
+ */
 @OptIn(ExperimentalReadiumApi::class)
-internal suspend fun EpubNavigatorFragment.followNarration(publication: Publication, clip: NarrationClip) {
+internal suspend fun EpubNavigatorFragment.followNarration(
+    publication: Publication,
+    clip: NarrationClip,
+    turn: suspend (move: () -> Unit) -> Unit = { it() },
+) {
     val locator = publication.narrationLocator(clip) ?: return
     val here = NarrationPlaylist.normalizeHref(currentLocator.value.href.toString())
     val fragment = clip.fragment
     if (here == NarrationPlaylist.normalizeHref(clip.textHref) && fragment != null) {
         if (ReadAlongScripts.isTrue(evaluateJavascript(ReadAlongScripts.isVisible(fragment)))) return
     }
-    go(locator, animated = false)
+    turn { go(locator, animated = false) }
 }
+
+/**
+ * issue #805 — whether the sentence read aloud ([locator]) starts on the page showing: true or
+ * false, or null when that can't be told (its text isn't found in the page as given).
+ */
+@OptIn(ExperimentalReadiumApi::class)
+internal suspend fun EpubNavigatorFragment.readAloudOnScreen(locator: Locator): Boolean? {
+    // A sentence in another chapter is never on the page showing.
+    if (!sameResource(currentLocator.value.href.toString(), locator.href.toString())) return false
+    val highlight = locator.text.highlight?.takeIf { it.isNotBlank() } ?: return null
+    val selector = locator.locations.otherLocations["cssSelector"] as? String
+    val script = readAloudOnScreenScript(selector, locator.text.before.orEmpty(), highlight)
+    val answer = runCatching { evaluateJavascript(script) }.getOrNull()?.trim()
+    return when (answer) {
+        "true" -> true
+        "false" -> false
+        else -> null
+    }
+}
+
+/** issue #805 — whether two hrefs name the same file of the book (anchors and queries aside). */
+internal fun sameResource(a: String, b: String): Boolean =
+    a.substringBefore('#').substringBefore('?') == b.substringBefore('#').substringBefore('?')
+
+/**
+ * issue #805 — a script answering whether the text [highlight] (after [before], when that's found
+ * too) in the element at [selector] starts on screen. Spaces are compared as single spaces, as
+ * Readium's text to speech gives them.
+ */
+internal fun readAloudOnScreenScript(selector: String?, before: String, highlight: String): String = """
+    (function(sel, before, hl) {
+      try {
+        var norm = function(s) { return s.replace(/\s+/g, ' '); };
+        hl = norm(hl).trim();
+        before = norm(before);
+        if (!hl) return null;
+        var root = (sel && document.querySelector(sel)) || document.body;
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        var chars = [], nodes = [], offsets = [], space = false;
+        while (walker.nextNode()) {
+          var n = walker.currentNode, v = n.nodeValue;
+          for (var i = 0; i < v.length; i++) {
+            var c = v.charAt(i);
+            if (/\s/.test(c)) { if (space) continue; c = ' '; space = true; } else { space = false; }
+            chars.push(c); nodes.push(n); offsets.push(i);
+          }
+        }
+        var text = chars.join('');
+        var at = -1;
+        if (before) {
+          var b = text.indexOf(before + hl);
+          if (b >= 0) at = b + before.length;
+        }
+        if (at < 0) at = text.indexOf(hl);
+        if (at < 0) return null;
+        var range = document.createRange();
+        range.setStart(nodes[at], offsets[at]);
+        range.setEnd(nodes[at], offsets[at] + 1);
+        var w = window.innerWidth, h = window.innerHeight, rects = range.getClientRects();
+        for (var j = 0; j < rects.length; j++) {
+          var r = rects[j];
+          if (r.right > 0 && r.left < w && r.bottom > 0 && r.top < h) return true;
+        }
+        return false;
+      } catch (e) {
+        return null;
+      }
+    })(${kotlinx.serialization.json.JsonPrimitive(selector.orEmpty()).toString()}, ${kotlinx.serialization.json.JsonPrimitive(before).toString()}, ${kotlinx.serialization.json.JsonPrimitive(highlight).toString()})
+""".trimIndent()
 
 /**
  * Starts the narration from the page on screen: its first narrated sentence, or, on a page with
