@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.1 — 2026-12-18
+
+- **"Read" is now "Finished"** (#820), suggested by RobinD42: the reading status matches BookOrbit and Grimmory, and "Mark as finished" replaces "Mark as read". Hardcover, MyAnimeList and AniList keep their own names.
+- **iPhone and iPad: a PDF opens at your page** (#823): it no longer sometimes jumps back to page 1 just after opening.
+
 ## 2.5.0 — 2026-12-18
 
 - **New: Curl page turn** (#805, #807, #813): the page folds back under your finger like paper, in comics, PDFs and EPUB books, on phones and tablets. Drag, flick or tap. A PDF page curls from its own corner. Curl is now the default, listed Curl, Slide, Instant; the E-ink theme uses Instant (#814). If you were using Slide, the app asks once whether to switch (#817).
