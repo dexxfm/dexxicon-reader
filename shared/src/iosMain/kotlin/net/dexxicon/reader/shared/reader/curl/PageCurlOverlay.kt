@@ -113,6 +113,21 @@ class PageCurlController {
     /** Whether there's an overlay to draw a curl in: [PageCurlOverlay] is on screen and laid out. */
     val ready: Boolean get() = scope != null && size.width > 0 && size.height > 0
 
+    /** issue #813 — the page's own rectangle in the page view, and the spine of a spread, in pixels; null for the whole view. */
+    private var pageRect: Rect? = null
+    private var pageSpine: Float? = null
+
+    /**
+     * issue #813 — the page the view shows, from ([left], [top]) to ([right], [bottom]) in points
+     * from the page view's top left, and the spine between two pages ([spine], NaN for one page).
+     * The curl turns that page, not the whole view round it. Given after [cover], for that turn.
+     */
+    fun usePage(left: Double, top: Double, right: Double, bottom: Double, spine: Double) {
+        if (!busy) return
+        pageRect = Rect(left.toFloat() * density, top.toFloat() * density, right.toFloat() * density, bottom.toFloat() * density)
+        pageSpine = if (spine.isNaN()) null else spine.toFloat() * density
+    }
+
     /** Lays [still] over the page view. False when a turn is already under way, or there's no overlay. */
     fun cover(still: PageCurlStill): Boolean {
         if (busy || !ready) return false
@@ -133,7 +148,7 @@ class PageCurlController {
 
     private fun begin(readingForward: Boolean, rtl: Boolean, spread: Boolean, grabY: Float?): Boolean {
         if (current == null || turn != null) return false
-        val layout = stillCurlLayout(sheet, size.width / 2f, spread, rtl)
+        val layout = stillCurlLayout(stillCurlSheet(sheet, pageRect), stillCurlSpine(pageSpine, size.width.toFloat()), spread, rtl)
         turn = StillCurlTurn(readingForward, layout)
         curl.begin(
             layout.page,
@@ -208,6 +223,8 @@ class PageCurlController {
         turn = null
         other = null
         current = null
+        pageRect = null
+        pageSpine = null
     }
 
     internal fun attach(scope: CoroutineScope) {

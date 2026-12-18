@@ -44,6 +44,24 @@ internal fun stillCurlLayout(sheet: Rect, spineX: Float, spread: Boolean, rtl: B
     }
 }
 
+/**
+ * issue #813 — the sheet the curl turns: the page's own rectangle on screen ([page]) when the view
+ * shows it smaller than its box (a PDF page letterboxed in grey), so the corner that lifts is the
+ * page's and the grey round it stays still; the whole page area ([area]) when there's no page
+ * rectangle, or it's empty. The page is kept inside the area.
+ */
+internal fun stillCurlSheet(area: Rect, page: Rect?): Rect {
+    if (page == null) return area
+    val inside = page.intersect(area)
+    return if (inside.width < 1f || inside.height < 1f) area else inside
+}
+
+/**
+ * issue #813 — where the spine is: between the two pages of a spread ([pageSpine], from the view),
+ * else the middle of the view ([boxWidth]).
+ */
+internal fun stillCurlSpine(pageSpine: Float?, boxWidth: Float): Float = pageSpine ?: (boxWidth / 2f)
+
 /** issue #805 — a turn starts on a flick this fast, in points (iOS) a second: the comic reader's. */
 const val PAGE_CURL_FLICK_POINTS = 450f
 

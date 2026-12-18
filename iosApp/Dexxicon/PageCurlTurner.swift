@@ -37,6 +37,9 @@ final class PageCurlTurner: NSObject {
     var stillView: () -> UIView? = { nil }
     /// The navigator's view: a finger on it can turn the page.
     var pageView: () -> UIView? = { nil }
+    /// issue #813 — the page the navigator shows, in the still view, when it's smaller than the view
+    /// (a PDF page letterboxed in grey), and the spine between two pages; nil: the whole view turns.
+    var pageRect: () -> (rect: CGRect, spine: CGFloat?)? = { nil }
     /// Where in the book the navigator is (0 to 1), and what it shows, for turns made elsewhere.
     var place: () -> (progression: Double?, key: String?) = { (nil, nil) }
     /// A forward turn made by a finger: whether it turned (the EPUB reader's end of the book).
@@ -79,7 +82,7 @@ final class PageCurlTurner: NSObject {
     func playTurn(readingForward: Bool) async -> Played {
         guard isOn() else { return .notCurled }
         if controller.busy { return .dropped }
-        guard !isSelecting(), !isZoomed(), let still = takeStill(), controller.cover(still: still) else { return .notCurled }
+        guard !isSelecting(), !isZoomed(), let still = takeStill(), cover(with: still) else { return .notCurled }
         _ = controller.beginPlayed(readingForward: readingForward, rtl: isRTL(), spread: isSpread())
         await coverShown()
         guard await move(readingForward) else {
@@ -94,7 +97,7 @@ final class PageCurlTurner: NSObject {
 
     /// Read aloud or Read along moves the navigator with [go]: a page turn it makes curls.
     func follow(_ go: @escaping () async -> Void) async {
-        guard isOn(), !controller.busy, !isZoomed(), let still = takeStill(), controller.cover(still: still) else {
+        guard isOn(), !controller.busy, !isZoomed(), let still = takeStill(), cover(with: still) else {
             await go()
             return
         }
@@ -213,6 +216,21 @@ final class PageCurlTurner: NSObject {
         return view.subviews.contains { zoomedIn($0) }
     }
 
+    /// Lays [still] over the navigator for a turn, the curl taking the page the navigator shows.
+    private func cover(with still: PageCurlStill) -> Bool {
+        guard controller.cover(still: still) else { return false }
+        if let page = pageRect() {
+            controller.usePage(
+                left: Double(page.rect.minX),
+                top: Double(page.rect.minY),
+                right: Double(page.rect.maxX),
+                bottom: Double(page.rect.maxY),
+                spine: page.spine.map { Double($0) } ?? .nan
+            )
+        }
+        return true
+    }
+
     // MARK: Stills
 
     /// A still of the page view as it shows now, at the screen's resolution; nil if it can't be taken.
@@ -308,7 +326,7 @@ extension PageCurlTurner: UIGestureRecognizerDelegate {
             return true
         }
         // Without a still in time, the swipe is left to the navigator, which slides the page.
-        guard let still = takeStill(), controller.cover(still: still) else { return false }
+        guard let still = takeStill(), cover(with: still) else { return false }
         // Which way the page goes: from the finger's travel so far, before the pan starts.
         dragTurn = DragTurn(ignored: false, physicallyForward: travel.x < 0)
         return true

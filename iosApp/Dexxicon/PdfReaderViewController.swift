@@ -238,7 +238,8 @@ final class PdfReaderViewController: UIViewController {
             return prefs.curls(reduceMotion: UIAccessibility.isReduceMotionEnabled) && !prefs.scroll
         }
         curlTurner.isRTL = { [weak nav] in nav?.settings.readingProgression == .rtl }
-        curlTurner.isSpread = { [weak nav] in nav?.pdfView?.displayMode == .twoUp }
+        // Two pages side by side: the right one turns over the spine between them.
+        curlTurner.isSpread = { [weak nav] in nav.map { Self.curlPages(of: $0).count == 2 } ?? false }
         curlTurner.isSelecting = { [weak nav] in nav?.pdfView?.currentSelection != nil }
         curlTurner.isZoomed = { [weak nav] in
             guard let pdfView = nav?.pdfView else { return false }
@@ -247,8 +248,35 @@ final class PdfReaderViewController: UIViewController {
         curlTurner.move = { [weak self] readingForward in await self?.movePage(readingForward) ?? false }
         curlTurner.stillView = { [weak nav] in nav?.view }
         curlTurner.pageView = { [weak nav] in nav?.view }
+        // issue #813 — the page turns from its own edges, not the grey round it.
+        curlTurner.pageRect = { [weak nav] in
+            guard let nav else { return nil }
+            let pages = Self.curlPages(of: nav)
+            guard let first = pages.first else { return nil }
+            let rect = pages.dropFirst().reduce(first) { $0.union($1) }
+            let spine = pages.count == 2 ? (pages[0].maxX + pages[1].minX) / 2 : nil
+            return (rect, spine)
+        }
         curlTurner.install(on: view)
         curlTurner.refresh()
+    }
+
+    /// issue #813 — where the page (or the two pages of a spread, left to right) the PDF view shows
+    /// lies in the navigator's view: PDFKit letterboxes a page whose shape isn't the screen's.
+    private static func curlPages(of nav: PDFNavigatorViewController) -> [CGRect] {
+        guard let pdfView = nav.pdfView else { return [] }
+        let shown: [PDFPage]
+        if pdfView.displayMode == .twoUp {
+            shown = pdfView.visiblePages
+        } else {
+            shown = pdfView.currentPage.map { [$0] } ?? []
+        }
+        let bounds = nav.view.bounds
+        let rects = shown
+            .map { page in pdfView.convert(pdfView.convert(page.bounds(for: pdfView.displayBox), from: page), to: nav.view) }
+            .filter { $0.width >= 1 && $0.height >= 1 && $0.intersects(bounds) }
+            .sorted { $0.minX < $1.minX }
+        return Array(rects.prefix(2))
     }
 
     /// issue #805 — a page on or back with no animation, under the curl.

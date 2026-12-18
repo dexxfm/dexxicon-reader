@@ -87,4 +87,38 @@ class StillCurlTest {
         // Not known where: the way books are read aloud.
         assertEquals(1, pageCurlMoveDirection(before = null, after = 0.2, moved = true))
     }
+
+    @Test
+    fun aLetterboxedPageTurnsFromItsOwnEdges() {
+        // issue #813 — a portrait PDF page with grey above and below it: the page itself turns,
+        // so its corner lifts flush with its bottom edge, not the screen's.
+        val box = Rect(0f, 0f, 1206f, 2436f)
+        val page = Rect(0f, 520f, 1206f, 2080f)
+        val layout = stillCurlLayout(stillCurlSheet(box, page), stillCurlSpine(null, box.width), spread = false, rtl = false)
+        assertEquals(page, layout.page)
+        assertTrue(layout.freeEdgeRight)
+        assertNull(layout.staying)
+    }
+
+    @Test
+    fun noPageRectangleTurnsTheWholeArea() {
+        assertEquals(sheet, stillCurlSheet(sheet, null))
+        // An empty or off-screen page rectangle is no use: the whole area turns.
+        assertEquals(sheet, stillCurlSheet(sheet, Rect(10f, 10f, 10f, 400f)))
+        assertEquals(sheet, stillCurlSheet(sheet, Rect(5000f, 0f, 6000f, 100f)))
+        // A page reaching past the area is kept inside it.
+        assertEquals(Rect(-40f, 0f, 1240f, 1660f), stillCurlSheet(sheet, Rect(-100f, 0f, 1300f, 1800f)))
+    }
+
+    @Test
+    fun twoLetterboxedPagesTurnOverTheirOwnSpine() {
+        // issue #813 — a two-up PDF spread, letterboxed, its spine a little off the middle.
+        val box = Rect(0f, 0f, 2420f, 1604f)
+        val pages = Rect(140f, 90f, 2260f, 1520f)
+        val layout = stillCurlLayout(stillCurlSheet(box, pages), stillCurlSpine(1190f, box.width), spread = true, rtl = false)
+        assertEquals(Rect(1190f, 90f, 2260f, 1520f), layout.page)
+        assertEquals(Rect(140f, 90f, 1190f, 1520f), layout.staying)
+        // With no spine from the view, the middle of the view.
+        assertEquals(1210f, stillCurlSpine(null, box.width))
+    }
 }
