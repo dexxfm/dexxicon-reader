@@ -23,6 +23,9 @@ final class PdfSpreadKeeper {
     /// A move made for the new layout, whose arrival isn't a page turn.
     private var arriving = false
 
+    /// A change of size is under way: the page for the new layout isn't settled yet.
+    var isChanging: Bool { changing || arriving }
+
     /// Readium made (or remade) its PDF view.
     func setUp(_ view: PDFView) {
         pdfView = view

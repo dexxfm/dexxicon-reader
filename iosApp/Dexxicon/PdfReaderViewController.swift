@@ -297,14 +297,16 @@ final class PdfReaderViewController: UIViewController {
     private func spreadFollowsSize(_ nav: PDFNavigatorViewController) {
         spreadTask?.cancel()
         spreadTask = Task { [weak self, weak nav] in
-            // Readium's own layout for the turn finishes first: until it has, it has no position, and
-            // laying out again then would open the PDF at its first page.
+            // Readium's own layout for the turn, and the page the keeper picks for it, come first:
+            // until Readium has laid out it has no position, and laying out again then would open the
+            // PDF at its first page, or lose the page the keeper moves to.
             for _ in 0..<30 {
                 try? await Task.sleep(nanoseconds: 100_000_000)
-                guard !Task.isCancelled, let nav else { return }
-                if nav.currentLocation != nil { break }
+                guard !Task.isCancelled, let self, let nav else { return }
+                if !self.spreadKeeper.isChanging, nav.currentLocation != nil { break }
             }
-            guard !Task.isCancelled, let self, let nav, nav.currentLocation != nil else { return }
+            guard !Task.isCancelled, let self, let nav, !self.spreadKeeper.isChanging, nav.currentLocation != nil
+            else { return }
             self.layOutForSize(nav)
         }
     }
