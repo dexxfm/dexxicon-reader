@@ -27,7 +27,7 @@ If the address hasn't been added, the app says so.
 - Audiobooks, including those made of several files, which play as one book.
 - Ebooks, for items that have an ebook and no audio.
 - Listening and reading position, both ways, and Continue shelves.
-- Mark as read and unread.
+- Mark as finished and unread.
 
 ## Limits
 

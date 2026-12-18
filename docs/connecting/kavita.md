@@ -14,7 +14,7 @@ series with several opens a list of its volumes and chapters.
 - Continue reading and On Deck.
 - EPUB, PDF and comics (CBZ and CBR).
 - Position sync both ways with Kavita's own reader.
-- Mark as read and unread.
+- Mark as finished and unread.
 
 ## Limits
 

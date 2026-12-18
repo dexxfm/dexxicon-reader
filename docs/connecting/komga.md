@@ -9,10 +9,10 @@ Komga. Single sign-on isn't supported for Komga.
 - Continue reading, and Komga's **On Deck**.
 - EPUB, PDF and comics.
 - Position sync both ways: EPUB by position in the book, PDF and comics by page.
-- Mark as read and unread.
+- Mark as finished and unread.
 
 ## Limits
 
 - A comic or PDF is downloaded in full before it opens, because Komga can't send part of a file.
 - Bookmarks and highlights stay on your device.
-- There are no ratings, and no statuses beyond read and unread.
+- There are no ratings, and no statuses beyond finished and unread.

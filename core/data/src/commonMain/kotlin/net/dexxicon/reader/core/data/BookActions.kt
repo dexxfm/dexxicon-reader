@@ -127,7 +127,7 @@ class BookActions(
         sites.forEach { it.onRating(copies, rating) }
     }
 
-    /** "Mark as read" / "Mark as unread" — the quick toggle; also sets the status. */
+    /** "Mark as finished" / "Mark as unread" — the quick toggle; also sets the status. */
     fun markFinished(serverId: String, bookId: String, finished: Boolean, toSites: Boolean = true) =
         setReadingStatus(listOf(serverId to bookId), if (finished) ReadingStatus.READ else ReadingStatus.UNREAD, toSites)
 

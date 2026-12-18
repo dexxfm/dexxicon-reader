@@ -252,7 +252,7 @@ private fun IssueCard(issue: IssueEntry, withYear: Boolean, usualMonths: Int?, o
         Modifier
             .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {
-                contentDescription = listOfNotNull(label, note, if (issue.read) "read" else null).joinToString(", ")
+                contentDescription = listOfNotNull(label, note, if (issue.read) "finished" else null).joinToString(", ")
             },
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

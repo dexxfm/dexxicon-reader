@@ -48,7 +48,7 @@ internal fun MoreIssuesShelf(
                     .width(88.dp)
                     .clickable { onOpenBook(issue.serverId, issue.bookId) }
                     .semantics(mergeDescendants = true) {
-                        contentDescription = listOfNotNull(issue.name, "next issue".takeIf { next }, "read".takeIf { issue.read })
+                        contentDescription = listOfNotNull(issue.name, "next issue".takeIf { next }, "finished".takeIf { issue.read })
                             .joinToString(", ")
                     },
                 verticalArrangement = Arrangement.spacedBy(2.dp),

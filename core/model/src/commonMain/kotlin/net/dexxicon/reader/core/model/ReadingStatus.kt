@@ -10,7 +10,7 @@ enum class ReadingStatus(val label: String) {
     READING("Reading"),
     ON_HOLD("On hold"),
     REREADING("Rereading"),
-    READ("Read"),
+    READ("Finished"),
     ABANDONED("Did not finish");
 
     companion object {
