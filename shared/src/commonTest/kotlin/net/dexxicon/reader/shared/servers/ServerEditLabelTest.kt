@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 
 class ServerEditLabelTest {
     @Test
-    fun `every server can be edited, OPDS and Komga included`() {
+    fun `every server can be edited with OPDS and Komga included`() {
         // Issue #540: HTTP Basic servers (OPDS catalogs, Komga) had no Edit item.
         assertEquals("Edit", serverEditLabel(AuthMode.BASIC))
         assertEquals("Edit", serverEditLabel(AuthMode.NATIVE))
