@@ -88,13 +88,16 @@ final class PdfSpreadKeeper {
         anchor.arrived(pages: pages.map { KotlinInt(int: Int32($0)) }, byLayout: byLayout)
     }
 
+    /// Readium pages one page at a time with PDFKit's page view controller, whose display mode reads
+    /// as a continuous one: only a continuous mode without it scrolls.
     private static func scrolls(_ view: PDFView) -> Bool {
-        view.displayMode == .singlePageContinuous || view.displayMode == .twoUpContinuous
+        !view.isUsingPageViewController &&
+            (view.displayMode == .singlePageContinuous || view.displayMode == .twoUpContinuous)
     }
 
     private static func visiblePages(_ view: PDFView) -> [Int] {
         // One page at a time: the page view controller may hold its neighbours ready.
-        if view.displayMode == .singlePage {
+        if view.isUsingPageViewController || view.displayMode == .singlePage {
             return view.currentPage?.pageRef.map { [$0.pageNumber] } ?? []
         }
         return Array(Set(view.visiblePages.compactMap { $0.pageRef?.pageNumber })).sorted()
