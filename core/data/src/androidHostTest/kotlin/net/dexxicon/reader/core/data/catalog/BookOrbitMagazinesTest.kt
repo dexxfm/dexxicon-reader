@@ -151,7 +151,7 @@ class BookOrbitMagazinesTest {
         assertThat(double.issue.magazineId).isEqualTo("7")
         assertThat(double.issue.magazineName).isEqualTo("Field & Lantern")
         assertThat(double.issue.precision).isEqualTo(IssueDatePrecision.MONTH)
-        assertThat(double.issue.isDouble).isTrue()
+        assertThat(double.issue.monthSpan).isEqualTo(2)
         assertThat(double.name).isEqualTo("July–August 2024")
         val special = issues.last()
         assertThat(special.read).isFalse()

@@ -61,12 +61,67 @@ class MagazineTest {
     fun `book details line, notes and fallbacks`() {
         val double = monthly("2024-07-01", "2024-08-01", number = "27")
         assertThat(IssueText.detailLine(double, "file.pdf")).isEqualTo("July–August 2024 · No. 27")
-        assertThat(IssueText.note(double)).isEqualTo("Double issue")
-        assertThat(IssueText.note(monthly("2024-09-01"))).isNull()
+        // issue #794 — a two-month date is double only against a monthly's usual one month.
+        assertThat(IssueText.note(double, usualMonths = 1)).isEqualTo("Double issue")
+        assertThat(IssueText.note(double)).isNull()
+        assertThat(IssueText.note(monthly("2024-09-01"), usualMonths = 1)).isNull()
         // Only a number: it's the name, and isn't said twice.
         assertThat(IssueText.detailLine(MagazineIssue(number = "4"), "file.pdf")).isEqualTo("No. 4")
         assertThat(IssueText.title(MagazineIssue(), "Issue file")).isEqualTo("Issue file")
         assertThat(IssueText.shortTitle(MagazineIssue(date = day("2024-01-01"), precision = IssueDatePrecision.YEAR), "x")).isEqualTo("2024")
+    }
+
+    @Test
+    fun `month spans count calendar months`() {
+        assertThat(monthly("2025-03-01").monthSpan).isEqualTo(1)
+        assertThat(monthly("2024-07-01", "2024-08-01").monthSpan).isEqualTo(2)
+        assertThat(monthly("2024-06-01", "2024-08-01").monthSpan).isEqualTo(3)
+        assertThat(monthly("2024-12-01", "2025-02-01").monthSpan).isEqualTo(3)
+        // A day-dated weekly, a year-dated annual and an undated issue have no span.
+        assertThat(MagazineIssue(date = day("2025-03-30"), endDate = day("2025-04-05"), precision = IssueDatePrecision.DAY).monthSpan).isNull()
+        assertThat(MagazineIssue(date = day("2024-01-01"), precision = IssueDatePrecision.YEAR).monthSpan).isNull()
+        assertThat(MagazineIssue().monthSpan).isNull()
+    }
+
+    @Test
+    fun `a quarterly's seasons and a bi-monthly's issues aren't double issues`() {
+        // issue #794 — Summer (June–August) of a quarterly was labelled "Double issue".
+        val quarterly = listOf(
+            monthly("2024-03-01", "2024-05-01"), monthly("2024-06-01", "2024-08-01"),
+            monthly("2024-09-01", "2024-11-01"), monthly("2024-12-01", "2025-02-01"),
+        )
+        val usual = IssueText.usualMonths(quarterly)
+        assertThat(usual).isEqualTo(3)
+        quarterly.forEach { assertThat(IssueText.note(it, usual)).isNull() }
+        val bimonthly = listOf(monthly("2024-01-01", "2024-02-01"), monthly("2024-03-01", "2024-04-01"), monthly("2024-05-01", "2024-06-01"))
+        assertThat(IssueText.usualMonths(bimonthly)).isEqualTo(2)
+        bimonthly.forEach { assertThat(it.isDouble(2)).isFalse() }
+        // Without the other issues a date alone says nothing.
+        assertThat(monthly("2024-06-01", "2024-08-01").isDouble()).isFalse()
+    }
+
+    @Test
+    fun `a monthly's two-month issue and two numbers are double issues`() {
+        val monthlies = listOf(monthly("2024-05-01"), monthly("2024-06-01"), monthly("2024-07-01", "2024-08-01"), monthly("2024-09-01"))
+        val usual = IssueText.usualMonths(monthlies)
+        assertThat(usual).isEqualTo(1)
+        assertThat(monthlies.map { it.isDouble(usual) }).containsExactly(false, false, true, false).inOrder()
+        // Two numbers are double whatever the dates; the same number twice isn't.
+        assertThat(MagazineIssue(number = "7", numberEnd = "8").isDouble()).isTrue()
+        assertThat(MagazineIssue(number = "27", numberEnd = "27.0").isDouble()).isFalse()
+        assertThat(MagazineIssue(number = "7", numberEnd = "7").isDouble()).isFalse()
+    }
+
+    @Test
+    fun `the usual span needs two issues, skips specials and takes the shorter on a tie`() {
+        assertThat(IssueText.usualMonths(listOf(monthly("2024-07-01", "2024-08-01")))).isNull()
+        assertThat(IssueText.usualMonths(emptyList())).isNull()
+        val withSpecial = listOf(
+            monthly("2024-01-01"), monthly("2024-02-01"),
+            monthly("2024-03-01", "2024-06-01").copy(special = true), monthly("2024-07-01", "2024-08-01"),
+        )
+        assertThat(IssueText.usualMonths(withSpecial)).isEqualTo(1)
+        assertThat(IssueText.usualMonths(listOf(monthly("2024-01-01"), monthly("2024-02-01", "2024-03-01")))).isEqualTo(1)
     }
 
     @Test
@@ -100,6 +155,8 @@ class MagazineTest {
         assertThat(plan.afterThat.map { it.bookId }).containsExactly("may", "jun", "jul").inOrder()
         assertThat(plan.moreUnread).isEqualTo(4)
         assertThat(plan.olderUnread).isEmpty()
+        // issue #794 — the plan carries the magazine's usual months for its rows.
+        assertThat(plan.usualMonths).isEqualTo(1)
     }
 
     @Test
