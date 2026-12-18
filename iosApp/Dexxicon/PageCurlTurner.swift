@@ -285,13 +285,14 @@ extension PageCurlTurner: UIGestureRecognizerDelegate {
         return true
     }
 
-    /// The navigator's own scrolling and swipes wait for the curl to pass on a pan.
+    /// The navigator's own scrolling and swipes wait for the curl to pass on a pan, and so does the
+    /// reader's swipe from the screen's edge that closes it: a page grabbed by its corner curls.
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
         guard gestureRecognizer === pan, let view = pan.view, let other = otherGestureRecognizer.view,
-              other.isDescendant(of: view) else { return false }
+              other.isDescendant(of: view) || view.isDescendant(of: other) else { return false }
         return otherGestureRecognizer is UIPanGestureRecognizer || otherGestureRecognizer is UISwipeGestureRecognizer
     }
 }
