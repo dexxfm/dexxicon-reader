@@ -62,6 +62,8 @@ final class EpubReaderViewController: UIViewController {
     private var remoteResumeLocator: Locator?
     private var currentLocator: Locator?
     private var currentLocatorJson: String?
+    /// issue #809 — the page to show when one page becomes two, or back.
+    private let spreadKeeper = EpubSpreadKeeper()
     private var tocEntries: [TocEntry] = []
     private var remoteResumePercentValue: Double?
     /// issue #462: "Jumping from A% to B% due to position sync." — the shared chrome shows it.
@@ -587,6 +589,9 @@ final class EpubReaderViewController: UIViewController {
         turnsInstantly = prefs.turnsInstantly
         tapTurnsPages = prefs.tapNavigation
         pageMargins = (left: CGFloat(geometry.left), right: CGFloat(geometry.right))
+        if let navigator, let publication {
+            spreadKeeper.layoutWillChange(toSpread: geometry.spread, navigator: navigator, publication: publication)
+        }
         navigator?.submitPreferences(epubPreferences(for: prefs, geometry: geometry))
         updateChapterBar()
     }
@@ -1147,6 +1152,9 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
         currentLocator = locator
         pushState()
         updateChapterBar()
+        if let navigator = self.navigator, let publication {
+            spreadKeeper.locationChanged(navigator: navigator, publication: publication)
+        }
 
         // issue #278: a newly displayed resource gets the highlights re-applied (see
         // `applyDecorations` for the Readium race this works around).

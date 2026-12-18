@@ -1,4 +1,5 @@
 import UIKit
+import PDFKit
 import ReadiumShared
 import ReadiumStreamer
 import ReadiumNavigator
@@ -37,6 +38,8 @@ final class PdfReaderViewController: UIViewController {
     private var tocEntries: [TocEntry] = []
     private var currentLocator: Locator?
     private var saveTask: Task<Void, Never>?
+    /// issue #809 — the page to show when one page becomes two, or back.
+    private let spreadKeeper = PdfSpreadKeeper()
 
     init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?) {
         self.url = url
@@ -50,6 +53,12 @@ final class PdfReaderViewController: UIViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        spreadKeeper.sizeWillChange()
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.spreadKeeper.sizeDidChange() }
     }
 
     override func viewDidLoad() {
@@ -333,6 +342,9 @@ extension PdfReaderViewController: PDFNavigatorDelegate {
         OpenBookTraceBridgeKt.openBookFirstPage()
         currentLocator = locator
         pushState()
+        if let page = spreadKeeper.locationChanged() {
+            goToPage(page)
+        }
 
         saveTask?.cancel()
         saveTask = Task { [serverId, bookId] in
@@ -345,6 +357,10 @@ extension PdfReaderViewController: PDFNavigatorDelegate {
                 percent: locator.locations.totalProgression.map { KotlinDouble(double: $0) }
             )
         }
+    }
+
+    func navigator(_ navigator: PDFNavigatorViewController, setupPDFView view: PDFDocumentView) {
+        spreadKeeper.setUp(view)
     }
 
     /// `NavigatorDelegate`'s one method with no default implementation. Non-fatal — nothing to

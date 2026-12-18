@@ -728,6 +728,7 @@ private fun ReaderContent(
                 // issue #809 — two pages becoming one show the furthest; see EpubSpreadKeeper.
                 // (A newer change restarts this, and clears `changing` once it's done.)
                 val keep = spreadKeeper.target(geometry.spread, nav.currentLocator.value)
+                curlTurns.cancel()
                 spreadKeeper.changing = true
                 nav.submitPreferences(
                     preferences.toEpubPreferences(
