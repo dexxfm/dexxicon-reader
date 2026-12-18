@@ -156,4 +156,17 @@ class EpubCurlTest {
         assertThat(sameResource("OEBPS/c1.xhtml?x=1", "OEBPS/c1.xhtml")).isTrue()
         assertThat(sameResource("OEBPS/c1.xhtml", "OEBPS/c2.xhtml")).isFalse()
     }
+
+    @Test
+    fun `the paper that turns takes in the margins unless the page is zoomed`() {
+        val view = Rect(200f, 78f, 2360f, 1522f)
+        // Zoomed for the controls: just the page view.
+        assertThat(curlPaperRect(view, margins = null, windowWidth = 2560f, windowHeight = 1600f)).isEqualTo(view)
+        // Otherwise the margins round it too, so its edges are the screen's.
+        assertThat(curlPaperRect(view, Rect(200f, 78f, 200f, 78f), 2560f, 1600f))
+            .isEqualTo(Rect(0f, 0f, 2560f, 1600f))
+        // Never past the window.
+        assertThat(curlPaperRect(view, Rect(300f, 100f, 300f, 100f), 2560f, 1600f))
+            .isEqualTo(Rect(0f, 0f, 2560f, 1600f))
+    }
 }

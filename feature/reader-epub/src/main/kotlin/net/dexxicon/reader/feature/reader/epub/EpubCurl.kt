@@ -156,3 +156,20 @@ internal fun stillUsable(ageMillis: Long, changedSinceMillis: Long?, maxAgeMilli
 
 /** A still older than this is taken again before a turn. */
 internal const val STILL_MAX_AGE_MILLIS = 1_500L
+
+/**
+ * issue #805 — the paper that turns, in the window: Readium's page view ([view]) and, when the
+ * page isn't zoomed for the controls, the reader's margins round it ([margins], as outsets), which
+ * are the same paper. Its edges are then the screen's, as in the mockups, rather than a sheet
+ * smaller than the paper with its edges and shadows showing in the margins. Kept in the window
+ * ([windowWidth] x [windowHeight]).
+ */
+internal fun curlPaperRect(view: Rect, margins: Rect?, windowWidth: Float, windowHeight: Float): Rect {
+    if (margins == null) return view
+    return Rect(
+        (view.left - margins.left).coerceAtLeast(0f),
+        (view.top - margins.top).coerceAtLeast(0f),
+        (view.right + margins.right).coerceAtMost(windowWidth),
+        (view.bottom + margins.bottom).coerceAtMost(windowHeight),
+    )
+}

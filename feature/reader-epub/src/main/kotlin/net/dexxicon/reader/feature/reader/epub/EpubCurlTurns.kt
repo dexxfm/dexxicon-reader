@@ -89,6 +89,9 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
     var atEnd: () -> Boolean = { false }
     var textSelected: () -> Boolean = { false }
 
+    /** The reader's margins round the page view in pixels (as outsets), or null while it's zoomed. */
+    var paperMargins: () -> Rect? = { null }
+
     internal var box: LayoutCoordinates? = null
     internal var live: GraphicsLayer? = null
 
@@ -134,15 +137,23 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
             return result
         }
         val at = IntArray(2).also(view::getLocationInWindow)
-        val width = (view.width * view.scaleX).roundToInt()
-        val height = (view.height * view.scaleY).roundToInt()
+        val viewRect = Rect(
+            Offset(at[0].toFloat(), at[1].toFloat()),
+            androidx.compose.ui.geometry.Size(view.width * view.scaleX, view.height * view.scaleY),
+        )
+        val decor = window.decorView
+        val paperRect = curlPaperRect(viewRect, paperMargins(), decor.width.toFloat(), decor.height.toFloat())
+        val left = paperRect.left.roundToInt()
+        val top = paperRect.top.roundToInt()
+        val width = paperRect.right.roundToInt() - left
+        val height = paperRect.bottom.roundToInt() - top
         if (width <= 0 || height <= 0) {
             result.complete(null)
             return result
         }
-        val source = android.graphics.Rect(at[0], at[1], at[0] + width, at[1] + height)
+        val source = android.graphics.Rect(left, top, left + width, top + height)
         val boxAt = box.positionInWindow()
-        val rect = Rect(Offset(at[0] - boxAt.x, at[1] - boxAt.y), androidx.compose.ui.geometry.Size(width.toFloat(), height.toFloat()))
+        val rect = Rect(Offset(left - boxAt.x, top - boxAt.y), androidx.compose.ui.geometry.Size(width.toFloat(), height.toFloat()))
         val index = nextBuffer
         nextBuffer = 1 - nextBuffer
         val bitmap = buffers[index]?.takeIf { it.width == width && it.height == height }

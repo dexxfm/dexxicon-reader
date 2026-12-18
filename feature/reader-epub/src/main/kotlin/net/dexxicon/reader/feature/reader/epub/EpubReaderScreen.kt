@@ -602,6 +602,13 @@ private fun ReaderContent(
             )
     }
     curlTurns.textSelected = { textSelectedNow }
+    // The margins round the page are the same paper, so they turn with it, unless the page is
+    // drawn smaller for the controls (bars lie over the margins then).
+    curlTurns.paperMargins = {
+        pageGeometry.takeIf { pageZoom == EpubPageZoom.None }?.let { g ->
+            androidx.compose.ui.geometry.Rect(g.left * density, g.top * density, g.right * density, g.bottom * density)
+        }
+    }
     // Anything that changes how the page looks makes a still taken before it stale.
     LaunchedEffect(highlights, pageZoom, preferences, darkTheme) { curlTurns.readerChanged() }
 
