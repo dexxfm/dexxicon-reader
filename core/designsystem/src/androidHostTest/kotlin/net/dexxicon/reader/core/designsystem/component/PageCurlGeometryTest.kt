@@ -2,6 +2,7 @@ package net.dexxicon.reader.core.designsystem.component
 
 import com.google.common.truth.Truth.assertThat
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 import org.junit.Test
@@ -73,6 +74,35 @@ class PageCurlGeometryTest {
         val free = constrainCorner(400f, 1400f, spineX = 0f, nearY = 1500f, farY = 0f, width = 1000f, height = 1500f)
         assertThat(free.x).isEqualTo(400f)
         assertThat(free.y).isEqualTo(1400f)
+    }
+
+    @Test
+    fun aCornerCantBePulledPastTheEdgeItRestsOn() {
+        // issue #807 — a bottom corner pulled below the page slides along the bottom edge...
+        val bottom = constrainCorner(900f, 1530f, spineX = 0f, nearY = 1500f, farY = 0f, width = 1000f, height = 1500f)
+        assertThat(bottom.y).isEqualTo(1500f)
+        assertThat(bottom.x).isEqualTo(900f)
+        // ...and a top one pulled above it along the top.
+        val top = constrainCorner(900f, -30f, spineX = 0f, nearY = 0f, farY = 1500f, width = 1000f, height = 1500f)
+        assertThat(top.y).isEqualTo(0f)
+    }
+
+    @Test
+    fun thinningTheTubeAtTheSpineKeepsTheLiftedPointWhereItLands() {
+        // A corner pulled to the end of its reach: a page's width from the spine's bottom corner (0, 1500).
+        val cornerX = 1000f * cos(2.2f)
+        val cornerY = 1500f - 1000f * sin(2.2f)
+        computeCurlFold(fold, 1000f, 1500f, cornerX, cornerY, -1000f, 1500f, maxRadius = 48f)
+        val before = (1000f - fold.axisX) * fold.dirX + (1500f - fold.axisY) * fold.dirY
+        val fingerBefore = (cornerX - fold.axisX) * fold.dirX + (cornerY - fold.axisY) * fold.dirY
+        assertThat(landsAt(before, fold.radius)).isWithin(0.5f).of(fingerBefore)
+        fold.keepSpineFlat(0f, 0f, 1500f)
+        // The spine's corner no longer rolls up onto the tube...
+        assertThat((0f - fold.axisX) * fold.dirX + (1500f - fold.axisY) * fold.dirY).isAtMost(1e-2f)
+        // ...and the corner still lands under the finger.
+        val s = (1000f - fold.axisX) * fold.dirX + (1500f - fold.axisY) * fold.dirY
+        val finger = (cornerX - fold.axisX) * fold.dirX + (cornerY - fold.axisY) * fold.dirY
+        assertThat(landsAt(s, fold.radius)).isWithin(0.5f).of(finger)
     }
 
     @Test
