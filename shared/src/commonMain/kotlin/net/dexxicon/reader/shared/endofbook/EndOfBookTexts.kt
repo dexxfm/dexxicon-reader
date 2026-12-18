@@ -14,9 +14,9 @@ fun endKicker(audiobook: Boolean, kind: EndReviewKind, seriesIndex: Double?): St
     else -> "YOU FINISHED"
 }
 
-/** "Marked as Read on BookOrbit" or, after Undo, what it went back to. */
+/** "Marked as Finished on BookOrbit" or, after Undo, what it went back to. */
 fun readLine(serverName: String, undone: Boolean): String =
-    if (undone) "Put back as it was on $serverName" else "Marked as Read on $serverName"
+    if (undone) "Put back as it was on $serverName" else "Marked as Finished on $serverName"
 
 /**
  * issues #585, #587 — where the stars go: "on Kavita", "on Kavita and Metron",
@@ -71,7 +71,7 @@ fun nextBookLine(book: NextBook): String {
 /** What's next's line at the top when the review page was skipped. */
 fun finishedBanner(title: String, serverName: String, marked: Boolean, undone: Boolean): String? = when {
     undone -> "$title is put back as it was on $serverName."
-    marked -> "$title is marked as Read on $serverName."
+    marked -> "$title is marked as Finished on $serverName."
     else -> null
 }
 

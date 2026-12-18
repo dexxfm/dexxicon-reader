@@ -73,9 +73,16 @@ class EndOfBookTextsTest {
 
     @Test
     fun bannerAfterSkippingTheReviewPage() {
-        assertEquals("Ivanhoe is marked as Read on Stump.", finishedBanner("Ivanhoe", "Stump", marked = true, undone = false))
+        assertEquals("Ivanhoe is marked as Finished on Stump.", finishedBanner("Ivanhoe", "Stump", marked = true, undone = false))
         assertEquals("Ivanhoe is put back as it was on Stump.", finishedBanner("Ivanhoe", "Stump", marked = true, undone = true))
         assertNull(finishedBanner("Ivanhoe", "Stump", marked = false, undone = false))
+    }
+
+    @Test
+    fun theReviewPageSaysFinished() {
+        // issue #820 — the status is "Finished", as BookOrbit and Grimmory say it.
+        assertEquals("Marked as Finished on BookOrbit", readLine("BookOrbit", undone = false))
+        assertEquals("Put back as it was on BookOrbit", readLine("BookOrbit", undone = true))
     }
 
     @Test

@@ -115,9 +115,9 @@ internal fun WhenYouFinishSection(container: AppContainer, audiobooks: Boolean, 
         SettingRow(
             title = "Review page",
             subtitle = if (audiobooks) {
-                "When it plays to the end: mark it Read, rate and review it on its server, and on Hardcover when connected"
+                "When it plays to the end: mark it Finished, rate and review it on its server, and on Hardcover when connected"
             } else {
-                "After the last page: mark it Read, rate and review it on its server, and on Hardcover when connected"
+                "After the last page: mark it Finished, rate and review it on its server, and on Hardcover when connected"
             },
         ) {
             Switch(checked = review, onCheckedChange = { on -> scope.launch { container.endOfBookStore.setReview(audiobooks, on) } })

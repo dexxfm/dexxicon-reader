@@ -56,7 +56,7 @@ internal fun SeriesStreamSettingsSection(container: AppContainer) {
         ) { value -> scope.launch { store.setScope(value) } }
         Choice(
             "Between issues",
-            "A summary page lets you mark the issue as read and rate it before the next issue opens.",
+            "A summary page lets you mark the issue as finished and rate it before the next issue opens.",
             BetweenIssues.entries,
             settings.between,
             { betweenLabel(it) },

@@ -49,7 +49,7 @@ fun seriesEndLine(title: String): String = "$title is the last issue on your ser
 const val FINISH_HINT = "Turn the page to finish"
 
 /** Continue directly: the message over the next issue. */
-fun directNotice(title: String, serverName: String): String = "$title was marked as Read on $serverName."
+fun directNotice(title: String, serverName: String): String = "$title was marked as Finished on $serverName."
 
 /** The missing-issue question's title: "Saga #13 and #14 are not available". */
 fun gapTitle(series: String, gap: IssueGap): String = when (gap.count) {
@@ -89,7 +89,7 @@ const val REMEMBER_WHERE = "You can change this in Settings › Book Defaults �
 fun runHeading(count: Int): String = if (count == 1) "You read 1 issue" else "You read $count issues"
 
 /**
- * Under it: "Saga #12 to #14 are marked as Read on Tidebank." — the issues marked Read here
+ * Under it: "Saga #12 to #14 are marked as Finished on Tidebank." — the issues marked Finished here
  * (one, two, or a range), on their server or "your servers" when the run crossed servers.
  */
 fun runReadLine(series: String?, issues: List<RunIssue>): String? {
@@ -101,15 +101,15 @@ fun runReadLine(series: String?, issues: List<RunIssue>): String? {
     val last = read.last()
     val firstTitle = issueTitle(series, first.index, first.title)
     return when (read.size) {
-        1 -> "$firstTitle is marked as Read on $where."
-        2 -> "$firstTitle and ${laterTitle(series, last)} are marked as Read on $where."
-        else -> "$firstTitle to ${laterTitle(series, last)} are marked as Read on $where."
+        1 -> "$firstTitle is marked as Finished on $where."
+        2 -> "$firstTitle and ${laterTitle(series, last)} are marked as Finished on $where."
+        else -> "$firstTitle to ${laterTitle(series, last)} are marked as Finished on $where."
     }
 }
 
-/** A run row's line: "Read · Last issue read", "Read · Rated", "Read", or "Not marked as Read". */
+/** A run row's line: "Finished · Last issue read", "Finished · Rated", "Finished", or "Not marked as Finished". */
 fun runRowLine(issue: RunIssue, last: Boolean): String {
-    val state = if (issue.markedRead) "Read" else "Not marked as Read"
+    val state = if (issue.markedRead) "Finished" else "Not marked as Finished"
     return when {
         last -> "$state · Last issue read"
         (issue.stars ?: 0) > 0 -> "$state · Rated"

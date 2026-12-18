@@ -89,7 +89,7 @@ fun BookContextMenu(
             removeFromCollection()
         } else if (!showStatuses) {
             DropdownMenuItem(
-                text = { Text("Mark as read") },
+                text = { Text("Mark as finished") },
                 leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
                 onClick = { onDismiss(); onMarkRead() },
             )
@@ -141,7 +141,7 @@ fun BookContextMenu(
                         if (status == currentStatus) Icon(Icons.Filled.Check, contentDescription = "current")
                     },
                     // setReadingStatus already nudges the % to 100/0 for Read/Unread, so
-                    // this matches the top-level "Mark as read" / "Mark as unread".
+                    // this matches the top-level "Mark as finished" / "Mark as unread".
                     onClick = { onDismiss(); onSetStatus(status) },
                 )
             }
