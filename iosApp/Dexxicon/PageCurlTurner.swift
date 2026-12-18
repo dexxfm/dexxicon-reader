@@ -81,6 +81,7 @@ final class PageCurlTurner: NSObject {
         if controller.busy { return .dropped }
         guard !isSelecting(), !isZoomed(), let still = takeStill(), controller.cover(still: still) else { return .notCurled }
         _ = controller.beginPlayed(readingForward: readingForward, rtl: isRTL(), spread: isSpread())
+        await coverShown()
         guard await move(readingForward) else {
             controller.end()
             return .curled(turned: false)
@@ -98,6 +99,7 @@ final class PageCurlTurner: NSObject {
             return
         }
         let before = place()
+        await coverShown()
         await go()
         let after = place()
         let direction = StillCurlKt.pageCurlMoveDirection(
@@ -190,6 +192,7 @@ final class PageCurlTurner: NSObject {
     }
 
     private func moveAndShowOther(_ readingForward: Bool) async -> Bool {
+        await coverShown()
         guard await move(readingForward) else { return false }
         await showOther()
         return true
@@ -249,6 +252,12 @@ final class PageCurlTurner: NSObject {
     }
 
     // MARK: Waiting
+
+    /// The still laid over the navigator is on screen: Compose draws it a frame or two later, and
+    /// the navigator, moved before then, would show the next page for a frame.
+    private func coverShown() async {
+        for _ in 0..<2 { await FrameWaiter.next() }
+    }
 
     /// The navigator has moved; the web view (or PDFKit) draws the page a frame or two later.
     private func settle() async {
