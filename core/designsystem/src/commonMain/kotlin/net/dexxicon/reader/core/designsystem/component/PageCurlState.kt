@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -165,7 +166,13 @@ class PageCurlState {
         // Worked out as if the free edge were on the right, then mirrored for manga.
         val currentLift = if (played) -PLAYED_LIFT * page.height * sin(PI.toFloat() * progress) else lift
         var cornerX = right - progress * 2f * width
-        var cornerY = restY + currentLift
+        // issue #807 — a corner only just lifted follows the finger up and down by less: the
+        // fold runs the page's whole height, so tilting it swings its far end by the page's
+        // height over how far the corner has come, many times what the finger moved; on a
+        // tall page a few pixels' wobble made the far end of the fold flicker to and fro. Full
+        // follow once the corner has come a quarter of the page's height.
+        val follow = if (played) 1f else min(1f, (right - cornerX) * TILT_FOLLOW / page.height.coerceAtLeast(1f))
+        var cornerY = restY + currentLift * follow
         if (cornerGrab) {
             val farY = if (restY == page.top) page.bottom else page.top
             val held = constrainCorner(cornerX, cornerY, left, restY, farY, width, page.height)
@@ -173,6 +180,7 @@ class PageCurlState {
             cornerY = held.y
         }
         computeCurlFold(fold, right, restY, cornerX, cornerY, 2f * left - right, restY, maxRadius)
+        fold.keepSpineFlat(left, page.top, page.bottom)
         if (!freeEdgeRight && fold.curling) fold.mirrorAbout((left + right) / 2f)
         return fold
     }
@@ -180,6 +188,9 @@ class PageCurlState {
 
 /** The top and bottom share of the edge that grabs a corner rather than the edge. */
 private const val CORNER_ZONE = 0.25f
+
+/** issue #807 — a corner follows the finger up and down fully once it has come 1/[TILT_FOLLOW] of the page's height. */
+private const val TILT_FOLLOW = 4f
 
 /** How far a played curl lifts its bottom corner halfway through, as a share of the page's height. */
 private const val PLAYED_LIFT = 0.06f
