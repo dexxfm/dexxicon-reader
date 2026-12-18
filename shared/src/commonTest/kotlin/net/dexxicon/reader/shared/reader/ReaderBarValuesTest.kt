@@ -38,7 +38,7 @@ class ReaderBarValuesTest {
     }
 
     @Test
-    fun `issue 687 - the default footer reads chapter number, chapter title, then page and progress`() {
+    fun `issue 687 - the default footer reads chapter number then chapter title then page and progress`() {
         val defaults = ReaderDisplayPreferences().barItems
         val values = ReaderBarValues(
             chapterNumber = 3,

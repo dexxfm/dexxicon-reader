@@ -44,7 +44,7 @@ class ReaderChromeTest {
     }
 
     @Test
-    fun `shown bars keep clear of the status bar themselves, hidden ones leave it to the page`() {
+    fun `shown bars keep clear of the status bar themselves while hidden ones leave it to the page`() {
         assertTrue(ReaderChrome.barsPadSafeArea(ShownBars(header = true, footer = false)))
         assertTrue(ReaderChrome.barsPadSafeArea(ShownBars(header = false, footer = true)))
         assertFalse(ReaderChrome.barsPadSafeArea(ShownBars(header = false, footer = false)))
