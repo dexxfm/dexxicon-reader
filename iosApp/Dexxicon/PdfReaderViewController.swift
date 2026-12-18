@@ -45,6 +45,7 @@ final class PdfReaderViewController: UIViewController {
     private var curlPreferences: DatastoreReaderDisplayPreferences?
     /// The settings last given to Readium, to lay the PDF out again for a new size (issue #809).
     private var pdfPreferences: PDFPreferences?
+    private var spreadTask: Task<Void, Never>?
 
     init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?) {
         self.url = url
@@ -294,6 +295,21 @@ final class PdfReaderViewController: UIViewController {
     /// the PDF came out two pages in portrait and one in landscape, a turn behind. Once the view has
     /// its new size, a layout that doesn't fit it is made again, the page kept as for a turn.
     private func spreadFollowsSize(_ nav: PDFNavigatorViewController) {
+        spreadTask?.cancel()
+        spreadTask = Task { [weak self, weak nav] in
+            // Readium's own layout for the turn finishes first: until it has, it has no position, and
+            // laying out again then would open the PDF at its first page.
+            for _ in 0..<30 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard !Task.isCancelled, let nav else { return }
+                if nav.currentLocation != nil { break }
+            }
+            guard !Task.isCancelled, let self, let nav, nav.currentLocation != nil else { return }
+            self.layOutForSize(nav)
+        }
+    }
+
+    private func layOutForSize(_ nav: PDFNavigatorViewController) {
         guard nav.settings.spread == .auto, let pdfView = nav.pdfView, let prefs = pdfPreferences else { return }
         let bounds = nav.view.bounds
         guard bounds.width > 0, bounds.height > 0 else { return }
