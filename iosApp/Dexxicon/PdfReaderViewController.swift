@@ -1,4 +1,5 @@
 import UIKit
+import PDFKit
 import ReadiumShared
 import ReadiumStreamer
 import ReadiumNavigator
@@ -37,6 +38,9 @@ final class PdfReaderViewController: UIViewController {
     private var tocEntries: [TocEntry] = []
     private var currentLocator: Locator?
     private var saveTask: Task<Void, Never>?
+    /// issue #805 — the Curl page turn, and the settings it goes by.
+    private let curlTurner = PageCurlTurner()
+    private var curlPreferences: DatastoreReaderDisplayPreferences?
 
     init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?) {
         self.url = url
@@ -198,8 +202,10 @@ final class PdfReaderViewController: UIViewController {
             onFullscreenChange: { [weak self] fullscreen in
                 guard let self else { return }
                 FullScreenReaderPresentation.setFullscreen(fullscreen.boolValue, for: self)
-            }
+            },
+            curl: curlTurner.controller
         )
+        setUpCurl(nav)
         addChild(chrome)
         chrome.view.frame = view.bounds
         chrome.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -222,6 +228,54 @@ final class PdfReaderViewController: UIViewController {
                 currentLocatorJson: try? currentLocator?.jsonString()
             )
         )
+    }
+
+    /// issue #805 — Curl: a swipe on the page curls it over, when the PDF is paginated. Its pages
+    /// don't turn on a tap here (as on Android), so it's swipes only.
+    private func setUpCurl(_ nav: PDFNavigatorViewController) {
+        curlTurner.isOn = { [weak self] in
+            guard let prefs = self?.curlPreferences else { return false }
+            return prefs.curls(reduceMotion: UIAccessibility.isReduceMotionEnabled) && !prefs.scroll
+        }
+        curlTurner.isRTL = { [weak nav] in nav?.settings.readingProgression == .rtl }
+        curlTurner.isSpread = { [weak nav] in nav?.pdfView?.displayMode == .twoUp }
+        curlTurner.isSelecting = { [weak nav] in nav?.pdfView?.currentSelection != nil }
+        curlTurner.isZoomed = { [weak nav] in
+            guard let pdfView = nav?.pdfView else { return false }
+            return pdfView.scaleFactor > pdfView.minScaleFactor * 1.01
+        }
+        curlTurner.move = { [weak self] readingForward in await self?.movePage(readingForward) ?? false }
+        curlTurner.stillView = { [weak nav] in nav?.view }
+        curlTurner.install(on: nav.view)
+        curlTurner.refresh()
+    }
+
+    /// issue #805 — a page on or back with no animation, under the curl.
+    private func movePage(_ readingForward: Bool) async -> Bool {
+        guard let navigator else { return false }
+        if let pdfView = navigator.pdfView, let document = pdfView.document, let page = pdfView.currentPage {
+            if pdfView.displayMode == .twoUp {
+                // PDFKit knows how its spreads pair the pages.
+                if readingForward, pdfView.canGoToNextPage {
+                    pdfView.goToNextPage(nil)
+                    return true
+                }
+                if !readingForward, pdfView.canGoToPreviousPage {
+                    pdfView.goToPreviousPage(nil)
+                    return true
+                }
+            } else {
+                let index = document.index(for: page) + (readingForward ? 1 : -1)
+                if index >= 0, index < document.pageCount, let target = document.page(at: index) {
+                    pdfView.go(to: target)
+                    return true
+                }
+            }
+        }
+        // A publication of several PDF files: the next or last one.
+        return readingForward
+            ? await navigator.goForward(options: NavigatorGoOptions())
+            : await navigator.goBackward(options: NavigatorGoOptions())
     }
 
     private func currentTocRef() -> String? {
@@ -274,6 +328,8 @@ final class PdfReaderViewController: UIViewController {
     /// narrow as that one: PDFKit/PDFium both only honour fit + scroll axis here, and the page
     /// background comes from the shared chrome's own `Scaffold` colour, not the engine.
     private func submitPreferences(_ prefs: DatastoreReaderDisplayPreferences) {
+        curlPreferences = prefs
+        curlTurner.refresh()
         let pdfPrefs = PDFPreferences(
             fit: prefs.pdfFitMode == DatastoreReaderFitMode.pageWidth ? .width : .page,
             scroll: prefs.scroll,

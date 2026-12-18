@@ -108,6 +108,9 @@ import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.epub.progressionFromLocatorJson
 import net.dexxicon.reader.shared.reader.epub.titleFromLocatorJson
 import net.dexxicon.reader.shared.reader.pdf.PdfProgressBridge
+import net.dexxicon.reader.shared.reader.curl.PageCurlController
+import net.dexxicon.reader.shared.reader.curl.PageCurlOverlay
+import net.dexxicon.reader.core.designsystem.component.PrintedPaper
 import net.dexxicon.reader.shared.reader.pdf.PdfReaderActions
 import net.dexxicon.reader.shared.reader.pdf.PdfReaderNativeState
 import net.dexxicon.reader.shared.reader.pdf.PdfReaderScreen
@@ -649,6 +652,8 @@ fun EpubReaderViewController(
     serverId: String,
     bookId: String,
     onFullscreenChange: (Boolean) -> Unit,
+    /** issue #805 — the Curl page turn, drawn over the navigator. */
+    curl: PageCurlController,
 ): UIViewController = ComposeUIViewController {
     val native by appContainer.epubReaderState.collectAsState()
     val chromeVisible by appContainer.epubChromeVisible.collectAsState()
@@ -852,6 +857,9 @@ fun EpubReaderViewController(
                         modifier = Modifier.fillMaxSize(),
                         update = { it.zoom = zoom },
                     )
+                    // issue #805 — the whole page curls, its margins too.
+                    val page = preferences.iosEpubBackground(isSystemInDarkTheme())
+                    PageCurlOverlay(curl, backdrop = page, paper = page, geometry.left, geometry.top, geometry.right, geometry.bottom)
                 },
             )
         }
@@ -912,6 +920,8 @@ fun PdfReaderViewController(
     serverId: String,
     bookId: String,
     onFullscreenChange: (Boolean) -> Unit,
+    /** issue #805 — the Curl page turn, drawn over the navigator. */
+    curl: PageCurlController,
 ): UIViewController = ComposeUIViewController {
     val native by appContainer.pdfReaderState.collectAsState()
     val chromeVisible by appContainer.pdfChromeVisible.collectAsState()
@@ -992,6 +1002,8 @@ fun PdfReaderViewController(
                         factory = { navigatorViewController },
                         modifier = Modifier.fillMaxSize(),
                     )
+                    // issue #805 — a PDF page is printed on white, whatever the theme.
+                    PageCurlOverlay(curl, backdrop = PrintedPaper, paper = PrintedPaper)
                 },
             )
         }
