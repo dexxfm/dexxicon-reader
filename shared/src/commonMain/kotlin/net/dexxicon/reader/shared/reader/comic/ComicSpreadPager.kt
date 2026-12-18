@@ -68,11 +68,21 @@ import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderTapZone
+import net.dexxicon.reader.core.designsystem.component.LocalReaderBackdrop
+import net.dexxicon.reader.core.designsystem.component.PageCurlState
+import net.dexxicon.reader.core.designsystem.component.PrintedPaper
+import net.dexxicon.reader.core.designsystem.component.curlMaxRadius
+import net.dexxicon.reader.core.designsystem.component.drawPageCurl
+import net.dexxicon.reader.core.designsystem.component.rememberReduceMotion
 import net.dexxicon.reader.core.designsystem.theme.LocalEink
 
 /** A guided view swipe steps to the next panel past this distance, or a quick flick. */
 private val PANEL_SWIPE_DISTANCE = 48.dp
 private const val PANEL_SWIPE_VELOCITY = 450f
+
+/** issue #805 — a curl turns on a flick this fast (a second), once the finger has come this far. */
+private val CURL_FLICK_VELOCITY = 450.dp
+private val CURL_FLICK_DISTANCE = 16.dp
 
 /**
  * The comic reader's pages (issue #464), shared by Android and iOS: a pager of spreads — one
@@ -145,6 +155,14 @@ fun ComicSpreadPager(
     var zoomedByHand by remember { mutableStateOf(false) }
     val freeZoom by remember { derivedStateOf { zoomedByHand && zoom.transform?.isZoomed == true } }
     val instant = preferences.turnsInstantly
+    // issue #805 — Curl: swipes and taps curl the page over, unless zoomed in or in guided view,
+    // where swipes keep moving the page and the panels as before.
+    val curlOn = preferences.curls(reduceMotion = rememberReduceMotion())
+    val curl = remember { PageCurlState() }
+    var curlPlan by remember { mutableStateOf<CurlPlan?>(null) }
+    val backdrop = LocalReaderBackdrop.current
+    val density = LocalDensity.current
+    val curlSwipes = curlOn && !guided && zoom.transform?.isZoomed != true
 
     fun visualPages(spread: ComicSpread) = if (rightToLeft) spread.pages.asReversed() else spread.pages
     fun baseOf(spread: ComicSpread) = spreadBaseRect(viewport, visualPages(spread).map(cache::aspect), fitWidth)
@@ -251,14 +269,72 @@ fun ComicSpreadPager(
         dim.show(target, instant)
     }
 
+    // issue #805 — what a curl to the spread before or after the one showing draws, or null when
+    // it can't curl there: no such spread, the end of the book, or a page not decoded yet.
+    fun planCurl(forward: Boolean): CurlPlan? {
+        val from = pagerState.settledPage
+        val to = from + if (forward) 1 else -1
+        val fromSpread = currentSpreads.getOrNull(from) ?: return null
+        val toSpread = currentSpreads.getOrNull(to) ?: return null
+        if ((fromSpread.pages + toSpread.pages).any { cache.image(it) == null }) return null
+        val fromBase = baseOf(fromSpread)
+        val toBase = baseOf(toSpread)
+        val fromVisual = visualPages(fromSpread)
+        val toVisual = visualPages(toSpread)
+        val fromRects = spreadPageRects(zoom.current(fromBase, viewport).drawnRect(fromBase), fromVisual.map(cache::aspect))
+        val toRects = spreadPageRects(identityTransform(toBase).clamped(toBase, viewport).drawnRect(toBase), toVisual.map(cache::aspect))
+        return comicCurlPlan(
+            forward = forward,
+            rightToLeft = rightToLeft,
+            viewport = viewport,
+            from = fromVisual.mapIndexed { i, page -> Placed(cache.image(page)!!, fromRects[i]) },
+            to = toVisual.mapIndexed { i, page -> Placed(cache.image(page)!!, toRects[i]) },
+            backdrop = backdrop,
+        )
+    }
+
+    // issue #805 — the curl is over: the pager moves to where it went, under it, then it goes.
+    suspend fun finishCurl(target: Int?) {
+        if (target != null) pagerState.scrollToPage(target)
+        curl.end()
+        curlPlan = null
+    }
+
     fun turn(forward: Boolean) {
         val target = pagerState.settledPage + if (forward) 1 else -1
         val last = spreads.lastIndex + if (hasEnd) 1 else 0
         if (target !in 0..last) return
+        if (curl.active) return
+        // issue #805 — a tap curls the page with a short curl of its own.
+        val plan = if (curlOn && zoom.transform?.isZoomed != true) planCurl(forward) else null
+        if (plan != null) {
+            curlPlan = plan
+            curl.begin(plan.page, plan.freeEdgeRight, backward = !forward, grabY = null, turnedInView = plan.back != null)
+            scope.launch {
+                curl.play()
+                finishCurl(target)
+            }
+            return
+        }
         // issue #613 — "Instant": the next page appears without the slide.
         scope.launch {
             if (preferences.turnsInstantly) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
         }
+    }
+
+    // issue #805 — a swipe curls the page. Returns false when it can't (the drag is then ignored);
+    // the end of the book, or a page still loading, slides there instead.
+    fun startCurl(down: Offset, physicallyForward: Boolean): Boolean {
+        if (curl.active) return false
+        val forward = physicallyForward != rightToLeft
+        val plan = planCurl(forward)
+        if (plan == null) {
+            turn(forward)
+            return false
+        }
+        curlPlan = plan
+        curl.begin(plan.page, plan.freeEdgeRight, backward = !forward, grabY = down.y, turnedInView = plan.back != null)
+        return true
     }
 
     fun showWhole(spread: ComicSpread) {
@@ -292,97 +368,123 @@ fun ComicSpreadPager(
     val stepping = guided && !freeZoom && arrived != null &&
         (panels?.isNotEmpty() ?: arrived.spread.pages.all { cache.image(it) != null })
 
-    HorizontalPager(
-        state = pagerState,
-        modifier = modifier.fillMaxSize().onSizeChanged { viewport = it.toSize() },
-        reverseLayout = rightToLeft,
-        beyondViewportPageCount = 1,
-        userScrollEnabled = !stepping,
-        flingBehavior = PagerDefaults.flingBehavior(
+    Box(modifier.fillMaxSize().onSizeChanged { viewport = it.toSize() }) {
+        HorizontalPager(
             state = pagerState,
-            snapPositionalThreshold = preferences.swipeSensitivity.commitFraction.coerceIn(0.05f, 0.95f),
-        ),
-        key = { index -> currentSpreads.getOrNull(index)?.first ?: -index },
-    ) { index ->
-        val spread = currentSpreads.getOrNull(index)
-        if (spread == null) {
-            if (index == currentSpreads.size) EndOfComicPage()
-            return@HorizontalPager
-        }
-        val visual = visualPages(spread)
-        val aspects = visual.map(cache::aspect)
-        val base = spreadBaseRect(viewport, aspects, fitWidth)
-        val active = index == pagerState.settledPage && !pagerState.isScrollInProgress
-        val transform = if (index == pagerState.settledPage) {
-            zoom.current(base, viewport)
-        } else {
-            identityTransform(base).clamped(base, viewport)
-        }
-        SpreadSurface(
-            pages = visual,
-            aspects = aspects,
-            drawn = transform.drawnRect(base),
-            cache = cache,
-            dim = dim.takeIf { index == pagerState.settledPage },
-            dimColor = dimColor,
-            panelLabel = if (index == pagerState.settledPage && place.framed >= 0) {
-                "panel ${place.framed + 1} of ${panels.orEmpty().size}"
-            } else {
-                null
-            },
-            gestures = SpreadGestures(
-                isActive = { active },
-                isStepping = { stepping },
-                canPan = { delta ->
-                    val t = zoom.current(base, viewport)
-                    if (abs(delta.x) >= abs(delta.y)) {
-                        t.canPanHorizontally(delta.x, base, viewport)
-                    } else {
-                        t.overflowsVertically(base, viewport)
-                    }
-                },
-                onPan = { delta -> zoom.snapTo(zoom.current(base, viewport).pannedBy(delta.x, delta.y, base, viewport)) },
-                onPinch = { factor, centroid, pan ->
-                    place = place.zoomedOut()
-                    zoomedByHand = true
-                    zoom.snapTo(
-                        zoom.current(base, viewport)
-                            .zoomedAbout(factor, centroid, base, viewport)
-                            .pannedBy(pan.x, pan.y, base, viewport),
-                    )
-                },
-                onPanelSwipe = { physicallyForward -> step(forward = physicallyForward != rightToLeft) },
-                onTap = { position ->
-                    val width = viewport.width
-                    val zoomed = if (guided) freeZoom else zoom.current(base, viewport).isZoomed
-                    val turns = tapNavigation && !zoomed && width > 0f
-                    val move: (Boolean) -> Unit = { forward -> if (guided) step(forward) else turn(forward) }
-                    when (if (turns) ReaderTapZone.at(position.x / width) else ReaderTapZone.MIDDLE) {
-                        ReaderTapZone.LEFT -> move(rightToLeft)
-                        ReaderTapZone.RIGHT -> move(!rightToLeft)
-                        ReaderTapZone.MIDDLE -> onToggleChrome()
-                    }
-                },
-                onDoubleTap = { position ->
-                    val now = zoom.current(base, viewport)
-                    val hit = if (guided) panelAt(position, panels.orEmpty(), now.drawnRect(base)) else -1
-                    when {
-                        // Guided view: frame the panel under the finger; stepping carries on from it.
-                        hit >= 0 && hit != place.framed -> place = GuidedPlace.at(hit)
-                        // The framed panel again, or a gutter while framed: back to the whole spread.
-                        place.framed >= 0 -> {
-                            showWhole(spread)
-                            place = place.zoomedOut()
-                        }
-                        else -> {
-                            val target = now.doubleTapped(position, base, viewport)
-                            zoomedByHand = target.isZoomed
-                            zoom.animateTo(target.takeIf { it.isZoomed }, base, viewport)
-                        }
-                    }
-                },
+            modifier = Modifier.fillMaxSize(),
+            reverseLayout = rightToLeft,
+            beyondViewportPageCount = 1,
+            // issue #805 — with Curl the spread's own gestures turn the page.
+            userScrollEnabled = !stepping && !curlSwipes,
+            flingBehavior = PagerDefaults.flingBehavior(
+                state = pagerState,
+                snapPositionalThreshold = preferences.swipeSensitivity.commitFraction.coerceIn(0.05f, 0.95f),
             ),
-        )
+            key = { index -> currentSpreads.getOrNull(index)?.first ?: -index },
+        ) { index ->
+            val spread = currentSpreads.getOrNull(index)
+            if (spread == null) {
+                if (index == currentSpreads.size) EndOfComicPage()
+                return@HorizontalPager
+            }
+            val visual = visualPages(spread)
+            val aspects = visual.map(cache::aspect)
+            val base = spreadBaseRect(viewport, aspects, fitWidth)
+            val active = index == pagerState.settledPage && !pagerState.isScrollInProgress
+            val transform = if (index == pagerState.settledPage) {
+                zoom.current(base, viewport)
+            } else {
+                identityTransform(base).clamped(base, viewport)
+            }
+            SpreadSurface(
+                pages = visual,
+                aspects = aspects,
+                drawn = transform.drawnRect(base),
+                cache = cache,
+                dim = dim.takeIf { index == pagerState.settledPage },
+                dimColor = dimColor,
+                panelLabel = if (index == pagerState.settledPage && place.framed >= 0) {
+                    "panel ${place.framed + 1} of ${panels.orEmpty().size}"
+                } else {
+                    null
+                },
+                gestures = SpreadGestures(
+                    isActive = { active },
+                    isStepping = { stepping },
+                    canPan = { delta ->
+                        val t = zoom.current(base, viewport)
+                        if (abs(delta.x) >= abs(delta.y)) {
+                            t.canPanHorizontally(delta.x, base, viewport)
+                        } else {
+                            t.overflowsVertically(base, viewport)
+                        }
+                    },
+                    onPan = { delta -> zoom.snapTo(zoom.current(base, viewport).pannedBy(delta.x, delta.y, base, viewport)) },
+                    onPinch = { factor, centroid, pan ->
+                        place = place.zoomedOut()
+                        zoomedByHand = true
+                        zoom.snapTo(
+                            zoom.current(base, viewport)
+                                .zoomedAbout(factor, centroid, base, viewport)
+                                .pannedBy(pan.x, pan.y, base, viewport),
+                        )
+                    },
+                    onPanelSwipe = { physicallyForward -> step(forward = physicallyForward != rightToLeft) },
+                    curlSwipes = { curlSwipes },
+                    onCurlStart = ::startCurl,
+                    onCurlDrag = { travel -> curl.drag(travel.x, travel.y) },
+                    onCurlEnd = { velocityX ->
+                        val flick = with(density) { CURL_FLICK_VELOCITY.toPx() }
+                        val minTravel = with(density) { CURL_FLICK_DISTANCE.toPx() } / curl.page.width.coerceAtLeast(1f)
+                        scope.launch {
+                            val turned = curl.release(velocityX, flick, minTravel)
+                            val target = pagerState.settledPage + when {
+                                !turned -> 0
+                                curl.backward -> -1
+                                else -> 1
+                            }
+                            finishCurl(target.takeIf { turned })
+                        }
+                    },
+                    onTap = { position ->
+                        val width = viewport.width
+                        val zoomed = if (guided) freeZoom else zoom.current(base, viewport).isZoomed
+                        val turns = tapNavigation && !zoomed && width > 0f
+                        val move: (Boolean) -> Unit = { forward -> if (guided) step(forward) else turn(forward) }
+                        when (if (turns) ReaderTapZone.at(position.x / width) else ReaderTapZone.MIDDLE) {
+                            ReaderTapZone.LEFT -> move(rightToLeft)
+                            ReaderTapZone.RIGHT -> move(!rightToLeft)
+                            ReaderTapZone.MIDDLE -> onToggleChrome()
+                        }
+                    },
+                    onDoubleTap = { position ->
+                        val now = zoom.current(base, viewport)
+                        val hit = if (guided) panelAt(position, panels.orEmpty(), now.drawnRect(base)) else -1
+                        when {
+                            // Guided view: frame the panel under the finger; stepping carries on from it.
+                            hit >= 0 && hit != place.framed -> place = GuidedPlace.at(hit)
+                            // The framed panel again, or a gutter while framed: back to the whole spread.
+                            place.framed >= 0 -> {
+                                showWhole(spread)
+                                place = place.zoomedOut()
+                            }
+                            else -> {
+                                val target = now.doubleTapped(position, base, viewport)
+                                zoomedByHand = target.isZoomed
+                                zoom.animateTo(target.takeIf { it.isZoomed }, base, viewport)
+                            }
+                        }
+                    },
+                ),
+            )
+        }
+        // issue #805 — the curl, drawn over the pager while a page turns.
+        val plan = curlPlan
+        if (curl.active && plan != null) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawPageCurl(curl, curlMaxRadius(plan.page.width), PrintedPaper, plan.under, plan.front, plan.back)
+            }
+        }
     }
 }
 
@@ -415,9 +517,18 @@ private class SpreadGestures(
     val onPanelSwipe: (physicallyForward: Boolean) -> Unit,
     val onTap: (Offset) -> Unit,
     val onDoubleTap: (Offset) -> Unit,
+    /** issue #805 — whether a swipe curls the page (Curl, not zoomed in, not in guided view). */
+    val curlSwipes: () -> Boolean,
+    /** Starts a curl from where the finger came down; false when there's nothing to curl to. */
+    val onCurlStart: (down: Offset, physicallyForward: Boolean) -> Boolean,
+    /** The finger has moved this far since it came down. */
+    val onCurlDrag: (Offset) -> Unit,
+    /** The finger let go, moving at this many pixels a second across the page. */
+    val onCurlEnd: (velocityX: Float) -> Unit,
 )
 
-private enum class DragMode { PAN, PANEL_SWIPE }
+/** [CURL] curls the page; [IGNORE] swallows a swipe that can't (a curl still finishing). */
+private enum class DragMode { PAN, PANEL_SWIPE, CURL, IGNORE }
 
 @Composable
 private fun SpreadSurface(
@@ -456,45 +567,65 @@ private fun SpreadSurface(
                     var pinched = false
                     var travel = Offset.Zero
                     var swipeDx = 0f
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val pressed = event.changes.filter { it.pressed }
-                        if (pressed.isEmpty()) break
-                        if (pressed.size >= 2) {
-                            pinched = true
-                            current.onPinch(event.calculateZoom(), event.calculateCentroid(useCurrent = true), event.calculatePan())
-                            event.changes.forEach { it.consume() }
-                            continue
-                        }
-                        val change = pressed.first()
-                        val delta = change.positionChange()
-                        if (pinched) {
-                            // One finger left after a pinch: keep panning the zoomed spread.
-                            current.onPan(delta)
-                            change.consume()
-                            continue
-                        }
-                        velocity.addPosition(change.uptimeMillis, change.position)
-                        if (mode == null) {
-                            if (change.isConsumed) break // the pager took this drag
-                            travel += delta
-                            if (travel.getDistance() < viewConfiguration.touchSlop) continue
-                            mode = when {
-                                current.isStepping() -> DragMode.PANEL_SWIPE
-                                current.canPan(travel) -> DragMode.PAN
-                                else -> null
+                    // issue #805 — a curl is always let go of, even when the gesture is cut short.
+                    var curlEnded = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            if (pressed.size >= 2 && mode != DragMode.CURL && mode != DragMode.IGNORE) {
+                                pinched = true
+                                current.onPinch(event.calculateZoom(), event.calculateCentroid(useCurrent = true), event.calculatePan())
+                                event.changes.forEach { it.consume() }
+                                continue
                             }
-                            // Nothing to pan that way: leave the drag to the pager (a page turn).
-                            if (mode == null) break
-                            if (mode == DragMode.PAN) current.onPan(travel) else swipeDx += travel.x
+                            val change = pressed.first()
+                            val delta = change.positionChange()
+                            if (pinched) {
+                                // One finger left after a pinch: keep panning the zoomed spread.
+                                current.onPan(delta)
+                                change.consume()
+                                continue
+                            }
+                            velocity.addPosition(change.uptimeMillis, change.position)
+                            if (mode == null) {
+                                if (change.isConsumed) break // the pager took this drag
+                                travel += delta
+                                if (travel.getDistance() < viewConfiguration.touchSlop) continue
+                                mode = when {
+                                    current.isStepping() -> DragMode.PANEL_SWIPE
+                                    current.canPan(travel) -> DragMode.PAN
+                                    current.curlSwipes() && abs(travel.x) > abs(travel.y) ->
+                                        if (current.onCurlStart(down.position, travel.x < 0)) DragMode.CURL else DragMode.IGNORE
+                                    else -> null
+                                }
+                                // Nothing to pan that way: leave the drag to the pager (a page turn).
+                                if (mode == null) break
+                                when (mode) {
+                                    DragMode.PAN -> current.onPan(travel)
+                                    DragMode.PANEL_SWIPE -> swipeDx += travel.x
+                                    DragMode.CURL -> current.onCurlDrag(travel)
+                                    DragMode.IGNORE -> Unit
+                                }
+                                change.consume()
+                                continue
+                            }
+                            travel += delta
+                            when (mode) {
+                                DragMode.PAN -> current.onPan(delta)
+                                DragMode.PANEL_SWIPE -> swipeDx += delta.x
+                                DragMode.CURL -> current.onCurlDrag(travel)
+                                DragMode.IGNORE -> Unit
+                            }
                             change.consume()
-                            continue
                         }
-                        when (mode) {
-                            DragMode.PAN -> current.onPan(delta)
-                            DragMode.PANEL_SWIPE -> swipeDx += delta.x
+                        if (mode == DragMode.CURL) {
+                            curlEnded = true
+                            current.onCurlEnd(velocity.calculateVelocity().x)
                         }
-                        change.consume()
+                    } finally {
+                        if (mode == DragMode.CURL && !curlEnded) current.onCurlEnd(0f)
                     }
                     if (mode == DragMode.PANEL_SWIPE) {
                         val vx = velocity.calculateVelocity().x

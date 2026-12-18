@@ -50,6 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,7 @@ import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity
 import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.LocalReaderBackdrop
 import net.dexxicon.reader.core.designsystem.component.PillTopBarHeight
 import net.dexxicon.reader.core.designsystem.component.ToolPill
 import net.dexxicon.reader.shared.reader.ReaderChrome
@@ -290,7 +292,8 @@ private fun ReaderContent(
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .readerBrightnessGesture(brightness, preferences.brightnessGesture),
         ) {
-            readerContent()
+            // issue #805 — the colour round the pages, for the curl to draw on.
+            CompositionLocalProvider(LocalReaderBackdrop provides surface) { readerContent() }
             // issue #613 — E-ink's "Screen refresh" flash.
             ScreenRefreshFlash(currentPage, preferences)
         }
