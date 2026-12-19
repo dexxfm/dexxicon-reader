@@ -15,6 +15,14 @@ class XRayHtmlTest {
     }
 
     @Test
+    fun blocksThatRunTogetherAreOnLinesOfTheirOwn() {
+        val html = "<body><h1>1. The Harbour</h1><p>Mara had never seen the sea.</p><p>Tobin<br/>laughed.</p></body>"
+        assertEquals("1. The Harbour\nMara had never seen the sea.\nTobin\nlaughed.", XRayHtml.text(html))
+        val text = XRayHtml.text(html)
+        XRayHtml.blocks(html).forEach { block -> assertTrue(text.startsWith(block.text, block.offset)) }
+    }
+
+    @Test
     fun blocksPointAtTheirTextInTheWholeText() {
         val html = "<body>\n  <h1>Cast of characters</h1>\n  <p>Mara — the guide's daughter.</p>\n  <p>Tobin: a caravan hand.</p>\n</body>"
         val text = XRayHtml.text(html)
@@ -81,11 +89,14 @@ class XRayCastListTest {
         assertEquals("Mara" to "the guide's daughter.", XRayCastList.parse("Mara — the guide's daughter.", XRayKind.PERSON))
         assertEquals("Captain Orrin" to "leads the caravan", XRayCastList.parse("Captain Orrin: leads the caravan", XRayKind.PERSON))
         assertEquals("Mr. Venn" to "a trader", XRayCastList.parse("Mr. Venn - a trader", XRayKind.PERSON))
+        assertEquals("Captain Orrin" to "leads the caravan.", XRayCastList.parse("Captain Orrin — leads the caravan.", XRayKind.PERSON))
+        assertEquals("Ilse" to "a trader, from Kesh.", XRayCastList.parse("Ilse — a trader, from Kesh.", XRayKind.PERSON))
     }
 
     @Test
     fun aLineThatIsNotAnEntryIsLeftOut() {
         assertNull(XRayCastList.parse("In order of appearance", XRayKind.PERSON))
+        assertNull(XRayCastList.parse("Cast of characters", XRayKind.PERSON))
         assertNull(XRayCastList.parse("the ones who walk — and the ones who ride", XRayKind.PERSON))
     }
 

@@ -28,10 +28,13 @@ object XRayCastList {
     fun parse(line: String, kind: XRayKind): Pair<String, String>? {
         // "Mr. Smith" keeps its dot: it isn't where the name ends.
         val kept = XRayNameFinder.TITLES.fold(line) { acc, title -> acc.replace("$title. ", "$title.\u0000") }
-        val match = ENTRY.find(kept) ?: return null
-        val name = match.groupValues[1].trim().trim('*', '•', '·', '-', ' ').replace('\u0000', ' ')
-        val text = match.groupValues[3].trim().replace('\u0000', ' ')
-        if (name.isEmpty() || text.length < 3 || name.length > 60) return null
+        // The first separator after the name, found by hand so it's the same on every platform
+        // (on the iPhone a regex split "Captain Orrin — leads" after "Captain").
+        val cut = SEPARATORS.mapNotNull { sep -> kept.indexOf(sep, 1).takeIf { it in 1..MAX_NAME }?.let { it to sep } }
+            .minWithOrNull(compareBy<Pair<Int, String>> { it.first }.thenByDescending { it.second.length }) ?: return null
+        val name = kept.substring(0, cut.first).trim().trim('*', '•', '·', '-', ' ').replace('\u0000', ' ')
+        val text = kept.substring(cut.first + cut.second.length).trim().replace('\u0000', ' ')
+        if (name.isEmpty() || text.length < 3 || name.length > MAX_NAME) return null
         if (name.split(' ').size > XRayNameFinder.MAX_WORDS + 1) return null
         // A cast list's names start with a capital; a glossary may list lower-case terms.
         if (kind == XRayKind.PERSON && !name.first().isUpperCase()) return null
@@ -55,6 +58,8 @@ object XRayCastList {
     )
     private val GLOSSARY = listOf("glossary", "glossary of terms", "terms", "a glossary", "gazetteer", "lexicon", "places", "guide to names")
 
-    /** "Name — text", "Name: text", "Name, text", "Name. Text". */
-    private val ENTRY = Regex("^(.{1,60}?)\\s*(\\s[—–-]\\s|[—–]|:|,\\s|\\.\\s)\\s*(.+)$")
+    private const val MAX_NAME = 60
+
+    /** What comes between a name and what the book says about it: "Name — text", "Name: text", "Name, text", "Name. Text". */
+    private val SEPARATORS = listOf(" — ", " – ", " - ", "—", "–", ": ", ":", ", ", ". ")
 }

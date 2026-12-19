@@ -7,18 +7,33 @@ package net.dexxicon.reader.shared.reader.xray
  * place found here can be underlined on the page.
  */
 object XRayHtml {
-    /** The body's text, as the page has it. */
+    /** The body's text, as the page has it, with a line break where two blocks would run together. */
     fun text(html: String): String {
         val body = bodyOf(html)
         val out = StringBuilder(body.length)
+        // A block ended or began with no space since the last text: a line break before the next.
+        var pendingBreak = false
+        fun add(text: CharSequence) {
+            if (text.isEmpty()) return
+            if (pendingBreak && !text[0].isWhitespace()) out.append('\n')
+            pendingBreak = false
+            out.append(text)
+        }
         var i = 0
         while (i < body.length) {
             val c = body[i]
             when {
-                c == '<' -> i = skipTag(body, i)
-                c == '&' -> i = decodeEntity(body, i, out)
+                c == '<' -> {
+                    if (breaksText(body, i) && out.isNotEmpty() && !out.last().isWhitespace()) pendingBreak = true
+                    i = skipTag(body, i)
+                }
+                c == '&' -> {
+                    val decoded = StringBuilder()
+                    i = decodeEntity(body, i, decoded)
+                    add(decoded)
+                }
                 else -> {
-                    out.append(c)
+                    add(c.toString())
                     i++
                 }
             }
@@ -56,9 +71,14 @@ object XRayHtml {
                 blocks += block
             }
         }
+        var lastSpace = false
+        var pendingBreak = false
         var started = false
         fun add(text: CharSequence) {
             for (ch in text) {
+                if (pendingBreak && !ch.isWhitespace()) offset++
+                pendingBreak = false
+                lastSpace = ch.isWhitespace()
                 if (!started && !ch.isWhitespace()) {
                     started = true
                     start = offset
@@ -75,6 +95,8 @@ object XRayHtml {
                     val name = tagName(body, i)
                     val end = skipTag(body, i)
                     if (name != null && name.removePrefix("/") in BLOCK_TAGS) {
+                        // As [text] does: a line break between blocks that run together.
+                        if (offset > 0 && !lastSpace) pendingBreak = true
                         close(name.removePrefix("/").takeIf { name.startsWith("/") })
                         started = false
                     }
@@ -95,6 +117,15 @@ object XRayHtml {
         term?.let { blocks += it }
         return blocks
     }
+
+    /**
+     * Whether the tag at [at] starts or ends a block. The page shows blocks on lines of their own,
+     * but `textContent` runs "The Harbour" and "Mara had" together when nothing is between their
+     * tags; [text] puts a line break there, so a name at the start of a paragraph is a word of its
+     * own. Readium matches a quote loosely, so the underline still finds its place.
+     */
+    private fun breaksText(html: String, at: Int): Boolean =
+        tagName(html, at)?.removePrefix("/")?.let { it in BLOCK_TAGS } == true
 
     private fun bodyOf(html: String): String {
         val open = BODY_OPEN.find(html) ?: return html
