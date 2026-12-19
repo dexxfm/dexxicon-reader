@@ -68,6 +68,7 @@ import net.dexxicon.reader.shared.player.PlayerActions
 import net.dexxicon.reader.shared.player.CloseWhenBookFinishes
 import net.dexxicon.reader.shared.player.PairedBookAction
 import net.dexxicon.reader.shared.player.PlayerScreen
+import net.dexxicon.reader.shared.player.playerSliderSetting
 import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.reader.AudiobookProgressSync
 import net.dexxicon.reader.shared.reader.ReaderBarValues
@@ -388,7 +389,11 @@ fun PlayerViewController(onBack: () -> Unit): UIViewController = ComposeUIViewCo
         // issue #395 — a root of its own, so it needs the app's theme itself.
         AppThemed {
             Box(Modifier.fillMaxSize().sideColumnFullHeight()) {
+                // issue #821
+                val sliderSetting = playerSliderSetting(appContainer.playerPreferences)
                 PlayerScreen(
+                    slider = sliderSetting.slider,
+                    onSwapSlider = sliderSetting.swap,
                     state = state,
                     actions = actions,
                     onBack = onBack,

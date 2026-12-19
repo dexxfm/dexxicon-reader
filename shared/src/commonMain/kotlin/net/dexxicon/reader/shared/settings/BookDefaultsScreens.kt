@@ -53,6 +53,7 @@ import net.dexxicon.reader.core.datastore.ReaderScrollMode
 import net.dexxicon.reader.core.datastore.ReaderSwipeSensitivity
 import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.ChoiceRow
+import net.dexxicon.reader.core.model.PlayerSlider
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.reader.proportionalScaleLabel
 import net.dexxicon.reader.shared.reader.ReaderProportionalScaleControl
@@ -104,6 +105,23 @@ fun AudiobookDefaultsScreen(
                 Switch(checked = prefs.skipSilence, onCheckedChange = state::setSkipSilence)
             }
         }
+        // issue #821 — the player's swap chip changes this same setting.
+        LayoutSpacer(Modifier.height(12.dp))
+        Text("Player slider", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "What the player's slider moves through. The other shows as a thin bar above it. " +
+                "The swap button under the slider changes this too. The lock screen and your car's " +
+                "screen follow it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+        )
+        ChoiceRow(
+            options = PlayerSlider.entries.toList(),
+            selected = prefs.playerSlider,
+            label = { if (it == PlayerSlider.BOOK) "Whole book" else "Chapter" },
+            onSelect = state::setPlayerSlider,
+        )
 
         HorizontalDivider(Modifier.padding(vertical = 20.dp))
         DefaultsChips(

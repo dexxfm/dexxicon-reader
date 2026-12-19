@@ -115,6 +115,8 @@ import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.shared.OnOpenReader
+import net.dexxicon.reader.shared.player.audiobookLength
+import net.dexxicon.reader.shared.player.hoursMinutes
 import net.dexxicon.reader.shared.collections.CollectionTexts
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -1067,13 +1069,7 @@ private fun ProgressRow(detail: BookDetail, progress: ReadingProgress?) {
         append("% ")
         val durationMs = detail.audio?.durationMs
         if (isAudio && durationMs != null && durationMs > 0) {
-            val remainingMin = ((durationMs * (1 - pct)) / 60_000).toInt()
-            append("· ")
-            if (remainingMin >= 60) {
-                append(remainingMin / 60).append("h ").append(remainingMin % 60).append("m left")
-            } else {
-                append(remainingMin).append("m left")
-            }
+            append("· ").append(hoursMinutes((durationMs * (1 - pct)).toLong())).append(" left")
         } else {
             append(if (isAudio) "listened" else "read")
         }
@@ -1172,6 +1168,8 @@ private fun DetailsSection(detail: BookDetail) {
         detail.language?.let { "Language" to it },
         detail.isbn?.let { "ISBN" to it },
         detail.pageCount?.let { "Pages" to it.toString() },
+        // issue #819 — an audiobook's length, where a book has its pages.
+        audiobookLength(detail.audio?.durationMs)?.let { "Length" to it },
         detail.categories.takeIf { it.isNotEmpty() }?.let { "Categories" to it.joinToString(", ") },
         detail.fileSizeBytes?.let { "File size" to formatFileSize(it) },
     )

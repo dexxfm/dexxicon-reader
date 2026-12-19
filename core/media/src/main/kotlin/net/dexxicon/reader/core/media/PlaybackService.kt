@@ -44,8 +44,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
 import net.dexxicon.reader.core.media.relay.CastRelay
 import net.dexxicon.reader.core.model.AudioTrack
 import net.dexxicon.reader.core.network.DexxiconHttpClient
@@ -81,12 +84,24 @@ class PlaybackService : MediaLibraryService() {
     @Inject
     lateinit var readAloudHost: ReadAloudPlayerHost
 
+    /** issue #821 — Settings › Audiobooks › "Player slider", which the session's progress follows. */
+    @Inject
+    lateinit var playerPreferences: PlayerPreferencesStore
+
+    /** issue #821 — the session's book player, for the app's own player screen. */
+    @Inject
+    lateinit var bookOnSession: BookOnSession
+
     private var mediaSession: MediaLibrarySession? = null
     private var exoPlayer: ExoPlayer? = null
     private var castPlayer: CastPlayer? = null
 
     /** issue #614 — [castPlayer] as the session has it: a book of several files is one item. */
     private var castOnSession: CastBookPlayer? = null
+
+    /** issue #821 — the phone's and the Cast player as the session has them: a chapter's progress in Chapter mode. */
+    private var exoOnSession: ChapterScopedPlayer? = null
+    private var castScoped: ChapterScopedPlayer? = null
     private var castContext: CastContext? = null
     private var castRelay: CastRelay? = null
     private var castHandover: Job? = null
@@ -117,6 +132,10 @@ class PlaybackService : MediaLibraryService() {
             .setSeekBackIncrementMs(SkipSteps.PHONE_BACK_MS)
             .build()
         exoPlayer = player
+        // issue #821 — the session shows a chapter's progress in Chapter mode (Settings › Audiobooks).
+        val onSession = ChapterScopedPlayer(player, ::fromThisApp)
+        exoOnSession = onSession
+        bookOnSession.player = onSession
 
         // Now-playing / lock-screen / notification art is loaded here through the authed
         // client and handed to the session as a bitmap. (Browse-grid art is different: the
@@ -141,7 +160,7 @@ class PlaybackService : MediaLibraryService() {
 
         mediaSession = MediaLibrarySession.Builder(
             this,
-            player,
+            onSession,
             AutoLibraryCallback(
                 player,
                 contentSource,
@@ -168,6 +187,23 @@ class PlaybackService : MediaLibraryService() {
 
         initCast()
         serviceScope.launch { readAloudHost.player.collect(::swapReadAloud) }
+        serviceScope.launch {
+            playerPreferences.preferences.map { it.playerSlider }.distinctUntilChanged().collect { slider ->
+                exoOnSession?.slider = slider
+                castScoped?.slider = slider
+            }
+        }
+    }
+
+    /**
+     * issue #821 — whether the request the session is carrying out comes from this app's own
+     * player screen, which works in the whole book, rather than from the notification, the lock
+     * screen or the car. A call from inside the service has no request: it's the app's too.
+     */
+    private fun fromThisApp(): Boolean {
+        val session = mediaSession ?: return true
+        val controller = session.controllerForCurrentRequest ?: return true
+        return controller.packageName == packageName && !session.isMediaNotificationController(controller)
     }
 
     /** The player the session had before reading aloud took it, to hand back. */
@@ -209,7 +245,7 @@ class PlaybackService : MediaLibraryService() {
             session.setMediaButtonPreferences(sentenceButtons)
         } else {
             readAloudOnSession = null
-            val back = beforeReadAloud ?: exoPlayer ?: return
+            val back = beforeReadAloud ?: exoOnSession ?: return
             beforeReadAloud = null
             if (session.player !== back) session.player = back
             session.setMediaButtonPreferences(SkipSteps.buttonsFor(back))
@@ -236,7 +272,9 @@ class PlaybackService : MediaLibraryService() {
                 // issue #637 — 5 s back and 15 s on while casting; the buttons follow (see handOver).
                 val cast = CastPlayer(castContext, DefaultMediaItemConverter(), SkipSteps.CAST_BACK_MS, SkipSteps.CAST_FORWARD_MS)
                 castPlayer = cast
-                castOnSession = CastBookPlayer(cast)
+                val castBook = CastBookPlayer(cast)
+                castOnSession = castBook
+                castScoped = ChapterScopedPlayer(castBook, ::fromThisApp).apply { slider = exoOnSession?.slider ?: slider }
                 cast.setSessionAvailabilityListener(object : SessionAvailabilityListener {
                     override fun onCastSessionAvailable() {
                         android.util.Log.i("PlaybackService", "onCastSessionAvailable")
@@ -283,7 +321,7 @@ class PlaybackService : MediaLibraryService() {
             castRelay?.stop()
             return
         }
-        if (session.player === cast) return
+        if (session.player.wholeBook() === cast) return
         // issue #434 — a new session is reported twice (CastPlayer's listener and the
         // SessionManager's): the handover already under way carries on.
         if (castHandover?.isActive == true) return
@@ -305,7 +343,7 @@ class PlaybackService : MediaLibraryService() {
     /** Moves the session, with its book and position, to [to]. */
     private fun handOver(to: Player, toCast: Boolean, resolved: PlayableAudiobook?) {
         val session = mediaSession ?: return
-        val from = session.player
+        val from = session.player.wholeBook()
         if (from === to) return
 
         val mediaId = from.currentMediaItem?.mediaId
@@ -317,7 +355,14 @@ class PlaybackService : MediaLibraryService() {
         )
         from.pause()
 
-        session.player = to
+        // issue #821 — the session has [to] as it shows a chapter's progress.
+        val onSession: Player = when {
+            to === exoOnSession?.book -> exoOnSession
+            to === castScoped?.book -> castScoped
+            else -> null
+        } ?: to
+        session.player = onSession
+        bookOnSession.player = onSession as? ChapterScopedPlayer
         // issue #637 — the rewind and fast-forward buttons show this player's own steps.
         if (readAloudOnSession == null) session.setMediaButtonPreferences(SkipSteps.buttonsFor(to))
         positionWriter?.detach()
@@ -334,7 +379,7 @@ class PlaybackService : MediaLibraryService() {
                 ?: lookUpForCast { contentSource.resolve(mediaId) }
                 ?: return@launch
             // Swapped away meanwhile: asking the relay now would start it with no session.
-            if (session.player !== to) return@launch
+            if (session.player !== onSession) return@launch
             val stream = playable.streamFor(toCast, ::relayed)
             stream.leaveCast?.let(::leaveCast)
             // A Cast address is a secret, so it isn't logged.
@@ -461,6 +506,11 @@ class PlaybackService : MediaLibraryService() {
         exoPlayer = null
         castPlayer = null
         castOnSession = null
+        exoOnSession?.detach()
+        castScoped?.detach()
+        exoOnSession = null
+        castScoped = null
+        bookOnSession.player = null
         // The receiver reads the book from this service, so its session can't outlive it.
         if (wasRelaying) castContext?.sessionManager?.endCurrentSession(true)
         castRelay?.stop()
@@ -843,7 +893,7 @@ private class AutoLibraryCallback(
         content.resolve(item.mediaId)?.let { playableItem(it, casting) }
             ?: item.passedThrough(casting)
 
-    private fun MediaSession.isCasting(): Boolean = player is CastBookPlayer
+    private fun MediaSession.isCasting(): Boolean = player.wholeBook() is CastBookPlayer
 
     /** An item that couldn't be looked up, kept if it says what to play. */
     private fun MediaItem.passedThrough(casting: Boolean): MediaItem? {

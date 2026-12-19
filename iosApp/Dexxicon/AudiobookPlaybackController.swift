@@ -151,7 +151,7 @@ final class AudiobookPlaybackController: NSObject {
 
     /// issue #425 — Settings › Book Defaults › Audiobooks, as Android's `AudiobookPlayer`
     /// applies them. These hold until the stored ones arrive.
-    private var options = AudiobookOptions(speed: 1, skipForwardSeconds: 30, skipBackSeconds: 15, rewindOnResumeMs: 5_000)
+    private var options = AudiobookOptions(speed: 1, skipForwardSeconds: 30, skipBackSeconds: 15, rewindOnResumeMs: 5_000, chapterSlider: false)
     private lazy var optionsBridge = MainViewControllerKt.audiobookOptions()
 
     /// How far playback moves, in either direction, before the position is saved again while
@@ -178,6 +178,8 @@ final class AudiobookPlaybackController: NSObject {
         center.skipForwardCommand.preferredIntervals = [NSNumber(value: options.skipForwardSeconds)]
         center.skipBackwardCommand.preferredIntervals = [NSNumber(value: options.skipBackSeconds)]
         pushPlayerState()
+        // issue #821 — the lock screen and CarPlay follow the "Player slider" setting.
+        if state.book != nil { updateNowPlayingInfo() }
     }
 
     /// True when [book] is already loaded — the caller can just re-attach its UI rather than
@@ -797,8 +799,16 @@ final class AudiobookPlaybackController: NSObject {
             return .success
         }
         center.changePlaybackPositionCommand.addTarget { [weak self] event in
-            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            self?.seek(toMs: Int64(event.positionTime * 1000))
+            guard let self, let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            // issue #821 — in Chapter mode the bar is the chapter's, and a seek stays inside it.
+            let target = NowPlayingProgressKt.nowPlayingSeekMs(
+                chapterSlider: self.options.chapterSlider,
+                chapterStartsMs: self.chapterStarts,
+                durationMs: self.state.durationMs,
+                positionMs: self.state.positionMs,
+                seekMs: Int64(event.positionTime * 1000)
+            )
+            self.seek(toMs: target)
             return .success
         }
         center.nextTrackCommand.isEnabled = false
@@ -818,12 +828,19 @@ final class AudiobookPlaybackController: NSObject {
 
     private func updateNowPlayingInfo() {
         guard readAloud == nil, let book = state.book else { return }
+        // issue #821 — the chapter's place and length with the slider set to the chapter.
+        let progress = NowPlayingProgressKt.nowPlayingProgress(
+            chapterSlider: options.chapterSlider,
+            chapterStartsMs: chapterStarts,
+            durationMs: state.durationMs,
+            positionMs: state.positionMs
+        )
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: state.currentChapterTitle ?? book.title,
             MPMediaItemPropertyArtist: book.author ?? "",
             MPMediaItemPropertyAlbumTitle: book.title,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(state.positionMs) / 1000.0,
-            MPMediaItemPropertyPlaybackDuration: Double(state.durationMs) / 1000.0,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(progress.elapsedMs) / 1000.0,
+            MPMediaItemPropertyPlaybackDuration: Double(progress.durationMs) / 1000.0,
             MPNowPlayingInfoPropertyPlaybackRate: state.isPlaying ? Double(state.speed) : 0.0,
         ]
         if let coverImage {
@@ -837,6 +854,11 @@ final class AudiobookPlaybackController: NSObject {
         // a stale "not playing" glyph even while genuinely-progressing playback was confirmed
         // live via logs, with this property never having been set at all.
         MPNowPlayingInfoCenter.default().playbackState = state.isPlaying ? .playing : .paused
+    }
+
+    /// issue #821 — the loaded book's chapter starts, for the Kotlin progress helpers.
+    private var chapterStarts: [KotlinLong] {
+        (state.book?.chapters ?? []).map { KotlinLong(value: $0.startMs) }
     }
 
     // MARK: :shared mini-player bridge (issue #146)

@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.datastore.PlayerPreferences
 import net.dexxicon.reader.core.datastore.PlayerPreferencesStore
+import net.dexxicon.reader.core.model.PlayerSlider
 
 /** The audiobook settings a player applies (Settings › Book Defaults › Audiobooks). */
 data class AudiobookOptions(
@@ -19,6 +20,8 @@ data class AudiobookOptions(
     val skipBackSeconds: Int,
     /** How far to go back when resuming a paused book; 0 = not at all. */
     val rewindOnResumeMs: Long,
+    /** issue #821 — the slider is set to the chapter: the lock screen and CarPlay show the chapter's progress. */
+    val chapterSlider: Boolean,
 )
 
 fun PlayerPreferences.toAudiobookOptions(): AudiobookOptions = AudiobookOptions(
@@ -26,6 +29,7 @@ fun PlayerPreferences.toAudiobookOptions(): AudiobookOptions = AudiobookOptions(
     skipForwardSeconds = skipForwardSeconds,
     skipBackSeconds = skipBackSeconds,
     rewindOnResumeMs = smartRewindSeconds * 1000L,
+    chapterSlider = playerSlider == PlayerSlider.CHAPTER,
 )
 
 /**

@@ -173,7 +173,7 @@ internal fun miniPlayerSubtitle(chapter: String?, positionMs: Long, durationMs: 
 /** "4h 51m left" / "12m left", the way Book Detail writes it; null with no duration or none left. */
 internal fun timeLeft(positionMs: Long, durationMs: Long): String? {
     if (durationMs <= 0) return null
-    val remainingMin = ((durationMs - positionMs.coerceIn(0, durationMs)) / 60_000).toInt()
-    if (remainingMin <= 0) return null
-    return if (remainingMin >= 60) "${remainingMin / 60}h ${remainingMin % 60}m left" else "${remainingMin}m left"
+    val remainingMs = durationMs - positionMs.coerceIn(0, durationMs)
+    if (remainingMs < 60_000L) return null
+    return "${hoursMinutes(remainingMs)} left"
 }

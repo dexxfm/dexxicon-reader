@@ -77,6 +77,8 @@ data class PlayerUiState(
 class AudiobookPlayer @Inject constructor(
     @ApplicationContext private val context: Context,
     private val playerPreferences: PlayerPreferencesStore,
+    /** issue #821 — the whole book's place while the session shows a chapter's. */
+    private val bookOnSession: BookOnSession,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -203,13 +205,13 @@ class AudiobookPlayer @Inject constructor(
             _state.value = _state.value.copy(
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
-                durationMs = player.duration.coerceAtLeast(0L),
-                positionMs = player.currentPosition.coerceAtLeast(0L),
+                durationMs = player.bookDuration.coerceAtLeast(0L),
+                positionMs = player.bookPosition.coerceAtLeast(0L),
                 speed = player.playbackParameters.speed,
             )
             if (player.isPlaying) startPolling() else stopPolling()
-            if (player.isPlaying && player.duration > 0L &&
-                player.currentPosition < player.duration - AUDIOBOOK_END_TOLERANCE_MS
+            if (player.isPlaying && player.bookDuration > 0L &&
+                player.bookPosition < player.bookDuration - AUDIOBOOK_END_TOLERANCE_MS
             ) {
                 playedBeforeEnd = true
             }
@@ -378,7 +380,7 @@ class AudiobookPlayer @Inject constructor(
             c.pause()
         } else {
             val rewind = options.smartRewindSeconds * 1000L
-            if (rewind > 0L) c.seekTo((c.currentPosition - rewind).coerceAtLeast(0L))
+            if (rewind > 0L) c.seekTo((c.bookPosition - rewind).coerceAtLeast(0L))
             c.play()
         }
     }
@@ -387,11 +389,11 @@ class AudiobookPlayer @Inject constructor(
     // issue #658 — while casting, the same 5 s / 15 s steps as the notification's buttons.
     fun skipForward() = withController {
         val step = SkipSteps.screenForwardSeconds(SkipSteps.isCasting(it), options.skipForwardSeconds)
-        it.seekTo(it.currentPosition + step * 1000L)
+        it.seekTo(it.bookPosition + step * 1000L)
     }
     fun skipBack() = withController {
         val step = SkipSteps.screenBackSeconds(SkipSteps.isCasting(it), options.skipBackSeconds)
-        it.seekTo((it.currentPosition - step * 1000L).coerceAtLeast(0L))
+        it.seekTo((it.bookPosition - step * 1000L).coerceAtLeast(0L))
     }
 
     fun seekToChapter(index: Int) = withController { c ->
@@ -478,10 +480,10 @@ class AudiobookPlayer @Inject constructor(
         pollJob = scope.launch {
             while (true) {
                 val c = controller ?: break
-                val pos = c.currentPosition.coerceAtLeast(0L)
+                val pos = c.bookPosition.coerceAtLeast(0L)
                 _state.value = _state.value.copy(
                     positionMs = pos,
-                    durationMs = c.duration.coerceAtLeast(current?.durationMs ?: 0L),
+                    durationMs = c.bookDuration.coerceAtLeast(current?.durationMs ?: 0L),
                 )
                 if (_state.value.sleepAtChapterEnd) {
                     val end = currentChapterEndMs(pos)
@@ -498,6 +500,18 @@ class AudiobookPlayer @Inject constructor(
     private fun stopPolling() {
         pollJob?.cancel()
     }
+
+    /**
+     * issue #821 — the place in the whole book. With the slider set to the chapter, the session
+     * (and so this controller) gives the chapter's place for the notification and the car; this
+     * screen works in the book, and reads it from the service's player in this same process.
+     */
+    private val Player.bookPosition: Long
+        get() = (bookOnSession.whileScoped() ?: this).currentPosition
+
+    /** issue #821 — the whole book's length, as [bookPosition]. */
+    private val Player.bookDuration: Long
+        get() = (bookOnSession.whileScoped() ?: this).duration
 
     /**
      * issue #611 — whether the session's player is this audiobook's, not the voice of a book being

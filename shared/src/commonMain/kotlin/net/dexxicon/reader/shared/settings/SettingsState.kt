@@ -17,6 +17,7 @@ import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.core.model.HomeLayout
+import net.dexxicon.reader.core.model.PlayerSlider
 import net.dexxicon.reader.shared.di.AppContainer
 
 /** One library in Settings' Reading sync section: where its position is shared. */
@@ -152,6 +153,11 @@ class SettingsState(
 
     fun setSmartRewindSeconds(seconds: Int) {
         scope.launch { container.playerPreferences.setSmartRewindSeconds(seconds) }
+    }
+
+    /** issue #821 — "Player slider": the same setting the player's swap chip changes. */
+    fun setPlayerSlider(slider: PlayerSlider) {
+        scope.launch { container.playerPreferences.setPlayerSlider(slider) }
     }
 
     // --- Book Defaults: Books (EPUB, comics, PDF) --------------------------------------

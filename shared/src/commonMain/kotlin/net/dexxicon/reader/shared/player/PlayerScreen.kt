@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,10 +47,12 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -69,6 +72,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +94,8 @@ import net.dexxicon.reader.core.designsystem.theme.CoverTheme
 import net.dexxicon.reader.core.designsystem.theme.CoverTint
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.designsystem.theme.rememberCoverTint
+import net.dexxicon.reader.core.model.PlaybackSpan
+import net.dexxicon.reader.core.model.PlayerSlider
 import net.dexxicon.reader.core.model.ResumeConflict
 import net.dexxicon.reader.shared.SideColumnButton
 import net.dexxicon.reader.shared.SideColumnControls
@@ -138,6 +144,10 @@ fun PlayerScreen(
     sideColumnActions: @Composable () -> Unit = {},
     /** issue #617 — "Read the book from Chapter 7", under the transport, for a paired audiobook. */
     bookAction: @Composable () -> Unit = {},
+    /** issue #821 — what the slider moves through: the same setting as Settings › Audiobooks › "Player slider". */
+    slider: PlayerSlider = PlayerSlider.BOOK,
+    /** issue #821 — the swap chip under the slider: changes [slider] to the other one, and the setting with it. */
+    onSwapSlider: () -> Unit = {},
 ) {
     // issue #394 — playback ends as the screen closes on a finished book: keep showing the book
     // on the way out rather than a loading spinner.
@@ -147,7 +157,10 @@ fun PlayerScreen(
     val state = state ?: lastShown[0]
     // issue #395 — the player, its sheets included, takes the cover's colour.
     CoverTheme(state?.coverUrl) {
-        PlayerBody(state, actions, onBack, error, resumeConflict, onResumeConflict, topBarActions, sideColumnActions, bookAction)
+        PlayerBody(
+            state, actions, onBack, error, resumeConflict, onResumeConflict, topBarActions, sideColumnActions, bookAction,
+            slider, onSwapSlider,
+        )
     }
 }
 
@@ -163,6 +176,8 @@ private fun PlayerBody(
     topBarActions: @Composable RowScope.() -> Unit,
     sideColumnActions: @Composable () -> Unit,
     bookAction: @Composable () -> Unit,
+    slider: PlayerSlider,
+    onSwapSlider: () -> Unit,
 ) {
     var showChapters by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
@@ -217,6 +232,8 @@ private fun PlayerBody(
                 onSleep = { showSleep = true },
                 showSecondaryControls = sideColumn == null,
                 bookAction = bookAction,
+                slider = slider,
+                onSwapSlider = onSwapSlider,
             )
         }
     }
@@ -338,18 +355,18 @@ private fun PlayerBody(
             title = { Text("Resume from where you left off?") },
             text = {
                 Text(
-                    "The server has this at ${formatTime(resumeConflict.serverPositionMs)}, " +
-                        "but this device is at ${formatTime(resumeConflict.localPositionMs)}.",
+                    "The server has this at ${clockTime(resumeConflict.serverPositionMs)}, " +
+                        "but this device is at ${clockTime(resumeConflict.localPositionMs)}.",
                 )
             },
             confirmButton = {
                 TextButton(onClick = { onResumeConflict(true) }) {
-                    Text("Resume at ${formatTime(resumeConflict.serverPositionMs)}")
+                    Text("Resume at ${clockTime(resumeConflict.serverPositionMs)}")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { onResumeConflict(false) }) {
-                    Text("Keep ${formatTime(resumeConflict.localPositionMs)}")
+                    Text("Keep ${clockTime(resumeConflict.localPositionMs)}")
                 }
             },
         )
@@ -371,6 +388,8 @@ private fun NowPlayingContent(
     /** False where speed and the sleep timer sit in the side column instead (issue #343). */
     showSecondaryControls: Boolean = true,
     bookAction: @Composable () -> Unit = {},
+    slider: PlayerSlider = PlayerSlider.BOOK,
+    onSwapSlider: () -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         // Cover on the left, controls on the right — only for a genuinely wide area
@@ -397,7 +416,7 @@ private fun NowPlayingContent(
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            Scrubber(state, onSeek)
+            Scrubber(state, slider, onSeek, onSwapSlider)
             TransportControls(state, onPlayPause, onSkipForward, onSkipBack, onNextChapter, onPrevChapter)
             bookAction()
             if (showSecondaryControls) SecondaryControls(state, onSpeed, onSleep)
@@ -570,35 +589,108 @@ private fun TrackInfo(state: PlayerUiSnapshot, centered: Boolean) {
     }
 }
 
+/**
+ * The one slider. issue #821 — it moves through the whole book or the chapter playing
+ * ([slider]); a thin bar above it shows the other one, and the chip in the time row under it
+ * swaps them. A book without chapters has neither the thin bar nor the chip.
+ */
 @Composable
-private fun Scrubber(state: PlayerUiSnapshot, onSeek: (Long) -> Unit) {
+private fun Scrubber(state: PlayerUiSnapshot, slider: PlayerSlider, onSeek: (Long) -> Unit, onSwapSlider: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         var scrubbing by remember { mutableStateOf<Float?>(null) }
-        val duration = state.durationMs.coerceAtLeast(1L)
+        // The stretch a drag started in: playing on into the next chapter mid-drag doesn't move it.
+        var dragSpan by remember { mutableStateOf<PlaybackSpan?>(null) }
+        val starts = remember(state.chapters) { state.chapters.map { it.startMs } }
+        val view = sliderView(slider, starts, state.durationMs, state.positionMs)
+        val span = dragSpan ?: view.span
+        val duration = span.durationMs.coerceAtLeast(1L)
         // issue #205 — durationMs is still 0 before playback metadata has loaded (or stays 0
         // forever on a connection error). Slider clamps `value` into `valueRange`, so a real,
         // possibly large resumed positionMs against that 1ms placeholder range rendered as a
         // full bar instead of empty. Position is meaningless as a fraction of an unknown total,
         // so show 0 until a real duration arrives.
         val durationKnown = state.durationMs > 0L
-        val position = if (durationKnown) (scrubbing ?: state.positionMs.toFloat()) else 0f
+        val position = if (durationKnown) (scrubbing ?: span.positionOf(state.positionMs).toFloat()) else 0f
+        view.bar?.let { ThinProgressBar(it) }
         Slider(
             value = position,
-            onValueChange = { scrubbing = it },
+            onValueChange = {
+                if (dragSpan == null) dragSpan = span
+                scrubbing = it
+            },
             onValueChangeFinished = {
-                scrubbing?.let { onSeek(it.toLong()) }
+                scrubbing?.let {
+                    // A chapter's slider stays inside the chapter; the book's goes to the very end.
+                    onSeek(if (view.slider == PlayerSlider.CHAPTER) span.bookPositionOf(it.toLong()) else it.toLong())
+                }
                 scrubbing = null
+                dragSpan = null
             },
             valueRange = 0f..duration.toFloat(),
             enabled = durationKnown,
             modifier = Modifier.semantics {
-                contentDescription = "Playback position"
-                stateDescription = "${formatTime(position.toLong())} of ${formatTime(duration)}"
+                contentDescription = if (view.slider == PlayerSlider.CHAPTER) "Position in ${view.chip}" else "Playback position"
+                stateDescription = "${clockTime(position.toLong())} of ${clockTime(duration)}"
             },
         )
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(
+                clockTime(position.toLong()),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.CenterStart),
+            )
+            if (view.chip != null && view.chipAction != null) SliderSwapChip(view.chip, view.chipAction, onSwapSlider)
+            Text(
+                clockTime(duration),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
+    }
+}
+
+/** issue #821 — the read-only bar above the slider, labelled at both ends: what the slider isn't moving through. */
+@Composable
+private fun ThinProgressBar(bar: ThinBar) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp)
+            .padding(bottom = 4.dp)
+            .clearAndSetSemantics { contentDescription = "${bar.start}, ${bar.end}" },
+    ) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            Text(formatTime(position.toLong()), style = MaterialTheme.typography.labelSmall)
-            Text(formatTime(duration), style = MaterialTheme.typography.labelSmall)
+            Text(bar.start, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(bar.end, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LinearProgressIndicator(
+            progress = { bar.progress.coerceIn(0f, 1f) },
+            drawStopIndicator = {},
+            gapSize = 0.dp,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp).clip(Pill),
+        )
+    }
+}
+
+/** issue #821 — the tonal swap chip in the time row: names what the slider moves through; a tap swaps it. */
+@Composable
+private fun SliderSwapChip(label: String, action: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = Pill,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            contentDescription = action
+            onClick(label = action) { onClick(); true }
+        },
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Filled.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
 }
@@ -699,17 +791,5 @@ private fun SecondaryControls(state: PlayerUiSnapshot, onSpeed: () -> Unit, onSl
             label = if (sleepOn) "Sleep on" else "Sleep timer",
             onClick = onSleep,
         )
-    }
-}
-
-private fun formatTime(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    val h = totalSeconds / 3600
-    val m = (totalSeconds / 60) % 60
-    val s = totalSeconds % 60
-    return if (h > 0) {
-        "$h:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
-    } else {
-        "$m:${s.toString().padStart(2, '0')}"
     }
 }
