@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.xray
 
+import android.content.Context
+import com.google.mlkit.common.MlKit
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.common.GenAiException
 import com.google.mlkit.genai.prompt.Generation
@@ -33,9 +35,11 @@ object GeminiNano {
      * Gemini Nano, when this phone has it ready; null otherwise. Once ready it's kept for the run
      * of the app; until then each book asks again (a model that finished downloading counts).
      */
-    suspend fun model(): XRayModel? = lock.withLock {
+    suspend fun model(context: Context): XRayModel? = lock.withLock {
         ready?.let { return@withLock it }
         val found = try {
+            // ML Kit doesn't start with the app (the manifest stops it, #619): it starts here.
+            MlKit.initialize(context.applicationContext)
             val generation = Generation.getClient()
             when (val status = generation.checkStatus()) {
                 FeatureStatus.AVAILABLE -> {

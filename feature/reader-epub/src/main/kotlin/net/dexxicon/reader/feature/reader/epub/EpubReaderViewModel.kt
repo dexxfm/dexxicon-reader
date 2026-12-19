@@ -210,7 +210,7 @@ class EpubReaderViewModel @Inject constructor(
     private var readAlongPage: ReadAlongPage? = null
     private var shownSentence: Pair<NarrationClip?, ReadAlongSentence>? = null
     /** issue #811 — whether the phone has Gemini Nano, asked while the book opens. */
-    private val nano = viewModelScope.async { GeminiNano.model() }
+    private val nano = viewModelScope.async { GeminiNano.model(appContext) }
 
     private val pagePort = ReadAlongPage(
         showSentence = { clip, style ->
