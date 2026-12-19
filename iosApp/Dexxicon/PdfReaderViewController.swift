@@ -48,6 +48,8 @@ final class PdfReaderViewController: UIViewController {
     private var spreadTask: Task<Void, Never>?
     /// issue #823 — holds settings back while Readium shows no page (opening, or laying out again).
     private let layoutGate = PdfLayoutGate()
+    /// issue #811, part 4 — X-Ray reads the PDF's pages from a PDFKit copy of its own.
+    private var xrayPages: PdfXRayPages?
 
     init(url: URL, authHeader: String?, serverId: String, bookId: String, digestUrl: String?) {
         self.url = url
@@ -69,6 +71,16 @@ final class PdfReaderViewController: UIViewController {
         spreadKeeper.sizeWillChange()
         super.viewWillTransition(to: size, with: coordinator)
         coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.spreadKeeper.sizeDidChange() }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // issue #811, part 4 — X-Ray (and its Look up sheet) stop with the reader; off next time.
+        if isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true {
+            LookUpBridgeKt.lookUpCloseBook()
+            XRayBridgeKt.xrayCloseBook()
+            xrayPages = nil
+        }
     }
 
     override func viewDidLoad() {
@@ -174,6 +186,7 @@ final class PdfReaderViewController: UIViewController {
             navigator = nav
             currentLocator = initialLocator
             embedChrome(nav)
+            startXRay(file: openURL.url, publication: publication)
         } catch {
             NSLog("[PdfReader] PDFNavigatorViewController init threw: \(error)")
             showError("Couldn't open this PDF.")
@@ -226,6 +239,25 @@ final class PdfReaderViewController: UIViewController {
         chrome.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(chrome.view)
         chrome.didMove(toParent: self)
+    }
+
+    /// issue #811, part 4 — X-Ray for this PDF, offered once `:shared` has found text in it (not for
+    /// scanned pages). Its pages are read from a PDFKit document of their own, off the main thread.
+    private func startXRay(file: URL, publication: Publication) {
+        let title = publication.metadata.title ?? ""
+        LookUpBridgeKt.lookUpOpenBook(
+            serverId: serverId, bookId: bookId, title: title, language: publication.metadata.language?.code.bcp47
+        )
+        let pages = PdfXRayPages(url: file)
+        xrayPages = pages
+        let pageCount = max(publication.metadata.numberOfPages ?? publication.readingOrder.count, 1)
+        XRayBridgeKt.xrayOpenPdf(
+            serverId: serverId,
+            bookId: bookId,
+            title: title,
+            pageCount: Int32(pageCount),
+            readPage: { page, done in pages.text(page: Int(page.int32Value), done: done) }
+        )
     }
 
     /// Pushes the current screen/locator state — called once right after the navigator is
@@ -547,5 +579,29 @@ private final class CurlSizeWatcher: UIView {
         let first = lastSize == .zero
         lastSize = bounds.size
         if !first { resized() }
+    }
+}
+
+/// issue #811, part 4 — a PDF's page text for X-Ray: PDFKit's `PDFPage.string`, from a document
+/// opened on its own queue (not the one on screen), answered on the main thread.
+private final class PdfXRayPages {
+    private let url: URL
+    private let queue = DispatchQueue(label: "net.dexxicon.xray.pdf", qos: .utility)
+    private var document: PDFDocument?
+    private var opened = false
+
+    init(url: URL) {
+        self.url = url
+    }
+
+    func text(page: Int, done: @escaping (String?) -> Void) {
+        queue.async { [self] in
+            if !opened {
+                opened = true
+                document = PDFDocument(url: url)
+            }
+            let text = document?.page(at: page - 1)?.string
+            DispatchQueue.main.async { done(text) }
+        }
     }
 }

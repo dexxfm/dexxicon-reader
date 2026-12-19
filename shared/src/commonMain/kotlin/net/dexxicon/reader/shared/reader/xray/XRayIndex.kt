@@ -64,10 +64,12 @@ class XRayIndex(val saved: XRaySaved, val book: XRayBook) {
         for (m in mentions) {
             val last = groups.lastOrNull()
             val row = XRayMentionRow(m.sentence, m.text ?: saved.names[m.name].name, m.page, locatorOf(m))
-            if (last != null && last.chapter == m.chapter) {
+            // One group per chapter: a chapter in two files (or a PDF chapter read in parts) is one.
+            val heading = if (last != null && last.chapter == m.chapter) last.heading else book.heading(m.chapter)
+            if (last != null && last.heading == heading) {
                 groups[groups.lastIndex] = last.copy(rows = last.rows + row)
             } else {
-                groups += XRayMentionGroup(m.chapter, XRayText.chapterHeading(book.chapterNumber(m.chapter), book.chapterTitle(m.chapter)), listOf(row))
+                groups += XRayMentionGroup(m.chapter, heading, listOf(row))
             }
         }
         return groups

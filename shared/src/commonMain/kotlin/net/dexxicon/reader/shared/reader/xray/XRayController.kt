@@ -40,6 +40,8 @@ class XRayController(
     val noSummary: String = XRayText.NO_SUMMARY,
     /** Called once when the book closes: frees the downloaded model. */
     private val onClose: () -> Unit = {},
+    /** Part 4: false in a PDF, whose pages can't show underlines (the menu's switch says "X-Ray on"). */
+    val underlines: Boolean = true,
 ) {
     private val _on = MutableStateFlow(false)
 
@@ -112,6 +114,11 @@ class XRayController(
 
     fun atPlace(place: XRayPlace) {
         _place.value = place
+    }
+
+    /** Part 4: a PDF reader is at [page] (1-based); [locatorJson] brings it back there. */
+    fun atPage(page: Int, locatorJson: String?) {
+        atPlace(XRayPlace(XRayBook.pageHref(page), progression = 0.0, page = page, locatorJson = locatorJson))
     }
 
     fun attachPage(page: XRayPage?) {
