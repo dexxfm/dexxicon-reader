@@ -128,6 +128,13 @@ class PageCurlController {
     private var pageSpine: Float? = null
 
     /**
+     * issue #861 — the curl draws only on the page area ([sheet]): set while the reader's controls
+     * show, so a corner lifted past the page's edge never draws in the status-bar strip above the
+     * toolbar. With the controls hidden the curl draws anywhere, as before.
+     */
+    var keepOnSheet = false
+
+    /**
      * issue #813 — the page the view shows, from ([left], [top]) to ([right], [bottom]) in points
      * from the page view's top left, and the spine between two pages ([spine], NaN for one page).
      * The curl turns that page, not the whole view round it. Given after [cover], for that turn.
@@ -307,15 +314,19 @@ private fun DrawScope.drawStillCurl(controller: PageCurlController, backdrop: Co
     val staying = turn.layout.staying
     // Two pages: the next spread's facing page is printed on the back of the one turning.
     val printedBack: (DrawScope.() -> Unit)? = if (turn.layout.spread) fun DrawScope.() { still(later) } else null
-    drawPageCurl(
-        state = controller.curl,
-        maxRadius = curlMaxRadius(turn.layout.page.width),
-        paper = paper,
-        under = {
-            still(later)
-            if (staying != null) clipRect(staying.left, staying.top, staying.right, staying.bottom) { still(earlier) }
-        },
-        front = { still(earlier) },
-        back = printedBack,
-    )
+    val turnPage: DrawScope.() -> Unit = {
+        drawPageCurl(
+            state = controller.curl,
+            maxRadius = curlMaxRadius(turn.layout.page.width),
+            paper = paper,
+            under = {
+                still(later)
+                if (staying != null) clipRect(staying.left, staying.top, staying.right, staying.bottom) { still(earlier) }
+            },
+            front = { still(earlier) },
+            back = printedBack,
+        )
+    }
+    // issue #861 — while the controls show, the curl stays on the page area.
+    if (controller.keepOnSheet) clipRect(sheet.left, sheet.top, sheet.right, sheet.bottom) { turnPage() } else turnPage()
 }
