@@ -170,6 +170,20 @@ class XRayModelFilesTest {
     }
 
     @Test
+    fun aDebugTestModelIsReadFromItsFile() {
+        assertNull(XRayModelSpec.testFile(dir.toString()))
+        fs.createDirectories(dir)
+        fs.write(dir / XRayModelFiles.TEST_SPEC) { writeUtf8("""{"url":"http://127.0.0.1:8811/m.gguf","bytes":42,"sha256":"ABC"}""") }
+        val spec = XRayModelSpec.testFile(dir.toString())!!
+        assertEquals("http://127.0.0.1:8811/m.gguf", spec.url)
+        assertEquals(42L, spec.bytes)
+        assertEquals("abc", spec.sha256)
+        assertEquals("test-model.gguf", spec.fileName)
+        fs.write(dir / XRayModelFiles.TEST_SPEC) { writeUtf8("not json") }
+        assertNull(XRayModelSpec.testFile(dir.toString()))
+    }
+
+    @Test
     fun startingTwiceDownloadsOnce() = runTest {
         val files = files(site(), backgroundScope)
         files.start()

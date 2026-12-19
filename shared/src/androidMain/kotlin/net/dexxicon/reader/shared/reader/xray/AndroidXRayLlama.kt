@@ -41,7 +41,8 @@ private class AndroidXRayLlama(override val gpu: XRayLlamaGpu) : XRayLlama {
 /**
  * Sets up X-Ray's downloaded model on Android as the app starts: llama.cpp (loaded when a book
  * first asks) when this build has it for this phone. A debuggable build may try the model with too little memory (an emulator) when
- * the file `allow-low-memory` is in the model's folder (`adb shell run-as … touch`).
+ * the file `allow-low-memory` is in the model's folder (`adb shell run-as … touch`), and download a test model
+ * named in `test-model.json` there.
  */
 fun installXRayLlama(context: Context, modelDirectory: String) {
     val app = context.applicationContext
@@ -50,4 +51,5 @@ fun installXRayLlama(context: Context, modelDirectory: String) {
     }
     val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     XRayLocalAi.memoryOverride = debuggable && File(modelDirectory, XRayModelFiles.LOW_MEMORY_MARK).exists()
+    if (debuggable) XRayLocalAi.testSpec = XRayModelSpec.testFile(modelDirectory)
 }

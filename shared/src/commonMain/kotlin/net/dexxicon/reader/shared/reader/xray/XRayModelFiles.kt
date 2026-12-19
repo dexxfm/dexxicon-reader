@@ -43,6 +43,21 @@ data class XRayModelSpec(
 ) {
     companion object {
         val QWEN = XRayModelSpec(XRayQwen.ID, XRayQwen.FILE_NAME, XRayQwen.URL, XRayQwen.BYTES, XRayQwen.SHA256)
+
+        /**
+         * Debug builds only: the model to download instead of [QWEN], from [XRayModelFiles.TEST_SPEC]
+         * in the model's folder ({"url", "bytes", "sha256"}), so the download can be tried against
+         * a local server on an emulator or simulator. Null when there's no such file, or it doesn't parse.
+         */
+        fun testFile(directory: String, fs: FileSystem = FileSystem.SYSTEM): XRayModelSpec? = runCatching {
+            val test = fs.read(directory.toPath() / XRayModelFiles.TEST_SPEC) { TEST_JSON.decodeFromString(TestSpec.serializer(), readUtf8()) }
+            XRayModelSpec("test-model", "test-model.gguf", test.url, test.bytes, test.sha256.lowercase())
+        }.getOrNull()
+
+        @Serializable
+        private data class TestSpec(val url: String, val bytes: Long, val sha256: String)
+
+        private val TEST_JSON = Json { ignoreUnknownKeys = true }
     }
 }
 
@@ -290,7 +305,7 @@ class XRayModelFiles(
 
     /** Files left by an earlier model: a new model replaces the old one. */
     private fun removeOthers() {
-        val keep = setOf(spec.fileName, "${spec.fileName}.part", "${spec.id}.json", SPEED, LOW_MEMORY_MARK)
+        val keep = setOf(spec.fileName, "${spec.fileName}.part", "${spec.id}.json", SPEED, LOW_MEMORY_MARK, TEST_SPEC)
         runCatching {
             fs.list(root).filter { it.name !in keep }.forEach { runCatching { fs.delete(it) } }
         }
@@ -317,6 +332,9 @@ class XRayModelFiles(
 
         /** Debug builds: this file in the model's folder lets X-Ray try the model with too little memory. */
         const val LOW_MEMORY_MARK = "allow-low-memory"
+
+        /** Debug builds: a test model to download instead ([XRayModelSpec.testFile]). */
+        const val TEST_SPEC = "test-model.json"
         private const val BUFFER = 256 * 1024
         private const val PROGRESS_STEP = 4L * 1024 * 1024
 

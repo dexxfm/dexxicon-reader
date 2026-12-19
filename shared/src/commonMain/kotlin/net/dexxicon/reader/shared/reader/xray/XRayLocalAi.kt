@@ -60,6 +60,9 @@ object XRayLocalAi {
      */
     var memoryOverride: Boolean = false
 
+    /** Debug builds only: a test model to download instead of Qwen ([XRayModelSpec.testFile]); set before the app's container. */
+    var testSpec: XRayModelSpec? = null
+
     /** llama.cpp's calls block for a long time: one thread of their own. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val thread = Dispatchers.IO.limitedParallelism(1)

@@ -92,6 +92,8 @@ let package = Package(
                 .define("ACCELERATE_LAPACK_ILP64"),
                 .define("GGML_METAL_NDEBUG"),
                 .define("NDEBUG", .when(configuration: .release)),
+                // ggml-metal's Objective-C retains and releases by hand; Swift packages turn ARC on.
+                .unsafeFlags(["-fno-objc-arc"]),
             ],
             cxxSettings: [
                 .headerSearchPath("\(root)/include"),

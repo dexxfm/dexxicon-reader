@@ -214,6 +214,7 @@ import net.dexxicon.reader.shared.reader.lookup.LookUpDevice
 import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
 import net.dexxicon.reader.shared.reader.xray.XRayLocalAi
 import net.dexxicon.reader.shared.reader.xray.XRayModelFiles
+import net.dexxicon.reader.shared.reader.xray.XRayModelSpec
 import net.dexxicon.reader.shared.reader.xray.xrayFreeBytes
 import net.dexxicon.reader.shared.reader.lookup.LookUpServices
 import net.dexxicon.reader.shared.servers.ServerCheck
@@ -401,7 +402,11 @@ class AppContainer(
     val fontLibrary = BookOrbitFontLibrary(httpClient, fontDirectory, io)
 
     /** issue #811, part 3 — X-Ray's downloaded AI model: downloaded once, for phones without built-in AI. */
-    val xrayModel: XRayModelFiles = XRayModelFiles(httpClient, xrayModelDirectory, io, scope, networkStatus, freeBytes = ::xrayFreeBytes)
+    val xrayModel: XRayModelFiles = XRayModelFiles(
+        httpClient, xrayModelDirectory, io, scope, networkStatus,
+        spec = XRayLocalAi.testSpec ?: XRayModelSpec.QWEN,
+        freeBytes = ::xrayFreeBytes,
+    )
         .also { XRayLocalAi.files = it }
 
     /** issue #619 — the dictionary, translation, Wiktionary, Wikipedia and saved words. */

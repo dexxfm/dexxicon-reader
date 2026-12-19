@@ -144,7 +144,11 @@ private class SwiftXRayText(private val readResource: (String, (String?) -> Unit
 private fun xrayDirectory(): String = supportFolder("xray")
 
 /** issue #811, part 3 — where the downloaded AI model is kept: Application Support, not backed up. */
-internal fun xrayModelDirectory(): String = supportFolder("xray-model")
+internal fun xrayModelDirectory(): String = supportFolder("xray-model").also { directory ->
+    // Debug builds: a test model to download instead (test-model.json in that folder).
+    @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+    if (kotlin.native.Platform.isDebugBinary) XRayLocalAi.testSpec = XRayModelSpec.testFile(directory)
+}
 
 @OptIn(ExperimentalForeignApi::class)
 private fun supportFolder(name: String): String {
