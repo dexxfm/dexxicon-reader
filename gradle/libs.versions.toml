@@ -44,6 +44,9 @@ playServicesCast = "23.0.0"
 # issue #628 — Google Drive backups: Google Identity Services authorization (Drive app data scope).
 playServicesAuth = "21.3.0"
 mlkitTranslate = "17.0.3"
+# issue #811 — X-Ray on phones with Gemini Nano: ML Kit GenAI Prompt API (AICore). beta5 (2026-10-26):
+# 1.0.0 came out 2026-12-07, too new to take yet.
+mlkitGenaiPrompt = "1.0.0-beta5"
 mediarouter = "1.9.0"
 appcompat = "1.8.0"
 readium = "3.4.0"
@@ -171,6 +174,7 @@ media3-cast = { module = "androidx.media3:media3-cast", version.ref = "media3" }
 play-services-cast-framework = { module = "com.google.android.gms:play-services-cast-framework", version.ref = "playServicesCast" }
 play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
 mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkitTranslate" }
+mlkit-genai-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "mlkitGenaiPrompt" }
 androidx-mediarouter = { module = "androidx.mediarouter:mediarouter", version.ref = "mediarouter" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 

@@ -61,7 +61,8 @@ fun xrayOpenBook(
     xrayCloseBook()
     val scope = MainScope()
     val store = XRayStore(xrayDirectory(), Dispatchers.Default)
-    val brain = XRayPlainBrain()
+    // Apple's own AI where the phone has it (iOS 26, Apple Intelligence on), else the plain way.
+    val brain = XRayBrains.pick(appleXRayModel())
     val text = SwiftXRayText(readResource)
     val engine = XRayEngine(brain, text, store, serverId, bookId)
     val controller = XRayController(scope, engine, store, brain, title)

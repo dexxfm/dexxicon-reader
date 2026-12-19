@@ -59,6 +59,10 @@ targets:
           - $(inherited)
           - -framework
           - SharedKit
+          # issue #811 — Apple's own AI for X-Ray is iOS 26 only: weak-linked, so the app still
+          # starts on iOS 16 (XRayAppleAI.swift checks for iOS 26 before using it).
+          - -weak_framework
+          - FoundationModels
       configs:
         # issue #119: the CarPlay entitlement (com.apple.developer.carplay-audio) needed a
         # manual, case-by-case grant from Apple (requested via developer.apple.com/contact/

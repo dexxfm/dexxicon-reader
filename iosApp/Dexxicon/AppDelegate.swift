@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         IosBackupKt.registerBackupTask()
         OpenBookSignposts.shared.install()
         AppleTranslation.install()
+        XRayAppleAI.install()
         return true
     }
 
