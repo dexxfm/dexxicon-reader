@@ -40,12 +40,14 @@ class BookOrbitStatsSource(private val api: BookOrbitStatsApi) : StatsSource {
     private suspend fun oldLibrary(server: Server): LibraryStats =
         coroutineScope {
             fun path(name: String) = server.resolve("/api/v1/statistics/$name")
-            val summary = async { api.summary(path("summary")) }
-            val formats = async { api.formats(path("format-distribution")) }
-            val authors = async { api.topAuthors(path("top-authors")) }
-            val genres = async { api.genres(path("genre-distribution")) }
-            val years = async { api.publicationYears(path("publication-year-timeline")) }
-            val s = summary.await()
+            // issue #841 — the summary alone decides old or new server. The other four run alongside it,
+            // but their failures are held until the summary has answered: otherwise a 404 from one of
+            // them could land first and turn the summary's own server error into "a newer server".
+            val formats = async { runCatching { api.formats(path("format-distribution")) } }
+            val authors = async { runCatching { api.topAuthors(path("top-authors")) } }
+            val genres = async { runCatching { api.genres(path("genre-distribution")) } }
+            val years = async { runCatching { api.publicationYears(path("publication-year-timeline")) } }
+            val s = api.summary(path("summary"))
             LibraryStats(
                 books = s.totalBooks,
                 authors = s.totalAuthors,
@@ -53,12 +55,12 @@ class BookOrbitStatsSource(private val api: BookOrbitStatsApi) : StatsSource {
                 publishers = s.totalPublishers,
                 languages = s.totalLanguages,
                 storageBytes = s.totalStorageBytes,
-                formats = formats.await().items.filter { it.format.isNotBlank() }
+                formats = formats.await().getOrThrow().items.filter { it.format.isNotBlank() }
                     .map { NameCount(it.format.lowercase(), it.count) }
                     .sortedByDescending { it.count },
-                topAuthors = authors.await().items.map { NameCount(it.name, it.count) },
-                genres = genres.await().items.map { NameCount(it.genre, it.count) },
-                publicationYears = years.await().items.map { YearCount(it.year, it.count) }.sortedBy { it.year },
+                topAuthors = authors.await().getOrThrow().items.map { NameCount(it.name, it.count) },
+                genres = genres.await().getOrThrow().items.map { NameCount(it.genre, it.count) },
+                publicationYears = years.await().getOrThrow().items.map { YearCount(it.year, it.count) }.sortedBy { it.year },
             )
         }
 

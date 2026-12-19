@@ -107,6 +107,25 @@ class BookOrbitNewRoutesTest {
     }
 
     @Test
+    fun `a slow server error on the summary still wins over quick 404s from the other old routes`() = runBlocking<Unit> {
+        // issue #841 — the 404s always land first here; before the fix this fell back to the new routes.
+        val client = HttpClient(MockEngine { request ->
+            val path = request.url.encodedPath
+            when {
+                path == "/api/v1/statistics/summary" -> { kotlinx.coroutines.delay(200); respond("", HttpStatusCode.InternalServerError) }
+                path in libraryRoutes -> respond(libraryRoutes.getValue(path), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }) {
+            expectSuccess = true
+            install(ContentNegotiation) { json(json) }
+        }
+        val outcome = BookOrbitStatsSource(BookOrbitStatsApi(client)).library(bookOrbit, false)
+        assertThat(outcome).isInstanceOf(Outcome.Failure::class.java)
+        assertThat((outcome as Outcome.Failure).error).isNotInstanceOf(DexxiconError.Unsupported::class.java)
+    }
+
+    @Test
     fun `a server with neither the old nor the new routes still says it has no statistics`() = runBlocking<Unit> {
         val outcome = BookOrbitStatsSource(BookOrbitStatsApi(client(emptyMap()))).library(bookOrbit, false)
         assertThat((outcome as Outcome.Failure).error).isInstanceOf(DexxiconError.Unsupported::class.java)
