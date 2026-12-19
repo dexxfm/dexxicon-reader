@@ -9,7 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -132,6 +139,50 @@ fun ReaderThemeList(
                 },
                 onChange = onChange,
             )
+        }
+    }
+}
+
+/**
+ * issue #840 — the settings panel's Theme tab: the same rows as the list above, opened at the
+ * current theme. A pick shows on the page at once and the panel stays open. [note] goes under the
+ * list (what a theme can't recolour in a PDF or a comic).
+ */
+@Composable
+internal fun ReaderThemeTab(
+    preferences: ReaderDisplayPreferences,
+    onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
+    note: String?,
+    modifier: Modifier = Modifier,
+) {
+    val appDark = LocalDarkTheme.current
+    val themes = ReaderTheme.entries
+    val state = rememberLazyListState(ReaderSettings.themeScrollIndex(themes.indexOf(preferences.theme)))
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    LazyColumn(
+        modifier,
+        state = state,
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottom + 12.dp),
+    ) {
+        items(themes) { theme ->
+            ThemeRow(
+                theme = theme,
+                preferences = preferences,
+                appDark = appDark,
+                selected = preferences.theme == theme,
+                onSelect = { onChange { it.copy(theme = theme) } },
+                onChange = onChange,
+            )
+        }
+        if (note != null) {
+            item {
+                Text(
+                    note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                )
+            }
         }
     }
 }

@@ -1,7 +1,5 @@
 package net.dexxicon.reader.shared.reader.pdf
 
-import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
-import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
 import net.dexxicon.reader.shared.reader.PageTurnQuestionHost
 import net.dexxicon.reader.shared.reader.PageTurnSettings
@@ -11,7 +9,12 @@ import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderBars
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderBarValues
-import net.dexxicon.reader.shared.reader.ReaderThemeSetting
+import net.dexxicon.reader.shared.reader.ReaderBarSettingsContent
+import net.dexxicon.reader.shared.reader.ReaderSettings
+import net.dexxicon.reader.shared.reader.ReaderSettingsNav
+import net.dexxicon.reader.shared.reader.ReaderSettingsPanel
+import net.dexxicon.reader.shared.reader.ReaderSettingsSubPage
+import net.dexxicon.reader.shared.reader.ReaderSettingsTab
 import net.dexxicon.reader.shared.reader.ReaderScreenOnSetting
 import net.dexxicon.reader.shared.reader.TocList
 import net.dexxicon.reader.shared.reader.ReaderNav
@@ -37,13 +40,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
@@ -55,7 +55,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Slider
@@ -63,6 +62,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -144,6 +144,11 @@ fun PdfReaderScreen(
     lookUp: LookUpController? = null,
     /** issue #811, part 4 — X-Ray, for a PDF with text to read; null for one without (scanned pages). */
     xray: XRayController? = null,
+    /**
+     * issue #840 — whether the settings panel is open. The reader's controls (and the status bar)
+     * step aside while it is, so the page shows at its full size: the platform hides its bars.
+     */
+    onSettingsShown: (Boolean) -> Unit = {},
     readerContent: @Composable () -> Unit = {},
 ) {
     val brightness = rememberReaderBrightness(preferences.brightnessGesture)
@@ -172,7 +177,7 @@ fun PdfReaderScreen(
                 bookPages = state.pageCount.takeIf { it > 0 },
                 bookProgress = currentPage.toDouble().div(state.pageCount).takeIf { state.pageCount > 0 },
             ),
-            chromeVisible = chromeVisible,
+            controlsShown = chromeVisible,
             onAddBookmark = onAddBookmark,
             onDeleteBookmark = onDeleteBookmark,
             onGoToBookmark = onGoToBookmark,
@@ -184,6 +189,7 @@ fun PdfReaderScreen(
             brightness = brightness,
             peek = peek?.takeIf { peeking },
             xray = xray,
+            onSettingsShown = onSettingsShown,
             readerContent = readerContent,
         )
     }
@@ -216,7 +222,7 @@ private fun ReaderContent(
     currentBookmark: Bookmark?,
     currentPage: Int,
     barValues: ReaderBarValues,
-    chromeVisible: Boolean,
+    controlsShown: Boolean,
     onAddBookmark: () -> Unit,
     onDeleteBookmark: (String) -> Unit,
     onGoToBookmark: (Bookmark) -> Unit,
@@ -226,12 +232,16 @@ private fun ReaderContent(
     onEndOfBook: (() -> Unit)?,
     peek: ReaderPeek?,
     xray: XRayController?,
+    onSettingsShown: (Boolean) -> Unit,
     readerContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     // issue #828 — Chapters and Bookmarks share one sheet.
     var showNav by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    // issue #840 — the controls step aside while the settings are open, so the page shows at its full size.
+    val chromeVisible = controlsShown && !showSettings
+    LaunchedEffect(showSettings) { onSettingsShown(showSettings) }
     // issue #308 — the app's theme, not the phone's.
     val darkTheme = LocalDarkTheme.current
     val surface = preferences.theme.pdfSurfaceColor(darkTheme, preferences)
@@ -351,6 +361,20 @@ private fun ReaderContent(
             SideColumnButton("slider.horizontal.3", Icons.Filled.Tune, "Display settings", { showSettings = true })
         }
     }
+    // issue #840 — the settings, in the bottom third, over the page at its full size.
+    val changeSettings: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit =
+        { transform -> scope.launch { onUpdatePreferences(transform) } }
+    ReaderSettingsPanel(
+        open = showSettings,
+        tabs = ReaderSettings.PAGE_TABS,
+        preferences = preferences,
+        onChange = changeSettings,
+        onClose = { showSettings = false },
+        themeNote = "The page colour applies to the margins and spacing — the PDF engine can't recolour " +
+            "the page content itself.",
+    ) { nav ->
+        PdfDisplaySettings(nav, preferences, changeSettings)
+    }
     }
 
     if (showNav) {
@@ -377,14 +401,6 @@ private fun ReaderContent(
         }
     }
 
-    if (showSettings) {
-        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSettings = false }) {
-            PdfDisplaySettings(
-                preferences = preferences,
-                onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },
-            )
-        }
-    }
 }
 
 /** The PDF's bookmarks in page order, or the hint for how to add one. */
@@ -443,65 +459,55 @@ private fun BookmarkRow(
     }
 }
 
+/** issue #840 — the settings panel's Page tab, and Header and footer bars inside it. */
 @Composable
 private fun PdfDisplaySettings(
+    nav: ReaderSettingsNav,
     preferences: ReaderDisplayPreferences,
     onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp)
-            .navigationBarsPadding(),
-    ) {
-        // issue #261 — the theme picker shared by every reader (and Book defaults).
-        ReaderThemeSetting(preferences, onChange)
-        ReaderScreenOnSetting(preferences, onChange)
-        ReaderChoice(
-            title = "Page fit",
-            // The engine only distinguishes fit-page from fit-width.
-            entries = listOf(ReaderFitMode.PAGE_FIT, ReaderFitMode.PAGE_WIDTH),
-            selected = if (preferences.pdfFitMode == ReaderFitMode.PAGE_WIDTH) {
-                ReaderFitMode.PAGE_WIDTH
-            } else {
-                ReaderFitMode.PAGE_FIT
-            },
-            label = ::readerFitLabel,
-            onSelect = { fit -> onChange { it.copy(pdfFitMode = fit) } },
-        )
-        ReaderChoice(
-            title = "Reading mode",
-            entries = listOf(ReaderScrollMode.PAGED, ReaderScrollMode.SCROLL),
-            selected = if (preferences.scrollMode == ReaderScrollMode.PAGED) {
-                ReaderScrollMode.PAGED
-            } else {
-                ReaderScrollMode.SCROLL
-            },
-            label = ::readerScrollModeLabel,
-            onSelect = { mode -> onChange { it.copy(scrollMode = mode) } },
-        )
-        if (preferences.scrollMode == ReaderScrollMode.PAGED) {
-            ReaderChoice(
-                title = "Page-turn swipe",
-                entries = ReaderSwipeSensitivity.entries,
-                selected = preferences.swipeSensitivity,
-                label = { it.label },
-                onSelect = { s -> onChange { it.copy(swipeSensitivity = s) } },
-            )
-        }
-        // issue #613
-        PageTurnSettings(preferences, onChange)
-        Text(
-            "The page colour applies to the margins and spacing — the PDF engine can't recolour " +
-                "the page content itself.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 16.dp),
-        )
-        ReaderBrightnessSetting(preferences, onChange)
-        ReaderBarSettings(preferences, onChange)
+    if (nav.subPage == ReaderSettingsSubPage.BARS) {
+        ReaderBarSettingsContent(preferences, onChange)
+        return
     }
+    if (nav.tab != ReaderSettingsTab.PAGE) return
+    ReaderChoice(
+        title = "Page fit",
+        // The engine only distinguishes fit-page from fit-width.
+        entries = listOf(ReaderFitMode.PAGE_FIT, ReaderFitMode.PAGE_WIDTH),
+        selected = if (preferences.pdfFitMode == ReaderFitMode.PAGE_WIDTH) {
+            ReaderFitMode.PAGE_WIDTH
+        } else {
+            ReaderFitMode.PAGE_FIT
+        },
+        label = ::readerFitLabel,
+        onSelect = { fit -> onChange { it.copy(pdfFitMode = fit) } },
+    )
+    ReaderChoice(
+        title = "Reading mode",
+        entries = listOf(ReaderScrollMode.PAGED, ReaderScrollMode.SCROLL),
+        selected = if (preferences.scrollMode == ReaderScrollMode.PAGED) {
+            ReaderScrollMode.PAGED
+        } else {
+            ReaderScrollMode.SCROLL
+        },
+        label = ::readerScrollModeLabel,
+        onSelect = { mode -> onChange { it.copy(scrollMode = mode) } },
+    )
+    if (preferences.scrollMode == ReaderScrollMode.PAGED) {
+        ReaderChoice(
+            title = "Page-turn swipe",
+            entries = ReaderSwipeSensitivity.entries,
+            selected = preferences.swipeSensitivity,
+            label = { it.label },
+            onSelect = { s -> onChange { it.copy(swipeSensitivity = s) } },
+        )
+    }
+    // issue #613
+    PageTurnSettings(preferences, onChange)
+    ReaderBrightnessSetting(preferences, onChange)
+    ReaderScreenOnSetting(preferences, onChange)
+    ReaderBarSettings(preferences, onChange, onOpen = { nav.open(ReaderSettingsSubPage.BARS) })
 }
 
 private fun readerFitLabel(fit: ReaderFitMode): String = when (fit) {

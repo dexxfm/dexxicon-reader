@@ -254,7 +254,9 @@ private fun ReaderContent(
     var fingerDown by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     LaunchedEffect(textSelected, fingerDown) { selecting = selectionHasPage(selecting, textSelected, fingerDown) }
-    val controlsVisible = chromeVisible && !selecting
+    // issue #840 — and while the settings panel is open, so the page shows at its full size.
+    var settingsShown by remember { mutableStateOf(false) }
+    val controlsVisible = chromeVisible && !selecting && !settingsShown
     ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(controlsVisible))
     val tapNavEnabled by rememberUpdatedState(preferences.tapNavigation)
     // issue #613 — "Instant" turns pages without Readium's slide (its own swipe still slides).
@@ -723,6 +725,7 @@ private fun ReaderContent(
         highlights = highlights,
         currentBookmark = currentBookmark,
         chromeVisible = controlsVisible,
+        onSettingsShown = { settingsShown = it },
         selecting = selecting,
         pageBackground = Color(preferences.epubBackgroundColor(darkTheme, wideViewport)),
         activeHighlightId = activeHighlightId,

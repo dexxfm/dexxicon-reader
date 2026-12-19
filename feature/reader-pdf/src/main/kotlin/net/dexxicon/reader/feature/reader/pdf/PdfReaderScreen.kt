@@ -139,7 +139,9 @@ private fun ReaderContent(
     // issue #686 — a tap in the middle hides the controls, the status and navigation bars and
     // (unless always shown) the header and footer; kept across a rotation.
     var chromeVisible by rememberSaveable { mutableStateOf(true) }
-    ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(chromeVisible))
+    // issue #840 — the controls and bars step aside while the settings panel is open.
+    var settingsShown by remember { mutableStateOf(false) }
+    ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(chromeVisible && !settingsShown))
 
     val flatToc = remember(state.publication) { flatten(state.publication.tableOfContents) }
     val tocEntries = remember(flatToc) {
@@ -279,7 +281,8 @@ private fun ReaderContent(
             chapterTitle = chapterIndex?.let { tocEntries.getOrNull(it)?.title },
             chapterNumber = chapterIndex?.plus(1),
         ).withChapterPositions(chapterIndex, chapterStarts, page, state.pageCount),
-        chromeVisible = chromeVisible,
+        chromeVisible = chromeVisible && !settingsShown,
+        onSettingsShown = { settingsShown = it },
         onAddBookmark = { currentLocator?.let(onAddBookmark) },
         onDeleteBookmark = onDeleteBookmark,
         onGoToBookmark = ::goToBookmark,

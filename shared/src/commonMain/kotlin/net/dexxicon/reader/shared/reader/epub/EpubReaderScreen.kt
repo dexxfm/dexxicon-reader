@@ -21,7 +21,12 @@ import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.textDefaultLabel
-import net.dexxicon.reader.shared.reader.ReaderThemeSetting
+import net.dexxicon.reader.shared.reader.ReaderBarSettingsContent
+import net.dexxicon.reader.shared.reader.ReaderSettings
+import net.dexxicon.reader.shared.reader.ReaderSettingsNav
+import net.dexxicon.reader.shared.reader.ReaderSettingsPanel
+import net.dexxicon.reader.shared.reader.ReaderSettingsSubPage
+import net.dexxicon.reader.shared.reader.ReaderSettingsTab
 import net.dexxicon.reader.shared.reader.ReaderScreenOnSetting
 import net.dexxicon.reader.shared.reader.TocList
 import net.dexxicon.reader.shared.reader.ReaderNav
@@ -81,8 +86,6 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TextFields
@@ -136,11 +139,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -270,6 +271,11 @@ fun EpubReaderScreen(
     pageGestures: Modifier = Modifier,
     /** issue #822 — Peek for this book: the switch, the footer's "Peeking" and the Track question. */
     peek: ReaderPeek? = null,
+    /**
+     * issue #840 — whether the settings panel is open. The reader's controls (and the status bar)
+     * step aside while it is, so the page shows at its full size: the platform hides its bars.
+     */
+    onSettingsShown: (Boolean) -> Unit = {},
     readerContent: @Composable (EpubMarginGeometry, EpubPageZoom) -> Unit = { _, _ -> },
 ) {
     val brightness = rememberReaderBrightness(preferences.brightnessGesture)
@@ -292,7 +298,7 @@ fun EpubReaderScreen(
             bookmarks = bookmarks,
             highlights = highlights,
             currentBookmark = currentBookmark,
-            chromeVisible = chromeVisible,
+            controlsShown = chromeVisible,
             selecting = selecting,
             pageBackground = pageBackground,
             activeHighlightId = activeHighlightId,
@@ -334,6 +340,7 @@ fun EpubReaderScreen(
             brightness = brightness,
             pageGestures = pageGestures,
             peek = peek?.takeIf { peeking },
+            onSettingsShown = onSettingsShown,
             readerContent = readerContent,
         )
     }
@@ -423,7 +430,7 @@ private fun ReaderContent(
     bookmarks: List<Bookmark>,
     highlights: List<Highlight>,
     currentBookmark: Bookmark?,
-    chromeVisible: Boolean,
+    controlsShown: Boolean,
     selecting: Boolean,
     pageBackground: Color,
     activeHighlightId: String?,
@@ -464,6 +471,7 @@ private fun ReaderContent(
     pageGestures: Modifier,
     /** issue #822 — set while the book is on Peek. */
     peek: ReaderPeek?,
+    onSettingsShown: (Boolean) -> Unit,
     readerContent: @Composable (EpubMarginGeometry, EpubPageZoom) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -489,6 +497,9 @@ private fun ReaderContent(
     // issue #828 — Chapters, Bookmarks and Highlights share one sheet.
     var showNav by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    // issue #840 — the controls step aside while the settings are open, so the page shows at its full size.
+    val chromeVisible = controlsShown && !showSettings
+    LaunchedEffect(showSettings) { onSettingsShown(showSettings) }
     var resumeDismissed by remember { mutableStateOf(false) }
     // issue #692 — the slider's chapter label has the space above the slider while it's dragged.
     var scrubbing by remember { mutableStateOf(false) }
@@ -785,6 +796,19 @@ private fun ReaderContent(
             SideColumnButton("textformat.size", Icons.Filled.TextFields, "Display settings", { showSettings = true })
         }
     }
+    // issue #840 — the settings, in the bottom third, over the page at its full size.
+    val changeSettings: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit =
+        { transform -> scope.launch { onUpdatePreferences(transform) } }
+    ReaderSettingsPanel(
+        open = showSettings,
+        tabs = ReaderSettings.EPUB_TABS,
+        preferences = preferences,
+        onChange = changeSettings,
+        onClose = { showSettings = false },
+        subPageActions = { page -> if (page == ReaderSettingsSubPage.CUSTOM_MARGINS) ResetMarginsButton(changeSettings) },
+    ) { nav ->
+        DisplaySettings(nav, preferences, downloadedFonts, changeSettings)
+    }
     }
 
     if (showNav) {
@@ -813,16 +837,6 @@ private fun ReaderContent(
                     onEdit = { onActiveHighlightChange(it.id); showNav = false },
                 )
             }
-        }
-    }
-
-    if (showSettings) {
-        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSettings = false }) {
-            DisplaySettings(
-                preferences = preferences,
-                downloadedFonts = downloadedFonts,
-                onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },
-            )
         }
     }
 
@@ -1198,144 +1212,148 @@ private fun Modifier.marginTapTarget(
 
 private fun Modifier.clickableText(onClick: () -> Unit): Modifier = this.clickable(onClick = onClick)
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * issue #840 — the settings panel's Page and Text tabs, and the sub-pages they open. The Theme tab
+ * is the panel's own (the theme list). Keep screen on is in Page, with the other screen settings.
+ */
 @Composable
 private fun DisplaySettings(
+    nav: ReaderSettingsNav,
     preferences: ReaderDisplayPreferences,
     downloadedFonts: List<DownloadedFontFamily>,
     onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
 ) {
-    var textExpanded by remember { mutableStateOf(true) }
-    var pageExpanded by remember { mutableStateOf(true) }
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp)
-            .navigationBarsPadding(),
-    ) {
-        // issue #261 — hierarchical: the theme, then the page, then the text on it.
-        ReaderThemeSetting(preferences, onChange)
-        ReaderScreenOnSetting(preferences, onChange)
-
-        SettingSection(
-            title = "Page",
-            expanded = pageExpanded,
-            onToggle = { pageExpanded = !pageExpanded },
-        ) {
-            EpubMarginSettings(preferences, onChange)
-            ReaderChoice(
-                title = "Page layout",
-                entries = ReaderPageLayout.entries,
-                selected = preferences.pageLayout,
-                label = ::readerPageLayoutLabel,
-                onSelect = { layout -> onChange { it.copy(pageLayout = layout) } },
-            )
-
-            ReaderChoice(
-                title = "Reading mode",
-                // CONTINUOUS is scaffolding — kept out of the picker until a navigator honours it.
-                entries = listOf(ReaderScrollMode.PAGED, ReaderScrollMode.SCROLL),
-                selected = if (preferences.scrollMode == ReaderScrollMode.PAGED) {
-                    ReaderScrollMode.PAGED
-                } else {
-                    ReaderScrollMode.SCROLL
-                },
-                label = ::readerScrollModeLabel,
-                onSelect = { mode -> onChange { it.copy(scrollMode = mode) } },
-            )
-            // issue #613
-            PageTurnSettings(preferences, onChange)
-
-            Row(
-                Modifier.fillMaxWidth().padding(top = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Tap edges to turn pages", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Switch(
-                    checked = preferences.tapNavigation,
-                    onCheckedChange = { on -> onChange { it.copy(tapNavigation = on) } },
-                )
-            }
-            ReaderBrightnessSetting(preferences, onChange)
-            ReaderBarSettings(preferences, onChange)
-        }
-
-        // issue #485 — a rule between the sections, as between Settings' own.
-        HorizontalDivider(Modifier.padding(top = 20.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        SettingSection(
-            title = "Text",
-            expanded = textExpanded,
-            onToggle = { textExpanded = !textExpanded },
-        ) {
-            FontFamilySelector(
-                selected = preferences.fontFamily,
-                customSelected = preferences.customFontFamilyId,
-                downloadedFonts = downloadedFonts,
-                onSelect = { family -> onChange { it.copy(fontFamily = family, customFontFamilyId = null) } },
-                onSelectCustom = { id -> onChange { it.copy(fontFamily = null, customFontFamilyId = id) } },
-            )
-            ReaderProportionalScaleControl(
-                title = "Font size",
-                scale = preferences.fontScale,
-                min = ReaderDisplayPreferences.MIN_FONT_SCALE,
-                max = ReaderDisplayPreferences.MAX_FONT_SCALE,
-                onDecreaseDescription = "Decrease font size",
-                onIncreaseDescription = "Increase font size",
-                onScaleChange = { scale -> onChange { it.copy(fontScale = scale) } },
-            )
-            ReaderProportionalScaleControl(
-                title = "Line spacing",
-                scale = preferences.lineSpacing ?: ReaderDisplayPreferences.DEFAULT_LINE_SPACING,
-                min = ReaderDisplayPreferences.MIN_LINE_SPACING,
-                max = ReaderDisplayPreferences.MAX_LINE_SPACING,
-                onDecreaseDescription = "Decrease line spacing",
-                onIncreaseDescription = "Increase line spacing",
-                valueLabel = preferences.lineSpacing?.let { "${proportionalScaleLabel(it)}×" } ?: "Default",
-                onScaleChange = { spacing -> onChange { it.copy(lineSpacing = spacing) } },
-            )
-            ReaderProportionalScaleControl(
-                title = "Paragraph spacing",
-                scale = preferences.paragraphSpacing ?: ReaderDisplayPreferences.DEFAULT_PARAGRAPH_SPACING,
-                min = ReaderDisplayPreferences.MIN_PARAGRAPH_SPACING,
-                max = ReaderDisplayPreferences.MAX_PARAGRAPH_SPACING,
-                onDecreaseDescription = "Decrease paragraph spacing",
-                onIncreaseDescription = "Increase paragraph spacing",
-                valueLabel = preferences.paragraphSpacing?.let { "${proportionalScaleLabel(it)} rem" }
-                    ?: "Default",
-                onScaleChange = { spacing -> onChange { it.copy(paragraphSpacing = spacing) } },
-            )
-            SettingRow(
-                title = "Paragraph indent",
-                subtitle = if (preferences.paragraphIndent == null) "Readium default" else null,
-            ) {
-                Switch(
-                    checked = preferences.paragraphIndent ?: false,
-                    onCheckedChange = { enabled -> onChange { it.copy(paragraphIndent = enabled) } },
-                )
-            }
-            SettingRow(
-                title = "Justification",
-                subtitle = if (preferences.justification == null) textDefaultLabel(preferences) else null,
-            ) {
-                Switch(
-                    checked = preferences.effectiveJustification ?: false,
-                    onCheckedChange = { enabled -> onChange { it.copy(justification = enabled) } },
-                )
-            }
-            SettingRow(
-                title = "Hyphenation",
-                subtitle = if (preferences.hyphenation == null) textDefaultLabel(preferences) else null,
-            ) {
-                Switch(
-                    checked = preferences.effectiveHyphenation ?: false,
-                    onCheckedChange = { enabled -> onChange { it.copy(hyphenation = enabled) } },
-                )
-            }
-            ResetTextButton(preferences) { onChange(it) }
+    when (nav.subPage) {
+        ReaderSettingsSubPage.CUSTOM_MARGINS -> CustomMarginsControls(preferences, onChange, oneLine = true)
+        ReaderSettingsSubPage.BARS -> ReaderBarSettingsContent(preferences, onChange)
+        ReaderSettingsSubPage.PICTURE -> Unit
+        null -> when (nav.tab) {
+            ReaderSettingsTab.PAGE -> PageSettings(nav, preferences, onChange)
+            ReaderSettingsTab.TEXT -> TextSettings(preferences, downloadedFonts, onChange)
+            ReaderSettingsTab.THEME -> Unit
         }
     }
+}
+
+@Composable
+private fun PageSettings(
+    nav: ReaderSettingsNav,
+    preferences: ReaderDisplayPreferences,
+    onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
+) {
+    EpubMarginSettings(preferences, onChange, onOpenCustomMargins = { nav.open(ReaderSettingsSubPage.CUSTOM_MARGINS) })
+    ReaderChoice(
+        title = "Page layout",
+        entries = ReaderPageLayout.entries,
+        selected = preferences.pageLayout,
+        label = ::readerPageLayoutLabel,
+        onSelect = { layout -> onChange { it.copy(pageLayout = layout) } },
+    )
+
+    ReaderChoice(
+        title = "Reading mode",
+        // CONTINUOUS is scaffolding — kept out of the picker until a navigator honours it.
+        entries = listOf(ReaderScrollMode.PAGED, ReaderScrollMode.SCROLL),
+        selected = if (preferences.scrollMode == ReaderScrollMode.PAGED) {
+            ReaderScrollMode.PAGED
+        } else {
+            ReaderScrollMode.SCROLL
+        },
+        label = ::readerScrollModeLabel,
+        onSelect = { mode -> onChange { it.copy(scrollMode = mode) } },
+    )
+    // issue #613
+    PageTurnSettings(preferences, onChange)
+
+    Row(
+        Modifier.fillMaxWidth().padding(top = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Tap edges to turn pages", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Switch(
+            checked = preferences.tapNavigation,
+            onCheckedChange = { on -> onChange { it.copy(tapNavigation = on) } },
+        )
+    }
+    ReaderBrightnessSetting(preferences, onChange)
+    ReaderScreenOnSetting(preferences, onChange)
+    ReaderBarSettings(preferences, onChange, onOpen = { nav.open(ReaderSettingsSubPage.BARS) })
+}
+
+@Composable
+private fun TextSettings(
+    preferences: ReaderDisplayPreferences,
+    downloadedFonts: List<DownloadedFontFamily>,
+    onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
+) {
+    FontFamilySelector(
+        selected = preferences.fontFamily,
+        customSelected = preferences.customFontFamilyId,
+        downloadedFonts = downloadedFonts,
+        onSelect = { family -> onChange { it.copy(fontFamily = family, customFontFamilyId = null) } },
+        onSelectCustom = { id -> onChange { it.copy(fontFamily = null, customFontFamilyId = id) } },
+    )
+    ReaderProportionalScaleControl(
+        title = "Font size",
+        scale = preferences.fontScale,
+        min = ReaderDisplayPreferences.MIN_FONT_SCALE,
+        max = ReaderDisplayPreferences.MAX_FONT_SCALE,
+        onDecreaseDescription = "Decrease font size",
+        onIncreaseDescription = "Increase font size",
+        oneLine = true,
+        onScaleChange = { scale -> onChange { it.copy(fontScale = scale) } },
+    )
+    ReaderProportionalScaleControl(
+        title = "Line spacing",
+        scale = preferences.lineSpacing ?: ReaderDisplayPreferences.DEFAULT_LINE_SPACING,
+        min = ReaderDisplayPreferences.MIN_LINE_SPACING,
+        max = ReaderDisplayPreferences.MAX_LINE_SPACING,
+        onDecreaseDescription = "Decrease line spacing",
+        onIncreaseDescription = "Increase line spacing",
+        valueLabel = preferences.lineSpacing?.let { "${proportionalScaleLabel(it)}×" } ?: "Default",
+        oneLine = true,
+        onScaleChange = { spacing -> onChange { it.copy(lineSpacing = spacing) } },
+    )
+    ReaderProportionalScaleControl(
+        title = "Paragraph spacing",
+        scale = preferences.paragraphSpacing ?: ReaderDisplayPreferences.DEFAULT_PARAGRAPH_SPACING,
+        min = ReaderDisplayPreferences.MIN_PARAGRAPH_SPACING,
+        max = ReaderDisplayPreferences.MAX_PARAGRAPH_SPACING,
+        onDecreaseDescription = "Decrease paragraph spacing",
+        onIncreaseDescription = "Increase paragraph spacing",
+        valueLabel = preferences.paragraphSpacing?.let { "${proportionalScaleLabel(it)} rem" }
+            ?: "Default",
+        oneLine = true,
+        onScaleChange = { spacing -> onChange { it.copy(paragraphSpacing = spacing) } },
+    )
+    SettingRow(
+        title = "Paragraph indent",
+        subtitle = if (preferences.paragraphIndent == null) "Readium default" else null,
+    ) {
+        Switch(
+            checked = preferences.paragraphIndent ?: false,
+            onCheckedChange = { enabled -> onChange { it.copy(paragraphIndent = enabled) } },
+        )
+    }
+    SettingRow(
+        title = "Justification",
+        subtitle = if (preferences.justification == null) textDefaultLabel(preferences) else null,
+    ) {
+        Switch(
+            checked = preferences.effectiveJustification ?: false,
+            onCheckedChange = { enabled -> onChange { it.copy(justification = enabled) } },
+        )
+    }
+    SettingRow(
+        title = "Hyphenation",
+        subtitle = if (preferences.hyphenation == null) textDefaultLabel(preferences) else null,
+    ) {
+        Switch(
+            checked = preferences.effectiveHyphenation ?: false,
+            onCheckedChange = { enabled -> onChange { it.copy(hyphenation = enabled) } },
+        )
+    }
+    ResetTextButton(preferences) { onChange(it) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1403,41 +1421,6 @@ private fun FontFamilySelector(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SettingSection(
-    title: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Column {
-        // issue #485 — Settings' section heading, in the text colour and flush with the rows
-        // below (a TextButton tinted it teal and indented it).
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onToggle)
-                .padding(top = 14.dp, bottom = 6.dp)
-                .semantics {
-                    stateDescription = if (expanded) "Expanded" else "Collapsed"
-                },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                title,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp),
-                textAlign = TextAlign.Start,
-            )
-            Icon(
-                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                contentDescription = null,
-            )
-        }
-        if (expanded) content()
     }
 }
 
