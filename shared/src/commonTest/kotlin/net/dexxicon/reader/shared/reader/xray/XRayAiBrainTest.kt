@@ -195,6 +195,24 @@ class XRayAiBrainTest {
     }
 
     @Test
+    fun everydayWordsInLowerCaseAreNotNames() {
+        val text = "Old Hessa rode the last mule along the road and ate figs with the salt guild."
+        val piece = chunk.copy(text = text)
+        val answer = """{"names":[{"name":"road","kind":"term"},{"name":"figs","kind":"term"},{"name":"salt guild","kind":"term"}]}"""
+        assertEquals(emptyList(), XRayAnswers.read(answer, piece, emptyList())?.found)
+        // Unless the book itself lists it (a glossary entry is known already).
+        val known = listOf(XRayKnown("salt guild", XRayKind.TERM))
+        assertEquals(listOf("salt guild"), XRayAnswers.read(answer, piece, known)?.found?.map { it.name })
+    }
+
+    @Test
+    fun oldOrYoungBeforeANameIsLeftOut() {
+        val piece = chunk.copy(text = "Old Hessa rode the last mule and hummed.")
+        val answer = """{"names":[{"name":"Old Hessa","kind":"person"}]}"""
+        assertEquals(listOf("Hessa"), XRayAnswers.read(answer, piece, emptyList())?.found?.map { it.name })
+    }
+
+    @Test
     fun otherKeyNamesAndKindsAreUnderstood() {
         val answer = """[{"n":"Tobin","type":"Character","description":"A caravan hand."},{"n":"Kesh","k":"city"}]"""
         val read = assertNotNull(XRayAnswers.read(answer, chunk, emptyList()))

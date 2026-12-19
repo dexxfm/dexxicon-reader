@@ -163,8 +163,9 @@ object XRayPrompts {
         " the special words of the book's world, such as groups, titles, objects or customs." +
         " Write each name exactly as the passage does. Leave out \"the\" and words like Mr or Captain unless the" +
         " passage always uses them with the name. Don't list pronouns, everyday words, or the author." +
-        " For each name, write a note: one short sentence on what this passage shows about it, from this passage only." +
-        " Leave the note empty when the passage says nothing about it."
+        " For each name, write a note: one short sentence, in your own words and not quoted, on what this passage" +
+        " tells about who or what it is (role, traits, ties to others, what happens to it). Use this passage only." +
+        " Leave the note empty when the passage tells nothing new about it."
 
     const val READ_FORMAT =
         " Answer only with JSON, in this form: {\"names\":[{\"name\":\"...\",\"kind\":\"person\",\"note\":\"...\"}]}." +
@@ -205,7 +206,9 @@ object XRayPrompts {
     }
 
     const val SUMMARY_INSTRUCTIONS = ROLE +
-        " Write a short summary of one person, place or term from notes taken while reading." +
+        " Write a short summary of one person, place or term from notes taken while reading:" +
+        " who or what it is, and what has happened with it so far." +
+        " Combine the notes in your own words, without repeating them word for word." +
         " Use only what the notes say, and add nothing else." +
         " Two or three sentences of plain text. No heading, no list."
 
@@ -385,6 +388,8 @@ object XRayAnswers {
     internal fun nameIn(raw: String, text: String, known: List<XRayKnown>): String? {
         var name = raw.replace(Regex("\\s+"), " ").trim().trim('"', '\'', '“', '”', '‘', '’', '.', ',', ';', ':', '*', '(', ')')
         if (name.startsWith("the ", ignoreCase = true)) name = name.substring(4).trim()
+        // "Old Hessa" is Hessa, as the plain finder has it.
+        if (' ' in name && name.substringBefore(' ') in XRayNameFinder.SOFT_TITLES) name = name.substringAfter(' ').trim()
         if (name.length < 2 || name.length > MAX_NAME_CHARS) return null
         if (name.split(' ').size > MAX_NAME_WORDS) return null
         if (!name.any { it.isLetter() }) return null
@@ -392,8 +397,10 @@ object XRayAnswers {
         known.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { k ->
             if (offsets(text, k.name).isNotEmpty()) return k.name
         }
-        if (offsets(text, name).isNotEmpty()) return name
-        // As the passage writes it, when the model changed only the case ("salt guild").
+        // A name has a capital: "road" and "figs" aren't names. A known one in lower case (a glossary's
+        // "salt guild") was matched above.
+        if (name.any { it.isUpperCase() } && offsets(text, name).isNotEmpty()) return name
+        // As the passage writes it, when the model changed only the case ("SALT GUILD", "kesh").
         val match = Regex(pattern(name), RegexOption.IGNORE_CASE).findAll(text)
             .firstOrNull { wholeWord(text, it.range.first, it.range.last + 1) } ?: return null
         val written = match.value.replace(Regex("\\s+"), " ")

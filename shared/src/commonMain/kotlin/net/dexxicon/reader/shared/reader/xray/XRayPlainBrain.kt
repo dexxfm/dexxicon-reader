@@ -104,7 +104,7 @@ object XRayNameFinder {
     )
 
     /** Said of a person, but left out of the name: "Old Hessa" is Hessa. */
-    private val SOFT_TITLES = setOf("Old", "Young", "Little", "Big")
+    val SOFT_TITLES = setOf("Old", "Young", "Little", "Big")
 
     private val SPEECH = setOf(
         "said", "says", "asked", "asks", "replied", "shouted", "whispered", "told", "cried", "answered", "called",
