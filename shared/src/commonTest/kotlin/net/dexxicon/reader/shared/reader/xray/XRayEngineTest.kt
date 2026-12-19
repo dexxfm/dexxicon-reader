@@ -128,6 +128,17 @@ class XRayEngineTest {
         assertEquals(name, XRayStore.fileName("server", "book 1"))
     }
 
+    @Test
+    fun aLongBooksFileIsKeptWhole() = runTest {
+        val store = store()
+        val mentions = (0 until 20_000).map { i ->
+            XRayMention(name = i % 3, chapter = i / 100, chunk = 0, offset = i, page = i / 10, before = "b$i", after = "a$i", sentence = "Mara said \"$i\".")
+        }
+        val saved = XRaySaved(brain = "plain-1", names = listOf(XRayName("Mara", XRayKind.PERSON)), mentions = mentions, finished = true)
+        store.save("s", "b", saved)
+        assertEquals(saved, store.load("s", "b"))
+    }
+
     private class CountingBrain(override val id: String = "test", private val stopAfter: Int = Int.MAX_VALUE) : XRayBrain {
         val chunks = mutableListOf<XRayChunk>()
         override val chunkChars = 1_000
