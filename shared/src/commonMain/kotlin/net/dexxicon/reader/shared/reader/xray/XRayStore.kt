@@ -5,7 +5,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.okio.decodeFromBufferedSource
+import kotlinx.serialization.json.okio.encodeToBufferedSink
 import net.dexxicon.reader.core.common.Logger
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -16,6 +19,7 @@ import org.kotlincrypto.hash.sha2.SHA256
  * that isn't backed up (it can be read again), plus a mark once the first-time sheet was answered.
  * Files rather than a database table: one book's results are read and written whole.
  */
+@OptIn(ExperimentalSerializationApi::class)
 class XRayStore(directory: String, private val io: CoroutineDispatcher = Dispatchers.Default) {
     private val root = directory.toPath()
     private val fs get() = FileSystem.SYSTEM
@@ -26,11 +30,12 @@ class XRayStore(directory: String, private val io: CoroutineDispatcher = Dispatc
             val path = root / fileName(serverId, bookId)
             try {
                 if (!fs.exists(path)) return@withLock null
-                JSON.decodeFromString(XRaySaved.serializer(), fs.read(path) { readUtf8() })
+                fs.read(path) { JSON.decodeFromBufferedSource(XRaySaved.serializer(), this) }
                     .takeIf { it.version == XRaySaved.VERSION }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable: running out of memory on a huge file loses X-Ray's findings, not the app.
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                Logger.w(TAG, "Couldn't read X-Ray's file for $bookId: ${e.message}")
+                Logger.w(TAG, "Couldn't read X-Ray's file for $bookId: $e")
                 null
             }
         }
@@ -42,11 +47,12 @@ class XRayStore(directory: String, private val io: CoroutineDispatcher = Dispatc
                 fs.createDirectories(root)
                 val path = root / fileName(serverId, bookId)
                 val partial = root / "${fileName(serverId, bookId)}.part"
-                fs.write(partial) { writeUtf8(JSON.encodeToString(XRaySaved.serializer(), saved)) }
+                // Streamed: one string of a long book's findings ran the app out of memory.
+                fs.write(partial) { JSON.encodeToBufferedSink(XRaySaved.serializer(), saved, this) }
                 fs.atomicMove(partial, path)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                Logger.w(TAG, "Couldn't save X-Ray's file for $bookId: ${e.message}")
+                Logger.w(TAG, "Couldn't save X-Ray's file for $bookId: $e")
             }
         }
     }

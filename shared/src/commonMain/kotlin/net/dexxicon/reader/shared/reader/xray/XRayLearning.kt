@@ -54,8 +54,13 @@ object XRayLearning {
 
 /** issue #811 — where the known names come up in a chunk: the longest name first, each place once. */
 object XRayMentions {
-    /** How much text either side of a mention is kept, to find it on the page. */
-    const val CONTEXT = 32
+    /**
+     * How much text either side of a mention is kept, to find it on the page. Readium finds a quote
+     * by how well the text either side matches, with no hint of where it is, and takes the first of
+     * equals: with 32 characters, a name in a phrase the book repeats was underlined at the first
+     * copy only. 64 tells all but word-for-word repeated passages apart.
+     */
+    const val CONTEXT = 64
 
     /**
      * The mentions of [names] in [range] of [text], file [file] of [book], chunk [chunk]. A longer name

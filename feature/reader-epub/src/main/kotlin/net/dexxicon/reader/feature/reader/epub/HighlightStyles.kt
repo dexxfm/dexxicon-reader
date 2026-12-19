@@ -61,12 +61,40 @@ internal data class MarkDecoration(
     }
 }
 
+/**
+ * issue #811 — X-Ray's underline. Readium's own is a border, and Readium CSS's night mode turns
+ * every border to the text's colour (`border-color: currentColor !important`), so on a dark page
+ * it came out white. [xrayUnderlineTemplate] sets its colour inline with `!important`, which wins.
+ */
+internal data class XRayUnderlineStyle(@ColorInt override val tint: Int) : Decoration.Style, Decoration.Style.Tinted {
+    override fun describeContents(): Int = 0
+
+    override fun writeToParcel(dest: Parcel, flags: Int) {
+        dest.writeInt(tint)
+    }
+
+    companion object CREATOR : Parcelable.Creator<XRayUnderlineStyle> {
+        override fun createFromParcel(source: Parcel): XRayUnderlineStyle = XRayUnderlineStyle(source.readInt())
+
+        override fun newArray(size: Int): Array<XRayUnderlineStyle?> = arrayOfNulls(size)
+    }
+}
+
+private fun xrayUnderlineTemplate() = HtmlDecorationTemplate(
+    layout = HtmlDecorationTemplate.Layout.BOXES,
+    element = { decoration ->
+        val color = (decoration.style as XRayUnderlineStyle).tint.toCss()
+        """<div style="box-sizing: border-box; border: 0 solid $color !important; border-bottom-width: 2px !important;"/>"""
+    },
+)
+
 /** Readium's default decoration templates, plus [StrongHighlight] — the same highlight template
- *  at [DARK_PAGE_ALPHA]. */
+ *  at [DARK_PAGE_ALPHA], and X-Ray's underline. */
 internal fun highlightDecorationTemplates(): HtmlDecorationTemplates =
     HtmlDecorationTemplates.defaultTemplates(alpha = LIGHT_PAGE_ALPHA).apply {
         HtmlDecorationTemplates.defaultTemplates(alpha = DARK_PAGE_ALPHA)[Decoration.Style.Highlight::class]
             ?.let { set(StrongHighlight::class, it) }
+        set(XRayUnderlineStyle::class, xrayUnderlineTemplate())
         set(
             MarkDecoration::class,
             HtmlDecorationTemplate(

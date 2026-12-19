@@ -543,7 +543,7 @@ private fun ReaderContent(
             val decorations = marks.mapNotNull { mark ->
                 val locator = runCatching { Locator.fromJSON(org.json.JSONObject(mark.locatorJson)) }.getOrNull()
                     ?: return@mapNotNull null
-                Decoration(id = mark.id, locator = locator, style = Decoration.Style.Underline(tint = tint))
+                Decoration(id = mark.id, locator = locator, style = XRayUnderlineStyle(tint))
             }
             runCatching { nav.applyDecorations(decorations, XRayUnderline.GROUP) }
         }
