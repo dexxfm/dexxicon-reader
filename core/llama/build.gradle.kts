@@ -11,8 +11,9 @@ apply(from = "$rootDir/gradle/android-common.gradle")
 //
 // The pinned NDK and CMake below aren't part of every machine's Android SDK. Without them this
 // module builds no native library, and X-Ray reads the plain way (no AI) on phones without
-// Gemini Nano. CI (GitHub's runners) always builds it; locally it's built once the pinned NDK is
-// installed, or with -Pdexxicon.llamaNative=true (false skips it anywhere).
+// Gemini Nano. It's built wherever the pinned NDK is installed, or with
+// -Pdexxicon.llamaNative=true (false skips it anywhere). The PR checks don't build it yet: that
+// waits for the decision to add the NDK there (it adds minutes to every run).
 val llamaNdk = "29.0.13113456"
 val llamaCmake = "3.31.6"
 
@@ -22,7 +23,7 @@ val sdkDir: File? = run {
     (fromLocal ?: System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT"))?.let(::File)
 }
 val nativeBuild: Boolean = providers.gradleProperty("dexxicon.llamaNative").orNull?.toBoolean()
-    ?: (System.getenv("CI") == "true" || sdkDir?.resolve("ndk/$llamaNdk")?.isDirectory == true)
+    ?: (sdkDir?.resolve("ndk/$llamaNdk")?.isDirectory == true)
 
 android {
     namespace = "net.dexxicon.reader.core.llama"
