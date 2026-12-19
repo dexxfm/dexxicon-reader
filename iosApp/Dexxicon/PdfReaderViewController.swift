@@ -587,7 +587,7 @@ private final class CurlSizeWatcher: UIView {
 private final class PdfXRayPages {
     private let url: URL
     private let queue = DispatchQueue(label: "net.dexxicon.xray.pdf", qos: .utility)
-    private var document: PDFDocument?
+    private var document: PDFKit.PDFDocument?
     private var opened = false
 
     init(url: URL) {
@@ -598,7 +598,7 @@ private final class PdfXRayPages {
         queue.async { [self] in
             if !opened {
                 opened = true
-                document = PDFDocument(url: url)
+                document = PDFKit.PDFDocument(url: url)
             }
             let text = document?.page(at: page - 1)?.string
             DispatchQueue.main.async { done(text) }
