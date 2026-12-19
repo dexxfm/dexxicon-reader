@@ -94,6 +94,10 @@ final class EpubReaderViewController: UIViewController {
     // issue #611 — the phone's voice reading this book aloud.
     private var readAloudSpeaker: ReadAloudSpeaker?
     private var readAloudGeneration = 0
+    /// issue #811 — X-Ray's underlines on the page, re-applied (as highlights, #278) when a new
+    /// resource shows or the page turns dark, and a generation for their ids.
+    private var xrayMarks: [XRayMark] = []
+    private var xrayGeneration = 0
     private var decoratedHref: String?
     /// issue #619 — with "Look up a word as soon as it's selected" on: the wait for the selection
     /// to settle, and the one the sheet last came up for, so closing it doesn't bring it back.
@@ -152,6 +156,8 @@ final class EpubReaderViewController: UIViewController {
             ReadAlongBridgeKt.readAlongClose()
             lookUpTask?.cancel()
             LookUpBridgeKt.lookUpCloseBook()
+            // issue #811 — X-Ray stops with the reader, and is off next time.
+            XRayBridgeKt.xrayCloseBook()
             readAlongPlayer = nil
             ReadAloudBridgeKt.readAloudCloseReader()
             ReadAloudBridgeKt.readAloudSetReadAlongHere(start: nil)
@@ -469,6 +475,29 @@ final class EpubReaderViewController: UIViewController {
         nav.observeDecorationInteractions(inGroup: "highlights") { event in
             MainViewControllerKt.epubReaderSetActiveHighlight(id: Self.highlightId(fromDecorationId: event.decoration.id))
         }
+        // issue #811 — X-Ray, for a book whose text flows: the book's files, the underlines,
+        // a tap on one (its card), and X-Ray's jumps.
+        if let publication, publication.metadata.layout != .fixed {
+            XRayBridgeKt.xrayOpenBook(
+                serverId: serverId,
+                bookId: bookId,
+                title: publication.metadata.title ?? "",
+                readResource: { [weak self] href, done in
+                    Task { @MainActor in
+                        guard let self, let publication = self.publication else {
+                            done(nil)
+                            return
+                        }
+                        done(await self.readEpubResource(href, publication: publication))
+                    }
+                },
+                applyMarks: { [weak self] marks in self?.applyXRayMarks(marks) },
+                goTo: { [weak self] json in self?.goToLocatorJson(json) }
+            )
+            nav.observeDecorationInteractions(inGroup: "xray") { event in
+                XRayBridgeKt.xrayTapped(id: event.decoration.id)
+            }
+        }
         setUpCurl(nav)
 
         let chrome = MainViewControllerKt.EpubReaderViewController(
@@ -630,6 +659,7 @@ final class EpubReaderViewController: UIViewController {
         if isDarkPage != darkPage {
             darkPage = isDarkPage
             applyDecorations(for: lastHighlights)
+            applyXRayMarks(xrayMarks)
         }
         turnsInstantly = prefs.turnsInstantly
         tapTurnsPages = prefs.tapNavigation
@@ -791,6 +821,21 @@ final class EpubReaderViewController: UIViewController {
             guard generation == decorationGeneration else { return }
             navigator.apply(decorations: decorations, in: "highlights")
         }
+    }
+
+    /// issue #811 — X-Ray's underlines for the resource on screen, in the app's teal (lighter on
+    /// a dark page). Ids carry a generation, as the highlights' do (#278); `xrayTapped` drops it.
+    private func applyXRayMarks(_ marks: [XRayMark]) {
+        xrayMarks = marks
+        guard let navigator else { return }
+        xrayGeneration += 1
+        let generation = xrayGeneration
+        let tint = UIColor(argb: XRayBridgeKt.xrayUnderlineArgb(darkPage: darkPage))
+        let decorations = marks.compactMap { mark -> Decoration? in
+            guard let locator = try? Locator(jsonString: mark.locatorJson) else { return nil }
+            return Decoration(id: "\(mark.id)#\(generation)", locator: locator, style: .underline(tint: tint))
+        }
+        navigator.apply(decorations: decorations, in: "xray")
     }
 
     /// The highlight id inside a decoration id stamped by `applyDecorations`.
@@ -1221,6 +1266,7 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
         if href != decoratedHref {
             decoratedHref = href
             applyDecorations(for: lastHighlights)
+            applyXRayMarks(xrayMarks)
             if let sentence = narratedSentence {
                 showNarratedSentence(href: sentence.href, fragment: sentence.fragment, underline: sentence.underline)
             }

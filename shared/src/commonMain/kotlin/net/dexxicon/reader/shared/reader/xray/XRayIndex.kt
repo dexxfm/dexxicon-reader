@@ -185,3 +185,15 @@ data class XRayNameRow(val index: Int, val name: String, val kind: XRayKind, val
 
 /** An underline: its decoration id and the Readium locator it goes on. */
 data class XRayMark(val id: String, val locatorJson: String)
+
+/**
+ * issue #811 — the underline under a name, in the reading theme's accent: the app's teal on a light
+ * page, a lighter teal on a dark one.
+ */
+object XRayUnderline {
+    const val GROUP = "xray"
+    private const val LIGHT = 0xFF006B5C
+    private const val DARK = 0xFF8CCFBB
+
+    fun argb(darkPage: Boolean): Int = (if (darkPage) DARK else LIGHT).toInt()
+}

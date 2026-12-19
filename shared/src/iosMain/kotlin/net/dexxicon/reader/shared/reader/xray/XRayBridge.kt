@@ -1,0 +1,151 @@
+package net.dexxicon.reader.shared.reader.xray
+
+import kotlin.coroutines.resume
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import net.dexxicon.reader.shared.appContainer
+import net.dexxicon.reader.shared.epubChapterHrefs
+import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
+import net.dexxicon.reader.shared.reader.epub.hrefAndProgressionFromLocatorJson
+import net.dexxicon.reader.shared.reader.lookup.lookUpSession
+import net.dexxicon.reader.shared.reader.pdf.pageFromLocatorJson
+import platform.Foundation.NSApplicationSupportDirectory
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
+import platform.Foundation.NSUserDomainMask
+import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
+import platform.darwin.NSObjectProtocol
+
+/**
+ * issue #811 — X-Ray on iOS. Swift has the book's files and draws the underlines; the reading,
+ * the card and the sheets are the same Kotlin Android uses. Swift calls these (`XRayBridgeKt`).
+ */
+private class XRaySession(val controller: XRayController, val scope: CoroutineScope, val observers: List<NSObjectProtocol>)
+
+private var session: XRaySession? = null
+private val current = MutableStateFlow<XRayController?>(null)
+
+/** The open book's X-Ray, for the reader's chrome. */
+internal val xraySession: StateFlow<XRayController?> = current.asStateFlow()
+
+/**
+ * Starts X-Ray for the book that just opened (a reflowable EPUB; Swift doesn't call this for a
+ * fixed-layout one). X-Ray stays off until it's turned on.
+ *
+ * [readResource] answers a file of the book as text (null when it can't), [applyMarks] draws the
+ * underlines (the list replaces the last), and [goTo] goes to a Readium locator given as JSON.
+ */
+fun xrayOpenBook(
+    serverId: String,
+    bookId: String,
+    title: String,
+    readResource: (href: String, done: (String?) -> Unit) -> Unit,
+    applyMarks: (List<XRayMark>) -> Unit,
+    goTo: (String) -> Unit,
+) {
+    xrayCloseBook()
+    val scope = MainScope()
+    val store = XRayStore(xrayDirectory(), Dispatchers.Default)
+    val brain = XRayPlainBrain()
+    val text = SwiftXRayText(readResource)
+    val engine = XRayEngine(brain, text, store, serverId, bookId)
+    val controller = XRayController(scope, engine, store, brain, title)
+    controller.attachPage(XRayPage(goTo))
+    scope.launch { lookUpSession.collect { controller.lookUp = it } }
+    scope.launch { controller.marks.collect { applyMarks(it) } }
+    scope.launch {
+        appContainer.epubReaderState.mapNotNull { it?.currentLocatorJson }.collect { json ->
+            val (href, progression) = hrefAndProgressionFromLocatorJson(json)
+            if (href != null) controller.atPlace(XRayPlace(href, progression ?: 0.0, pageFromLocatorJson(json), json))
+        }
+    }
+    val center = NSNotificationCenter.defaultCenter
+    val observers = listOf(
+        center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { _ ->
+            controller.foreground(false)
+        },
+        center.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { _ ->
+            controller.foreground(true)
+        },
+    )
+    session = XRaySession(controller, scope, observers)
+    current.value = controller
+}
+
+/** An underline was tapped: [id] as Swift applied it, its "#generation" stamp taken off. */
+fun xrayTapped(id: String) {
+    session?.controller?.tapped(id.substringBefore('#'))
+}
+
+/** The book closed: X-Ray stops (and is off next time); what it found is kept. */
+fun xrayCloseBook() {
+    val closing = session ?: return
+    session = null
+    current.value = null
+    closing.controller.close()
+    closing.observers.forEach { NSNotificationCenter.defaultCenter.removeObserver(it) }
+    closing.scope.cancel()
+}
+
+/** The underline's colour for Swift: the app's teal, lighter on a dark page. */
+fun xrayUnderlineArgb(darkPage: Boolean): Int = XRayUnderline.argb(darkPage)
+
+/**
+ * The book's text through Swift: its files and pages from the positions Swift counted for the
+ * scrub bar ([epubChapterHrefs]), its contents from the reader's own list, each file read by Swift.
+ */
+private class SwiftXRayText(private val readResource: (String, (String?) -> Unit) -> Unit) : XRayBookText {
+    override suspend fun files(): List<XRayFile> {
+        val positionHrefs = epubChapterHrefs.filterNotNull().first().second
+        val files = mutableListOf<XRayFile>()
+        positionHrefs.forEachIndexed { i, href ->
+            val last = files.lastOrNull()
+            if (last != null && last.href == href) {
+                files[files.lastIndex] = last.copy(pages = last.pages + 1)
+            } else {
+                files += XRayFile(href = href, type = "", firstPage = i + 1, pages = 1)
+            }
+        }
+        return files
+    }
+
+    override suspend fun contents(): List<XRayContentsEntry> {
+        val tocHrefs = epubChapterHrefs.filterNotNull().first().first
+        val toc = appContainer.epubReaderState
+            .mapNotNull { (it?.screenState as? EpubReaderUiState.Ready)?.toc }
+            .first()
+        return toc.zip(tocHrefs) { entry, href -> XRayContentsEntry(entry.title, href) }
+    }
+
+    override suspend fun html(href: String): String? = suspendCancellableCoroutine { done ->
+        readResource(href) { text -> if (done.isActive) done.resume(text) }
+    }
+}
+
+/** Where X-Ray keeps what it found: with the app's files, but not in an iCloud backup (it can be read again). */
+@OptIn(ExperimentalForeignApi::class)
+private fun xrayDirectory(): String {
+    val files = NSFileManager.defaultManager
+    val support = requireNotNull(files.URLsForDirectory(NSApplicationSupportDirectory, NSUserDomainMask).firstOrNull() as? NSURL)
+    val path = requireNotNull(support.path) + "/xray"
+    if (!files.fileExistsAtPath(path)) {
+        files.createDirectoryAtPath(path, withIntermediateDirectories = true, attributes = null, error = null)
+        NSURL.fileURLWithPath(path).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
+    }
+    return path
+}
