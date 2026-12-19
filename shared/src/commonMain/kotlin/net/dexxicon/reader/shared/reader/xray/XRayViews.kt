@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonSearch
@@ -284,6 +285,8 @@ fun XRaySheets(xray: XRayController) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun IntroSheet(xray: XRayController) {
+    // With the phone's AI, the sheet says so, and that it uses more battery (board 1).
+    val ai = xray.brain.summaries
     // Open all the way: the buttons are at the bottom.
     ModalBottomSheet(
         scrimColor = einkSheetScrim(),
@@ -308,7 +311,7 @@ private fun IntroSheet(xray: XRayController) {
             )
             Text(
                 buildAnnotatedString {
-                    val text = XRayText.introText(xray.bookTitle)
+                    val text = XRayText.introText(xray.bookTitle, ai)
                     val at = if (xray.bookTitle.isBlank()) -1 else text.indexOf(xray.bookTitle)
                     if (at < 0) {
                         append(text)
@@ -320,8 +323,13 @@ private fun IntroSheet(xray: XRayController) {
                 },
                 style = MaterialTheme.typography.bodyLarge,
             )
-            val icons = listOf(Icons.Filled.Lock, Icons.Filled.Schedule, Icons.Filled.Inventory2, Icons.Filled.VisibilityOff)
-            XRayText.INTRO_POINTS.forEachIndexed { i, (head, text) ->
+            val icons = listOf(
+                Icons.Filled.Lock,
+                Icons.Filled.Schedule,
+                if (ai) Icons.Filled.BatteryFull else Icons.Filled.Inventory2,
+                Icons.Filled.VisibilityOff,
+            )
+            (if (ai) XRayText.INTRO_POINTS_AI else XRayText.INTRO_POINTS).forEachIndexed { i, (head, text) ->
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Icon(icons[i], contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                     Text(

@@ -27,7 +27,8 @@ kotlin {
         minSdk = 29
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         // Plain unit tests live in src/androidHostTest (commonTest runs there too).
-        withHostTestBuilder {}.configure {}
+        // issue #811 — Android's Log answers nothing there, so code that logs (X-Ray's AI on a bad answer) runs.
+        withHostTestBuilder {}.configure { isReturnDefaultValues = true }
     }
 
     val xcfName = "SharedKit"
@@ -97,6 +98,8 @@ kotlin {
             implementation(libs.play.services.auth)
             // issue #619 — translation on the phone, in the EPUB reader's look-up sheet.
             implementation(libs.mlkit.translate)
+            // issue #811 — X-Ray reads the book with Gemini Nano where the phone has it.
+            implementation(libs.mlkit.genai.prompt)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)

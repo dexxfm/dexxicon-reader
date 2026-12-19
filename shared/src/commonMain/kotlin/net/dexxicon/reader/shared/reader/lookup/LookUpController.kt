@@ -270,9 +270,15 @@ class LookUpController(
                 // issue #811 — the card is ready; a brain that writes summaries adds one.
                 LookUpTab.XRAY -> {
                     val card = _state.value?.xray ?: return@launch
-                    if (xray?.brain?.summaries != true) return@launch
-                    val summary = xray?.summary(card.index) ?: return@launch
-                    set { it.copy(xray = it.xray?.copy(summary = summary)) }
+                    if (xray?.brain?.summaries != true || card.summary != null) return@launch
+                    if (xray?.hasNotes(card.index) != true) return@launch
+                    set { it.copy(xray = it.xray?.copy(summaryPending = true)) }
+                    val summary = try {
+                        xray?.summary(card.index)
+                    } finally {
+                        set { it.copy(xray = it.xray?.copy(summaryPending = false)) }
+                    }
+                    if (summary != null) set { it.copy(xray = it.xray?.copy(summary = summary)) }
                 }
                 LookUpTab.DICTIONARY -> {
                     set { it.copy(dictionary = DictionaryPane.Loading) }

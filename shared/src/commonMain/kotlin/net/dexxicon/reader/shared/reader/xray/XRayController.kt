@@ -174,6 +174,10 @@ class XRayController(
     /** The brain's summary of [name] from the pages read; null without one. */
     suspend fun summary(name: Int): String? = engine.summary(name, pageNow)
 
+    /** Whether the brain kept notes on [name] before the reader's page, to write a summary from. */
+    fun hasNotes(name: Int): Boolean =
+        engine.saved.value?.let { XRaySpoilers.notesBefore(it.notes, name, pageNow).isNotEmpty() } == true
+
     /** Goes to [locatorJson] in the book, with a way back to the page the reader was on. */
     fun goTo(locatorJson: String) {
         val here = _place.value

@@ -37,7 +37,8 @@ class XRayEngineTest {
 
     private fun store() = XRayStore(dir.toString(), Dispatchers.Unconfined)
 
-    private fun engine(brain: XRayBrain) = XRayEngine(brain, book, store(), "s", "b", work = Dispatchers.Unconfined, now = { 0L })
+    private fun engine(brain: XRayBrain, wait: suspend (Long) -> Unit = {}) =
+        XRayEngine(brain, book, store(), "s", "b", work = Dispatchers.Unconfined, now = { 0L }, wait = wait)
 
     @Test
     fun theReadersPageIsReadFirstThenTheBookInOrder() = runTest {
@@ -121,6 +122,37 @@ class XRayEngineTest {
     }
 
     @Test
+    fun aModelOutOfItsAllowanceStopsTheReadingUntilTheBookOpensAgain() = runTest {
+        val first = PausingBrain(pauseAt = 2, reason = XRayModelError.QUOTA)
+        val engine = engine(first)
+        engine.run({ null }, MutableStateFlow(true))
+        assertEquals(2, first.chunks.size)
+        assertFalse(engine.saved.value?.finished == true)
+        assertFalse(engine.progress.value.reading)
+        assertFalse(engine.progress.value.done)
+
+        val second = CountingBrain()
+        val next = engine(second)
+        next.run({ null }, MutableStateFlow(true))
+        assertTrue(next.saved.value?.finished == true)
+        val again = second.chunks.map { it.chapter to it.index }.toSet()
+        first.chunks.forEach { assertFalse((it.chapter to it.index) in again) }
+    }
+
+    @Test
+    fun aModelRefusingTheBackgroundIsAskedAgainAfterAWait() = runTest {
+        val waits = mutableListOf<Long>()
+        val brain = PausingBrain(pauseAt = 1, reason = XRayModelError.BACKGROUND, pauses = 2)
+        val engine = engine(brain) { waits += it }
+        engine.run({ null }, MutableStateFlow(true))
+        assertTrue(engine.saved.value?.finished == true)
+        assertEquals(listOf(5_000L, 10_000L), waits)
+        // The piece it stopped at is read once, after the waits.
+        val keys = brain.chunks.map { it.chapter to it.index }
+        assertEquals(keys.distinct(), keys)
+    }
+
+    @Test
     fun aStoredFileNameDoesNotShowTheBook() {
         val name = XRayStore.fileName("server", "book 1")
         assertTrue(name.endsWith(".json"))
@@ -146,6 +178,25 @@ class XRayEngineTest {
 
         override suspend fun read(chunk: XRayChunk, known: List<XRayKnown>): XRayRead {
             if (chunks.size >= stopAfter) awaitCancellation()
+            chunks += chunk
+            return XRayRead(XRayNameFinder.find(chunk.text))
+        }
+
+        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): String? = null
+    }
+
+    /** Reads like [CountingBrain], but pauses [pauses] times at its [pauseAt]th piece. */
+    private class PausingBrain(private val pauseAt: Int, private val reason: XRayModelError, private var pauses: Int = 1) : XRayBrain {
+        val chunks = mutableListOf<XRayChunk>()
+        override val id = "test"
+        override val chunkChars = 1_000
+        override val summaries = false
+
+        override suspend fun read(chunk: XRayChunk, known: List<XRayKnown>): XRayRead {
+            if (chunks.size == pauseAt && pauses > 0) {
+                pauses--
+                throw XRayBrainPaused(reason)
+            }
             chunks += chunk
             return XRayRead(XRayNameFinder.find(chunk.text))
         }

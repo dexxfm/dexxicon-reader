@@ -59,14 +59,18 @@ internal fun XRayCardTab(state: LookUpState, lookUp: LookUpController) {
     val xray = lookUp.xray
     val accent = MaterialTheme.colorScheme.primary
     val summaries = xray?.brain?.summaries == true
-    if (card.summary != null) {
+    if (card.summary != null || card.summaryPending) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                 Text(XRayText.SUMMARY, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accent)
             }
-            Text(card.summary, style = MaterialTheme.typography.bodyLarge)
-            Small(XRayText.SUMMARY_NOTE)
+            if (card.summary != null) {
+                Text(card.summary, style = MaterialTheme.typography.bodyLarge)
+                Small(XRayText.SUMMARY_NOTE)
+            } else {
+                Small(XRayText.SUMMARY_PENDING)
+            }
         }
     } else if (!summaries) {
         Surface(

@@ -9,6 +9,7 @@ object XRayText {
     const val MENTIONS = "Mentions"
     const val SUMMARY = "Summary so far"
     const val SUMMARY_NOTE = "Written by this phone's AI from the pages you've read. It can get things wrong."
+    const val SUMMARY_PENDING = "Writing a summary from the pages you've read…"
     const val FROM_BOOK = "From the book"
     const val OPEN_PAGE = "Open that page"
     const val FIRST_SEEN = "First seen"
@@ -28,13 +29,25 @@ object XRayText {
     const val INTRO_TITLE = "Turn on X-Ray?"
     const val TURN_ON = "Turn on"
     const val NOT_NOW = "Not now"
-    fun introText(book: String): String =
-        if (book.isBlank()) "X-Ray reads this book on this phone and finds the people, places and terms in it."
-        else "X-Ray reads $book on this phone and finds the people, places and terms in it."
+    /** The sheet's opening line: with [ai], what the phone's AI does (board 1); without, the plain reading. */
+    fun introText(book: String, ai: Boolean = false): String = when {
+        ai && book.isBlank() -> "X-Ray uses the AI built into this phone to read this book and explain the people, places and terms in it."
+        ai -> "X-Ray uses the AI built into this phone to read $book and explain the people, places and terms in it."
+        book.isBlank() -> "X-Ray reads this book on this phone and finds the people, places and terms in it."
+        else -> "X-Ray reads $book on this phone and finds the people, places and terms in it."
+    }
     val INTRO_POINTS = listOf(
         "Stays on your phone." to "The book is never sent anywhere. No account or subscription.",
         "Your page is ready at once." to "The rest of the book is read while it's open. You can keep reading.",
         "Done once per book." to "It's kept, so it's instant after that.",
+        "No spoilers." to "It only tells you what the pages before yours say.",
+    )
+
+    /** The points with the phone's AI, as board 1 has them. */
+    val INTRO_POINTS_AI = listOf(
+        "Stays on your phone." to "The book is never sent anywhere. No account or subscription.",
+        "Your page is ready at once." to "The whole book takes about 15 minutes, while the book is open. You can keep reading.",
+        "Uses more battery while it reads." to "It's done once per book and kept, so it's instant after that.",
         "No spoilers." to "It only tells you what the pages before yours say.",
     )
 
