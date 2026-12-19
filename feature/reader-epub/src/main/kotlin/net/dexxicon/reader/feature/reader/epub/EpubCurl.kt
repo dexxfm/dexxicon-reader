@@ -1,7 +1,8 @@
 package net.dexxicon.reader.feature.reader.epub
 
 import androidx.compose.ui.geometry.Rect
-import kotlin.math.abs
+import net.dexxicon.reader.core.designsystem.component.PageDrag
+import net.dexxicon.reader.core.designsystem.component.pageDrag
 
 /**
  * issue #805 — the rules for curl page turns in an EPUB, apart from Android's views so they can
@@ -24,13 +25,11 @@ internal enum class CurlDrag {
     LEAVE,
 }
 
-/** A drag sideways at least this many times more than up or down turns the page. */
-internal const val CURL_SIDEWAYS_RATIO = 1.4f
-
 /**
  * Whether a drag that has come ([totalX], [totalY]) since the finger went down, [heldMillis] ago,
- * turns the page. Only a clear sideways drag past [slop] does, and only before a long press
- * ([longPressMillis]) would have started selecting text, and never while text is selected:
+ * turns the page. A drag past [slop] in any direction that runs no steeper than 60° from level
+ * does (issue #854: a slanting pull at a corner turns it too, [pageDrag]), and only before a long
+ * press ([longPressMillis]) would have started selecting text, and never while text is selected:
  * those drags belong to the selection.
  */
 internal fun curlDrag(
@@ -40,13 +39,14 @@ internal fun curlDrag(
     heldMillis: Long,
     longPressMillis: Long,
     textSelected: Boolean,
-): CurlDrag = when {
-    textSelected -> CurlDrag.LEAVE
-    abs(totalX) > slop && abs(totalX) > abs(totalY) * CURL_SIDEWAYS_RATIO ->
-        if (heldMillis >= longPressMillis) CurlDrag.LEAVE else CurlDrag.CLAIM
-    abs(totalY) > slop -> CurlDrag.LEAVE
-    heldMillis >= longPressMillis -> CurlDrag.LEAVE
-    else -> CurlDrag.UNDECIDED
+): CurlDrag = if (textSelected) {
+    CurlDrag.LEAVE
+} else {
+    when (pageDrag(totalX, totalY, slop)) {
+        PageDrag.TURN -> if (heldMillis >= longPressMillis) CurlDrag.LEAVE else CurlDrag.CLAIM
+        PageDrag.OTHER -> CurlDrag.LEAVE
+        PageDrag.UNDECIDED -> if (heldMillis >= longPressMillis) CurlDrag.LEAVE else CurlDrag.UNDECIDED
+    }
 }
 
 /**

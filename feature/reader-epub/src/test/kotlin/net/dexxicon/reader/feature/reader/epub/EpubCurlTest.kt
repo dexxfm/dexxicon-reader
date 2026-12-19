@@ -27,16 +27,29 @@ class EpubCurlTest {
     }
 
     @Test
-    fun `a small or slanting move waits`() {
+    fun `a slanting drag is taken too, both ways (issue 854)`() {
+        // A corner pulled up and to the left, about 45 degrees: forward.
+        assertThat(drag(-20f, -18f)).isEqualTo(CurlDrag.CLAIM)
+        // Pulled back down and to the right, about 56 degrees: back.
+        assertThat(drag(20f, 30f)).isEqualTo(CurlDrag.CLAIM)
+        // Right at 60 degrees from level.
+        assertThat(drag(-20f, 34.6f)).isEqualTo(CurlDrag.CLAIM)
+    }
+
+    @Test
+    fun `a small move waits`() {
         assertThat(drag(10f, 3f)).isEqualTo(CurlDrag.UNDECIDED)
-        // Sideways past the slop but not clearly more than up or down: not yet.
-        assertThat(drag(20f, 15f)).isEqualTo(CurlDrag.UNDECIDED)
+        // Within the slop in any direction: still not decided.
+        assertThat(drag(10f, 10f)).isEqualTo(CurlDrag.UNDECIDED)
+        assertThat(drag(0f, 15f)).isEqualTo(CurlDrag.UNDECIDED)
     }
 
     @Test
     fun `scrolling up or down is left to the page`() {
         assertThat(drag(4f, 30f)).isEqualTo(CurlDrag.LEAVE)
-        assertThat(drag(20f, 18f)).isEqualTo(CurlDrag.LEAVE)
+        // Steeper than 60 degrees from level.
+        assertThat(drag(-12f, 25f)).isEqualTo(CurlDrag.LEAVE)
+        assertThat(drag(0f, -20f)).isEqualTo(CurlDrag.LEAVE)
     }
 
     @Test

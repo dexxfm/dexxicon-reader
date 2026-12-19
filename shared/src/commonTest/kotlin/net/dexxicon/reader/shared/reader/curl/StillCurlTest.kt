@@ -56,9 +56,13 @@ class StillCurlTest {
     fun onlyClearSidewaysPansThatStartAtOnceCurl() {
         assertTrue(pageCurlPanBegins(dx = -14.0, dy = 3.0, heldSeconds = 0.08, selecting = false, zoomed = false))
         assertTrue(pageCurlPanBegins(dx = 12.0, dy = -9.0, heldSeconds = 0.1, selecting = false, zoomed = false))
-        // Mostly up or down: the page view's.
-        assertFalse(pageCurlPanBegins(dx = 8.0, dy = 12.0, heldSeconds = 0.08, selecting = false, zoomed = false))
-        assertFalse(pageCurlPanBegins(dx = 10.0, dy = 9.0, heldSeconds = 0.08, selecting = false, zoomed = false))
+        // issue #854 — slanting, up to 60 degrees from level: a corner pulled up or down curls too.
+        assertTrue(pageCurlPanBegins(dx = 10.0, dy = 9.0, heldSeconds = 0.08, selecting = false, zoomed = false))
+        assertTrue(pageCurlPanBegins(dx = 8.0, dy = 12.0, heldSeconds = 0.08, selecting = false, zoomed = false))
+        assertTrue(pageCurlPanBegins(dx = -6.0, dy = -10.0, heldSeconds = 0.08, selecting = false, zoomed = false))
+        // Steeper than that: the page view's (scrolling, panning).
+        assertFalse(pageCurlPanBegins(dx = 5.0, dy = 12.0, heldSeconds = 0.08, selecting = false, zoomed = false))
+        assertFalse(pageCurlPanBegins(dx = 0.0, dy = 12.0, heldSeconds = 0.08, selecting = false, zoomed = false))
         // A finger held still first is choosing text.
         assertFalse(pageCurlPanBegins(dx = -14.0, dy = 0.0, heldSeconds = 0.6, selecting = false, zoomed = false))
         // Text selected, or the page zoomed in.
