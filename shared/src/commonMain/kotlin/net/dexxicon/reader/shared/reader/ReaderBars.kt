@@ -71,18 +71,25 @@ import net.dexxicon.reader.core.datastore.ReaderBarLocation
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import kotlin.time.Clock
 
+/**
+ * The "Header and footer bars" row. It opens their settings in a sheet, or (issue #840, the
+ * reader's settings panel) calls [onOpen] to show them in its place.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderBarSettings(
     preferences: ReaderDisplayPreferences,
     onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
+    onOpen: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth()
             .padding(top = 4.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClickLabel = "Edit header and footer bars") { open = true }
+            .clickable(role = Role.Button, onClickLabel = "Edit header and footer bars") {
+                if (onOpen != null) onOpen() else open = true
+            }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -103,53 +110,63 @@ internal fun ReaderBarSettings(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).navigationBarsPadding(),
             ) {
                 Text("Header and footer bars", style = MaterialTheme.typography.titleLarge)
-                // issue #686 — as the reader settings' other switches (Guided view, Right-to-left).
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Always show header/footer", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Keep the bars on screen when a tap in the middle of the page hides the controls.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = preferences.alwaysShowBars,
-                        onCheckedChange = { on -> onChange { it.copy(alwaysShowBars = on) } },
+                ReaderBarSettingsContent(preferences, onChange)
+            }
+        }
+    }
+}
+
+/** The header and footer bars' settings: Always show, then where each item goes. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReaderBarSettingsContent(
+    preferences: ReaderDisplayPreferences,
+    onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
+) {
+    // issue #686 — as the reader settings' other switches (Guided view, Right-to-left).
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text("Always show header/footer", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Keep the bars on screen when a tap in the middle of the page hides the controls.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = preferences.alwaysShowBars,
+            onCheckedChange = { on -> onChange { it.copy(alwaysShowBars = on) } },
+        )
+    }
+    ReaderBarItem.entries.forEach { item ->
+        var expanded by remember { mutableStateOf(false) }
+        val location = preferences.barItems.firstOrNull { it.item == item }?.location ?: ReaderBarLocation.OFF
+        ExposedDropdownMenuBox(
+            expanded = expanded,
+            onExpandedChange = { expanded = it },
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        ) {
+            OutlinedTextField(
+                value = location.label,
+                onValueChange = {},
+                readOnly = true,
+                singleLine = true,
+                label = { Text(item.label) },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+            )
+            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                ReaderBarLocation.entries.forEach { choice ->
+                    DropdownMenuItem(
+                        text = { Text(choice.label) },
+                        onClick = {
+                            expanded = false
+                            onChange { it.withBarItem(item, choice) }
+                        },
                     )
-                }
-                ReaderBarItem.entries.forEach { item ->
-                    var expanded by remember { mutableStateOf(false) }
-                    val location = preferences.barItems.firstOrNull { it.item == item }?.location ?: ReaderBarLocation.OFF
-                    ExposedDropdownMenuBox(
-                        expanded = expanded,
-                        onExpandedChange = { expanded = it },
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = location.label,
-                            onValueChange = {},
-                            readOnly = true,
-                            singleLine = true,
-                            label = { Text(item.label) },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                        )
-                        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            ReaderBarLocation.entries.forEach { choice ->
-                                DropdownMenuItem(
-                                    text = { Text(choice.label) },
-                                    onClick = {
-                                        expanded = false
-                                        onChange { it.withBarItem(item, choice) }
-                                    },
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }

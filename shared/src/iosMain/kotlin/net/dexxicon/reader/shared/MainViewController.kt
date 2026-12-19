@@ -665,7 +665,10 @@ fun EpubReaderViewController(
     curl: PageCurlController,
 ): UIViewController = ComposeUIViewController {
     val native by appContainer.epubReaderState.collectAsState()
-    val chromeVisible by appContainer.epubChromeVisible.collectAsState()
+    val chromeShown by appContainer.epubChromeVisible.collectAsState()
+    // issue #840 — the controls and the status bar step aside while the settings panel is open.
+    var settingsShown by remember { mutableStateOf(false) }
+    val chromeVisible = chromeShown && !settingsShown
     val activeHighlightId by appContainer.epubActiveHighlightId.collectAsState()
     // issue #495
     val readAlong by readAlongSession.collectAsState()
@@ -805,6 +808,7 @@ fun EpubReaderViewController(
                 highlights = highlights,
                 currentBookmark = currentBookmark,
                 chromeVisible = chromeVisible,
+                onSettingsShown = { settingsShown = it },
                 pageBackground = preferences.iosEpubBackground(isSystemInDarkTheme()),
                 barFontFamily = barFontFamily,
                 barValues = barBook.copy(
@@ -950,7 +954,10 @@ fun PdfReaderViewController(
     curl: PageCurlController,
 ): UIViewController = ComposeUIViewController {
     val native by appContainer.pdfReaderState.collectAsState()
-    val chromeVisible by appContainer.pdfChromeVisible.collectAsState()
+    val chromeShown by appContainer.pdfChromeVisible.collectAsState()
+    // issue #840 — the controls and the status bar step aside while the settings panel is open.
+    var settingsShown by remember { mutableStateOf(false) }
+    val chromeVisible = chromeShown && !settingsShown
     val bookmarks by appContainer.bookmarkRepository.observe(serverId, bookId).collectAsState(emptyList())
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
     val actions = appContainer.pdfReaderActions
@@ -1006,6 +1013,7 @@ fun PdfReaderViewController(
                     (screenState as? PdfReaderUiState.Ready)?.pageCount,
                 ),
                 chromeVisible = chromeVisible,
+                onSettingsShown = { settingsShown = it },
                 onAddBookmark = {
                     currentLocatorJson?.let { json ->
                         val page = pageFromLocatorJson(json)
@@ -1110,7 +1118,9 @@ fun ComicReaderViewController(
 ): UIViewController = ComposeUIViewController {
     val preferences by appContainer.readerPreferences.preferences.collectAsState(ReaderDisplayPreferences())
     var chromeVisible by remember { mutableStateOf(true) }
-    ReaderStatusBar(chromeVisible, onFullscreenChange)
+    // issue #840 — the controls and the status bar step aside while the settings panel is open.
+    var settingsShown by remember { mutableStateOf(false) }
+    ReaderStatusBar(chromeVisible && !settingsShown, onFullscreenChange)
     val scope = rememberCoroutineScope()
     val barBook = if (preferences.needsBarBook()) readerBarBook(serverId, bookId) else ReaderBarValues()
     var saveJob by remember { mutableStateOf<Job?>(null) }
@@ -1178,8 +1188,9 @@ fun ComicReaderViewController(
                 appContainer.bookActions.finishAtLastPage(serverId, bookId, pagePercent(pageCount, pageCount))
             },
             onBack = close,
-            chromeVisible = chromeVisible,
+            chromeVisible = chromeVisible && !settingsShown,
             onToggleChrome = { chromeVisible = !chromeVisible },
+            onSettingsShown = { settingsShown = it },
             onFinished = endOfBook,
             notice = notice?.takeIf { it.over == IssueRef(serverId, bookId) }?.text,
             onNoticeUndo = stream::undoNotice,

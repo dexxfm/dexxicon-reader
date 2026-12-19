@@ -82,6 +82,8 @@ fun ComicReader(
      */
     chromeVisible: Boolean,
     onToggleChrome: () -> Unit,
+    /** issue #840 — the settings panel is open: the platform hides the status bar with the controls. */
+    onSettingsShown: (Boolean) -> Unit = {},
     pageBackground: Color? = null,
     barValues: ReaderBarValues = ReaderBarValues(),
     /** issue #583 — set when the end of the book is offered: a page after the last goes on to it. */
@@ -159,7 +161,10 @@ fun ComicReader(
             }
             if (turnedOn && guidedMessage == null) guidedMessage = guidedViewHint(preferences)
         },
-        onSettingsShown = { settingsShown = it },
+        onSettingsShown = {
+            settingsShown = it
+            onSettingsShown(it)
+        },
         picture = picture,
         onPictureChange = onPictureChange,
         onPictureShown = cache::updateEditing,

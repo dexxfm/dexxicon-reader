@@ -72,37 +72,36 @@ fun ComicPictureRow(picture: ComicPicture, onClick: () -> Unit, modifier: Modifi
 fun comicPictureSummary(picture: ComicPicture): String = if (picture.isOriginal) "Original" else "Cleaned up"
 
 /**
- * issue #622 — the comic reader's Picture settings, shown in a panel that leaves the page in
- * view: the filters, Reset, Hold to compare (the original page shows while it's held), and
- * which comics they're for. A change is saved for the chosen "Use for".
+ * issue #622 — the comic reader's Picture settings: the filters and which comics they're for. A
+ * change is saved for the chosen "Use for". Issue #840: they open inside the reader's settings
+ * panel, which leaves the page in view, with [ComicPictureActions] beside their title.
  */
 @Composable
-fun ComicPicturePanel(
+fun ComicPictureBody(choice: ComicPictureChoice, onChange: (ComicPicture, ComicPictureScope) -> Unit) {
+    ComicPictureControls(choice.picture) { onChange(it, choice.scope) }
+    ReaderChoice(
+        title = "Use for",
+        entries = ComicPictureScope.entries,
+        selected = choice.scope,
+        label = ::comicPictureScopeLabel,
+        onSelect = { scope -> onChange(choice.picture, scope) },
+        optionEnabled = { it != ComicPictureScope.SERIES || choice.hasSeries },
+    )
+}
+
+/** issue #622 — Reset, and Hold to compare (the original page shows while it's held). */
+@Composable
+fun ComicPictureActions(
     choice: ComicPictureChoice,
     onChange: (ComicPicture, ComicPictureScope) -> Unit,
     comparing: Boolean,
     onCompare: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Picture", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            TextButton(
-                onClick = { onChange(ComicPicture.ORIGINAL, choice.scope) },
-                enabled = !choice.picture.isOriginal,
-            ) { Text("Reset") }
-            HoldToCompare(enabled = !choice.picture.isOriginal, comparing = comparing, onCompare = onCompare)
-        }
-        ComicPictureControls(choice.picture) { onChange(it, choice.scope) }
-        ReaderChoice(
-            title = "Use for",
-            entries = ComicPictureScope.entries,
-            selected = choice.scope,
-            label = ::comicPictureScopeLabel,
-            onSelect = { scope -> onChange(choice.picture, scope) },
-            optionEnabled = { it != ComicPictureScope.SERIES || choice.hasSeries },
-        )
-    }
+    TextButton(
+        onClick = { onChange(ComicPicture.ORIGINAL, choice.scope) },
+        enabled = !choice.picture.isOriginal,
+    ) { Text("Reset") }
+    HoldToCompare(enabled = !choice.picture.isOriginal, comparing = comparing, onCompare = onCompare)
 }
 
 /** issue #622 — the filters themselves: two switches, then Sharpen and Reduce noise. */

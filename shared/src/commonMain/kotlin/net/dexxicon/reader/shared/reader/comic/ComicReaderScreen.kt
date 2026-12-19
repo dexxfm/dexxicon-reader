@@ -4,8 +4,6 @@ import net.dexxicon.reader.shared.reader.PeekQuestion
 import net.dexxicon.reader.shared.reader.PeekRules
 import net.dexxicon.reader.shared.reader.PeekSwitch
 import net.dexxicon.reader.shared.reader.ReaderPeek
-import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
-import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
 import net.dexxicon.reader.shared.reader.PageTurnQuestionHost
 import net.dexxicon.reader.shared.reader.PageTurnSettings
@@ -13,7 +11,12 @@ import net.dexxicon.reader.shared.reader.ReaderChoice
 import net.dexxicon.reader.shared.reader.ReaderBars
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderBarValues
-import net.dexxicon.reader.shared.reader.ReaderThemeSetting
+import net.dexxicon.reader.shared.reader.ReaderBarSettingsContent
+import net.dexxicon.reader.shared.reader.ReaderSettings
+import net.dexxicon.reader.shared.reader.ReaderSettingsNav
+import net.dexxicon.reader.shared.reader.ReaderSettingsPanel
+import net.dexxicon.reader.shared.reader.ReaderSettingsSubPage
+import net.dexxicon.reader.shared.reader.ReaderSettingsTab
 import net.dexxicon.reader.shared.reader.ReaderScreenOnSetting
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import net.dexxicon.reader.shared.sideControls
@@ -34,10 +37,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,8 +45,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Slider
@@ -162,7 +160,7 @@ fun ComicReaderScreen(
         is ComicReaderUiState.Ready -> ReaderContent(
             state = state,
             onBack = onBack,
-            chromeVisible = chromeVisible,
+            controlsShown = chromeVisible,
             preferences = preferences,
             pageBackground = pageBackground,
             isDoubleSpread = isDoubleSpread,
@@ -208,7 +206,7 @@ private fun ReaderContent(
     state: ComicReaderUiState.Ready,
     brightness: ReaderBrightness,
     onBack: () -> Unit,
-    chromeVisible: Boolean,
+    controlsShown: Boolean,
     preferences: ReaderDisplayPreferences,
     pageBackground: Color?,
     isDoubleSpread: Boolean,
@@ -229,9 +227,11 @@ private fun ReaderContent(
 ) {
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
-    // issue #622 — the Picture panel, opened from the settings in their place.
+    // issue #622 — the Picture settings (issue #840: inside the settings panel, in place of its tabs).
     var showPicture by remember { mutableStateOf(false) }
-    LaunchedEffect(showSettings, showPicture) { onSettingsShown(showSettings || showPicture) }
+    // issue #840 — the controls step aside while the settings are open, so the page shows at its full size.
+    val chromeVisible = controlsShown && !showSettings
+    LaunchedEffect(showSettings) { onSettingsShown(showSettings) }
     LaunchedEffect(showPicture) { onPictureShown(showPicture) }
     // issue #308 — the app's theme, not the phone's.
     val darkTheme = LocalDarkTheme.current
@@ -334,67 +334,64 @@ private fun ReaderContent(
             SideColumnButton("slider.horizontal.3", Icons.Filled.Tune, "Reading settings", { showSettings = true })
         }
     }
+    // issue #840 — the settings, in the bottom third, over the page at its full size.
+    val changeSettings: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit =
+        { transform -> scope.launch { onUpdatePreferences(transform) } }
+    ReaderSettingsPanel(
+        open = showSettings,
+        tabs = ReaderSettings.PAGE_TABS,
+        preferences = preferences,
+        onChange = changeSettings,
+        onClose = { showSettings = false },
+        themeNote = "Only shows around the page — comic art can't be recoloured.",
+        onSubPage = { showPicture = it == ReaderSettingsSubPage.PICTURE },
+        subPageActions = { page ->
+            if (page == ReaderSettingsSubPage.PICTURE && picture != null) {
+                ComicPictureActions(picture, onPictureChange, comparing, onCompare)
+            }
+        },
+    ) { nav ->
+        ComicSettings(
+            nav = nav,
+            preferences = preferences,
+            onChange = changeSettings,
+            isDoubleSpread = isDoubleSpread,
+            canUseDoubleSpread = canUseDoubleSpread,
+            picture = picture,
+            onPictureChange = onPictureChange,
+        )
+    }
     }
 
-    if (showSettings) {
-        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showSettings = false }) {
-            ComicSettings(
-                preferences = preferences,
-                onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },
-                isDoubleSpread = isDoubleSpread,
-                canUseDoubleSpread = canUseDoubleSpread,
-                picture = picture?.picture,
-                onOpenPicture = {
-                    showSettings = false
-                    showPicture = true
-                },
-            )
-        }
-    }
-    if (showPicture && picture != null) {
-        // issue #622 — no dimming, so the page shows each change; the whole panel at once.
-        ModalBottomSheet(
-            onDismissRequest = { showPicture = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            scrimColor = Color.Transparent,
-            dragHandle = EinkAwareSheetHandle,
-        ) {
-            ComicPicturePanel(
-                choice = picture,
-                onChange = onPictureChange,
-                comparing = comparing,
-                onCompare = onCompare,
-                modifier = Modifier.navigationBarsPadding(),
-            )
-        }
-    }
 }
 
+/**
+ * issue #840 — the settings panel's Page tab, and the Picture and Header and footer bars settings
+ * inside it. The Theme tab is the panel's own (the theme list).
+ */
 @Composable
 private fun ComicSettings(
+    nav: ReaderSettingsNav,
     preferences: ReaderDisplayPreferences,
     onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
     isDoubleSpread: Boolean,
     canUseDoubleSpread: Boolean,
-    picture: ComicPicture?,
-    onOpenPicture: () -> Unit,
+    picture: ComicPictureChoice?,
+    onPictureChange: (ComicPicture, ComicPictureScope) -> Unit,
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp)
-            .navigationBarsPadding(),
-    ) {
-        // issue #261 — the theme picker shared by every reader (and Book defaults).
-        ReaderThemeSetting(preferences, onChange)
-        Text(
-            "Only shows around the page — comic art can't be recoloured.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        ReaderScreenOnSetting(preferences, onChange)
-
+    when (nav.subPage) {
+        ReaderSettingsSubPage.BARS -> {
+            ReaderBarSettingsContent(preferences, onChange)
+            return
+        }
+        ReaderSettingsSubPage.PICTURE -> {
+            if (picture != null) ComicPictureBody(picture, onPictureChange)
+            return
+        }
+        ReaderSettingsSubPage.CUSTOM_MARGINS -> return
+        null -> if (nav.tab != ReaderSettingsTab.PAGE) return
+    }
+    Column(Modifier.fillMaxWidth()) {
         // Same two-option reduction as PDF's own "Page fit" — the underlying engines don't
         // distinguish anything finer than fit-page vs. fit-width.
         ReaderChoice(
@@ -433,7 +430,9 @@ private fun ComicSettings(
             )
         }
         // issue #622
-        if (picture != null) ComicPictureRow(picture, onOpenPicture, Modifier.padding(top = 12.dp))
+        if (picture != null) {
+            ComicPictureRow(picture.picture, { nav.open(ReaderSettingsSubPage.PICTURE) }, Modifier.padding(top = 12.dp))
+        }
 
         ReaderChoice(
             title = "Page-turn swipe",
@@ -501,7 +500,8 @@ private fun ComicSettings(
                 onCheckedChange = { enabled -> onChange { it.copy(comicGuidedView = enabled) } },
             )
         }
-        ReaderBarSettings(preferences, onChange)
+        ReaderScreenOnSetting(preferences, onChange)
+        ReaderBarSettings(preferences, onChange, onOpen = { nav.open(ReaderSettingsSubPage.BARS) })
     }
 }
 

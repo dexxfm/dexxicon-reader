@@ -45,7 +45,9 @@ fun ComicReaderScreen(
             // issue #686 — a tap in the middle hides the controls, the status and navigation bars
             // and (unless always shown) the header and footer; kept across a rotation.
             var chromeVisible by rememberSaveable { mutableStateOf(true) }
-            ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(chromeVisible))
+            // issue #840 — the controls and bars step aside while the settings panel is open.
+            var settingsShown by remember { mutableStateOf(false) }
+            ReaderSystemBars(hidden = ReaderChrome.systemBarsHidden(chromeVisible && !settingsShown))
             // issue #307 — after an Activity recreation, start where the reader left off.
             val initialPage = remember(s) { viewModel.resumePage() }
             ComicReader(
@@ -58,8 +60,9 @@ fun ComicReaderScreen(
                 onUpdatePreferences = { transform -> viewModel.updatePreferences(transform) },
                 onPageChanged = viewModel::onPageChanged,
                 onBack = onBack,
-                chromeVisible = chromeVisible,
+                chromeVisible = chromeVisible && !settingsShown,
                 onToggleChrome = { chromeVisible = !chromeVisible },
+                onSettingsShown = { settingsShown = it },
                 onFinished = onFinished,
                 onLastPage = { page ->
                     viewModel.onLastPage(page)

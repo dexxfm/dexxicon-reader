@@ -42,17 +42,20 @@ import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.core.datastore.EpubMarginPreset
 import net.dexxicon.reader.core.datastore.EpubMargins
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
+import net.dexxicon.reader.shared.reader.OneLineSlider
 import net.dexxicon.reader.shared.reader.ReaderChoice
 import kotlin.math.roundToInt
 
 /**
  * PR #364 — EPUB page margins: a "Page fit" bar of presets, and under it a "Custom margins"
- * row (greyed out unless Custom is chosen) that opens the four margin sliders in a sheet.
+ * row (greyed out unless Custom is chosen) that opens the four margin sliders in a sheet, or
+ * (issue #840, the reader's settings panel) calls [onOpenCustomMargins] to show them in its place.
  */
 @Composable
 internal fun EpubMarginSettings(
     preferences: ReaderDisplayPreferences,
     onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
+    onOpenCustomMargins: (() -> Unit)? = null,
 ) {
     var editing by remember { mutableStateOf(false) }
     val custom = preferences.epubMarginPreset == EpubMarginPreset.CUSTOM
@@ -70,7 +73,9 @@ internal fun EpubMarginSettings(
             .fillMaxWidth()
             .padding(top = 4.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = custom, role = Role.Button, onClickLabel = "Edit custom margins") { editing = true }
+            .clickable(enabled = custom, role = Role.Button, onClickLabel = "Edit custom margins") {
+                if (onOpenCustomMargins != null) onOpenCustomMargins() else editing = true
+            }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -98,9 +103,6 @@ private fun CustomMarginsSheet(
     onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val margins = preferences.epubMargins
-    fun set(next: EpubMargins) = onChange { it.withCustomEpubMargins(next) }
-
     ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = onDismiss) {
         Column(
             Modifier
@@ -117,7 +119,7 @@ private fun CustomMarginsSheet(
                     style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp),
                     textAlign = TextAlign.Start,
                 )
-                TextButton(onClick = { set(preferences.defaultEpubMargins) }) { Text("Reset to Default") }
+                ResetMarginsButton(onChange)
             }
             Text(
                 "Percent of the screen. Two-page spreads use the average of left and right.",
@@ -125,18 +127,70 @@ private fun CustomMarginsSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
-            MarginSlider("Top", margins.top) { set(margins.copy(top = it)) }
-            MarginSlider("Bottom", margins.bottom) { set(margins.copy(bottom = it)) }
-            MarginSlider("Left", margins.left) { set(margins.copy(left = it)) }
-            MarginSlider("Right", margins.right) { set(margins.copy(right = it)) }
+            CustomMarginsControls(preferences, onChange)
         }
     }
 }
 
+/** Custom margins' "Reset to Default": the Default preset's margins, still under Custom. */
+@Composable
+internal fun ResetMarginsButton(onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit) {
+    TextButton(onClick = { onChange { it.withCustomEpubMargins(it.defaultEpubMargins) } }) {
+        Text("Reset to Default")
+    }
+}
+
+/**
+ * The four custom margins. [oneLine] (issue #840, the reader's settings panel) puts each one's
+ * name, slider and value on one line, so all four fit in the third of the screen.
+ */
+@Composable
+internal fun CustomMarginsControls(
+    preferences: ReaderDisplayPreferences,
+    onChange: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
+    oneLine: Boolean = false,
+) {
+    val margins = preferences.epubMargins
+    fun set(next: EpubMargins) = onChange { it.withCustomEpubMargins(next) }
+    MarginSlider("Top", margins.top, oneLine) { set(margins.copy(top = it)) }
+    MarginSlider("Bottom", margins.bottom, oneLine) { set(margins.copy(bottom = it)) }
+    MarginSlider("Left", margins.left, oneLine) { set(margins.copy(left = it)) }
+    MarginSlider("Right", margins.right, oneLine) { set(margins.copy(right = it)) }
+}
+
 /** One margin, laid out like the Text section's [ReaderProportionalScaleControl] (Font size). */
 @Composable
-private fun MarginSlider(label: String, value: Int, onChange: (Int) -> Unit) {
+private fun MarginSlider(label: String, value: Int, oneLine: Boolean, onChange: (Int) -> Unit) {
     val max = ReaderDisplayPreferences.MAX_EPUB_MARGIN
+    if (oneLine) {
+        OneLineSlider(
+            title = label,
+            valueLabel = "$value%",
+            titleWidth = 64.dp,
+            decrease = {
+                IconButton(enabled = value > 0, onClick = { onChange((value - 1).coerceIn(0, max)) }) {
+                    Icon(Icons.Filled.Remove, contentDescription = "Decrease ${label.lowercase()} margin")
+                }
+            },
+            increase = {
+                IconButton(enabled = value < max, onClick = { onChange((value + 1).coerceIn(0, max)) }) {
+                    Icon(Icons.Filled.Add, contentDescription = "Increase ${label.lowercase()} margin")
+                }
+            },
+        ) {
+            Slider(
+                value = value.toFloat(),
+                onValueChange = { onChange(it.roundToInt().coerceIn(0, max)) },
+                valueRange = 0f..max.toFloat(),
+                steps = max - 1,
+                modifier = Modifier.semantics {
+                    contentDescription = "$label margin"
+                    stateDescription = "$value percent"
+                },
+            )
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth(),
