@@ -256,7 +256,7 @@ final class PdfReaderViewController: UIViewController {
             bookId: bookId,
             title: title,
             pageCount: Int32(pageCount),
-            readPage: { page, done in pages.text(page: Int(page.int32Value), done: done) }
+            readPage: { page, done in pages.text(page: Int(page.int32Value)) { _ = done($0) } }
         )
     }
 
