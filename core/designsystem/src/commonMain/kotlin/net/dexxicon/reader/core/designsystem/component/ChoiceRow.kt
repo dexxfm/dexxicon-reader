@@ -68,6 +68,12 @@ private val FixedMinPadding = 4.dp
 private val FixedMinFontSize = 9.sp
 
 /**
+ * issue #828 — a fixed track's own space at each end, so the pills at its ends sit 8dp in from
+ * its rounded ends (this plus each option's [HalfGap]) rather than 4dp.
+ */
+private val FixedEndInset = 6.dp
+
+/**
  * issues #477 and #481 — one setting's choices as a single track, the chosen one filled with
  * the app's teal and ticked, so it stands out in both themes (a FilterChip's chosen colour was
  * the same as the card behind it: 1.0:1 in dark). The options share the width when they fit
@@ -104,6 +110,7 @@ fun <T> ChoiceRow(
     // Clipped to the pill, so a track that scrolls still ends round at the edge it runs under.
     BoxWithConstraints(modifier.fillMaxWidth().clip(Pill)) {
         val available = constraints.maxWidth
+        val endInset = if (scrolls) HalfGap else FixedEndInset
         val scroll = rememberScrollState()
         Layout(
             modifier = Modifier
@@ -129,7 +136,7 @@ fun <T> ChoiceRow(
                         )
                     }
                 }
-                .padding(horizontal = HalfGap),
+                .padding(horizontal = endInset),
             content = {
                 options.forEach { option ->
                     val on = option == selected
@@ -192,7 +199,7 @@ fun <T> ChoiceRow(
             val height = TapHeight.roundToPx()
             // Each option's label (and tick); the pill padding is added on top by fittedChoiceWidths.
             val content = measurables.map { it.maxIntrinsicWidth(height) }
-            val room = available - (HalfGap * 2).roundToPx()
+            val room = available - (endInset * 2).roundToPx()
             val widths = if (scrolls) {
                 fittedChoiceWidths(
                     content,
