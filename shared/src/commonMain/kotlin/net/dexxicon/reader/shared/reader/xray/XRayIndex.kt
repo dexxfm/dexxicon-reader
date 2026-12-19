@@ -167,6 +167,8 @@ data class XRayCard(
     val oftenWith: List<String>,
     val yourNote: String?,
     val summary: String?,
+    /** The phone's AI is writing [summary]. */
+    val summaryPending: Boolean = false,
 )
 
 /** The book's own cast list or glossary entry: what it says, "Cast of characters, page 4", and where it is. */

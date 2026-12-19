@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.Logger
@@ -84,7 +85,8 @@ import net.dexxicon.reader.shared.reader.lookup.LookUpBook
 import net.dexxicon.reader.shared.reader.lookup.LookUpController
 import net.dexxicon.reader.shared.reader.xray.XRayController
 import net.dexxicon.reader.shared.reader.xray.XRayEngine
-import net.dexxicon.reader.shared.reader.xray.XRayPlainBrain
+import net.dexxicon.reader.shared.reader.xray.GeminiNano
+import net.dexxicon.reader.shared.reader.xray.XRayBrains
 import net.dexxicon.reader.shared.reader.xray.XRayStore
 import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
 import org.readium.r2.shared.publication.Link
@@ -207,6 +209,9 @@ class EpubReaderViewModel @Inject constructor(
     /** The screen's page, while it's there: the controller marks and follows sentences on it. */
     private var readAlongPage: ReadAlongPage? = null
     private var shownSentence: Pair<NarrationClip?, ReadAlongSentence>? = null
+    /** issue #811 — whether the phone has Gemini Nano, asked while the book opens. */
+    private val nano = viewModelScope.async { GeminiNano.model(appContext) }
+
     private val pagePort = ReadAlongPage(
         showSentence = { clip, style ->
             shownSentence = clip to style
@@ -543,12 +548,14 @@ class EpubReaderViewModel @Inject constructor(
 
     /**
      * issue #811 — X-Ray for a book whose text flows (not fixed layout): off until it's turned on,
-     * reading only while the book is open and on screen. Part 1 finds the names without AI.
+     * reading only while the book is open and on screen. With Gemini Nano on the phone, its AI reads
+     * the book and writes the card's summaries; without, the names are found the plain way.
      */
-    private fun xrayFor(publication: Publication, title: String, lookUp: LookUpController): XRayController? {
+    private suspend fun xrayFor(publication: Publication, title: String, lookUp: LookUpController): XRayController? {
         if (publication.metadata.layout == Layout.FIXED) return null
         val store = XRayStore(appContext.noBackupFilesDir.resolve("xray").absolutePath, Dispatchers.IO)
-        val brain = XRayPlainBrain()
+        // Not worth holding the book for: a phone that doesn't answer quickly reads the plain way.
+        val brain = XRayBrains.pick(withTimeoutOrNull(NANO_CHECK_MS) { nano.await() })
         val engine = XRayEngine(brain, PublicationXRayText(publication), store, route.serverId, route.bookId)
         return XRayController(viewModelScope, engine, store, brain, title).also { it.lookUp = lookUp }
     }
@@ -711,3 +718,6 @@ class EpubReaderViewModel @Inject constructor(
         publication = null
     }
 }
+
+/** issue #811 — how long the book waits to hear whether the phone has Gemini Nano. */
+private const val NANO_CHECK_MS = 2_000L

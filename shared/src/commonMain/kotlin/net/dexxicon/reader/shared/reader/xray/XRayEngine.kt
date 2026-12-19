@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +44,7 @@ class XRayEngine(
     private val bookId: String,
     private val work: CoroutineDispatcher = Dispatchers.Default,
     private val now: () -> Long = ::currentTimeMillis,
+    private val wait: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val _saved = MutableStateFlow<XRaySaved?>(null)
 
@@ -87,6 +89,7 @@ class XRayEngine(
         try {
             if (!s.sectionsScanned) s = scanSections(s, book)
             publish(s, book, place())
+            var backgroundWaits = 0
             while (true) {
                 foreground.first { it }
                 val here = place()
@@ -104,7 +107,22 @@ class XRayEngine(
                 val first = book.pageAt(file, range.first, chapter.length)
                 val last = book.pageAt(file, range.last, chapter.length)
                 val known = s.names.map { XRayKnown(it.name, it.kind) }
-                val read = withContext(work) { brain.read(XRayChunk(file, k, chapter.substring(range.first, range.last + 1), first, last), known) }
+                val read = try {
+                    withContext(work) { brain.read(XRayChunk(file, k, chapter.substring(range.first, range.last + 1), first, last), known) }
+                } catch (e: XRayBrainPaused) {
+                    if (e.reason != XRayModelError.BACKGROUND) {
+                        // Out of the day's allowance, or the AI went away: carried on next time the book opens.
+                        Logger.i(TAG, "X-Ray paused: ${e.reason}")
+                        publish(s, book, here)
+                        save(merged(s))
+                        return
+                    }
+                    // The phone thinks the app isn't in front (a window over it): the same piece again, a little later.
+                    wait(minOf(BACKGROUND_WAIT_MS shl minOf(backgroundWaits, 4), MAX_BACKGROUND_WAIT_MS))
+                    backgroundWaits++
+                    continue
+                }
+                backgroundWaits = 0
                 s = XRayLearning.learn(s, read, first, last)
                 s = s.copy(done = s.done + XRaySaved.chunkKey(file, k))
                 s = search(s, book, file, k)
@@ -144,6 +162,9 @@ class XRayEngine(
         save(updated)
     }
 
+    /** Summaries written while the book is open, by name and the notes they were written from. */
+    private val summaries = mutableMapOf<Pair<Int, Int>, String>()
+
     /** The brain's summary of [name] from its notes up to [page]; null without one. */
     suspend fun summary(name: Int, page: Int): String? {
         if (!brain.summaries) return null
@@ -151,12 +172,17 @@ class XRayEngine(
         val n = saved.names.getOrNull(name) ?: return null
         val notes = XRaySpoilers.notesBefore(saved.notes, name, page)
         if (notes.isEmpty()) return null
-        return withContext(work) { brain.summary(n.name, n.kind, notes) }
+        val key = name to notes.size
+        summaries[key]?.let { return it }
+        return withContext(work) { brain.summary(n.name, n.kind, notes) }?.also { summaries[key] = it }
     }
 
-    /** Whether what was found fits this brain and this edition of the book. */
-    private fun fits(saved: XRaySaved, book: XRayBook): Boolean =
-        saved.brain == brain.id && saved.chunkChars == brain.chunkChars && saved.book == book.signature
+    /**
+     * Whether what was found fits this brain and this edition of the book. Another brain reads the
+     * book again (a book read without AI is read again once the phone has it), except that a whole
+     * book read by the AI is kept when the AI isn't there now (turned off for a while).
+     */
+    private fun fits(saved: XRaySaved, book: XRayBook): Boolean = XRayBrains.fits(saved, brain, book.signature)
 
     /** The book's own cast list and glossary: their entries are names, and their files aren't read for names. */
     private suspend fun scanSections(saved: XRaySaved, book: XRayBook): XRaySaved {
@@ -320,5 +346,7 @@ class XRayEngine(
         const val MIN_ENTRIES = 3
         const val CACHED_FILES = 4
         const val SAVE_EVERY_MS = 3_000L
+        const val BACKGROUND_WAIT_MS = 5_000L
+        const val MAX_BACKGROUND_WAIT_MS = 60_000L
     }
 }
