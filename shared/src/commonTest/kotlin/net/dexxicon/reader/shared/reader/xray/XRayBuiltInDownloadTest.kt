@@ -138,7 +138,7 @@ class XRayBuiltInDownloadTest {
             return XRayRead(emptyList())
         }
 
-        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): String? = null
+        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): XRaySummary? = null
     }
 
     private fun controller(scope: CoroutineScope, brain: XRayBrain, download: XRayBuiltInDownload): XRayController {

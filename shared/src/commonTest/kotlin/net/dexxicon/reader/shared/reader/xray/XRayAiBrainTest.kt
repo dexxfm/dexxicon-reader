@@ -330,22 +330,84 @@ class XRayAiBrainTest {
     fun aSummaryIsWrittenFromTheNotes() = runTest {
         val model = FakeModel("A caravan hand who likes to talk.")
         val summary = XRayAiBrain(model, noWait).summary("Tobin", XRayKind.PERSON, listOf(XRayNote(0, 4, "Talks a lot.")))
-        assertEquals("A caravan hand who likes to talk.", summary)
+        assertEquals(XRaySummary.Text("A caravan hand who likes to talk."), summary)
         assertEquals(XRayTask.SUMMARY, model.prompts.single().first)
         assertTrue("Talks a lot." in model.prompts.single().second)
     }
 
     @Test
-    fun noNotesMeansNoSummaryAndNoCall() = runTest {
+    fun noNotesMeansNotEnoughAndNoCall() = runTest {
         val model = FakeModel()
-        assertNull(XRayAiBrain(model, noWait).summary("Tobin", XRayKind.PERSON, emptyList()))
+        assertEquals(
+            XRaySummary.Failed(XRaySummaryProblem.NOT_ENOUGH),
+            XRayAiBrain(model, noWait).summary("Tobin", XRayKind.PERSON, emptyList()),
+        )
         assertTrue(model.prompts.isEmpty())
     }
 
+    // issue #852 — a summary that can't be written says why.
+
+    private val tobin = listOf(XRayNote(0, 4, "Talks a lot."), XRayNote(0, 9, "Has crossed to Kesh four times."))
+
+    private suspend fun summaryWith(vararg answers: Any): Pair<XRaySummary, FakeModel> {
+        val model = FakeModel(*answers)
+        return assertNotNull(XRayAiBrain(model, noWait).summary("Tobin", XRayKind.PERSON, tobin)) to model
+    }
+
     @Test
-    fun aFailedSummaryIsNoSummary() = runTest {
-        val model = FakeModel(XRayModelException(XRayModelError.QUOTA))
-        assertNull(XRayAiBrain(model, noWait).summary("Tobin", XRayKind.PERSON, listOf(XRayNote(0, 4, "Talks a lot."))))
+    fun aSummaryOutOfTheDailyAllowanceSaysSo() = runTest {
+        assertEquals(XRaySummary.Failed(XRaySummaryProblem.DAILY_LIMIT), summaryWith(XRayModelException(XRayModelError.QUOTA)).first)
+    }
+
+    @Test
+    fun eachModelErrorGivesItsReasonAfterOneCall() = runTest {
+        for (error in XRayModelError.entries.filter { it != XRayModelError.BUSY && it != XRayModelError.TOO_LONG }) {
+            val (summary, model) = summaryWith(XRayModelException(error))
+            assertEquals(XRaySummary.Failed(XRaySummaryProblem.of(error)), summary, "$error")
+            assertEquals(1, model.prompts.size, "$error")
+        }
+    }
+
+    @Test
+    fun aModelStillBusyAfterWaitingSaysBusy() = runTest {
+        val busy = Array<Any>(5) { XRayModelException(XRayModelError.BUSY) }
+        val (summary, model) = summaryWith(*busy)
+        assertEquals(XRaySummary.Failed(XRaySummaryProblem.BUSY), summary)
+        assertEquals(5, model.prompts.size)
+    }
+
+    @Test
+    fun notesTooLongAreCutDownAndTriedAgain() = runTest {
+        val (summary, model) = summaryWith(XRayModelException(XRayModelError.TOO_LONG), "A caravan hand.")
+        assertEquals(XRaySummary.Text("A caravan hand."), summary)
+        assertEquals(2, model.prompts.size)
+    }
+
+    @Test
+    fun notesStillTooLongAfterCuttingSayTooMuch() = runTest {
+        val tooLong = Array<Any>(3) { XRayModelException(XRayModelError.TOO_LONG) }
+        val (summary, model) = summaryWith(*tooLong)
+        assertEquals(XRaySummary.Failed(XRaySummaryProblem.TOO_MUCH), summary)
+        assertEquals(3, model.prompts.size)
+    }
+
+    @Test
+    fun anEmptyAnswerIsAskedForOnceMore() = runTest {
+        assertEquals(XRaySummary.Text("A caravan hand."), summaryWith("  ", "A caravan hand.").first)
+        val (summary, model) = summaryWith("", "\"\"")
+        assertEquals(XRaySummary.Failed(XRaySummaryProblem.FAILED), summary)
+        assertEquals(2, model.prompts.size)
+    }
+
+    @Test
+    fun aModelThatThrowsSomethingElseFailsPlainly() = runTest {
+        val model = object : XRayModel {
+            override val id = "odd"
+            override val contextTokens = 4_000
+            override val maxOutputTokens = 256
+            override suspend fun generate(task: XRayTask, instructions: String, prompt: String): String = error("out of memory")
+        }
+        assertEquals(XRaySummary.Failed(XRaySummaryProblem.FAILED), XRayAiBrain(model, noWait).summary("Tobin", XRayKind.PERSON, tobin))
     }
 
     @Test

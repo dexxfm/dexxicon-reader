@@ -59,17 +59,33 @@ internal fun XRayCardTab(state: LookUpState, lookUp: LookUpController) {
     val xray = lookUp.xray
     val accent = MaterialTheme.colorScheme.primary
     val summaries = xray?.brain?.summaries == true
-    if (card.summary != null || card.summaryPending) {
+    val problem = card.summaryProblem
+    if (card.summary != null || card.summaryPending || problem != null) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                 Text(XRayText.SUMMARY, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = accent)
             }
-            if (card.summary != null) {
-                Text(card.summary, style = MaterialTheme.typography.bodyLarge)
-                Small(XRayText.SUMMARY_NOTE)
-            } else {
-                Small(XRayText.SUMMARY_PENDING)
+            when {
+                card.summary != null -> {
+                    Text(card.summary, style = MaterialTheme.typography.bodyLarge)
+                    Small(XRayText.SUMMARY_NOTE)
+                }
+                card.summaryPending -> Small(XRayText.SUMMARY_PENDING)
+                // issue #852 — why there's no summary, with Try again when asking again may work.
+                problem != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        XRayText.summaryProblem(problem),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (problem.tryAgain) {
+                        FilledTonalButton(onClick = lookUp::tryAgain, shape = Pill, modifier = Modifier.heightIn(min = 44.dp)) {
+                            Text(XRayText.TRY_AGAIN)
+                        }
+                    }
+                }
             }
         }
     } else if (!summaries) {

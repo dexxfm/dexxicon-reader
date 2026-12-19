@@ -182,7 +182,7 @@ class XRayEngineTest {
             return XRayRead(XRayNameFinder.find(chunk.text))
         }
 
-        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): String? = null
+        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): XRaySummary? = null
     }
 
     /** Reads like [CountingBrain], but pauses [pauses] times at its [pauseAt]th piece. */
@@ -201,7 +201,7 @@ class XRayEngineTest {
             return XRayRead(XRayNameFinder.find(chunk.text))
         }
 
-        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): String? = null
+        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): XRaySummary? = null
     }
 
     private class FakeBook(private val files: Map<String, String>, private val toc: List<Pair<String, String>>) : XRayBookText {

@@ -223,6 +223,7 @@ internal fun xrayModelDirectory(): String = supportFolder("xray-model").also { d
     if (kotlin.native.Platform.isDebugBinary) {
         XRayLocalAi.testSpec = XRayModelSpec.testFile(directory)
         XRayLocalAi.ignoreBuiltIn = NSFileManager.defaultManager.fileExistsAtPath("$directory/${XRayModelFiles.NO_BUILT_IN_MARK}")
+        XRayLocalAi.summaryErrorFile = "$directory/${XRayModelFiles.SUMMARY_ERROR_MARK}"
     }
 }
 

@@ -172,7 +172,15 @@ data class XRayCard(
     val summary: String?,
     /** The phone's AI is writing [summary]. */
     val summaryPending: Boolean = false,
-)
+    /** issue #852 — why there's no [summary], when the card would have one. */
+    val summaryProblem: XRaySummaryProblem? = null,
+) {
+    /** This card with [result] in its "Summary so far". */
+    fun with(result: XRaySummary): XRayCard = when (result) {
+        is XRaySummary.Text -> copy(summary = result.text, summaryProblem = null)
+        is XRaySummary.Failed -> copy(summary = null, summaryProblem = result.problem)
+    }
+}
 
 /** The book's own cast list or glossary entry: what it says, "Cast of characters, page 4", and where it is. */
 data class XRayFromBook(val text: String, val source: String, val locatorJson: String?)

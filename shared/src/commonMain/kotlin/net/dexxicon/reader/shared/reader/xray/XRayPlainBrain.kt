@@ -15,7 +15,7 @@ class XRayPlainBrain : XRayBrain {
     override suspend fun read(chunk: XRayChunk, known: List<XRayKnown>): XRayRead =
         XRayRead(XRayNameFinder.find(chunk.text))
 
-    override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): String? = null
+    override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): XRaySummary? = null
 }
 
 /** The plain brain's name finder: pure, so it's tested on its own. */

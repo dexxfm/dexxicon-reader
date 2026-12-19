@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okio.FileSystem
+import okio.Path.Companion.toPath
 
 /** issue #811 — the phone's memory, as it reports it (a little under what it's sold with). */
 internal expect fun xrayReportedMemory(): Long
@@ -68,6 +70,9 @@ object XRayLocalAi {
     /** Debug builds only: act as if the phone had no built-in AI ([XRayModelFiles.NO_BUILT_IN_MARK]), to try the download where it has. */
     var ignoreBuiltIn: Boolean = false
 
+    /** Debug builds only (#852): the model folder's [XRayModelFiles.SUMMARY_ERROR_MARK], to make summaries fail. */
+    var summaryErrorFile: String? = null
+
     /** llama.cpp's calls block for a long time: one thread of their own. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val thread = Dispatchers.IO.limitedParallelism(1)
@@ -88,17 +93,34 @@ object XRayLocalAi {
      * with that AI once the phone has it, and the model X-Ray downloads isn't offered.
      */
     fun setup(builtIn: XRayBuiltIn): XRaySetup = when (val choice = choice(builtIn)) {
-        is XRayAiChoice.BuiltIn -> XRaySetup(XRayAiBrain(choice.model), builtInDownload = choice.download)
+        is XRayAiChoice.BuiltIn -> XRaySetup(XRayAiBrain(debug(choice.model)), builtInDownload = choice.download)
         XRayAiChoice.TooLittleMemory -> XRaySetup(XRayPlainBrain(), noSummary = XRayText.NO_MEMORY)
         XRayAiChoice.NoAi -> XRaySetup(XRayPlainBrain())
         XRayAiChoice.Download -> {
             val files = requireNotNull(files)
             val model = LlamaXRayModel(requireNotNull(llama), files, thread)
             XRaySetup(
-                brain = XRayAiBrain(model),
+                brain = XRayAiBrain(debug(model)),
                 download = files,
                 onClose = { release.launch { model.close() } },
             )
         }
+    }
+
+    private fun debug(model: XRayModel): XRayModel = summaryErrorFile?.let { XRayDebugSummaries(model, it) } ?: model
+}
+
+/**
+ * Debug builds only (#852): [model], except that a summary fails with the error named in the file
+ * at [path] while it's there (`EMPTY` answers with nothing), so the card's reasons can be seen.
+ */
+internal class XRayDebugSummaries(private val model: XRayModel, private val path: String) : XRayModel by model {
+    override suspend fun generate(task: XRayTask, instructions: String, prompt: String): String {
+        if (task == XRayTask.SUMMARY) {
+            val name = runCatching { FileSystem.SYSTEM.read(path.toPath()) { readUtf8() }.trim() }.getOrNull()
+            if (name == "EMPTY") return ""
+            XRayModelError.entries.firstOrNull { it.name == name }?.let { throw XRayModelException(it, "Debug: $it") }
+        }
+        return model.generate(task, instructions, prompt)
     }
 }

@@ -200,6 +200,6 @@ class XRayPdfTextTest {
             chunks += chunk
             return XRayRead(XRayNameFinder.find(chunk.text))
         }
-        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): String? = null
+        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): XRaySummary? = null
     }
 }
