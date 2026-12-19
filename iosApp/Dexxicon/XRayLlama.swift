@@ -17,7 +17,15 @@ final class XRayLlamaCpp: NSObject, XRayLlama {
     private var session: OpaquePointer?
 
     /// Metal on every iPhone that can run iOS 16; the model falls back to the processor if it won't load there.
-    var gpu: XRayLlamaGpu { .always }
+    /// The simulator reads on the processor: its Metal gives llama.cpp NaNs (as llama.cpp's own iOS
+    /// example notes, which turns the GPU off there too).
+    var gpu: XRayLlamaGpu {
+        #if targetEnvironment(simulator)
+        return .none
+        #else
+        return .always
+        #endif
+    }
 
     func load(path: String, contextTokens: Int32, gpu: Bool) -> Bool {
         _ = Self.started
