@@ -50,6 +50,8 @@ final class PageCurlTurner: NSObject {
     /// Where the finger came down, in the page view: travel counts from here, not from where the
     /// pan was recognized (UIKit leaves out the first few points), so the page stays under the finger.
     private var touchDownPoint = CGPoint.zero
+    /// The finger came down on the page view itself; otherwise on the paper round it (issue #856).
+    private var touchDownOnPage = true
     private var dragTurn: DragTurn?
     /// issue #809 — counts the turns `cancel()` has stopped: a turn begun before the last one leaves
     /// the page and the overlay alone from then on.
@@ -327,25 +329,34 @@ final class PageCurlTurner: NSObject {
 }
 
 extension PageCurlTurner: UIGestureRecognizerDelegate {
-    /// A finger on the page, or on its margins when the reader's bars are hidden.
+    /// A finger on the page, or on the paper round it (its margins), with the reader's controls
+    /// showing or hidden. Off the page view, whether it's on the margins or on a control drawn over
+    /// them is only known once the reader has had the touch: `gestureRecognizerShouldBegin` asks.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard gestureRecognizer === pan else { return true }
         guard let page = pageView(), let space = stillView() else { return false }
         let at = touch.location(in: space)
         let onPage = touch.view?.isDescendant(of: page) == true
-        // Off the page view: only its margins, never something drawn over the page (a popup, say).
-        let onMargin = !space.bounds.contains(at) && controller.grabsMargin(x: Double(at.x), y: Double(at.y))
-        guard onPage || onMargin else { return false }
+        let onPaper = !onPage && controller.onSheet(x: Double(at.x), y: Double(at.y))
+        guard onPage || onPaper else { return false }
         // A second finger while one is turning the page doesn't move where the first came down.
         if pan.state == .possible {
             touchDownAt = touch.timestamp
             touchDownPoint = at
+            touchDownOnPage = onPage
         }
         return true
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === pan, isOn(), let space = stillView() else { return false }
+        // issue #856 — off the page view, only a finger the margins have: never one on the toolbar,
+        // the slider, the settings or anything else drawn over the page, which keep their drags.
+        guard CurlGrabKt.curlGrabTakes(
+            onPageView: touchDownOnPage,
+            onPaper: !touchDownOnPage,
+            marginHeld: controller.marginHeld
+        ) else { return false }
         let travel = travel(in: space)
         guard StillCurlKt.pageCurlPanBegins(
             dx: Double(travel.x),

@@ -852,6 +852,8 @@ fun EpubReaderViewController(
                     actions.onMarginTap(epubTapDirection(position, preferences.tapNavigation))
                 },
                 onMarginSwipe = { forward -> actions.onMarginTap(if (forward) "right" else "left") },
+                // issue #856 — a finger on the margins, not on a control over them, can curl the page.
+                onMarginHold = curl::holdMargin,
                 readAlong = readAlong?.controller,
                 onReadAlongHere = { readAlongHereHook?.invoke() },
                 readAloud = readAloudHere?.controller,
@@ -888,7 +890,6 @@ fun EpubReaderViewController(
                         geometry.top,
                         geometry.right,
                         geometry.bottom,
-                        barsVisible = chromeVisible,
                     )
                 },
             )
@@ -1046,7 +1047,7 @@ fun PdfReaderViewController(
                         modifier = Modifier.fillMaxSize(),
                     )
                     // issue #805 — a PDF page is printed on white, whatever the theme.
-                    PageCurlOverlay(curl, backdrop = PrintedPaper, paper = PrintedPaper, barsVisible = chromeVisible)
+                    PageCurlOverlay(curl, backdrop = PrintedPaper, paper = PrintedPaper)
                 },
             )
         }

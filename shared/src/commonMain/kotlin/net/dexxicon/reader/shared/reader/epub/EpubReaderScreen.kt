@@ -130,6 +130,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -237,6 +239,11 @@ fun EpubReaderScreen(
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit = {},
     onMarginTap: (Float) -> Unit = {},
     onMarginSwipe: (Boolean) -> Unit = {},
+    /**
+     * issue #856 — a finger came down on the page's margins (true), or lifted or was taken away
+     * (false): there, and not on a control drawn over them, the iPhone's curl may take hold.
+     */
+    onMarginHold: (Boolean) -> Unit = {},
     /** issue #495 — the book's narration, once there is some to play; null for none. */
     readAlong: ReadAlongController? = null,
     /** issue #495 — starts the book's narration from the page on screen (the platform finds where). */
@@ -320,6 +327,7 @@ fun EpubReaderScreen(
             onUpdatePreferences = onUpdatePreferences,
             onMarginTap = onMarginTap,
             onMarginSwipe = onMarginSwipe,
+            onMarginHold = onMarginHold,
             readAlong = readAlong,
             onReadAlongHere = onReadAlongHere,
             readAloud = readAloud,
@@ -452,6 +460,7 @@ private fun ReaderContent(
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
     onMarginTap: (Float) -> Unit,
     onMarginSwipe: (Boolean) -> Unit,
+    onMarginHold: (Boolean) -> Unit,
     readAlong: ReadAlongController?,
     onReadAlongHere: () -> Unit,
     readAloud: ReadAloudController?,
@@ -590,7 +599,7 @@ private fun ReaderContent(
                 ) {
                     readerContent(geometry, zoom)
                 }
-                MarginTapTargets(around, viewportWidth, onMarginTap, onMarginSwipe)
+                MarginTapTargets(around, viewportWidth, onMarginTap, onMarginSwipe, onMarginHold)
                 // issue #613 — E-ink's "Screen refresh" flash, over the whole page.
                 ScreenRefreshFlash(pageKey, preferences)
             }
@@ -1152,29 +1161,30 @@ private fun BoxScope.MarginTapTargets(
     viewportWidth: Float,
     onTap: (Float) -> Unit,
     onSwipe: (Boolean) -> Unit,
+    onHold: (Boolean) -> Unit,
 ) {
     if (geometry.top > 0f) {
         Box(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().height(geometry.top.dp)
-                .marginTapTarget(viewportWidth, onSwipe) { point, width -> onTap(point.x / width) },
+                .marginTapTarget(viewportWidth, onSwipe, onHold) { point, width -> onTap(point.x / width) },
         )
     }
     if (geometry.bottom > 0f) {
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(geometry.bottom.dp)
-                .marginTapTarget(viewportWidth, onSwipe) { point, width -> onTap(point.x / width) },
+                .marginTapTarget(viewportWidth, onSwipe, onHold) { point, width -> onTap(point.x / width) },
         )
     }
     if (geometry.left > 0f) {
         Box(
             Modifier.align(AbsoluteAlignment.CenterLeft).fillMaxHeight().width(geometry.left.dp)
-                .marginTapTarget(viewportWidth, onSwipe) { point, _ -> onTap(point.x / viewportWidth) },
+                .marginTapTarget(viewportWidth, onSwipe, onHold) { point, _ -> onTap(point.x / viewportWidth) },
         )
     }
     if (geometry.right > 0f) {
         Box(
             Modifier.align(AbsoluteAlignment.CenterRight).fillMaxHeight().width(geometry.right.dp)
-                .marginTapTarget(viewportWidth, onSwipe) { point, width ->
+                .marginTapTarget(viewportWidth, onSwipe, onHold) { point, width ->
                     onTap((viewportWidth - width + point.x) / viewportWidth)
                 },
         )
@@ -1184,28 +1194,44 @@ private fun BoxScope.MarginTapTargets(
 private fun Modifier.marginTapTarget(
     viewportWidth: Float,
     onSwipe: (Boolean) -> Unit,
+    onHold: (Boolean) -> Unit,
     onTap: (Offset, Int) -> Unit,
-): Modifier = pointerInput(viewportWidth, onSwipe, onTap) {
+): Modifier = pointerInput(viewportWidth, onSwipe, onHold, onTap) {
     awaitEachGesture {
         val down = awaitFirstDown()
-        var maxDistance = 0f
-        var consumed = false
-        while (true) {
-            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-            val delta = change.position - down.position
-            maxDistance = maxOf(maxDistance, delta.getDistance())
-            consumed = consumed || change.isConsumed
-            if (!change.pressed) {
-                if (!consumed && size.width > 0) {
-                    when (classifyMarginGesture(delta.x, delta.y, maxDistance, viewConfiguration.touchSlop, viewportWidth)) {
-                        EpubMarginGesture.TAP -> onTap(down.position, size.width)
-                        EpubMarginGesture.FORWARD -> onSwipe(true)
-                        EpubMarginGesture.BACKWARD -> onSwipe(false)
-                        EpubMarginGesture.NONE -> Unit
-                    }
+        // issue #856 — the finger is on the margins, not on a control over them, until it lifts.
+        onHold(true)
+        try {
+            followMarginGesture(down, viewportWidth, onSwipe, onTap)
+        } finally {
+            onHold(false)
+        }
+    }
+}
+
+private suspend fun AwaitPointerEventScope.followMarginGesture(
+    down: PointerInputChange,
+    viewportWidth: Float,
+    onSwipe: (Boolean) -> Unit,
+    onTap: (Offset, Int) -> Unit,
+) {
+    var maxDistance = 0f
+    var consumed = false
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+        val delta = change.position - down.position
+        maxDistance = maxOf(maxDistance, delta.getDistance())
+        consumed = consumed || change.isConsumed
+        if (!change.pressed) {
+            if (!consumed && size.width > 0) {
+                when (classifyMarginGesture(delta.x, delta.y, maxDistance, viewConfiguration.touchSlop, viewportWidth)) {
+                    EpubMarginGesture.TAP -> onTap(down.position, size.width)
+                    EpubMarginGesture.FORWARD -> onSwipe(true)
+                    EpubMarginGesture.BACKWARD -> onSwipe(false)
+                    EpubMarginGesture.NONE -> Unit
                 }
-                break
             }
+            break
         }
     }
 }

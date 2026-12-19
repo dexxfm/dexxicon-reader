@@ -94,15 +94,25 @@ class PageCurlController {
     internal val sheet: Rect
         get() = Rect(-margins.left, -margins.top, size.width + margins.right, size.height + margins.bottom)
 
-    /** The reader's bars are hidden, so a finger in the margins is on the page. */
-    internal var marginsOnPage = false
+    /**
+     * Whether a finger at ([x], [y]), in points from the page view's top left, is in the page area:
+     * the page view or its margins. Off the page view, it takes hold of the page only if the
+     * margins have the finger ([marginHeld], issue #856).
+     */
+    fun onSheet(x: Double, y: Double): Boolean =
+        ready && sheet.contains(Offset(x.toFloat() * density, y.toFloat() * density))
+
+    private val marginHold = CurlMarginHold()
 
     /**
-     * Whether a finger at ([x], [y]), in points from the page view's top left, is on the page's
-     * margins with nothing over them: there it can take hold of the page as on the page itself.
+     * issue #856 — a finger is down on the page's margins (their tap and swipe areas), not on a
+     * control drawn over them: the reader's own hit test sent it there, with its controls showing
+     * or hidden.
      */
-    fun grabsMargin(x: Double, y: Double): Boolean =
-        marginsOnPage && ready && sheet.contains(Offset(x.toFloat() * density, y.toFloat() * density))
+    val marginHeld: Boolean get() = marginHold.held
+
+    /** issue #856 — the margins' tap areas: a finger came down on them ([down]), or lifted. */
+    fun holdMargin(down: Boolean) = marginHold.update(down)
 
     private var scope: CoroutineScope? = null
     private var job: Job? = null
@@ -257,7 +267,6 @@ fun PageCurlOverlay(
     marginTop: Float = 0f,
     marginRight: Float = 0f,
     marginBottom: Float = 0f,
-    barsVisible: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -269,7 +278,6 @@ fun PageCurlOverlay(
         val px = density.density
         controller.density = px
         controller.margins = Rect(marginLeft * px, marginTop * px, marginRight * px, marginBottom * px)
-        controller.marginsOnPage = !barsVisible
     }
     Spacer(
         Modifier.fillMaxSize()
