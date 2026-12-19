@@ -178,7 +178,9 @@ class XRayModelFilesTest {
         assertEquals("http://127.0.0.1:8811/m.gguf", spec.url)
         assertEquals(42L, spec.bytes)
         assertEquals("abc", spec.sha256)
-        assertEquals("test-model.gguf", spec.fileName)
+        assertEquals("debug-test.gguf", spec.fileName)
+        // Its checksum mark mustn't overwrite the test file.
+        assertTrue("${spec.id}.json" != XRayModelFiles.TEST_SPEC)
         fs.write(dir / XRayModelFiles.TEST_SPEC) { writeUtf8("not json") }
         assertNull(XRayModelSpec.testFile(dir.toString()))
     }

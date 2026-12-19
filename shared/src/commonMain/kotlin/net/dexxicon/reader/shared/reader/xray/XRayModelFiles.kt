@@ -51,7 +51,7 @@ data class XRayModelSpec(
          */
         fun testFile(directory: String, fs: FileSystem = FileSystem.SYSTEM): XRayModelSpec? = runCatching {
             val test = fs.read(directory.toPath() / XRayModelFiles.TEST_SPEC) { TEST_JSON.decodeFromString(TestSpec.serializer(), readUtf8()) }
-            XRayModelSpec("test-model", "test-model.gguf", test.url, test.bytes, test.sha256.lowercase())
+            XRayModelSpec("debug-test", "debug-test.gguf", test.url, test.bytes, test.sha256.lowercase())
         }.getOrNull()
 
         @Serializable
