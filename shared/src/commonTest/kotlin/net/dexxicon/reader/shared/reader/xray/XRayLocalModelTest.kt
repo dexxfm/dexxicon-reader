@@ -141,7 +141,9 @@ class XRayLocalModelTest {
         val text = XRayText.introText("The Salt Road", ai = true, downloaded = true)
         assertFalse("built into" in text)
         assertTrue("The Salt Road" in text)
-        assertTrue("30 minutes" in XRayText.INTRO_POINTS_DOWNLOADED[1].second)
+        assertTrue("will take longer" in XRayText.INTRO_POINTS_DOWNLOADED[1].second)
+        assertFalse("minutes" in XRayText.INTRO_POINTS_DOWNLOADED[1].second)
+        assertEquals("Reading a whole book will take longer.", XRayText.downloadPoints(XRayQwen.BYTES)[3].second)
     }
 
     @Test

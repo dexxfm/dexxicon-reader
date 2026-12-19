@@ -55,10 +55,13 @@ object XRayText {
         "No spoilers." to "It only tells you what the pages before yours say.",
     )
 
-    /** The points with the downloaded model: the same, but slower than built-in AI (board 1b says 30 minutes). */
+    /**
+     * The points with the downloaded model: the same, but slower than built-in AI. No set time: it
+     * depends on too many things (phone, book length, what else is running), so it says "will take longer".
+     */
     val INTRO_POINTS_DOWNLOADED = listOf(
         INTRO_POINTS_AI[0],
-        "Your page is ready at once." to "The whole book takes about 30 minutes, while the book is open. You can keep reading.",
+        "Your page is ready at once." to "The whole book will take longer. It reads while the book is open, and you can keep reading.",
         INTRO_POINTS_AI[2],
         INTRO_POINTS_AI[3],
     )
@@ -77,7 +80,7 @@ object XRayText {
         "A ${size(bytes)} download." to "Best on Wi-Fi. You can keep reading while it downloads.",
         "Takes ${size(bytes)} of space." to "You can remove it later in Settings.",
         "Still stays on your phone." to "The model runs here. The book is never sent anywhere.",
-        "Slower than built-in AI." to "Reading a whole book takes longer, about 30 minutes.",
+        "Slower than built-in AI." to "Reading a whole book will take longer.",
     )
 
     /** The line the sheet adds on mobile data. */
