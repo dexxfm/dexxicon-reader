@@ -200,7 +200,7 @@ object GeminiNanoDownloads {
         is XRayModelState.Failed -> state.total
         is XRayModelState.Checking -> state.total
         is XRayModelState.Ready -> state.bytes
-        XRayModelState.Absent -> 0
+        XRayModelState.Absent, is XRayModelState.Waiting -> 0
     }
 }
 

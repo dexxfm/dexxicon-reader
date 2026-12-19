@@ -81,6 +81,21 @@ sealed interface XRayModelState {
 
     /** Stopped; [done] bytes are kept, and the next try carries on from there (unless [problem] is [XRayDownloadProblem.DAMAGED]). */
     data class Failed(val problem: XRayDownloadProblem, val done: Long, val total: Long) : XRayModelState
+
+    /**
+     * issue #848 — the phone's built-in AI is there but not ready, and the app can't download it
+     * (Apple Intelligence still getting ready, or switched off): X-Ray waits, and says [reason].
+     */
+    data class Waiting(val reason: XRayWaitReason) : XRayModelState
+}
+
+/** issue #848 — why X-Ray is waiting for the phone's built-in AI. */
+enum class XRayWaitReason {
+    /** Its model is still downloading (or the phone hasn't said why): it starts by itself. */
+    GETTING_READY,
+
+    /** Switched off in the phone's Settings: the reader turns it on. */
+    TURNED_OFF,
 }
 
 enum class XRayDownloadProblem {
@@ -305,7 +320,7 @@ class XRayModelFiles(
 
     /** Files left by an earlier model: a new model replaces the old one. */
     private fun removeOthers() {
-        val keep = setOf(spec.fileName, "${spec.fileName}.part", "${spec.id}.json", SPEED, LOW_MEMORY_MARK, TEST_SPEC, NO_BUILT_IN_MARK)
+        val keep = setOf(spec.fileName, "${spec.fileName}.part", "${spec.id}.json", SPEED, LOW_MEMORY_MARK, TEST_SPEC, NO_BUILT_IN_MARK, APPLE_AI_MARK)
         runCatching {
             fs.list(root).filter { it.name !in keep }.forEach { runCatching { fs.delete(it) } }
         }
@@ -338,6 +353,13 @@ class XRayModelFiles(
 
         /** Debug builds: this file in the model's folder hides the phone's built-in AI from X-Ray. */
         const val NO_BUILT_IN_MARK = "ignore-built-in-ai"
+
+        /**
+         * Debug builds, iPhone (#848): this file in the model's folder holds an Apple Intelligence
+         * availability code ([AppleAiStatus]) that X-Ray uses instead of the phone's, checked each time
+         * it looks, so a simulator can show the waiting states and then (file removed) the ready one.
+         */
+        const val APPLE_AI_MARK = "apple-ai-availability"
         private const val BUFFER = 256 * 1024
         private const val PROGRESS_STEP = 4L * 1024 * 1024
 

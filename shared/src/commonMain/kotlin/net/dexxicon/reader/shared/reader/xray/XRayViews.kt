@@ -213,7 +213,13 @@ fun BoxScope.XRayOverlay(xray: XRayController) {
             Modifier.align(Alignment.BottomStart).padding(start = 4.dp).clickable(role = Role.Button) {
                 barShown = true
                 shownAt++
-            }.semantics { contentDescription = if (downloading) XRayText.downloadRing(percent) else XRayText.ring(progress.percent) },
+            }.semantics {
+                contentDescription = when {
+                    model is XRayModelState.Waiting -> XRayText.WAITING_RING
+                    downloading -> XRayText.downloadRing(percent)
+                    else -> XRayText.ring(progress.percent)
+                }
+            },
         )
     }
 }
@@ -233,9 +239,12 @@ private fun DownloadBar(model: XRayModelState, onRetry: () -> Unit, onHide: () -
         is XRayModelState.Downloading -> XRayText.downloading((fraction * 100).toInt()) to XRayText.downloadingSub(model.done, model.total)
         is XRayModelState.Checking -> XRayText.CHECKING to XRayText.CHECKING_SUB
         is XRayModelState.Failed -> XRayText.DOWNLOAD_STOPPED to XRayText.downloadStopped(model.problem, model.done, model.total)
+        // #848: an iPhone waiting for Apple Intelligence: why, and no progress line (Apple doesn't say).
+        is XRayModelState.Waiting -> XRayText.WAITING to XRayText.waitingSub(model.reason)
         else -> XRayText.DOWNLOAD_STOPPED to XRayText.downloadStopped(null, 0, 0)
     }
     val stopped = model is XRayModelState.Failed || model is XRayModelState.Absent
+    val waiting = model is XRayModelState.Waiting
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -246,7 +255,7 @@ private fun DownloadBar(model: XRayModelState, onRetry: () -> Unit, onHide: () -
     ) {
         Column(Modifier.padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Filled.Download, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Icon(if (waiting) Icons.Filled.Schedule else Icons.Filled.Download, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(head, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -259,7 +268,7 @@ private fun DownloadBar(model: XRayModelState, onRetry: () -> Unit, onHide: () -
                     }
                 }
             }
-            if (!stopped) {
+            if (!stopped && !waiting) {
                 LinearProgressIndicator(
                     progress = { fraction },
                     modifier = Modifier.fillMaxWidth().padding(end = 10.dp),

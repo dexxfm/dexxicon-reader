@@ -22,6 +22,8 @@ import net.dexxicon.reader.shared.reader.lookup.lookUpSession
 import net.dexxicon.reader.shared.reader.pdf.pageFromLocatorJson
 import net.dexxicon.reader.shared.reader.pdf.PdfReaderUiState
 import net.dexxicon.reader.shared.pdfChapterStarts
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSNotificationCenter
@@ -130,10 +132,15 @@ private fun begin(
     val store = XRayStore(xrayDirectory(), Dispatchers.Default)
     // Apple's own AI where the phone has it (iOS 26, Apple Intelligence on), else the plain way.
     // Part 3: else the downloaded model (llama.cpp on Metal), on an iPhone with the memory for it.
-    val setup = XRayLocalAi.setup(appleXRayModel())
+    // #848: an iPhone that has Apple Intelligence but not ready (still downloading, or switched off)
+    // waits for it, on the download pill, and is never offered the downloaded model.
+    val setup = XRayLocalAi.setup(appleBuiltIn(scope))
     val brain = setup.brain
     val engine = XRayEngine(brain, text, store, serverId, bookId)
-    val controller = XRayController(scope, engine, store, brain, title, setup.download, setup.noSummary, setup.onClose, underlines)
+    val controller = XRayController(
+        scope, engine, store, brain, title, setup.download, setup.noSummary, setup.onClose, underlines,
+        builtInDownload = setup.builtInDownload,
+    )
     scope.launch { lookUpSession.collect { controller.lookUp = it } }
     return controller
 }
@@ -217,6 +224,17 @@ internal fun xrayModelDirectory(): String = supportFolder("xray-model").also { d
         XRayLocalAi.testSpec = XRayModelSpec.testFile(directory)
         XRayLocalAi.ignoreBuiltIn = NSFileManager.defaultManager.fileExistsAtPath("$directory/${XRayModelFiles.NO_BUILT_IN_MARK}")
     }
+}
+
+/**
+ * Debug builds (#848): the Apple Intelligence code ([AppleAiStatus]) written in the model folder's
+ * [XRayModelFiles.APPLE_AI_MARK], while that file is there; null otherwise (and always in release).
+ */
+internal fun appleAiOverride(): Int? {
+    @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+    if (!kotlin.native.Platform.isDebugBinary) return null
+    val path = "${supportFolder("xray-model")}/${XRayModelFiles.APPLE_AI_MARK}".toPath()
+    return runCatching { FileSystem.SYSTEM.read(path) { readUtf8() }.trim().toInt() }.getOrNull()
 }
 
 @OptIn(ExperimentalForeignApi::class)

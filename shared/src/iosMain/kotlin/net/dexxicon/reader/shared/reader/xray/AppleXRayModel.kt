@@ -2,18 +2,23 @@ package net.dexxicon.reader.shared.reader.xray
 
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import net.dexxicon.reader.core.common.Logger
 
 /**
  * issue #811, part 2 — Apple's Foundation Models (iOS 26 with Apple Intelligence), which only Swift
  * can reach. Swift hands these over when the app starts (`XRayAppleAI.swift`); nothing is handed
- * over before iOS 26, and X-Ray reads the plain way there.
+ * over before iOS 26, and X-Ray reads the plain way there (or with its own model).
  */
 class XRayAppleCalls(
-    /** Whether the model is ready now (Apple Intelligence on, the model downloaded). */
-    val available: () -> Boolean,
+    /**
+     * issue #848 — Apple Intelligence's availability now, as an [AppleAiStatus] code: available, or
+     * why not (the phone can't have it, it's switched off, its model is still downloading).
+     */
+    val availability: () -> Int,
     /** The model's context, prompt and answer together, in tokens. */
     val contextTokens: Int,
     /**
@@ -49,11 +54,19 @@ fun setXRayAppleModel(apple: XRayAppleCalls) {
     calls = apple
 }
 
-/** Apple's model when this phone has it ready; null otherwise. */
-internal fun appleXRayModel(): XRayModel? {
-    val apple = calls ?: return null
-    return if (apple.available()) AppleXRayModel(apple) else null
+/**
+ * Apple's model as this phone has it: ready, or (#848) built in but not ready, when X-Ray waits for
+ * it on [scope] (the open book's) instead of offering its own model; or not on this phone.
+ */
+internal fun appleBuiltIn(scope: CoroutineScope): XRayBuiltIn {
+    val apple = calls ?: return XRayBuiltIn.None
+    val status = AppleAiStatus.of(appleAvailability(apple))
+    if (status == AppleAiStatus.GETTING_READY || status == AppleAiStatus.TURNED_OFF) Logger.i("XRay", "Apple Intelligence isn't ready (${status.name}): X-Ray waits for it")
+    return status.builtIn(model = { AppleXRayModel(apple) }, wait = { XRayAppleWait({ appleAvailability(apple) }, scope) })
 }
+
+/** The phone's answer; in a debug build, the code in [XRayModelFiles.APPLE_AI_MARK] instead while it's there. */
+private fun appleAvailability(apple: XRayAppleCalls): Int = appleAiOverride() ?: apple.availability()
 
 private class AppleXRayModel(private val apple: XRayAppleCalls) : XRayModel {
     override val id: String = "apple"

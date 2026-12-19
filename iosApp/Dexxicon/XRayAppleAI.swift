@@ -15,7 +15,7 @@ enum XRayAppleAI {
         #if canImport(FoundationModels)
         guard #available(iOS 26.0, *) else { return }
         AppleXRayModelKt.setXRayAppleModel(apple: XRayAppleCalls(
-            available: { KotlinBoolean(value: SystemLanguageModel.default.isAvailable) },
+            availability: { KotlinInt(value: XRayAppleAI.code(SystemLanguageModel.default.availability)) },
             contextTokens: 4096,
             generate: { id, task, instructions, prompt, maxTokens, done in
                 Task { @MainActor in
@@ -36,6 +36,27 @@ enum XRayAppleAI {
         ))
         #endif
     }
+
+    #if canImport(FoundationModels)
+    /// issue #848 — Apple Intelligence's availability as `AppleAiStatus`'s codes in Kotlin. Only
+    /// `deviceNotEligible` means this iPhone can't have it; every other reason, X-Ray waits.
+    @available(iOS 26.0, *)
+    static func code(_ availability: SystemLanguageModel.Availability) -> Int32 {
+        switch availability {
+        case .available:
+            return 0
+        case .unavailable(let reason):
+            switch reason {
+            case .deviceNotEligible: return 1
+            case .appleIntelligenceNotEnabled: return 2
+            case .modelNotReady: return 3
+            @unknown default: return 4
+            }
+        @unknown default:
+            return 4
+        }
+    }
+    #endif
 }
 
 #if canImport(FoundationModels)
