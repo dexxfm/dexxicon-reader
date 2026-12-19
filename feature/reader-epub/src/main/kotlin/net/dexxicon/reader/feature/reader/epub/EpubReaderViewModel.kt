@@ -140,6 +140,9 @@ class EpubReaderViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<EpubReaderRoute>()
+
+    /** issue #828 — the server and the book, so the reader remembers which tab its sheet was on. */
+    val bookKey: String get() = "${route.serverId}/${route.bookId}"
     private var digestSource: DigestSource? = null
     private var highlightSourceUrl: String? = null
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.core.designsystem.theme.LocalDarkTheme
 import net.dexxicon.reader.core.designsystem.theme.LocalEink
 import net.dexxicon.reader.core.designsystem.theme.EinkOutlineWidth
@@ -58,11 +60,25 @@ private val PillPadding = 14.dp
 private val TightPillPadding = 10.dp
 
 /**
+ * issue #828 — a track that never scrolls: the space either side of a label, tried widest first,
+ * and the least it ever keeps (when even that doesn't fit, the labels shrink instead).
+ */
+private val FixedPillPaddings = listOf(14.dp, 10.dp, 6.dp, 4.dp)
+private val FixedMinPadding = 4.dp
+private val FixedMinFontSize = 9.sp
+
+/**
  * issues #477 and #481 — one setting's choices as a single track, the chosen one filled with
  * the app's teal and ticked, so it stands out in both themes (a FilterChip's chosen colour was
  * the same as the card behind it: 1.0:1 in dark). The options share the width when they fit
  * (with tighter padding in their pills if that's what it takes: five EPUB margin presets on an
  * iPhone), and the track scrolls sideways when they don't (seven playback speeds on a phone).
+ *
+ * With [scrolls] off (issue #828, the reader's Chapters / Bookmarks / Highlights tabs) the track
+ * never scrolls: every option stays on screen, the chosen one shown by its fill alone (no tick),
+ * the padding tightens as far as [FixedMinPadding], and past that (a large system font size) the
+ * labels shrink to fit on one line rather than being cut short. The options keep their selected
+ * state for screen readers either way.
  */
 @Composable
 fun <T> ChoiceRow(
@@ -72,6 +88,7 @@ fun <T> ChoiceRow(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     enabled: (T) -> Boolean = { true },
+    scrolls: Boolean = true,
 ) {
     val dark = LocalDarkTheme.current
     // issue #613 — E-ink: an outlined track, the chosen option filled black.
@@ -87,9 +104,10 @@ fun <T> ChoiceRow(
     // Clipped to the pill, so a track that scrolls still ends round at the edge it runs under.
     BoxWithConstraints(modifier.fillMaxWidth().clip(Pill)) {
         val available = constraints.maxWidth
+        val scroll = rememberScrollState()
         Layout(
             modifier = Modifier
-                .horizontalScroll(rememberScrollState())
+                .then(if (scrolls) Modifier.horizontalScroll(scroll) else Modifier)
                 .selectableGroup()
                 .drawBehind {
                     val inset = TrackInset.toPx()
@@ -132,22 +150,39 @@ fun <T> ChoiceRow(
                             Modifier
                                 .fillMaxSize()
                                 .clip(Pill)
-                                .background(if (on) chosen else Color.Transparent),
+                                .background(if (on) chosen else Color.Transparent)
+                                .then(if (scrolls) Modifier else Modifier.padding(horizontal = FixedMinPadding)),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                         ) {
-                            if (on) {
+                            if (on && scrolls) {
                                 Icon(Icons.Filled.Check, contentDescription = null, tint = onChosen, modifier = Modifier.size(16.dp))
                             }
-                            Text(
-                                label(option),
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
-                                ),
-                                color = if (on) onChosen else text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            val style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
                             )
+                            if (scrolls) {
+                                Text(
+                                    label(option),
+                                    style = style,
+                                    color = if (on) onChosen else text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else {
+                                Text(
+                                    label(option),
+                                    style = style,
+                                    color = if (on) onChosen else text,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    autoSize = TextAutoSize.StepBased(
+                                        minFontSize = FixedMinFontSize,
+                                        maxFontSize = style.fontSize,
+                                        stepSize = 0.5.sp,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -157,12 +192,18 @@ fun <T> ChoiceRow(
             val height = TapHeight.roundToPx()
             // Each option's label (and tick); the pill padding is added on top by fittedChoiceWidths.
             val content = measurables.map { it.maxIntrinsicWidth(height) }
-            val widths = fittedChoiceWidths(
-                content,
-                available - (HalfGap * 2).roundToPx(),
-                padding = (PillPadding * 2).roundToPx(),
-                tightPadding = (TightPillPadding * 2).roundToPx(),
-            )
+            val room = available - (HalfGap * 2).roundToPx()
+            val widths = if (scrolls) {
+                fittedChoiceWidths(
+                    content,
+                    room,
+                    padding = (PillPadding * 2).roundToPx(),
+                    tightPadding = (TightPillPadding * 2).roundToPx(),
+                )
+            } else {
+                // The content already holds FixedMinPadding a side; these add the rest.
+                fixedChoiceWidths(content, room, FixedPillPaddings.map { ((it - FixedMinPadding) * 2).roundToPx() })
+            }
             val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixed(widths[i], height)) }
             layout(placeables.sumOf { it.width }, height) {
                 var x = 0
@@ -182,6 +223,19 @@ fun fittedChoiceWidths(content: List<Int>, available: Int, padding: Int, tightPa
     return choiceWidths(natural, available)
         ?: choiceWidths(content.map { it + tightPadding }, available)
         ?: natural
+}
+
+/**
+ * issue #828 — the options' widths for a track that never scrolls: [content] plus the first of
+ * [paddings] (widest first) that lets [choiceWidths] share out [available]; failing them all, each
+ * a share of [available] in proportion to its [content], for the labels to shrink into.
+ */
+fun fixedChoiceWidths(content: List<Int>, available: Int, paddings: List<Int>): List<Int> {
+    if (content.isEmpty()) return emptyList()
+    paddings.forEach { padding -> choiceWidths(content.map { it + padding }, available)?.let { return it } }
+    val total = content.sum().coerceAtLeast(1)
+    val widths = content.map { (it.toLong() * available / total).toInt() }
+    return widths.mapIndexed { i, w -> if (i == widths.size - 1) w + available - widths.sum() else w }
 }
 
 /**
