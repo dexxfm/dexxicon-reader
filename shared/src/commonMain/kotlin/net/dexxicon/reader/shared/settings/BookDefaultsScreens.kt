@@ -110,8 +110,8 @@ fun AudiobookDefaultsScreen(
         Text("Player slider", style = MaterialTheme.typography.titleMedium)
         Text(
             "What the player's slider moves through. The other shows as a thin bar above it. " +
-                "The swap button under the slider changes this too. The notification, Android Auto " +
-                "and CarPlay follow it.",
+                "The swap button under the slider changes this too. The lock screen and your car's " +
+                "screen follow it.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
