@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.6.0 — 2026-12-19
+
+- **New: X-Ray** (#811): the people, places and things in a book are underlined, and a tap shows a card about them with where they come up. The book's cast list sits behind one button, and X-Ray only shows what you've read so far. Summaries are written on the phone by its built-in AI: Gemini Nano on Android and Apple Intelligence on iPhone. A phone that can get Gemini Nano downloads it (#844), and an iPhone waits for Apple Intelligence to be ready or turned on (#848). Phones without built-in AI and with 6 GB of memory or more can download a small AI model (Qwen3.5 2B, 1.3 GB) once. X-Ray works in EPUB and PDF books.
+- **New: Peek** (#822), suggested by RobinD42: read a book without saving your place or syncing your progress. A Track / Peek switch sits beside Read on the book's page; bookmarks, highlights and notes still save.
+- **Audiobooks** (#819, #821), suggested by RobinD42: a book's page shows an audiobook's length, and the player can show the current chapter's progress, with a button to swap between chapter and whole book.
+- **One reader button for Chapters, Bookmarks and Highlights** (#828, #830).
+- **Library: an Unread only switch** (#832) in the Type menu shows the books you haven't finished or put aside.
+- **Text fills the width your margins allow** (#839): on small text and tablets, lines are no longer cut short. The E-ink theme starts with narrow margins and justified text.
+- **Reader settings take the bottom third of the screen** (#840), so you can see each change on the page as you make it. A tap on the page closes them.
+- **Fixes**: BookOrbit Stats no longer mistakes a server error for an older server (#841).
+
 ## 2.5.1 — 2026-12-18
 
 - **"Read" is now "Finished"** (#820), suggested by RobinD42: the reading status matches BookOrbit and Grimmory, and "Mark as finished" replaces "Mark as read". Hardcover, MyAnimeList and AniList keep their own names.
