@@ -58,6 +58,12 @@ class XRayBook(val files: List<XRayFile>, val contents: List<XRayContentsEntry>)
         }
     }
 
+    /**
+     * Part 4: whether the book's pages are exact (a PDF's own pages), so no spoiler leeway is
+     * needed ([XRaySpoilers.limit]).
+     */
+    val exactPages: Boolean = files.isNotEmpty() && files.all { it.type == XRayPdfText.TYPE }
+
     /** Part 4: where each page starts in a file's text, for a book that says ([XRayBookText.pages]). */
     private val pageStarts = mutableMapOf<Int, List<Int>>()
 

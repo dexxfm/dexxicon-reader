@@ -159,8 +159,9 @@ class XRayPdfTextTest {
         assertEquals(2, row.page)
         val position = Json.parseToJsonElement(assertNotNull(row.locatorJson)).jsonObject["locations"]!!.jsonObject["position"]!!.jsonPrimitive.int
         assertEquals(2, position)
-        // Before page 5, nothing from page 7 on.
-        assertTrue(index.mentionsUpTo(mara, 5).all { it.page <= 6 })
+        // A PDF's pages are exact: on page 5, nothing from page 6 on (an EPUB allows one page more).
+        assertTrue(book.exactPages)
+        assertEquals((2..5).toList(), index.mentionsUpTo(mara, 5).map { it.page }.distinct())
     }
 
     @Test

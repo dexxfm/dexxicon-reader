@@ -47,9 +47,10 @@ class XRayPdfText(
 
     private fun hrefOf(range: IntRange): String = "pdf-pages:${range.first}-${range.last}"
 
-    private companion object {
+    internal companion object {
+        /** The type of a PDF's page groups ([XRayFile.type]). */
         const val TYPE = "application/pdf"
-        const val NEIGHBOURS = 3
+        private const val NEIGHBOURS = 3
     }
 }
 

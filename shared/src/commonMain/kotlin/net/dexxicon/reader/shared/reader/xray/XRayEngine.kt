@@ -170,7 +170,7 @@ class XRayEngine(
         if (!brain.summaries) return null
         val saved = _saved.value ?: return null
         val n = saved.names.getOrNull(name) ?: return null
-        val notes = XRaySpoilers.notesBefore(saved.notes, name, page)
+        val notes = XRaySpoilers.notesBefore(saved.notes, name, page, _book.value?.exactPages == true)
         if (notes.isEmpty()) return null
         val key = name to notes.size
         summaries[key]?.let { return it }
