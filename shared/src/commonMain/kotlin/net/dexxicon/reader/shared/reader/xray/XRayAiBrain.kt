@@ -74,14 +74,34 @@ class XRayAiBrain(
 
     private fun plain(chunk: XRayChunk): XRayRead = XRayRead(XRayNameFinder.find(chunk.text))
 
-    override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): String? {
-        if (notes.isEmpty()) return null
-        val prompt = XRayPrompts.summary(name, kind, notes, notesChars(model.contextTokens))
-        return try {
-            XRayAnswers.summary(call(XRayTask.SUMMARY, XRayPrompts.SUMMARY_INSTRUCTIONS, prompt))
-        } catch (e: XRayModelException) {
-            Logger.w(TAG, "X-Ray: no summary for $name: ${e.error}")
-            null
+    /**
+     * issue #852 — the summary, or why there isn't one. Notes too long for the model are cut to
+     * half (the first and the newest kept, [XRayPrompts.summary]) up to [SUMMARY_SHRINKS] times; an
+     * empty answer is asked for once more. Anything else fails at once with its reason.
+     */
+    override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): XRaySummary {
+        if (notes.isEmpty()) return XRaySummary.Failed(XRaySummaryProblem.NOT_ENOUGH)
+        var maxChars = notesChars(model.contextTokens)
+        var shrinks = 0
+        var empty = 0
+        while (true) {
+            val prompt = XRayPrompts.summary(name, kind, notes, maxChars)
+            val answer = try {
+                call(XRayTask.SUMMARY, XRayPrompts.SUMMARY_INSTRUCTIONS, prompt)
+            } catch (e: XRayModelException) {
+                if (e.error == XRayModelError.TOO_LONG && shrinks < SUMMARY_SHRINKS) {
+                    shrinks++
+                    maxChars /= 2
+                    continue
+                }
+                Logger.w(TAG, "X-Ray: no summary for $name: ${e.error} ${e.message.orEmpty()}")
+                return XRaySummary.Failed(XRaySummaryProblem.of(e.error))
+            }
+            XRayAnswers.summary(answer)?.let { return XRaySummary.Text(it) }
+            if (++empty >= ATTEMPTS) {
+                Logger.w(TAG, "X-Ray: no summary for $name: no usable answer")
+                return XRaySummary.Failed(XRaySummaryProblem.FAILED)
+            }
         }
     }
 
@@ -109,6 +129,7 @@ class XRayAiBrain(
         private const val TAG = "XRay"
         private const val ATTEMPTS = 2
         private const val MAX_SPLITS = 3
+        private const val SUMMARY_SHRINKS = 2
         private const val BUSY_TRIES = 4
         private const val BUSY_WAIT_MS = 1_000L
         private const val MAX_WAIT_MS = 30_000L

@@ -54,5 +54,6 @@ fun installXRayLlama(context: Context, modelDirectory: String) {
     if (debuggable) {
         XRayLocalAi.testSpec = XRayModelSpec.testFile(modelDirectory)
         XRayLocalAi.ignoreBuiltIn = File(modelDirectory, XRayModelFiles.NO_BUILT_IN_MARK).exists()
+        XRayLocalAi.summaryErrorFile = File(modelDirectory, XRayModelFiles.SUMMARY_ERROR_MARK).path
     }
 }

@@ -55,7 +55,7 @@ class XRayDownloadFlowTest {
             return XRayRead(emptyList())
         }
 
-        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): String? = null
+        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): XRaySummary? = null
     }
 
     /** The download waits for [release] before the site answers. */

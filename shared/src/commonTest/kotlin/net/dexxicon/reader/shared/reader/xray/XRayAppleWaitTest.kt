@@ -176,7 +176,7 @@ class XRayAppleWaitTest {
             return XRayRead(emptyList())
         }
 
-        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): String? = null
+        override suspend fun summary(name: String, kind: XRayKind, notes: List<XRayNote>): XRaySummary? = null
     }
 
     @Test

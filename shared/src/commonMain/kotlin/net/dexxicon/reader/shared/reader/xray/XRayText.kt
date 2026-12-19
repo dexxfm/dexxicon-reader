@@ -13,6 +13,20 @@ object XRayText {
     const val SUMMARY = "Summary so far"
     const val SUMMARY_NOTE = "Written by this phone's AI from the pages you've read. It can get things wrong."
     const val SUMMARY_PENDING = "Writing a summary from the pages you've read…"
+
+    /** issue #852 — the card's line in place of the summary: why there isn't one, and what happens next. */
+    fun summaryProblem(problem: XRaySummaryProblem): String = when (problem) {
+        XRaySummaryProblem.NOT_ENOUGH -> "There isn't enough about this name before your page to write a summary yet."
+        XRaySummaryProblem.MODEL_NOT_READY -> "X-Ray's AI isn't ready yet. Summaries start once it has downloaded."
+        XRaySummaryProblem.WAITING_FOR_AI -> "Apple Intelligence isn't ready yet. Summaries start once it is."
+        XRaySummaryProblem.BUSY -> "This phone's AI is busy with something else. Try again in a moment."
+        XRaySummaryProblem.DAILY_LIMIT -> "This phone's AI has reached its limit for today. Try again tomorrow."
+        XRaySummaryProblem.BACKGROUND -> "The phone paused its AI because the app wasn't in front. Try again."
+        XRaySummaryProblem.UNAVAILABLE -> "This phone's AI isn't available right now. Try again later."
+        XRaySummaryProblem.TOO_MUCH -> "There's too much about this name for this phone's AI to sum up."
+        XRaySummaryProblem.REFUSED -> "This phone's AI declined to write about this name."
+        XRaySummaryProblem.FAILED -> "The summary couldn't be written this time. Try again."
+    }
     const val FROM_BOOK = "From the book"
     const val OPEN_PAGE = "Open that page"
     const val FIRST_SEEN = "First seen"

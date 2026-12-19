@@ -232,7 +232,7 @@ class LookUpController(
     fun refreshXRay() {
         val index = _state.value?.xray?.index ?: return
         val card = xray?.cardOf(index) ?: return
-        set { it.copy(xray = card.copy(summary = it.xray?.summary)) }
+        set { it.copy(xray = card.copy(summary = it.xray?.summary, summaryProblem = it.xray?.summaryProblem)) }
     }
 
     /** issue #811 — the card's list of mentions, or the card again. */
@@ -267,18 +267,23 @@ class LookUpController(
         jobs[tab]?.cancel()
         jobs[tab] = scope.launch {
             when (tab) {
-                // issue #811 — the card is ready; a brain that writes summaries adds one.
+                // issue #811 — the card is ready; a brain that writes summaries adds one, or (#852)
+                // says why it couldn't. Try again comes back here.
                 LookUpTab.XRAY -> {
                     val card = _state.value?.xray ?: return@launch
-                    if (xray?.brain?.summaries != true || card.summary != null) return@launch
-                    if (xray?.hasNotes(card.index) != true) return@launch
-                    set { it.copy(xray = it.xray?.copy(summaryPending = true)) }
+                    val x = xray ?: return@launch
+                    if (!x.brain.summaries || card.summary != null) return@launch
+                    x.summaryNow(card.index)?.let { now ->
+                        set { it.copy(xray = it.xray?.with(now)) }
+                        return@launch
+                    }
+                    set { it.copy(xray = it.xray?.copy(summaryPending = true, summaryProblem = null)) }
                     val summary = try {
-                        xray?.summary(card.index)
+                        x.summary(card.index)
                     } finally {
                         set { it.copy(xray = it.xray?.copy(summaryPending = false)) }
                     }
-                    if (summary != null) set { it.copy(xray = it.xray?.copy(summary = summary)) }
+                    if (summary != null) set { it.copy(xray = it.xray?.with(summary)) }
                 }
                 LookUpTab.DICTIONARY -> {
                     set { it.copy(dictionary = DictionaryPane.Loading) }

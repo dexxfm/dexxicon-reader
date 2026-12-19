@@ -240,12 +240,19 @@ class XRayController(
 
     fun mentionGroups(name: Int): List<XRayMentionGroup> = freshIndex()?.mentionGroups(name, pageNow).orEmpty()
 
-    /** The brain's summary of [name] from the pages read; null without one. */
-    suspend fun summary(name: Int): String? = engine.summary(name, pageNow)
+    /**
+     * issue #852 — what the card can show for [name] at once: why there can't be a summary yet (the
+     * AI isn't ready, no notes), or one written before. Null when the AI has to be asked ([summary]),
+     * or this phone writes no summaries (the simpler card).
+     */
+    fun summaryNow(name: Int): XRaySummary? {
+        if (!brain.summaries) return null
+        XRaySummaryProblem.ofModel(model?.value)?.let { return XRaySummary.Failed(it) }
+        return engine.summaryNow(name, pageNow)
+    }
 
-    /** Whether the brain kept notes on [name] before the reader's page, to write a summary from. */
-    fun hasNotes(name: Int): Boolean =
-        engine.saved.value?.let { XRaySpoilers.notesBefore(it.notes, name, pageNow, engine.book.value?.exactPages == true).isNotEmpty() } == true
+    /** The brain's summary of [name] from the pages read, or why there isn't one; null when this phone writes none. */
+    suspend fun summary(name: Int): XRaySummary? = summaryNow(name) ?: engine.summary(name, pageNow)
 
     /** Goes to [locatorJson] in the book, with a way back to the page the reader was on. */
     fun goTo(locatorJson: String) {

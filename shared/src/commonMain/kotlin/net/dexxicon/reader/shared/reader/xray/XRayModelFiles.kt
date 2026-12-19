@@ -320,7 +320,7 @@ class XRayModelFiles(
 
     /** Files left by an earlier model: a new model replaces the old one. */
     private fun removeOthers() {
-        val keep = setOf(spec.fileName, "${spec.fileName}.part", "${spec.id}.json", SPEED, LOW_MEMORY_MARK, TEST_SPEC, NO_BUILT_IN_MARK, APPLE_AI_MARK)
+        val keep = setOf(spec.fileName, "${spec.fileName}.part", "${spec.id}.json", SPEED, LOW_MEMORY_MARK, TEST_SPEC, NO_BUILT_IN_MARK, APPLE_AI_MARK, SUMMARY_ERROR_MARK)
         runCatching {
             fs.list(root).filter { it.name !in keep }.forEach { runCatching { fs.delete(it) } }
         }
@@ -360,6 +360,13 @@ class XRayModelFiles(
          * it looks, so a simulator can show the waiting states and then (file removed) the ready one.
          */
         const val APPLE_AI_MARK = "apple-ai-availability"
+
+        /**
+         * Debug builds (#852): while this file is in the model's folder, every summary fails with the
+         * [XRayModelError] named in it (`EMPTY`: an empty answer), read at each summary, so an
+         * emulator can show the card's reasons ([XRayDebugSummaries]).
+         */
+        const val SUMMARY_ERROR_MARK = "summary-error"
         private const val BUFFER = 256 * 1024
         private const val PROGRESS_STEP = 4L * 1024 * 1024
 

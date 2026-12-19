@@ -165,16 +165,36 @@ class XRayEngine(
     /** Summaries written while the book is open, by name and the notes they were written from. */
     private val summaries = mutableMapOf<Pair<Int, Int>, String>()
 
-    /** The brain's summary of [name] from its notes up to [page]; null without one. */
-    suspend fun summary(name: Int, page: Int): String? {
+    /**
+     * issue #852 — what the card can show for [name] at [page] without asking the brain: a summary
+     * written earlier from the same notes, or [XRaySummaryProblem.NOT_ENOUGH] when there are no notes
+     * to write one from. Null when the brain has to be asked ([summary]), or doesn't write summaries.
+     */
+    fun summaryNow(name: Int, page: Int): XRaySummary? {
         if (!brain.summaries) return null
+        val notes = notesFor(name, page) ?: return XRaySummary.Failed(XRaySummaryProblem.NOT_ENOUGH)
+        return summaries[name to notes.size]?.let { XRaySummary.Text(it) }
+    }
+
+    /**
+     * The brain's summary of [name] from its notes up to [page], or why there isn't one; null when
+     * the brain doesn't write summaries. Only a written summary is kept: a failed one is asked for again.
+     */
+    suspend fun summary(name: Int, page: Int): XRaySummary? {
+        if (!brain.summaries) return null
+        summaryNow(name, page)?.let { return it }
+        val notes = notesFor(name, page) ?: return XRaySummary.Failed(XRaySummaryProblem.NOT_ENOUGH)
+        val n = _saved.value?.names?.getOrNull(name) ?: return XRaySummary.Failed(XRaySummaryProblem.NOT_ENOUGH)
+        val summary = withContext(work) { brain.summary(n.name, n.kind, notes) }
+        if (summary is XRaySummary.Text) summaries[name to notes.size] = summary.text
+        return summary
+    }
+
+    /** [name]'s notes before [page]; null when there are none (or no such name). */
+    private fun notesFor(name: Int, page: Int): List<XRayNote>? {
         val saved = _saved.value ?: return null
-        val n = saved.names.getOrNull(name) ?: return null
-        val notes = XRaySpoilers.notesBefore(saved.notes, name, page, _book.value?.exactPages == true)
-        if (notes.isEmpty()) return null
-        val key = name to notes.size
-        summaries[key]?.let { return it }
-        return withContext(work) { brain.summary(n.name, n.kind, notes) }?.also { summaries[key] = it }
+        if (saved.names.getOrNull(name) == null) return null
+        return XRaySpoilers.notesBefore(saved.notes, name, page, _book.value?.exactPages == true).takeIf { it.isNotEmpty() }
     }
 
     /**
