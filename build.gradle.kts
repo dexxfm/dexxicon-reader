@@ -32,7 +32,8 @@ tasks.register<JavaExec>("checkUnusedImports") {
     description = "Fails when a Kotlin file has unused imports (-Pfix removes them)."
     val sources = fileTree(rootDir) {
         include("**/src/**/*.kt", "**/*.gradle.kts")
-        exclude("**/build/**", ".claude/**", ".gradle/**")
+        // issue #811: llama.cpp's fetched source (Android .cxx, the iPhone's core/llama/llama.cpp) isn't ours.
+        exclude("**/build/**", ".claude/**", ".gradle/**", "**/.cxx/**", "core/llama/llama.cpp/**")
     }
     classpath = ktlint
     mainClass = "com.pinterest.ktlint.Main"

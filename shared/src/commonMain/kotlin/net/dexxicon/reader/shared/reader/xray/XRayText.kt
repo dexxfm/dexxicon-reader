@@ -29,8 +29,12 @@ object XRayText {
     const val INTRO_TITLE = "Turn on X-Ray?"
     const val TURN_ON = "Turn on"
     const val NOT_NOW = "Not now"
-    /** The sheet's opening line: with [ai], what the phone's AI does (board 1); without, the plain reading. */
-    fun introText(book: String, ai: Boolean = false): String = when {
+    /**
+     * The sheet's opening line: with [ai], what the phone's AI does (board 1); without, the plain
+     * reading. [downloaded]: the AI is the model X-Ray downloads, not one built into the phone.
+     */
+    fun introText(book: String, ai: Boolean = false, downloaded: Boolean = false): String = when {
+        ai && downloaded -> "X-Ray uses an AI model on this phone to read ${book.ifBlank { "this book" }} and explain the people, places and terms in it."
         ai && book.isBlank() -> "X-Ray uses the AI built into this phone to read this book and explain the people, places and terms in it."
         ai -> "X-Ray uses the AI built into this phone to read $book and explain the people, places and terms in it."
         book.isBlank() -> "X-Ray reads this book on this phone and finds the people, places and terms in it."
@@ -46,10 +50,75 @@ object XRayText {
     /** The points with the phone's AI, as board 1 has them. */
     val INTRO_POINTS_AI = listOf(
         "Stays on your phone." to "The book is never sent anywhere. No account or subscription.",
-        "Your page is ready at once." to "The whole book takes about 15 minutes, while the book is open. You can keep reading.",
+        "Your page is ready at once." to "The whole book will take a while. It reads while the book is open, and you can keep reading.",
         "Uses more battery while it reads." to "It's done once per book and kept, so it's instant after that.",
         "No spoilers." to "It only tells you what the pages before yours say.",
     )
+
+    /**
+     * The points with the downloaded model: the same, but slower than built-in AI. No set time: it
+     * depends on too many things (phone, book length, what else is running), so it says "will take longer".
+     */
+    val INTRO_POINTS_DOWNLOADED = listOf(
+        INTRO_POINTS_AI[0],
+        "Your page is ready at once." to "The whole book will take longer. It reads while the book is open, and you can keep reading.",
+        INTRO_POINTS_AI[2],
+        INTRO_POINTS_AI[3],
+    )
+
+    // Part 3: the downloaded model (boards 1b and 1c).
+    const val NO_MEMORY = "This phone doesn't have enough memory to run X-Ray's AI, so there's no summary. X-Ray still shows where a name comes up, and the book's own cast list or glossary."
+    const val DOWNLOAD_TITLE = "Download the AI model?"
+    const val DOWNLOAD_TEXT = "This phone doesn't have AI built in, so X-Ray needs a small AI model that runs on the phone. It's downloaded once and used for every book."
+    const val DOWNLOAD = "Download"
+    const val TRY_AGAIN = "Try again"
+    const val MODEL_NAME = "X-Ray AI model"
+    const val REMOVE = "Remove"
+
+    /** Board 1b's points, with the model's size. */
+    fun downloadPoints(bytes: Long): List<Pair<String, String>> = listOf(
+        "A ${size(bytes)} download." to "Best on Wi-Fi. You can keep reading while it downloads.",
+        "Takes ${size(bytes)} of space." to "You can remove it later in Settings.",
+        "Still stays on your phone." to "The model runs here. The book is never sent anywhere.",
+        "Slower than built-in AI." to "Reading a whole book will take longer.",
+    )
+
+    /** The line the sheet adds on mobile data. */
+    fun onMobileData(bytes: Long): String = "You're on mobile data. The download uses ${size(bytes)} of it."
+
+    /** "Downloading X-Ray's AI model · 40%". */
+    fun downloading(percent: Int): String = "Downloading X-Ray's AI model · $percent%"
+
+    /** "600 MB of 1.3 GB. You can keep reading." */
+    fun downloadingSub(done: Long, total: Long): String = "${size(done)} of ${size(total)}. You can keep reading."
+
+    const val CHECKING = "Checking X-Ray's AI model"
+    const val CHECKING_SUB = "Almost ready. You can keep reading."
+    const val DOWNLOAD_STOPPED = "X-Ray's AI model didn't finish downloading"
+
+    fun downloadStopped(problem: XRayDownloadProblem?, done: Long, total: Long): String = when (problem) {
+        XRayDownloadProblem.SPACE -> "There isn't enough free space. It needs ${size(total)}."
+        XRayDownloadProblem.DAMAGED -> "The file came down damaged. Try again to download it again."
+        XRayDownloadProblem.SERVER -> "The download site didn't answer. Try again later."
+        XRayDownloadProblem.NETWORK -> if (done > 0) "The connection dropped. Try again to carry on from ${size(done)}." else "The connection dropped. Try again."
+        null -> "Try again to download it."
+    }
+
+    /** What the small ring says while the model downloads. */
+    fun downloadRing(percent: Int): String = "Downloading X-Ray's AI model, $percent%. Show progress"
+
+    /** Settings' line for the model. */
+    fun modelSettings(bytes: Long): String = "Qwen3.5 2B · ${size(bytes)}. X-Ray uses it to read books on phones without built-in AI."
+
+    fun modelDownloadingSettings(percent: Int): String = "Downloading · $percent%"
+
+    /** "1.3 GB", "600 MB": sizes as the mockups write them. */
+    fun size(bytes: Long): String {
+        val mb = bytes / 1_000_000.0
+        if (mb < 1000) return "${mb.toLong()} MB"
+        val tenths = (bytes / 100_000_000.0 + 0.5).toLong()
+        return "${tenths / 10}.${tenths % 10} GB"
+    }
 
     /** "Chapter 3 · The Second Well"; the title alone when it already says which chapter. */
     fun chapterHeading(number: Int?, title: String?): String {

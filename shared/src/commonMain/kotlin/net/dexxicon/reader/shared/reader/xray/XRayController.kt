@@ -31,6 +31,15 @@ class XRayController(
     private val store: XRayStore,
     val brain: XRayBrain,
     val bookTitle: String,
+    /**
+     * Part 3: the downloaded model, on a phone that reads with it; null with built-in AI or none.
+     * X-Ray waits for it to be downloaded before it reads.
+     */
+    val download: XRayModelFiles? = null,
+    /** The card's line when there's no summary: why this phone has none. */
+    val noSummary: String = XRayText.NO_SUMMARY,
+    /** Called once when the book closes: frees the downloaded model. */
+    private val onClose: () -> Unit = {},
 ) {
     private val _on = MutableStateFlow(false)
 
@@ -72,6 +81,14 @@ class XRayController(
     /** The first-time "Turn on X-Ray?" sheet is up. */
     val intro: StateFlow<Boolean> = _intro.asStateFlow()
 
+    private val _downloadAsk = MutableStateFlow(false)
+
+    /** The second sheet, on a phone that downloads the model: "Download the AI model?" (board 1b). */
+    val downloadAsk: StateFlow<Boolean> = _downloadAsk.asStateFlow()
+
+    /** The downloaded model's state, for the download pill (board 1c); null without one. */
+    val model: StateFlow<XRayModelState>? = download?.state
+
     private val _allNames = MutableStateFlow(false)
     val allNamesShown: StateFlow<Boolean> = _allNames.asStateFlow()
 
@@ -106,25 +123,60 @@ class XRayController(
         foreground.value = shown
     }
 
-    /** The top bar button while X-Ray is off: the first-time question once, then on at once. */
+    /**
+     * The top bar button while X-Ray is off: the first-time question once, then on at once. A phone
+     * that reads with the downloaded model asks about the download until it's started.
+     */
     fun turnOnAsked() {
         scope.launch {
-            if (store.introSeen()) turnOn() else _intro.value = true
+            when {
+                !store.introSeen() -> _intro.value = true
+                needsDownload() -> _downloadAsk.value = true
+                else -> turnOn()
+            }
         }
     }
 
     fun introAnswered(turnOn: Boolean) {
         _intro.value = false
         if (!turnOn) return
-        scope.launch { store.setIntroSeen() }
+        scope.launch {
+            store.setIntroSeen()
+            if (needsDownload()) _downloadAsk.value = true else turnOn()
+        }
+    }
+
+    /** "Download" (X-Ray turns on, and reads once the model is here) or "Not now" (X-Ray stays off). */
+    fun downloadAnswered(download: Boolean) {
+        _downloadAsk.value = false
+        if (!download) return
+        this.download?.start()
         turnOn()
+    }
+
+    /** The download pill's Try again. */
+    fun retryDownload() {
+        download?.start()
+    }
+
+    /** Whether the model has to be downloaded (or finished) before X-Ray can read; not while it's coming. */
+    private suspend fun needsDownload(): Boolean {
+        val files = download ?: return false
+        return when (files.refresh()) {
+            is XRayModelState.Ready, is XRayModelState.Downloading, is XRayModelState.Checking -> false
+            else -> true
+        }
     }
 
     fun turnOn() {
         if (_on.value) return
         _on.value = true
         reading?.cancel()
-        reading = scope.launch { engine.run({ _place.value }, foreground) }
+        reading = scope.launch {
+            // On a phone that reads with the downloaded model, the reading starts once it's here.
+            download?.awaitReady()
+            engine.run({ _place.value }, foreground)
+        }
     }
 
     fun turnOff() {
@@ -138,6 +190,7 @@ class XRayController(
         turnOff()
         lookUp?.xray = null
         page = null
+        onClose()
     }
 
     /** An underline was tapped: its name's card. */

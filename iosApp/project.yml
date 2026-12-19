@@ -4,6 +4,9 @@ options:
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
+  # issue #811, part 3: llama.cpp's pinned source for the XRayLlamaCore package below, fetched and
+  # checksum-checked before every generate (it isn't committed). Quick when it's already there.
+  preGenCommand: bash ../tools/llama/fetch_llama_cpp.sh
 
 settings:
   base:
@@ -37,6 +40,10 @@ packages:
   ZIPFoundation:
     url: https://github.com/readium/ZIPFoundation.git
     exactVersion: 3.0.1
+  # issue #811, part 3: llama.cpp for X-Ray's downloaded model, built from its pinned source with
+  # the C API Android shares. tools/llama/fetch_llama_cpp.sh puts the source in place first.
+  XRayLlamaCore:
+    path: ../core/llama
 
 targets:
   Dexxicon:
@@ -115,6 +122,8 @@ targets:
         product: Unrar
       - package: ZIPFoundation
         product: ReadiumZIPFoundation
+      - package: XRayLlamaCore
+        product: XRayLlamaCore
     preBuildScripts:
       - name: Build the shared Kotlin framework
         basedOnDependencyAnalysis: false

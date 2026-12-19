@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -51,6 +52,9 @@ import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.shared.di.AppContainer
+import net.dexxicon.reader.shared.reader.xray.XRayModelFiles
+import net.dexxicon.reader.shared.reader.xray.XRayModelState
+import net.dexxicon.reader.shared.reader.xray.XRayText
 import net.dexxicon.reader.shared.home.relativeTime
 import net.dexxicon.reader.shared.readwise.NewMark
 import net.dexxicon.reader.shared.readwise.readwiseSettingsLine
@@ -270,6 +274,8 @@ fun SettingsScreen(
                     subtitle = "Look up words while reading, and translate them",
                     onClick = onOpenDictionary,
                 )
+                // issue #811, part 3 — X-Ray's downloaded AI model, with its size and a Remove button.
+                XRayModelRow(container.xrayModel)
             }
         }
         val downloads: @Composable (Boolean) -> Unit = { first ->
@@ -667,5 +673,26 @@ internal fun SettingRow(title: String, subtitle: String?, trailing: @Composable 
             subtitle?.let { SettingDescription(it) }
         }
         trailing()
+    }
+}
+
+/**
+ * issue #811, part 3 — X-Ray's downloaded AI model: its size and Remove, once it's on the phone
+ * (or partly downloaded). Hidden on a phone that never downloaded it.
+ */
+@Composable
+private fun XRayModelRow(files: XRayModelFiles) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(files) { files.refresh() }
+    val state by files.state.collectAsState()
+    val subtitle = when (val s = state) {
+        XRayModelState.Absent -> return
+        is XRayModelState.Ready -> XRayText.modelSettings(s.bytes)
+        is XRayModelState.Downloading -> XRayText.modelDownloadingSettings((s.fraction * 100).toInt())
+        is XRayModelState.Checking -> XRayText.CHECKING
+        is XRayModelState.Failed -> XRayText.downloadStopped(s.problem, s.done, s.total)
+    }
+    SettingRow(title = XRayText.MODEL_NAME, subtitle = subtitle) {
+        TextButton(onClick = { scope.launch { files.remove() } }) { Text(XRayText.REMOVE) }
     }
 }

@@ -213,6 +213,10 @@ import net.dexxicon.reader.core.serverapi.user.NativeUserApi
 import net.dexxicon.reader.shared.home.liveHomeLayout
 import net.dexxicon.reader.shared.reader.lookup.LookUpDevice
 import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
+import net.dexxicon.reader.shared.reader.xray.XRayLocalAi
+import net.dexxicon.reader.shared.reader.xray.XRayModelFiles
+import net.dexxicon.reader.shared.reader.xray.XRayModelSpec
+import net.dexxicon.reader.shared.reader.xray.xrayFreeBytes
 import net.dexxicon.reader.shared.reader.lookup.LookUpServices
 import net.dexxicon.reader.shared.servers.ServerCheck
 import net.dexxicon.reader.shared.endofbook.EndOfBookSessions
@@ -351,6 +355,8 @@ class AppContainer(
     webDavDirectory: String,
     /** issue #616 — the network right now: WebDAV book details are read on Wi-Fi. */
     networkStatus: () -> NetworkStatus,
+    /** issue #811 — where X-Ray's downloaded AI model is kept (not backed up). */
+    xrayModelDirectory: String,
     /** Phase 4 Stage E1 (issue #136) — Settings' About row. Resolved once per platform, same
      * "plain value, no expect/actual needed" shape as [koSyncRawDeviceId]/[koSyncDeviceModel]:
      * Android reads it via `PackageManager` (the same call
@@ -395,6 +401,14 @@ class AppContainer(
     }
     private val httpClient: HttpClient = createHttpClient(engine, authHeaderProvider)
     val fontLibrary = BookOrbitFontLibrary(httpClient, fontDirectory, io)
+
+    /** issue #811, part 3 — X-Ray's downloaded AI model: downloaded once, for phones without built-in AI. */
+    val xrayModel: XRayModelFiles = XRayModelFiles(
+        httpClient, xrayModelDirectory, io, scope, networkStatus,
+        spec = XRayLocalAi.testSpec ?: XRayModelSpec.QWEN,
+        freeBytes = ::xrayFreeBytes,
+    )
+        .also { XRayLocalAi.files = it }
 
     /** issue #619 — the dictionary, translation, Wiktionary, Wikipedia and saved words. */
     val lookUp: LookUpPorts = LookUpServices(

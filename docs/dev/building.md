@@ -47,7 +47,8 @@ The release steps, including the store uploads, are in
 Needs a Mac with Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 1. Create `local.properties` in the repository root with `sdk.dir=` pointing at an Android SDK.
-2. Run `xcodegen generate` in `iosApp/`.
+2. Run `xcodegen generate` in `iosApp/`. It first downloads llama.cpp's pinned source into
+   `core/llama/llama.cpp` (X-Ray's AI model; `tools/llama/fetch_llama_cpp.sh`).
 3. Copy `iosApp/Package.resolved` into
    `iosApp/Dexxicon.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/`.
 4. Open `Dexxicon.xcodeproj` and build. The build compiles the shared Kotlin framework itself.

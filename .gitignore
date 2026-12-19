@@ -35,3 +35,8 @@ iosApp/**/xcuserdata/
 iosApp/DerivedData/
 *.xcworkspace/xcuserdata/
 .tmp_screens/
+
+# issue #811 — llama.cpp source for the iPhone build (tools/llama/fetch_llama_cpp.sh)
+core/llama/llama.cpp/
+core/llama/.build/
+core/llama/.swiftpm/

@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         OpenBookSignposts.shared.install()
         AppleTranslation.install()
         XRayAppleAI.install()
+        XRayLlamaCpp.install()
         return true
     }
 

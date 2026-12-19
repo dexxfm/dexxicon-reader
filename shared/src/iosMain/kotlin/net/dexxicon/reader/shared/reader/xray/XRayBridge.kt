@@ -62,10 +62,12 @@ fun xrayOpenBook(
     val scope = MainScope()
     val store = XRayStore(xrayDirectory(), Dispatchers.Default)
     // Apple's own AI where the phone has it (iOS 26, Apple Intelligence on), else the plain way.
-    val brain = XRayBrains.pick(appleXRayModel())
+    // Part 3: else the downloaded model (llama.cpp on Metal), on an iPhone with the memory for it.
+    val setup = XRayLocalAi.setup(appleXRayModel())
+    val brain = setup.brain
     val text = SwiftXRayText(readResource)
     val engine = XRayEngine(brain, text, store, serverId, bookId)
-    val controller = XRayController(scope, engine, store, brain, title)
+    val controller = XRayController(scope, engine, store, brain, title, setup.download, setup.noSummary, setup.onClose)
     controller.attachPage(XRayPage(goTo))
     scope.launch { lookUpSession.collect { controller.lookUp = it } }
     scope.launch { controller.marks.collect { applyMarks(it) } }
@@ -139,11 +141,24 @@ private class SwiftXRayText(private val readResource: (String, (String?) -> Unit
 }
 
 /** Where X-Ray keeps what it found: with the app's files, but not in an iCloud backup (it can be read again). */
+private fun xrayDirectory(): String = supportFolder("xray")
+
+/** issue #811, part 3 — where the downloaded AI model is kept: Application Support, not backed up. */
+internal fun xrayModelDirectory(): String = supportFolder("xray-model").also { directory ->
+    // Debug builds: a test model to download instead (test-model.json in that folder), and the
+    // built-in AI hidden (ignore-built-in-ai), to try the download on a simulator with Apple Intelligence.
+    @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+    if (kotlin.native.Platform.isDebugBinary) {
+        XRayLocalAi.testSpec = XRayModelSpec.testFile(directory)
+        XRayLocalAi.ignoreBuiltIn = NSFileManager.defaultManager.fileExistsAtPath("$directory/${XRayModelFiles.NO_BUILT_IN_MARK}")
+    }
+}
+
 @OptIn(ExperimentalForeignApi::class)
-private fun xrayDirectory(): String {
+private fun supportFolder(name: String): String {
     val files = NSFileManager.defaultManager
     val support = requireNotNull(files.URLsForDirectory(NSApplicationSupportDirectory, NSUserDomainMask).firstOrNull() as? NSURL)
-    val path = requireNotNull(support.path) + "/xray"
+    val path = requireNotNull(support.path) + "/" + name
     if (!files.fileExistsAtPath(path)) {
         files.createDirectoryAtPath(path, withIntermediateDirectories = true, attributes = null, error = null)
         NSURL.fileURLWithPath(path).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
