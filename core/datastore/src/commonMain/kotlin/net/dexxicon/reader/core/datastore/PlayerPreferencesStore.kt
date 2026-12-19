@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import net.dexxicon.reader.core.model.PlayerSlider
 import okio.Path.Companion.toPath
 
 /** The speeds offered anywhere playback speed is picked — the player's own sheet and Settings. */
@@ -27,7 +28,13 @@ data class PlayerPreferences(
     val skipBackSeconds: Int = 15,
     /** On resume, rewind this many seconds to recover context (0 = off). */
     val smartRewindSeconds: Int = 0,
+    /** issue #821 — what the player's slider moves through; the swap button changes it too. */
+    val playerSlider: PlayerSlider = PlayerSlider.BOOK,
 )
+
+/** issue #821 — a stored "Player slider" name back to its value: the whole book if unknown. */
+internal fun playerSliderOf(stored: String?): PlayerSlider =
+    PlayerSlider.entries.firstOrNull { it.name == stored } ?: PlayerSlider.BOOK
 
 /** issue #495 — the read-along speeds, from the mockups: 0.75× to 2×. */
 val READ_ALONG_SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -113,6 +120,7 @@ class PlayerPreferencesStore(
         val SKIP_FWD = intPreferencesKey("skip_forward_s")
         val SKIP_BACK = intPreferencesKey("skip_back_s")
         val SMART_REWIND = intPreferencesKey("smart_rewind_s")
+        val PLAYER_SLIDER = stringPreferencesKey("player_slider")
         val READ_ALONG_SPEED = floatPreferencesKey("read_along_speed")
         val READ_ALONG_SENTENCE = stringPreferencesKey("read_along_sentence")
         val READ_ALONG_FOLLOW = booleanPreferencesKey("read_along_follow")
@@ -133,6 +141,7 @@ class PlayerPreferencesStore(
             skipForwardSeconds = p[Keys.SKIP_FWD] ?: 30,
             skipBackSeconds = p[Keys.SKIP_BACK] ?: 15,
             smartRewindSeconds = p[Keys.SMART_REWIND] ?: defaultSmartRewindSeconds,
+            playerSlider = playerSliderOf(p[Keys.PLAYER_SLIDER]),
         )
     }
 
@@ -215,6 +224,16 @@ class PlayerPreferencesStore(
 
     suspend fun setSmartRewindSeconds(seconds: Int) {
         dataStore.edit { it[Keys.SMART_REWIND] = seconds }
+    }
+
+    /** issue #821 — Settings › Audiobooks › "Player slider". */
+    suspend fun setPlayerSlider(slider: PlayerSlider) {
+        dataStore.edit { it[Keys.PLAYER_SLIDER] = slider.name }
+    }
+
+    /** issue #821 — the player's swap button: the other one, read and written in one step. */
+    suspend fun swapPlayerSlider() {
+        dataStore.edit { it[Keys.PLAYER_SLIDER] = playerSliderOf(it[Keys.PLAYER_SLIDER]).swapped().name }
     }
 
     private companion object {
