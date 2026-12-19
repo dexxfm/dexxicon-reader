@@ -50,6 +50,7 @@ import net.dexxicon.reader.core.data.EndOfBookRules
 import net.dexxicon.reader.core.data.series.SeriesStreamRules
 import net.dexxicon.reader.shared.player.PairedBookAction
 import net.dexxicon.reader.shared.player.PlayerScreen
+import net.dexxicon.reader.shared.reader.rememberReaderPeek
 import net.dexxicon.reader.shared.player.playerSliderSetting
 import net.dexxicon.reader.shared.reader.ReaderScreenOnController
 import okhttp3.OkHttpClient
@@ -283,6 +284,8 @@ class ReaderActivity : FragmentActivity() {
                                 },
                                 // issue #617 — the book, for an audiobook paired with one.
                                 bookAction = { PairedBookAction(container, state, close) },
+                                // issue #822 — Peek for the book playing.
+                                peek = rememberReaderPeek(container, state?.serverId, state?.bookId, audiobook = true),
                             )
                         }
                     }

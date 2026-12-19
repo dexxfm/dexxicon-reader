@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +87,11 @@ private val FixedEndInset = HalfGap * 2
  * the padding tightens as far as [FixedMinPadding], and past that (a large system font size) the
  * labels shrink to fit on one line rather than being cut short. The options keep their selected
  * state for screen readers either way.
+ *
+ * issue #822 — the Track / Peek switch: each option can have an [icon] before its label (in place
+ * of the tick), [wrap] makes the track only as wide as its options (beside a button, not across the
+ * screen), and [colors] change the track's and the chosen pill's colours (a tonal pill on a switch
+ * floating over the page).
  */
 @Composable
 fun <T> ChoiceRow(
@@ -96,20 +102,29 @@ fun <T> ChoiceRow(
     modifier: Modifier = Modifier,
     enabled: (T) -> Boolean = { true },
     scrolls: Boolean = true,
+    icon: ((T) -> ImageVector?)? = null,
+    wrap: Boolean = false,
+    colors: ChoiceRowColors? = null,
 ) {
     val dark = LocalDarkTheme.current
     // issue #613 — E-ink: an outlined track, the chosen option filled black.
     val eink = LocalEink.current
-    val track = MaterialTheme.colorScheme.surfaceVariant
+    val track = colors?.track?.takeUnless { eink } ?: MaterialTheme.colorScheme.surfaceVariant
     val chosen = when {
         eink -> Color.Black
+        colors != null -> colors.chosen
         dark -> Mint
         else -> Teal900
     }
-    val onChosen = if (dark && !eink) Teal900 else Color.White
+    val onChosen = when {
+        eink -> Color.White
+        colors != null -> colors.onChosen
+        dark -> Teal900
+        else -> Color.White
+    }
     val text = MaterialTheme.colorScheme.onSurface
     // Clipped to the pill, so a track that scrolls still ends round at the edge it runs under.
-    BoxWithConstraints(modifier.fillMaxWidth().clip(Pill)) {
+    BoxWithConstraints(modifier.then(if (wrap) Modifier else Modifier.fillMaxWidth()).clip(Pill)) {
         val available = constraints.maxWidth
         val endInset = if (scrolls) HalfGap else FixedEndInset
         val optionGap = if (scrolls) HalfGap else 0.dp
@@ -164,7 +179,10 @@ fun <T> ChoiceRow(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                         ) {
-                            if (on && scrolls) {
+                            val optionIcon = icon?.invoke(option)
+                            if (optionIcon != null) {
+                                Icon(optionIcon, contentDescription = null, tint = if (on) onChosen else text, modifier = Modifier.size(18.dp))
+                            } else if (on && scrolls) {
                                 Icon(Icons.Filled.Check, contentDescription = null, tint = onChosen, modifier = Modifier.size(16.dp))
                             }
                             val style = MaterialTheme.typography.labelLarge.copy(
@@ -202,7 +220,9 @@ fun <T> ChoiceRow(
             // Each option's label (and tick); the pill padding is added on top by fittedChoiceWidths.
             val content = measurables.map { it.maxIntrinsicWidth(height) }
             val room = available - (endInset * 2).roundToPx()
-            val widths = if (scrolls) {
+            val widths = if (wrap) {
+                content.map { it + (PillPadding * 2).roundToPx() }
+            } else if (scrolls) {
                 fittedChoiceWidths(
                     content,
                     room,
@@ -221,6 +241,9 @@ fun <T> ChoiceRow(
         }
     }
 }
+
+/** issue #822 — [ChoiceRow]'s own colours: its [track], and the [chosen] pill with its [onChosen] text. */
+data class ChoiceRowColors(val track: Color, val chosen: Color, val onChosen: Color)
 
 /**
  * The options' widths: [content] plus [padding] each, shared out by [choiceWidths]; failing that,

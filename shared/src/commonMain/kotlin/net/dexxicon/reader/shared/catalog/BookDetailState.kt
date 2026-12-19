@@ -102,6 +102,20 @@ class BookDetailState(
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
+     * issue #822 — this book is on Peek: it opens without saving its place or sending progress.
+     * New books start on Track.
+     */
+    val peek: StateFlow<Boolean> =
+        container.peekBooks.observe(serverId, bookId)
+            .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** issue #822 — the Track / Peek switch beside Read: every copy of the book shown here. */
+    fun setPeek(on: Boolean) {
+        val pairs = copies.map { it.serverId to it.bookId }.ifEmpty { listOf(serverId to bookId) }
+        scope.launch { container.peekBooks.choose(pairs, on) }
+    }
+
+    /**
      * issue #535 — the user's sessions with this book, for "Your reading"; null while loading,
      * for a server family without a sessions API, or when the server couldn't be asked.
      */

@@ -135,7 +135,11 @@ class ReadwiseSyncTest {
         backoff = listOf(60_000_000L),
         editDelayMillis = 60_000_000L,
         startAtOnce = false,
+        peeking = { it in peeking },
     )
+
+    /** issue #822 — books on Peek. */
+    private val peeking = mutableSetOf<String>()
 
     @After
     fun tearDown() = scope.cancel()
@@ -227,6 +231,33 @@ class ReadwiseSyncTest {
         sync.run(includeNew = true)
         assertEquals(1, readwise.calls(HttpMethod.Post, "/highlights/").size)
         assertNull(store.record(ReadwiseSync.PENDING, "s::b"))
+    }
+
+    @Test
+    fun aBookOnPeekKeepsItsNewHighlightsUntilItsBackOnTrack() = runBlocking {
+        book += h("a", 12)
+        val sync = sync()
+        sync.sendNow("s", "b").getOrThrow()
+        readwise.requests.clear()
+        peeking += "s::b"
+        book += h("c", 40)
+        sync.onChange(HighlightChange("s", "b", HighlightChange.Kind.ADDED))
+        sync.run(includeNew = true)
+        assertTrue(readwise.calls(HttpMethod.Post, "/highlights/").isEmpty())
+        assertEquals("all", store.record(ReadwiseSync.PENDING, "s::b"))
+        // Back on Track: the next run sends them.
+        peeking.clear()
+        sync.run(includeNew = true)
+        assertEquals(1, readwise.calls(HttpMethod.Post, "/highlights/").size)
+        assertNull(store.record(ReadwiseSync.PENDING, "s::b"))
+    }
+
+    @Test
+    fun sendingABookOnPeekByHandStillSendsIt() = runBlocking {
+        book += h("a", 12)
+        peeking += "s::b"
+        val sync = sync()
+        assertEquals(1, sync.sendNow("s", "b").getOrThrow().sent)
     }
 
     @Test

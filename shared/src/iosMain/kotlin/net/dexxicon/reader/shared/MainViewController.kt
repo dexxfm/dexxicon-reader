@@ -72,6 +72,7 @@ import net.dexxicon.reader.shared.player.playerSliderSetting
 import net.dexxicon.reader.shared.player.PlayerUiSnapshot
 import net.dexxicon.reader.shared.reader.AudiobookProgressSync
 import net.dexxicon.reader.shared.reader.ReaderBarValues
+import net.dexxicon.reader.shared.reader.rememberReaderPeek
 import net.dexxicon.reader.shared.reader.ReaderChrome
 import net.dexxicon.reader.shared.reader.ReaderScreenOnBridge
 import net.dexxicon.reader.shared.reader.withChapterPositions
@@ -402,6 +403,8 @@ fun PlayerViewController(onBack: () -> Unit): UIViewController = ComposeUIViewCo
                     sideColumnActions = { SideColumnAirPlayButton() },
                     // issue #617 — the book, for an audiobook paired with one.
                     bookAction = { PairedBookAction(appContainer, state, onBack) },
+                    // issue #822 — Peek for the book playing.
+                    peek = rememberReaderPeek(appContainer, state?.serverId, state?.bookId, audiobook = true),
                 )
             }
         }
@@ -724,7 +727,10 @@ fun EpubReaderViewController(
     val positionCount by epubPositionCount.collectAsState()
     val chapterStarts by epubChapterStarts.collectAsState()
     val fragmentChapter by epubFragmentChapter.collectAsState()
-    val endOfBook = rememberEndOfBook(serverId, bookId, onBack)
+    // issue #822 — Peek for this book; read on Peek, its end doesn't finish it.
+    val peek = rememberReaderPeek(appContainer, serverId, bookId, audiobook = false)
+    val peeking = peek?.peeking?.collectAsState()?.value == true
+    val endOfBook = rememberEndOfBook(serverId, bookId, onBack)?.takeUnless { peeking }
     val endOfBookNow by rememberUpdatedState(endOfBook)
     // issue #611 — the end of the book read aloud: on to the end-of-book page.
     LaunchedEffect(Unit) { readAloudFinished.collect { endOfBookNow?.invoke() } }
@@ -858,6 +864,7 @@ fun EpubReaderViewController(
                 pageKey = currentLocatorJson,
                 chapters = chapterMarks,
                 onGoToPosition = actions.goToPosition,
+                peek = peek,
                 readerContent = { geometry, zoom ->
                     LaunchedEffect(actions, preferences, geometry) {
                         actions.submitPreferences(preferences, geometry)
@@ -950,6 +957,8 @@ fun PdfReaderViewController(
     val scope = rememberCoroutineScope()
     ReaderStatusBar(chromeVisible, onFullscreenChange)
     val endOfBook = rememberEndOfBook(serverId, bookId, onBack)
+    // issue #822 — Peek for this book.
+    val peek = rememberReaderPeek(appContainer, serverId, bookId, audiobook = false)
     val barBook = if (preferences.needsBarBook()) readerBarBook(serverId, bookId) else ReaderBarValues()
     val chapterStarts by pdfChapterStarts.collectAsState()
 
@@ -1017,6 +1026,7 @@ fun PdfReaderViewController(
                 onGoToPage = actions.goToPage,
                 onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
                 onEndOfBook = endOfBook,
+                peek = peek,
                 readerContent = {
                     UIKitViewController(
                         factory = { navigatorViewController },
@@ -1175,6 +1185,8 @@ fun ComicReaderViewController(
                     appContainer.readerPreferences.setComicPicture(serverId, bookId, series?.name, filters, use)
                 }
             },
+            // issue #822 — Peek for this comic.
+            peek = rememberReaderPeek(appContainer, serverId, bookId, audiobook = false),
         )
     }
 }

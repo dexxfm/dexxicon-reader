@@ -330,6 +330,8 @@ class ReadingProgressRepository(
     private val downloadRepository: DownloadRepository,
     private val appScope: CoroutineScope,
     private val io: CoroutineDispatcher,
+    /** issue #822 — books on Peek: their places are kept back there instead of saved. */
+    private val peekBooks: PeekBooks? = null,
 ) : ProgressSeeder {
     private val saves = Mutex()
     private val heldPlaces = HeldPlaces()
@@ -461,7 +463,10 @@ class ReadingProgressRepository(
      * written in the order of the calls, and a push still waiting when the same book has a newer
      * one is dropped, so an older position never lands last.
      */
-    suspend fun save(progress: ReadingProgress): Unit = saves.withLock {
+    suspend fun save(progress: ReadingProgress, chosenByHand: Boolean = false): Unit = saves.withLock {
+        // issue #822 — a book on Peek: a reader's place isn't saved or sent. A place set by hand
+        // (Mark as read or unread) still is.
+        if (!chosenByHand && peekBooks?.keepsBack(progress) == true) return@withLock
         if (!heldPlaces.keeps(progress)) write(progress)
     }
 
@@ -474,7 +479,7 @@ class ReadingProgressRepository(
     /** Ends [holdPlace]. The last place kept meanwhile is saved now, or dropped unless [save]. */
     suspend fun releasePlace(serverId: String, bookId: String, save: Boolean) = saves.withLock {
         val last = heldPlaces.release(key(serverId, bookId))
-        if (save && last != null) write(last)
+        if (save && last != null && peekBooks?.keepsBack(last) != true) write(last)
     }
 
     private suspend fun write(progress: ReadingProgress): Unit = withContext(io) {

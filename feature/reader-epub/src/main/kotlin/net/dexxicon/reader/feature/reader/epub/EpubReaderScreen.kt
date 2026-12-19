@@ -66,6 +66,7 @@ import net.dexxicon.reader.shared.reader.epub.keptFor
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderChrome
+import net.dexxicon.reader.shared.reader.ReaderPeek
 import net.dexxicon.reader.shared.reader.withChapterPositions
 import net.dexxicon.reader.shared.reader.windowIsLandscape
 import net.dexxicon.reader.shared.reader.chapterIndexAtPosition
@@ -117,8 +118,11 @@ fun EpubReaderScreen(
     val highlightColors by viewModel.highlightColors.collectAsStateWithLifecycle()
     val readAlong by viewModel.readAlong.collectAsStateWithLifecycle()
     val readAloud by viewModel.readAloud.collectAsStateWithLifecycle()
+    // issue #822 — a book read on Peek isn't finished by reading (or hearing) it to its end.
+    val peeking by viewModel.peek.peeking.collectAsStateWithLifecycle()
+    val finishes = onFinished.takeUnless { peeking }
     // issue #611 — the end of the book read aloud: on to the end-of-book page, as a last page turn does.
-    val currentOnFinished by rememberUpdatedState(onFinished)
+    val currentOnFinished by rememberUpdatedState(finishes)
     LaunchedEffect(viewModel) { viewModel.readAloudFinished.collect { currentOnFinished?.invoke() } }
 
     when (val s = state) {
@@ -152,7 +156,8 @@ fun EpubReaderScreen(
             takeReadAlongStart = viewModel::takeReadAlongStart,
             readAloud = readAloud,
             onAttachReadAloudPage = viewModel::attachReadAloudPage,
-            onFinished = onFinished,
+            onFinished = finishes,
+            peek = viewModel.peek,
         )
     }
 }
@@ -184,6 +189,7 @@ private fun ReaderContent(
     readAloud: ReadAloudController?,
     onAttachReadAloudPage: (ReadAloudPage?, (suspend () -> Locator?)?) -> Unit,
     onFinished: (() -> Unit)?,
+    peek: ReaderPeek,
 ) {
     val activity = LocalActivity.current as? FragmentActivity
     val darkTheme = (LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -770,6 +776,7 @@ private fun ReaderContent(
         barFontFamily = barFontFamily,
         onEndOfBook = onFinished,
         atEnd = atEnd,
+        peek = peek,
         position = currentLocator?.locations?.position,
         positionCount = lastPosition,
         pageKey = currentLocator,

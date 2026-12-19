@@ -166,6 +166,9 @@ import net.dexxicon.reader.core.model.HighlightColor
 import net.dexxicon.reader.core.model.HighlightStyle
 import net.dexxicon.reader.shared.reader.proportionalScaleLabel
 import net.dexxicon.reader.shared.reader.ReaderProportionalScaleControl
+import net.dexxicon.reader.shared.reader.PeekQuestion
+import net.dexxicon.reader.shared.reader.PeekSwitch
+import net.dexxicon.reader.shared.reader.ReaderPeek
 import net.dexxicon.reader.shared.reader.lookup.LookUpController
 import net.dexxicon.reader.shared.reader.lookup.LookUpSheet
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
@@ -264,9 +267,12 @@ fun EpubReaderScreen(
     pageKey: Any? = null,
     /** issue #805 — gestures over the whole page, margins included (Android's curl drags). */
     pageGestures: Modifier = Modifier,
+    /** issue #822 — Peek for this book: the switch, the footer's "Peeking" and the Track question. */
+    peek: ReaderPeek? = null,
     readerContent: @Composable (EpubMarginGeometry, EpubPageZoom) -> Unit = { _, _ -> },
 ) {
     val brightness = rememberReaderBrightness(preferences.brightnessGesture)
+    val peeking = peek?.peeking?.collectAsState()?.value == true
     when (state) {
         is EpubReaderUiState.Loading -> Center { CircularProgressIndicator() }
         is EpubReaderUiState.Error -> Center {
@@ -317,7 +323,8 @@ fun EpubReaderScreen(
             bookTitle = bookTitle.ifBlank { state.title },
             barValues = barValues.copy(bookTitle = barValues.bookTitle.ifBlank { state.title }),
             barFontFamily = barFontFamily,
-            onEndOfBook = onEndOfBook?.takeIf { atEnd },
+            // issue #822 — a book read on Peek isn't finished by reading to its end.
+            onEndOfBook = onEndOfBook?.takeIf { atEnd && !peeking },
             position = position,
             positionCount = positionCount,
             chapters = chapters,
@@ -325,8 +332,23 @@ fun EpubReaderScreen(
             pageKey = pageKey,
             brightness = brightness,
             pageGestures = pageGestures,
+            peek = peek?.takeIf { peeking },
             readerContent = readerContent,
         )
+    }
+    // issue #822 — Go back to the saved place: its locator, else how far in it is.
+    peek?.let { p ->
+        PeekQuestion(p) { saved ->
+            val locator = saved.locator
+            val percent = saved.percent
+            if (locator != null) {
+                onGoToBookmark(
+                    Bookmark(id = "", serverId = p.serverId, bookId = p.bookId, locatorJson = locator, progression = percent ?: 0.0, title = ""),
+                )
+            } else if (percent != null && positionCount > 0) {
+                onGoToPosition((percent * positionCount).toInt().coerceIn(1, positionCount))
+            }
+        }
     }
     // issue #817 — the one-time Curl question, in a book read in pages.
     if (state is EpubReaderUiState.Ready) PageTurnQuestionHost(preferences, turnsPages = !preferences.scroll, onUpdatePreferences)
@@ -439,6 +461,8 @@ private fun ReaderContent(
     onGoToPosition: (Int) -> Unit,
     pageKey: Any?,
     pageGestures: Modifier,
+    /** issue #822 — set while the book is on Peek. */
+    peek: ReaderPeek?,
     readerContent: @Composable (EpubMarginGeometry, EpubPageZoom) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -508,6 +532,8 @@ private fun ReaderContent(
         fontFamily = barFont,
         fontSize = barFontSize,
         safeArea = steady.shown,
+        // issue #822 — on Peek the footer always shows, under the page, so the page keeps one size.
+        peeking = peek != null,
     ) {
         BoxWithConstraints(
             Modifier.fillMaxSize().windowInsetsPadding(steady.hidden).onGloballyPositioned { pageSpan = it.span() }
@@ -566,6 +592,7 @@ private fun ReaderContent(
         fontFamily = barFont,
         fontSize = barFontSize,
         overPage = true,
+        footer = peek == null,
     ) {
         val scrubber = chromeVisible && !narrating && position != null && EpubScrub.shown(position, positionCount)
         Column(Modifier.fillMaxSize()) {
@@ -688,6 +715,10 @@ private fun ReaderContent(
                 onEndOfBook?.takeIf { readAlong == null && !readingAloud && !scrubbing },
                 Modifier.align(Alignment.BottomCenter),
             )
+            // issue #822 — Peeking / Track over the bottom of the page; the narration bar has it while it plays.
+            if (peek != null && chromeVisible && !narrating && !scrubbing) {
+                PeekSwitch(peek, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+            }
             }
             // issue #615 — as at the bottom of the PDF and comic readers.
             if (scrubber) {

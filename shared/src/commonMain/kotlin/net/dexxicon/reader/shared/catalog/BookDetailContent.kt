@@ -96,6 +96,9 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import net.dexxicon.reader.core.designsystem.component.BackPill
+import net.dexxicon.reader.core.designsystem.component.ChoiceRow
+import net.dexxicon.reader.shared.reader.PeekMode
+import net.dexxicon.reader.shared.reader.peekModeLabel
 import net.dexxicon.reader.core.model.IssueText
 import net.dexxicon.reader.shared.library.MagazineRef
 import net.dexxicon.reader.shared.library.magazineRefOf
@@ -195,6 +198,7 @@ fun BookDetailContent(
 ) {
     val download by state.download.collectAsState()
     val progress by state.progress.collectAsState()
+    val peeking by state.peek.collectAsState()
 
     // issue #259 — the "save a copy" button's result.
     val snackbarHostState = remember { SnackbarHostState() }
@@ -303,6 +307,7 @@ fun BookDetailContent(
                             cawpile = state.cawpileServerName?.let { CawpileArea(detail.cawpile, it, onOpenCawpile) },
                             moreIssues = state.moreIssues,
                             onOpenMagazine = { magazineRefOf(detail.summary.serverId, detail.summary.issue)?.let(onOpenMagazine) },
+                            peek = PeekSlot(peeking, state::setPeek),
                             modifier = Modifier.padding(padding),
                         )
                     }
@@ -406,6 +411,7 @@ private fun DetailContent(
     cawpile: CawpileArea?,
     moreIssues: MoreIssues?,
     onOpenMagazine: () -> Unit,
+    peek: PeekSlot? = null,
     modifier: Modifier = Modifier,
 ) {
     // issue #567 — Back on the left, Share on the right.
@@ -474,7 +480,7 @@ private fun DetailContent(
                     Spacer(Modifier.height(16.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
-                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong, pairing,
+                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong, pairing, peek,
                     )
                 }
                 Column(
@@ -506,7 +512,7 @@ private fun DetailContent(
                     Spacer(Modifier.height(20.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
-                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong, pairing,
+                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong, pairing, peek,
                     )
                     Spacer(Modifier.height(20.dp))
                     yourReading()
@@ -866,6 +872,45 @@ private fun RatingRow(rating: Int?, onSetRating: (Int) -> Unit) {
     }
 }
 
+/** issue #822 — the book's Track / Peek choice for its page: [peeking], and changing it. */
+internal class PeekSlot(val peeking: Boolean, val onSet: (Boolean) -> Unit)
+
+/** issue #822 — the line under the switch while the book is on Peek. */
+internal const val PEEK_HELP = "Opens the book without saving your place or syncing progress. Remembered for this book."
+
+/** Read, Read along and Listen, side by side (issue #617, decision 3). */
+@Composable
+private fun ReadButtons(
+    readButton: @Composable (Modifier, PaddingValues) -> Unit,
+    hasReadAlong: Boolean,
+    listen: (() -> Unit)?,
+    readAlong: ReadAlongActions,
+) {
+    val three = hasReadAlong && listen != null
+    val tight = PaddingValues(horizontal = 10.dp)
+    ButtonLines(spacing = if (three) 8.dp else 10.dp) {
+        readButton(Modifier, if (three) tight else ButtonDefaults.ContentPadding)
+        if (hasReadAlong) {
+            FilledTonalButton(
+                onClick = readAlong.onRead,
+                modifier = Modifier.heightIn(min = 54.dp),
+                contentPadding = if (three) tight else ButtonDefaults.ContentPadding,
+            ) {
+                ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Read along")
+            }
+        }
+        if (listen != null) {
+            FilledTonalButton(
+                onClick = listen,
+                modifier = Modifier.heightIn(min = 54.dp),
+                contentPadding = if (three) tight else ButtonDefaults.ContentPadding,
+            ) {
+                ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Listen")
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ActionButtons(
@@ -881,6 +926,7 @@ private fun ActionButtons(
     saveCopy: SaveCopyAction?,
     readAlong: ReadAlongActions,
     pairing: PairingSlot? = null,
+    peek: PeekSlot? = null,
 ) {
     val format = detail.summary.format
     // issue #298 — an OPDS book's actions are the catalog's own: Read (an open-access file)
@@ -907,9 +953,12 @@ private fun ActionButtons(
             modifier = m.heightIn(min = 54.dp),
             contentPadding = padding,
         ) {
+            // issue #822 — on Peek, the button says so.
+            val peeking = peek?.peeking == true && canOpen
             ButtonLabel(
-                { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                { Icon(if (peeking) PeekMode.PEEK.icon else Icons.Filled.PlayArrow, contentDescription = null) },
                 when {
+                    peeking -> "Peek"
                     isAudio -> "Play"
                     canOpen -> "Read"
                     catalogOnly -> "No free copy to read"
@@ -920,35 +969,53 @@ private fun ActionButtons(
     }
     // issue #617 — Read, Read along and Listen stay separate; Listen is the paired audiobook.
     val listen = pairing?.onListen?.takeIf { !catalogOnly }
-    if (readAlongInfo != null || listen != null) {
-        // Read, Read along and Listen (decision 3).
-        val three = readAlongInfo != null && listen != null
-        val tight = PaddingValues(horizontal = 10.dp)
-        ButtonLines(spacing = if (three) 8.dp else 10.dp) {
-            readButton(Modifier, if (three) tight else ButtonDefaults.ContentPadding)
-            if (readAlongInfo != null) {
-                FilledTonalButton(
-                    onClick = readAlong.onRead,
-                    modifier = Modifier.heightIn(min = 54.dp),
-                    contentPadding = if (three) tight else ButtonDefaults.ContentPadding,
-                ) {
-                    ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Read along")
-                }
+    // issue #822 — Track / Peek beside the button(s), in a tray, with a line saying what it does.
+    val peekSlot = peek?.takeIf { canOpen }
+    val several = readAlongInfo != null || listen != null
+    if (peekSlot != null) {
+        val tray = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), Pill)
+            .padding(6.dp)
+        val switch: @Composable () -> Unit = {
+            ChoiceRow(
+                options = listOf(PeekMode.TRACK, PeekMode.PEEK),
+                selected = if (peekSlot.peeking) PeekMode.PEEK else PeekMode.TRACK,
+                label = { peekModeLabel(it, inReader = false) },
+                onSelect = { peekSlot.onSet(it == PeekMode.PEEK) },
+                icon = { it.icon },
+                wrap = true,
+                modifier = Modifier.semantics { contentDescription = "Progress" },
+            )
+        }
+        if (several) {
+            Column(tray, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ReadButtons(readButton, readAlongInfo != null, listen, readAlong)
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { switch() }
             }
-            if (listen != null) {
-                FilledTonalButton(
-                    onClick = listen,
-                    modifier = Modifier.heightIn(min = 54.dp),
-                    contentPadding = if (three) tight else ButtonDefaults.ContentPadding,
-                ) {
-                    ButtonLabel({ Icon(Icons.Filled.Headphones, contentDescription = null) }, "Listen")
-                }
+        } else {
+            Row(tray, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                readButton(Modifier.weight(1f), ButtonDefaults.ContentPadding)
+                switch()
             }
         }
+        Text(
+            if (peekSlot.peeking) {
+                PEEK_HELP
+            } else if (catalogOnly) {
+                "Your place is saved on this device."
+            } else {
+                "Your place is saved and synced to ${copies.first().serverName}."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp),
+        )
+    } else if (several) {
+        ReadButtons(readButton, readAlongInfo != null, listen, readAlong)
     } else {
         readButton(Modifier.fillMaxWidth(), ButtonDefaults.ContentPadding)
     }
-
     ProgressRow(detail, progress)
 
     pairing?.card?.takeIf { !catalogOnly }?.let { card ->

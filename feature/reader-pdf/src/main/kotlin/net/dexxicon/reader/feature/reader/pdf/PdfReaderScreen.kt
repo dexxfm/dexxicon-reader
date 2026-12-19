@@ -50,6 +50,7 @@ import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderChrome
+import net.dexxicon.reader.shared.reader.ReaderPeek
 import net.dexxicon.reader.shared.reader.withChapterPositions
 
 private const val NAV_FRAGMENT_TAG = "dexxicon.pdf.navigator"
@@ -94,6 +95,7 @@ fun PdfReaderScreen(
             onAddBookmark = viewModel::addBookmark,
             onDeleteBookmark = viewModel::deleteBookmark,
             onFinished = onFinished,
+            peek = viewModel.peek,
         )
     }
 }
@@ -111,6 +113,7 @@ private fun ReaderContent(
     onAddBookmark: (Locator) -> Unit,
     onDeleteBookmark: (String) -> Unit,
     onFinished: (() -> Unit)?,
+    peek: ReaderPeek,
 ) {
     val activity = LocalActivity.current as? FragmentActivity
     if (activity == null) {
@@ -262,6 +265,7 @@ private fun ReaderContent(
         onGoToPage = ::goToPage,
         onUpdatePreferences = onUpdatePreferences,
         onEndOfBook = onFinished,
+        peek = peek,
         readerContent = {
             val pageTurn = rememberPageTurnState()
             // issue #805 — Curl, unless the system asks for less motion (then it slides).

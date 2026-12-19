@@ -99,6 +99,11 @@ class ReadwiseSync(
     private val editDelayMillis: Long = 3_000,
     /** Off in tests, which drive the queue themselves. */
     startAtOnce: Boolean = true,
+    /**
+     * issue #822 — a book on Peek ("serverId::bookId"): its highlights wait, and go once it's back
+     * on Track. A book sent by hand (Export, Send all books now) still goes.
+     */
+    private val peeking: suspend (key: String) -> Boolean = { false },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val runLock = Mutex()
@@ -291,6 +296,7 @@ class ReadwiseSync(
             val edits = store.switch(ReadwiseSwitch.EDITS).first()
             for ((key, value) in store.records(PENDING).first()) {
                 val level = Pending.of(value) ?: Pending.ALL
+                if (level != Pending.NOW && peeking(key)) continue
                 val sendsNew = includeNew && (level == Pending.NOW || (level == Pending.ALL && keepUp))
                 if (!sendsNew && !edits) continue
                 val result = sendOne(key, if (sendsNew) level else Pending.EDITS)

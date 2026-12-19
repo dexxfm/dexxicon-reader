@@ -48,7 +48,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -191,11 +199,15 @@ internal fun ReaderBars(
      * only the bars themselves are painted, and taps between them reach the page.
      */
     overPage: Boolean = false,
+    /** issue #822 — the book is on Peek: the footer always shows, starting with an eye and "Peeking". */
+    peeking: Boolean = false,
+    /** issue #822 — off where another layer of bars has the footer. */
+    footer: Boolean = true,
     /** The page between the bars; bottom-aligned overlays here sit above the footer. */
     content: @Composable BoxScope.() -> Unit,
 ) {
     val selections = preferences.barItems
-    val shown = ReaderChrome.shownBars(selections, visible)
+    val shown = ReaderChrome.shownBars(selections, visible, peekFooter = peeking, footer = footer)
     val top = shown.header
     val bottom = shown.footer
     var now by remember { mutableStateOf(Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())) }
@@ -252,6 +264,7 @@ internal fun ReaderBars(
                     color, fontFamily, fontSize,
                     startInset = cornerInset(corners.bottomLeft, bottomEdge + BAR_LINE_PADDING),
                     endInset = cornerInset(corners.bottomRight, bottomEdge + BAR_LINE_PADDING),
+                    peeking = peeking,
                 )
             }
         }
@@ -277,6 +290,7 @@ private fun ReaderBarLine(
     fontSize: TextUnit,
     startInset: Dp,
     endInset: Dp,
+    peeking: Boolean = false,
 ) {
     Layout(
         modifier = Modifier.fillMaxWidth().padding(
@@ -288,7 +302,9 @@ private fun ReaderBarLine(
         content = {
             texts.forEachIndexed { index, text ->
                 Text(
-                    text = text,
+                    // issue #822 — an eye and "Peeking · " before the middle text while the book is on Peek.
+                    text = if (peeking && index == 1) peekingBarText(text) else AnnotatedString(text),
+                    inlineContent = if (peeking && index == 1) peekingBarIcon(color) else emptyMap(),
                     color = color,
                     fontSize = fontSize,
                     fontFamily = fontFamily,
@@ -316,6 +332,24 @@ private fun ReaderBarLine(
         }
     }
 }
+
+/** issue #822 — the footer's middle text while peeking: the eye, "Peeking", then what it said. */
+internal fun peekingBarText(middle: String): AnnotatedString = buildAnnotatedString {
+    appendInlineContent(PEEK_ICON_ID, "[eye]")
+    append(" ")
+    append(peekingBarLabel(middle))
+}
+
+/** issue #822 — "Peeking", then " · " and the middle text when there is one. */
+internal fun peekingBarLabel(middle: String): String = if (middle.isBlank()) "Peeking" else "Peeking · $middle"
+
+private const val PEEK_ICON_ID = "peek"
+
+private fun peekingBarIcon(color: Color): Map<String, InlineTextContent> = mapOf(
+    PEEK_ICON_ID to InlineTextContent(Placeholder(1.15.em, 1.em, PlaceholderVerticalAlign.TextCenter)) {
+        Icon(Icons.Filled.Visibility, contentDescription = null, tint = color, modifier = Modifier.fillMaxSize())
+    },
+)
 
 /**
  * How wide each of a bar's three texts is, sharing [available] fairly: a short one leaves its

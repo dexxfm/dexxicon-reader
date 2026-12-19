@@ -16,6 +16,7 @@ import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.auth.TokenManager
 import net.dexxicon.reader.core.data.download.DownloadRepository
 import net.dexxicon.reader.core.data.font.BookOrbitFontLibrary
+import net.dexxicon.reader.core.data.PeekBooks
 import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.database.dao.BookmarkDao
@@ -127,6 +128,15 @@ object ServerAuthModule {
         database: DexxiconDatabase,
         @DexxiconHttpClient okHttpClient: OkHttpClient,
     ): ReadingSessions = AndroidAppContainer.get(context, database, okHttpClient).readingSessions
+
+    /** issue #822 — the one list of books on Peek, with the places kept back while peeking. */
+    @Provides
+    @Singleton
+    fun providePeekBooks(
+        @ApplicationContext context: Context,
+        database: DexxiconDatabase,
+        @DexxiconHttpClient okHttpClient: OkHttpClient,
+    ): PeekBooks = AndroidAppContainer.get(context, database, okHttpClient).peekBooks
 
     @Provides
     @Singleton
