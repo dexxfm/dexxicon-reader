@@ -40,6 +40,7 @@ set(GGML_OPENCL OFF CACHE BOOL "" FORCE)
 set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(llama_cpp)
 
-add_library(dexxicon_llama SHARED dexxicon_llama.cpp)
+add_library(dexxicon_llama SHARED dexxicon_llama.cpp xray_llama.cpp)
+target_include_directories(dexxicon_llama PRIVATE include)
 target_link_libraries(dexxicon_llama PRIVATE llama ggml android log)
 # 16 KB pages (Android 15+): NDK r28 and later align every library for them by default.
