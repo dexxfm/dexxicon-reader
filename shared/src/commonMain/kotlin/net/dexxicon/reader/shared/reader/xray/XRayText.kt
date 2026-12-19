@@ -49,15 +49,26 @@ object XRayText {
         }
     }
 
-    /** "Chapter 1, page 3". */
-    fun place(chapter: Int?, page: Int): String = if (chapter == null) "Page $page" else "Chapter $chapter, page $page"
+    /**
+     * "The Harbour, page 3": the chapter's own title, as the page and the contents show it, else
+     * "Chapter 1, page 3". The number counts the contents' entries, so a cast list or a foreword
+     * before chapter one moves it: the title is what the reader can match.
+     */
+    fun place(chapter: Int?, page: Int, title: String? = null): String {
+        val t = title?.trim()?.takeIf { it.isNotEmpty() }
+        return when {
+            t != null -> "$t, page $page"
+            chapter != null -> "Chapter $chapter, page $page"
+            else -> "Page $page"
+        }
+    }
 
-    fun firstSeen(chapter: Int?, page: Int): String = "First seen ${place(chapter, page)}"
+    fun firstSeen(chapter: Int?, page: Int, title: String? = null): String = "First seen ${place(chapter, page, title)}"
 
     /** "Back to Chapter 3, page 112". */
-    fun backTo(chapter: Int?, page: Int?): String = when {
+    fun backTo(chapter: Int?, page: Int?, title: String? = null): String = when {
         page == null -> "Back to your page"
-        else -> "Back to ${place(chapter, page)}"
+        else -> "Back to ${place(chapter, page, title)}"
     }
 
     /** "48 times", "once". */

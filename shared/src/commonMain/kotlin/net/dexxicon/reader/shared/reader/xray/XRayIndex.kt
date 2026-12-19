@@ -49,7 +49,7 @@ class XRayIndex(val saved: XRaySaved, val book: XRayBook) {
             fromBook = entry?.let {
                 XRayFromBook(it.text, XRayText.fromBookSource(it.section, it.page), entryLocator(it))
             },
-            firstSeen = first?.let { XRaySeen(XRayText.place(book.chapterNumber(it.chapter), it.page), it.sentence) },
+            firstSeen = first?.let { XRaySeen(XRayText.place(book.chapterNumber(it.chapter), it.page, book.chapterTitle(it.chapter)), it.sentence) },
             mentions = mentions.size,
             oftenWith = oftenWith(name, page),
             yourNote = saved.yourNotes[n.name],
@@ -107,7 +107,7 @@ class XRayIndex(val saved: XRaySaved, val book: XRayBook) {
             val n = saved.names[i]
             val entry = XRayCastList.entryFor(n.name, saved.fromBook)
             val first = mentions.first()
-            XRayNameRow(i, n.name, n.kind, mentions.size, entry?.text ?: XRayText.firstSeen(book.chapterNumber(first.chapter), first.page))
+            XRayNameRow(i, n.name, n.kind, mentions.size, entry?.text ?: XRayText.firstSeen(book.chapterNumber(first.chapter), first.page, book.chapterTitle(first.chapter)))
         }
         return XRayKind.entries.mapNotNull { kind ->
             val ofKind = rows.filter { it.kind == kind }.sortedWith(compareByDescending<XRayNameRow> { it.mentions }.thenBy { it.name })

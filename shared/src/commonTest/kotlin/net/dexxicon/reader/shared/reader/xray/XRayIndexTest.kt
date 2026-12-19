@@ -53,7 +53,7 @@ class XRayIndexTest {
     fun theCardCountsOnlyMentionsUpToThePage() {
         val card = assertNotNull(index.card(0, page = 12))
         assertEquals(2, card.mentions)
-        assertEquals("Chapter 2, page 4", card.firstSeen?.place)
+        assertEquals("The Harbour, page 4", card.firstSeen?.place)
         assertEquals("Mara at 4.", card.firstSeen?.sentence)
         assertEquals("The guide's daughter.", card.fromBook?.text)
         assertEquals("Cast of characters, page 1", card.fromBook?.source)
@@ -99,7 +99,7 @@ class XRayIndexTest {
         assertEquals(listOf(3, 2), groups.first().rows.map { it.mentions })
         // The cast list says what Mara is; Tobin gets where he was first seen.
         assertEquals("The guide's daughter.", groups.first().rows.first().line)
-        assertEquals("First seen Chapter 2, page 4", groups.first().rows[1].line)
+        assertEquals("First seen The Harbour, page 4", groups.first().rows[1].line)
         assertEquals(3, index.count(page = 60))
     }
 
@@ -148,6 +148,9 @@ class XRayTextTest {
     fun labelsMatchTheMockups() {
         assertEquals("People (9)", XRayText.tab(XRayKind.PERSON, 9))
         assertEquals("Back to Chapter 3, page 112", XRayText.backTo(3, 112))
+        assertEquals("Back to 1. The Harbour, page 2", XRayText.backTo(2, 2, "1. The Harbour"))
+        assertEquals("First seen The Harbour, page 2", XRayText.firstSeen(2, 2, "The Harbour"))
+        assertEquals("Page 4", XRayText.place(null, 4, " "))
         assertEquals("48 before your page · newest first", XRayText.mentionsSubtitle(48))
         assertEquals("X-Ray is reading the book · 34%", XRayText.reading(pageReady = true, percent = 34))
         assertEquals("X-Ray is reading your page", XRayText.reading(pageReady = false, percent = 0))

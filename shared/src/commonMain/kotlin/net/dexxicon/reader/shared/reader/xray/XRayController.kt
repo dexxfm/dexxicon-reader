@@ -178,8 +178,14 @@ class XRayController(
     fun goTo(locatorJson: String) {
         val here = _place.value
         if (_back.value == null && here?.locatorJson != null) {
-            val chapter = index.value?.book?.let { book -> book.fileOf(here.href)?.let(book::chapterNumber) }
-            _back.value = XRayBack(XRayText.backTo(chapter, here.page), here.locatorJson)
+            val book = index.value?.book
+            val file = book?.fileOf(here.href)
+            val back = if (book == null || file == null) {
+                XRayText.backTo(null, here.page)
+            } else {
+                XRayText.backTo(book.chapterNumber(file), here.page, book.chapterTitle(file))
+            }
+            _back.value = XRayBack(back, here.locatorJson)
         }
         lookUp?.close()
         _allNames.value = false

@@ -358,6 +358,7 @@ final class EpubReaderViewController: UIViewController {
             config.decorationTemplates[.strikeMark] = Self.markTemplate(style: "strikethrough")
             config.decorationTemplates[.squigglyMark] = Self.markTemplate(style: "squiggly")
             config.decorationTemplates[.invertMark] = Self.markTemplate(style: "invert")
+            config.decorationTemplates[.xrayUnderline] = Self.xrayUnderlineTemplate()
             config.fontFamilyDeclarations = try downloadedFonts.map { family in
                 let faces = try family.faces.map { face in
                     guard let file = FileURL(url: URL(fileURLWithPath: face.path)) else {
@@ -831,9 +832,10 @@ final class EpubReaderViewController: UIViewController {
         xrayGeneration += 1
         let generation = xrayGeneration
         let tint = UIColor(argb: XRayBridgeKt.xrayUnderlineArgb(darkPage: darkPage))
+        let style = Decoration.Style(id: .xrayUnderline, config: Decoration.Style.HighlightConfig(tint: tint, isActive: false))
         let decorations = marks.compactMap { mark -> Decoration? in
             guard let locator = try? Locator(jsonString: mark.locatorJson) else { return nil }
-            return Decoration(id: "\(mark.id)#\(generation)", locator: locator, style: .underline(tint: tint))
+            return Decoration(id: "\(mark.id)#\(generation)", locator: locator, style: style)
         }
         navigator.apply(decorations: decorations, in: "xray")
     }
@@ -1323,6 +1325,7 @@ private extension Decoration.Style.Id {
     static let strikeMark: Decoration.Style.Id = "strikeMark"
     static let squigglyMark: Decoration.Style.Id = "squigglyMark"
     static let invertMark: Decoration.Style.Id = "invertMark"
+    static let xrayUnderline: Decoration.Style.Id = "xrayUnderline"
 }
 
 // MARK: issue #495 — read-along
@@ -1536,6 +1539,19 @@ private extension EpubReaderViewController {
         default:
             return darkPage ? Decoration.Style(id: .strongHighlight, config: config) : .highlight(tint: tint)
         }
+    }
+
+    /// issue #811 — X-Ray's underline. Readium's own is a border, and Readium CSS's night mode turns
+    /// every border to the text's colour (`border-color: currentcolor !important`), so on a dark
+    /// page it came out grey. An inline `!important` keeps the teal.
+    static func xrayUnderlineTemplate() -> HTMLDecorationTemplate {
+        HTMLDecorationTemplate(layout: .boxes, element: { decoration in
+            let tint = (decoration.style.config as? Decoration.Style.HighlightConfig)?.tint ?? .systemTeal
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            tint.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            let color = "rgb(\(Int(red * 255)), \(Int(green * 255)), \(Int(blue * 255)))"
+            return "<div style=\"box-sizing: border-box; border: 0 solid \(color) !important; border-bottom-width: 2px !important;\"/>"
+        })
     }
 
     static func markTemplate(style: String) -> HTMLDecorationTemplate {
