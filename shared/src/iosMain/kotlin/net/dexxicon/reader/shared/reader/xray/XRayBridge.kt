@@ -20,6 +20,8 @@ import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
 import net.dexxicon.reader.shared.reader.epub.hrefAndProgressionFromLocatorJson
 import net.dexxicon.reader.shared.reader.lookup.lookUpSession
 import net.dexxicon.reader.shared.reader.pdf.pageFromLocatorJson
+import net.dexxicon.reader.shared.reader.pdf.PdfReaderUiState
+import net.dexxicon.reader.shared.pdfChapterStarts
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSNotificationCenter
@@ -39,6 +41,9 @@ private class XRaySession(val controller: XRayController, val scope: CoroutineSc
 
 private var session: XRaySession? = null
 private val current = MutableStateFlow<XRayController?>(null)
+
+/** Part 4: a PDF's X-Ray while it's still finding out whether the PDF has text. */
+private var opening: CoroutineScope? = null
 
 /** The open book's X-Ray, for the reader's chrome. */
 internal val xraySession: StateFlow<XRayController?> = current.asStateFlow()
@@ -60,16 +65,8 @@ fun xrayOpenBook(
 ) {
     xrayCloseBook()
     val scope = MainScope()
-    val store = XRayStore(xrayDirectory(), Dispatchers.Default)
-    // Apple's own AI where the phone has it (iOS 26, Apple Intelligence on), else the plain way.
-    // Part 3: else the downloaded model (llama.cpp on Metal), on an iPhone with the memory for it.
-    val setup = XRayLocalAi.setup(appleXRayModel())
-    val brain = setup.brain
-    val text = SwiftXRayText(readResource)
-    val engine = XRayEngine(brain, text, store, serverId, bookId)
-    val controller = XRayController(scope, engine, store, brain, title, setup.download, setup.noSummary, setup.onClose)
+    val controller = begin(scope, serverId, bookId, title, SwiftXRayText(readResource), underlines = true)
     controller.attachPage(XRayPage(goTo))
-    scope.launch { lookUpSession.collect { controller.lookUp = it } }
     scope.launch { controller.marks.collect { applyMarks(it) } }
     scope.launch {
         appContainer.epubReaderState.mapNotNull { it?.currentLocatorJson }.collect { json ->
@@ -77,6 +74,72 @@ fun xrayOpenBook(
             if (href != null) controller.atPlace(XRayPlace(href, progression ?: 0.0, pageFromLocatorJson(json), json))
         }
     }
+    started(controller, scope)
+}
+
+/**
+ * issue #811, part 4 — starts X-Ray for the PDF that just opened (after its chrome is up). It's
+ * offered only when the PDF has text (not for scanned pages), so it looks first, and the X-Ray
+ * button shows once it knows. [readPage] answers a page's text (1-based) from PDFKit, null when
+ * it can't. The contents and the page come from the PDF reader's own state; X-Ray's jumps go to a page.
+ */
+fun xrayOpenPdf(
+    serverId: String,
+    bookId: String,
+    title: String,
+    pageCount: Int,
+    readPage: (page: Int, done: (String?) -> Unit) -> Unit,
+) {
+    xrayCloseBook()
+    val scope = MainScope()
+    opening = scope
+    scope.launch {
+        val ready = appContainer.pdfReaderState.mapNotNull { it?.screenState as? PdfReaderUiState.Ready }.first()
+        val starts = pdfChapterStarts.value
+        val outline = ready.toc.mapIndexedNotNull { i, entry -> starts.getOrNull(i)?.let { page -> entry.title to page } }
+        val text = XRayPdfText(pageCount, outline) { page ->
+            suspendCancellableCoroutine { done -> readPage(page) { text -> if (done.isActive) done.resume(text) } }
+        }
+        if (!text.hasText()) return@launch
+        opening = null
+        val controller = begin(scope, serverId, bookId, title, text, underlines = false)
+        controller.attachPage(
+            XRayPage { json ->
+                val page = pageFromLocatorJson(json) ?: return@XRayPage
+                appContainer.pdfReaderActions?.goToPage?.invoke(page.coerceIn(1, maxOf(1, pageCount)))
+            },
+        )
+        scope.launch {
+            appContainer.pdfReaderState.mapNotNull { it?.currentLocatorJson }.collect { json ->
+                pageFromLocatorJson(json)?.let { controller.atPage(it, json) }
+            }
+        }
+        started(controller, scope)
+    }
+}
+
+/** The book's X-Ray: Apple's own AI where the phone has it, else the downloaded model, else the plain way. */
+private fun begin(
+    scope: CoroutineScope,
+    serverId: String,
+    bookId: String,
+    title: String,
+    text: XRayBookText,
+    underlines: Boolean,
+): XRayController {
+    val store = XRayStore(xrayDirectory(), Dispatchers.Default)
+    // Apple's own AI where the phone has it (iOS 26, Apple Intelligence on), else the plain way.
+    // Part 3: else the downloaded model (llama.cpp on Metal), on an iPhone with the memory for it.
+    val setup = XRayLocalAi.setup(appleXRayModel())
+    val brain = setup.brain
+    val engine = XRayEngine(brain, text, store, serverId, bookId)
+    val controller = XRayController(scope, engine, store, brain, title, setup.download, setup.noSummary, setup.onClose, underlines)
+    scope.launch { lookUpSession.collect { controller.lookUp = it } }
+    return controller
+}
+
+/** X-Ray is up for the open book: it follows the app on and off screen, and the chrome shows it. */
+private fun started(controller: XRayController, scope: CoroutineScope) {
     val center = NSNotificationCenter.defaultCenter
     val observers = listOf(
         center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { _ ->
@@ -97,6 +160,8 @@ fun xrayTapped(id: String) {
 
 /** The book closed: X-Ray stops (and is off next time); what it found is kept. */
 fun xrayCloseBook() {
+    opening?.cancel()
+    opening = null
     val closing = session ?: return
     session = null
     current.value = null

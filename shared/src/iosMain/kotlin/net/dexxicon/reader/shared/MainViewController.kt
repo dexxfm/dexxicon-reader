@@ -922,7 +922,7 @@ fun setPdfReaderActions(
     )
 }
 
-private val pdfChapterStarts = MutableStateFlow<List<Int?>>(emptyList())
+internal val pdfChapterStarts = MutableStateFlow<List<Int?>>(emptyList())
 
 fun pdfReaderSetChapterStarts(starts: String) {
     pdfChapterStarts.value = starts.split(',').map { it.toIntOrNull() }
@@ -961,6 +961,9 @@ fun PdfReaderViewController(
     val peek = rememberReaderPeek(appContainer, serverId, bookId, audiobook = false)
     val barBook = if (preferences.needsBarBook()) readerBarBook(serverId, bookId) else ReaderBarValues()
     val chapterStarts by pdfChapterStarts.collectAsState()
+    // issue #811, part 4 — X-Ray for a PDF with text, and the Look up sheet its cards show in.
+    val lookUp by lookUpSession.collectAsState()
+    val xray by xraySession.collectAsState()
 
     // issue #183: same reasoning as EpubReaderViewController's own sync call — pulls
     // server-side bookmarks into the local DB (and pushes any locally-pending ones) on open.
@@ -1027,6 +1030,8 @@ fun PdfReaderViewController(
                 onUpdatePreferences = { transform -> appContainer.readerPreferences.update(transform) },
                 onEndOfBook = endOfBook,
                 peek = peek,
+                lookUp = lookUp,
+                xray = xray,
                 readerContent = {
                     UIKitViewController(
                         factory = { navigatorViewController },

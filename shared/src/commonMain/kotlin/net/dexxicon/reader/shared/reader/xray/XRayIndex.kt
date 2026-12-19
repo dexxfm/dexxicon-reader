@@ -34,7 +34,7 @@ class XRayIndex(val saved: XRaySaved, val book: XRayBook) {
 
     /** The mentions of [name] up to [page] ([XRaySpoilers.limit]), in book order. */
     fun mentionsUpTo(name: Int, page: Int): List<XRayMention> =
-        byName.getOrNull(name).orEmpty().filter { it.page <= XRaySpoilers.limit(page) }
+        byName.getOrNull(name).orEmpty().filter { it.page <= XRaySpoilers.limit(page, book.exactPages) }
 
     /** The card for [name] at the reader's [page]. [summary] is the brain's, when there is one. */
     fun card(name: Int, page: Int, summary: String? = null): XRayCard? {
@@ -64,10 +64,12 @@ class XRayIndex(val saved: XRaySaved, val book: XRayBook) {
         for (m in mentions) {
             val last = groups.lastOrNull()
             val row = XRayMentionRow(m.sentence, m.text ?: saved.names[m.name].name, m.page, locatorOf(m))
-            if (last != null && last.chapter == m.chapter) {
+            // One group per chapter: a chapter in two files (or a PDF chapter read in parts) is one.
+            val heading = if (last != null && last.chapter == m.chapter) last.heading else book.heading(m.chapter)
+            if (last != null && last.heading == heading) {
                 groups[groups.lastIndex] = last.copy(rows = last.rows + row)
             } else {
-                groups += XRayMentionGroup(m.chapter, XRayText.chapterHeading(book.chapterNumber(m.chapter), book.chapterTitle(m.chapter)), listOf(row))
+                groups += XRayMentionGroup(m.chapter, heading, listOf(row))
             }
         }
         return groups
@@ -75,7 +77,7 @@ class XRayIndex(val saved: XRaySaved, val book: XRayBook) {
 
     /** The names other than [name] most often near it (in the same passage), up to [page]: three at most. */
     fun oftenWith(name: Int, page: Int, most: Int = 3): List<String> {
-        val limit = XRaySpoilers.limit(page)
+        val limit = XRaySpoilers.limit(page, book.exactPages)
         val counts = mutableMapOf<Int, Int>()
         val firstSeen = mutableMapOf<Int, Int>()
         var order = 0
@@ -149,12 +151,13 @@ object XRaySpoilers {
     /**
      * The last page counted as read at [page]: that one and the next, since a screen can show two
      * of Readium's positions, and a mention's page is worked out from where it is in its file.
+     * With [exact] pages (a PDF's), only [page] itself.
      */
-    fun limit(page: Int): Int = if (page <= 0) 0 else page + 1
+    fun limit(page: Int, exact: Boolean = false): Int = if (page <= 0) 0 else if (exact) page else page + 1
 
     /** The notes on [name] a summary may be written from at [page]. */
-    fun notesBefore(notes: List<XRayNote>, name: Int, page: Int): List<XRayNote> =
-        notes.filter { it.name == name && it.page <= limit(page) }.sortedBy { it.page }
+    fun notesBefore(notes: List<XRayNote>, name: Int, page: Int, exact: Boolean = false): List<XRayNote> =
+        notes.filter { it.name == name && it.page <= limit(page, exact) }.sortedBy { it.page }
 }
 
 data class XRayCard(

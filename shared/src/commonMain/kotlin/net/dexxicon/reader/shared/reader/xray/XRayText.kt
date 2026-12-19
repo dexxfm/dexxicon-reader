@@ -5,6 +5,9 @@ object XRayText {
     const val TITLE = "X-Ray"
     const val UNDERLINE = "Underline names"
     const val UNDERLINE_NOTE = "Until you close the book"
+
+    /** Part 4: the menu's switch in a PDF, where names aren't underlined. */
+    const val ON = "X-Ray on"
     const val ALL_NAMES = "All names"
     const val MENTIONS = "Mentions"
     const val SUMMARY = "Summary so far"
@@ -145,11 +148,13 @@ object XRayText {
         }
     }
 
-    fun firstSeen(chapter: Int?, page: Int, title: String? = null): String = "First seen ${place(chapter, page, title)}"
+    fun firstSeen(chapter: Int?, page: Int, title: String? = null): String =
+        if (chapter == null && title.isNullOrBlank()) "First seen on page $page" else "First seen ${place(chapter, page, title)}"
 
     /** "Back to Chapter 3, page 112". */
     fun backTo(chapter: Int?, page: Int?, title: String? = null): String = when {
         page == null -> "Back to your page"
+        chapter == null && title.isNullOrBlank() -> "Back to page $page"
         else -> "Back to ${place(chapter, page, title)}"
     }
 

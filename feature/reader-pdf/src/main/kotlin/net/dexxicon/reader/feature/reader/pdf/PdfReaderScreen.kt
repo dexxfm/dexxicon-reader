@@ -52,6 +52,9 @@ import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderChrome
 import net.dexxicon.reader.shared.reader.ReaderPeek
 import net.dexxicon.reader.shared.reader.withChapterPositions
+import androidx.lifecycle.compose.LifecycleStartEffect
+import net.dexxicon.reader.shared.reader.xray.XRayController
+import net.dexxicon.reader.shared.reader.xray.XRayPage
 
 private const val NAV_FRAGMENT_TAG = "dexxicon.pdf.navigator"
 
@@ -76,6 +79,7 @@ fun PdfReaderScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val xray by viewModel.xray.collectAsStateWithLifecycle()
 
     when (val s = state) {
         is PdfReaderState.Loading -> SharedPdfReaderScreen(PdfReaderUiState.Loading, onBack)
@@ -96,6 +100,7 @@ fun PdfReaderScreen(
             onDeleteBookmark = viewModel::deleteBookmark,
             onFinished = onFinished,
             peek = viewModel.peek,
+            xray = xray,
         )
     }
 }
@@ -114,6 +119,7 @@ private fun ReaderContent(
     onDeleteBookmark: (String) -> Unit,
     onFinished: (() -> Unit)?,
     peek: ReaderPeek,
+    xray: XRayController?,
 ) {
     val activity = LocalActivity.current as? FragmentActivity
     if (activity == null) {
@@ -237,6 +243,22 @@ private fun ReaderContent(
         base?.copyWithLocations(position = target)?.let { navigator?.go(it, false) }
     }
 
+    // issue #811, part 4 — X-Ray: where the reader is, its jumps (to a page), and reading only on screen.
+    if (xray != null) {
+        LaunchedEffect(xray, currentLocator) {
+            val here = currentLocator ?: return@LaunchedEffect
+            here.locations.position?.let { xray.atPage(it, here.toJSON().toString()) }
+        }
+        DisposableEffect(xray) {
+            xray.attachPage(XRayPage { json -> pageOfLocatorJson(json)?.let { goToPage(it.coerceIn(1, state.pageCount)) } })
+            onDispose { xray.attachPage(null) }
+        }
+        LifecycleStartEffect(xray) {
+            xray.foreground(true)
+            onStopOrDispose { xray.foreground(false) }
+        }
+    }
+
     SharedPdfReaderScreen(
         state = PdfReaderUiState.Ready(
             title = state.title,
@@ -266,6 +288,8 @@ private fun ReaderContent(
         onUpdatePreferences = onUpdatePreferences,
         onEndOfBook = onFinished,
         peek = peek,
+        lookUp = state.lookUp,
+        xray = xray,
         readerContent = {
             val pageTurn = rememberPageTurnState()
             // issue #805 — Curl, unless the system asks for less motion (then it slides).
@@ -335,14 +359,14 @@ private fun net.dexxicon.reader.core.model.Bookmark.pageNumber(): Int? = runCatc
         ?.takeIf { it > 0 }
 }.getOrNull()
 
-private fun pageFromTocHref(href: String): Int? =
+internal fun pageFromTocHref(href: String): Int? =
     href.substringAfter('#', "")
         .split('&')
         .firstOrNull { it.substringBefore('=') == "page" }
         ?.substringAfter('=', "")
         ?.toIntOrNull()
 
-private fun flatten(links: List<Link>, depth: Int = 0): List<Pair<Int, Link>> =
+internal fun flatten(links: List<Link>, depth: Int = 0): List<Pair<Int, Link>> =
     links.flatMap { link -> listOf(depth to link) + flatten(link.children, depth + 1) }
 
 /**
@@ -379,3 +403,8 @@ private fun findPdfView(root: View?): PDFView? {
     }
     return null
 }
+
+/** issue #811 — the page in a Readium locator's JSON (X-Ray's jumps carry it). */
+private fun pageOfLocatorJson(json: String): Int? = runCatching {
+    org.json.JSONObject(json).optJSONObject("locations")?.optInt("position", -1)?.takeIf { it > 0 }
+}.getOrNull()

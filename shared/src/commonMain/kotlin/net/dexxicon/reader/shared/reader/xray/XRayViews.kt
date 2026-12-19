@@ -136,7 +136,7 @@ private fun XRayMenu(expanded: Boolean, on: Boolean, count: Int, xray: XRayContr
         DropdownMenuItem(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(XRayText.UNDERLINE, style = MaterialTheme.typography.bodyLarge)
+                    Text(if (xray.underlines) XRayText.UNDERLINE else XRayText.ON, style = MaterialTheme.typography.bodyLarge)
                     Text(XRayText.UNDERLINE_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -145,7 +145,9 @@ private fun XRayMenu(expanded: Boolean, on: Boolean, count: Int, xray: XRayContr
                 if (on) xray.turnOff() else xray.turnOn()
                 onDismiss()
             },
-            modifier = Modifier.semantics { contentDescription = "${XRayText.UNDERLINE}, ${XRayText.UNDERLINE_NOTE}" },
+            modifier = Modifier.semantics {
+                contentDescription = "${if (xray.underlines) XRayText.UNDERLINE else XRayText.ON}, ${XRayText.UNDERLINE_NOTE}"
+            },
         )
         DropdownMenuItem(
             text = { Text(XRayText.ALL_NAMES, style = MaterialTheme.typography.bodyLarge) },

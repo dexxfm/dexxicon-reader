@@ -170,7 +170,7 @@ class XRayEngine(
         if (!brain.summaries) return null
         val saved = _saved.value ?: return null
         val n = saved.names.getOrNull(name) ?: return null
-        val notes = XRaySpoilers.notesBefore(saved.notes, name, page)
+        val notes = XRaySpoilers.notesBefore(saved.notes, name, page, _book.value?.exactPages == true)
         if (notes.isEmpty()) return null
         val key = name to notes.size
         summaries[key]?.let { return it }
@@ -192,6 +192,8 @@ class XRayEngine(
             val file = book.fileOf(entry.href) ?: continue
             if (file in s.sections) continue
             val html = text.html(book.files[file].href) ?: continue
+            // A PDF's pages: read for their page starts, so an entry's page is exact.
+            textOf(file)
             val plain = withContext(work) { XRayHtml.text(html) }
             val parsed = withContext(work) { XRayCastList.entries(XRayHtml.blocks(html), kind) }
             // One or two lines that look like entries aren't a list.
@@ -233,7 +235,7 @@ class XRayEngine(
         val chapter = textOf(file) ?: return null
         val list = rangesOf(file, chapter)
         if (list.isEmpty()) return null
-        val k = XRayChunks.at(list, (place.progression.coerceIn(0.0, 1.0) * chapter.length).toInt())
+        val k = XRayChunks.at(list, offsetOf(book, file, place, chapter.length))
         if (XRaySaved.chunkKey(file, k) in s.done) return null
         return (file to k) to counted(s, file, chapter, list)
     }
@@ -262,8 +264,12 @@ class XRayEngine(
 
     private fun readable(book: XRayBook, file: Int): Boolean {
         val type = book.files.getOrNull(file)?.type?.lowercase() ?: return false
-        return "html" in type || "xml" in type || type.isEmpty()
+        return "html" in type || "xml" in type || "pdf" in type || type.isEmpty()
     }
+
+    /** Where the reader's page is in [file]'s text: where the page starts, when pages are known exactly. */
+    private fun offsetOf(book: XRayBook, file: Int, place: XRayPlace, length: Int): Int =
+        book.offsetOfPage(file, place.page) ?: (place.progression.coerceIn(0.0, 1.0) * length).toInt()
 
     /** [s] with the mentions of every name in chunk [k] of [file] found again. */
     private suspend fun search(s: XRaySaved, book: XRayBook, file: Int, k: Int): XRaySaved {
@@ -290,8 +296,16 @@ class XRayEngine(
     private suspend fun textOf(file: Int): String? {
         texts[file]?.let { return it }
         val book = _book.value ?: return null
-        val html = text.html(book.files.getOrNull(file)?.href ?: return null) ?: return null
-        val plain = withContext(work) { XRayHtml.text(html) }
+        val href = book.files.getOrNull(file)?.href ?: return null
+        // Part 4: a PDF's pages come as text, with where each page starts.
+        val pages = text.pages(href)
+        val plain = if (pages != null) {
+            book.setPageStarts(file, pages.starts)
+            pages.text
+        } else {
+            val html = text.html(href) ?: return null
+            withContext(work) { XRayHtml.text(html) }
+        }
         texts[file] = plain
         while (texts.size > CACHED_FILES) texts.remove(texts.keys.first())
         return plain
@@ -327,7 +341,7 @@ class XRayEngine(
         if (file in s.sections) return true
         val list = ranges[file] ?: return false
         val length = s.lengths[file] ?: return false
-        return list.isEmpty() || XRaySaved.chunkKey(file, XRayChunks.at(list, (place.progression * length).toInt())) in s.done
+        return list.isEmpty() || XRaySaved.chunkKey(file, XRayChunks.at(list, offsetOf(book, file, place, length))) in s.done
     }
 
     private suspend fun saveSoon(s: XRaySaved) {

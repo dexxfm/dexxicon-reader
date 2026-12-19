@@ -98,6 +98,14 @@ import net.dexxicon.reader.shared.reader.ReaderBrightness
 import net.dexxicon.reader.shared.reader.ReaderBrightnessSetting
 import net.dexxicon.reader.shared.reader.rememberReaderBrightness
 import net.dexxicon.reader.shared.reader.readerBrightnessGesture
+import net.dexxicon.reader.shared.reader.lookup.LookUpController
+import net.dexxicon.reader.shared.reader.lookup.LookUpSheet
+import net.dexxicon.reader.shared.reader.xray.XRayButton
+import net.dexxicon.reader.shared.reader.xray.XRayController
+import net.dexxicon.reader.shared.reader.xray.XRayOverlay
+import net.dexxicon.reader.shared.reader.xray.XRaySheets
+import net.dexxicon.reader.shared.reader.xray.XRaySideButton
+import androidx.compose.material.icons.filled.PersonSearch
 
 /**
  * Phase 3 of the shared-reader-chrome redesign (issue #183) — the PDF reader's chrome, ported
@@ -132,6 +140,10 @@ fun PdfReaderScreen(
     onEndOfBook: (() -> Unit)? = null,
     /** issue #822 — Peek for this book: the switch, the footer's "Peeking" and the Track question. */
     peek: ReaderPeek? = null,
+    /** issue #811, part 4 — the Look up sheet, where an X-Ray card shows. */
+    lookUp: LookUpController? = null,
+    /** issue #811, part 4 — X-Ray, for a PDF with text to read; null for one without (scanned pages). */
+    xray: XRayController? = null,
     readerContent: @Composable () -> Unit = {},
 ) {
     val brightness = rememberReaderBrightness(preferences.brightnessGesture)
@@ -171,9 +183,13 @@ fun PdfReaderScreen(
             onEndOfBook = onEndOfBook?.takeIf { state.pageCount > 0 && currentPage >= state.pageCount && !peeking },
             brightness = brightness,
             peek = peek?.takeIf { peeking },
+            xray = xray,
             readerContent = readerContent,
         )
     }
+    // issue #811, part 4 — an X-Ray card (the Look up sheet's X-Ray tab) and X-Ray's own sheets.
+    lookUp?.let { LookUpSheet(it) }
+    xray?.let { XRaySheets(it) }
     // issue #822 — Go back to the saved page.
     peek?.let { p ->
         PeekQuestion(p) { saved ->
@@ -209,6 +225,7 @@ private fun ReaderContent(
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
     onEndOfBook: (() -> Unit)?,
     peek: ReaderPeek?,
+    xray: XRayController?,
     readerContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -258,6 +275,8 @@ private fun ReaderContent(
                                 contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
                             )
                         }
+                        // issue #811 — X-Ray, right after Add bookmark, as in an EPUB.
+                        xray?.let { XRayButton(it) }
                         // issue #828 — Chapters and Bookmarks, as tabs of one sheet.
                         IconButton(onClick = { showNav = true }) {
                             Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = NAV_DESCRIPTION)
@@ -302,6 +321,8 @@ private fun ReaderContent(
                 .readerBrightnessGesture(brightness, preferences.brightnessGesture),
         ) {
             readerContent()
+            // issue #811 — X-Ray's progress and the way back after a jump.
+            xray?.let { XRayOverlay(it) }
             EndOfBookPill(onEndOfBook, Modifier.align(Alignment.BottomCenter))
             // issue #822 — Peeking / Track over the bottom of the page.
             if (peek != null && chromeVisible) {
@@ -323,6 +344,9 @@ private fun ReaderContent(
                 onClick = toggleBookmark,
                 active = currentBookmark != null,
             )
+            xray?.let {
+                XRaySideButton(it) { active, onClick -> SideColumnButton("person.crop.circle.badge.magnifyingglass", Icons.Filled.PersonSearch, "X-Ray", onClick, active = active) }
+            }
             SideColumnButton("book", Icons.AutoMirrored.Filled.MenuBook, NAV_DESCRIPTION, { showNav = true })
             SideColumnButton("slider.horizontal.3", Icons.Filled.Tune, "Display settings", { showSettings = true })
         }

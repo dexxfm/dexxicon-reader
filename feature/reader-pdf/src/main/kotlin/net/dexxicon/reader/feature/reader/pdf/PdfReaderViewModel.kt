@@ -47,6 +47,20 @@ import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.mediatype.MediaType
 import javax.inject.Inject
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
+import net.dexxicon.reader.core.data.lookup.LanguageChoice
+import net.dexxicon.reader.shared.reader.lookup.LookUpBook
+import net.dexxicon.reader.shared.reader.lookup.LookUpController
+import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
+import net.dexxicon.reader.shared.reader.xray.GeminiNano
+import net.dexxicon.reader.shared.reader.xray.XRayController
+import net.dexxicon.reader.shared.reader.xray.XRayEngine
+import net.dexxicon.reader.shared.reader.xray.XRayLocalAi
+import net.dexxicon.reader.shared.reader.xray.XRayPdfText
+import net.dexxicon.reader.shared.reader.xray.XRayStore
 
 sealed interface PdfReaderState {
     data object Loading : PdfReaderState
@@ -58,6 +72,8 @@ sealed interface PdfReaderState {
         val pageCount: Int,
         val authors: List<String> = emptyList(),
         val series: String? = null,
+        /** issue #811, part 4 — the Look up sheet, where an X-Ray card shows. */
+        val lookUp: LookUpController? = null,
     ) : PdfReaderState
 }
 
@@ -72,6 +88,8 @@ class PdfReaderViewModel @Inject constructor(
     private val progressRepository: ReadingProgressRepository,
     private val bookmarkRepository: BookmarkRepository,
     private val readingSessions: ReadingSessions,
+    private val lookUpPorts: LookUpPorts,
+    @ApplicationContext private val appContext: Context,
     preferencesStore: ReaderPreferencesStore,
     peekBooks: PeekBooks,
     savedStateHandle: SavedStateHandle,
@@ -100,6 +118,12 @@ class PdfReaderViewModel @Inject constructor(
 
     private val locatorUpdates = MutableSharedFlow<Locator>(extraBufferCapacity = 1)
     private var publication: Publication? = null
+
+    private val _xray = MutableStateFlow<XRayController?>(null)
+
+    /** issue #811, part 4 — X-Ray, once the PDF is known to have text this phone can read; null otherwise. */
+    val xray: StateFlow<XRayController?> = _xray.asStateFlow()
+    private var pageText: PdfPageText? = null
 
     /** issue #404 — the page this reader opened at isn't saved until the user moves. */
     private val positionHold = OpeningPositionHold()
@@ -165,6 +189,7 @@ class PdfReaderViewModel @Inject constructor(
             }.getOrNull()
         }
         val fileTrace = OpenBookTrace.cookieForStep(OpenBookTrace.FILE)
+        var pdfFile: File? = localFile
         val opened = if (localFile != null) {
             streamer.open(localFile, MediaType.PDF)
         } else {
@@ -184,6 +209,7 @@ class PdfReaderViewModel @Inject constructor(
                 _state.value = PdfReaderState.Error("Couldn't download this PDF from the server")
                 return
             }
+            pdfFile = file
             streamer.open(file, MediaType.PDF)
         }
 
@@ -213,14 +239,22 @@ class PdfReaderViewModel @Inject constructor(
                 }
                 OpenBookTrace.endStep(OpenBookTrace.POSITION, whereTrace)
                 OpenBookTrace.fileReady()
+                val title = detail?.summary?.title ?: downloadTitle ?: ""
+                val lookUp = LookUpController(
+                    scope = viewModelScope,
+                    ports = lookUpPorts,
+                    book = LookUpBook(route.serverId, route.bookId, title, LanguageChoice.base(opened.value.metadata.language?.code)),
+                )
                 _state.value = PdfReaderState.Ready(
                     publication = opened.value,
                     initialLocator = resumeLocator,
-                    title = detail?.summary?.title ?: downloadTitle ?: "",
+                    title = title,
                     pageCount = pageCount,
                     authors = detail?.summary?.authors ?: download?.authors.orEmpty(),
                     series = detail?.summary?.series ?: download?.series,
+                    lookUp = lookUp,
                 )
+                pdfFile?.let { startXRay(it, opened.value, title, pageCount, lookUp) }
                 // issue #534 — the reading session starts with the book on screen.
                 readingSessions.bookOpened(
                     SessionBook(route.serverId, route.bookId, ContentFormat.PDF, remoteHref),
@@ -238,6 +272,33 @@ class PdfReaderViewModel @Inject constructor(
             }
             is Outcome.Failure ->
                 _state.value = PdfReaderState.Error(opened.error.message ?: "Couldn't open this PDF")
+        }
+    }
+
+    /**
+     * issue #811, part 4 — X-Ray for this PDF, when this phone can read its text and it has some:
+     * a scanned PDF (pictures of pages, no text) gets no X-Ray button. Worked out after the book
+     * shows, so it doesn't open any slower. Reads like an EPUB's: Gemini Nano where the phone has
+     * it, else the downloaded model, else the plain way.
+     */
+    private fun startXRay(file: File, publication: Publication, title: String, pageCount: Int, lookUp: LookUpController) {
+        viewModelScope.launch {
+            val pages = PdfPageText.open(file) ?: return@launch
+            pageText = pages
+            val outline = flatten(publication.tableOfContents).mapNotNull { (_, link) ->
+                pageFromTocHref(link.href.toString())?.let { page -> (link.title ?: "Page $page") to page }
+            }
+            val text = XRayPdfText(pageCount, outline, pages::text)
+            if (!text.hasText()) {
+                pages.close()
+                return@launch
+            }
+            val store = XRayStore(appContext.noBackupFilesDir.resolve("xray").absolutePath, Dispatchers.IO)
+            val setup = XRayLocalAi.setup(withTimeoutOrNull(NANO_CHECK_MS) { GeminiNano.model(appContext) })
+            val engine = XRayEngine(setup.brain, text, store, route.serverId, route.bookId)
+            _xray.value = XRayController(
+                viewModelScope, engine, store, setup.brain, title, setup.download, setup.noSummary, setup.onClose, underlines = false,
+            ).also { it.lookUp = lookUp }
         }
     }
 
@@ -267,7 +328,13 @@ class PdfReaderViewModel @Inject constructor(
 
     override fun onCleared() {
         readingSessions.bookClosed(route.serverId, route.bookId)
+        (_state.value as? PdfReaderState.Ready)?.lookUp?.device?.stopSpeaking()
+        _xray.value?.close()
+        pageText?.close()
         runCatching { publication?.close() }
         publication = null
     }
 }
+
+/** issue #811 — how long a PDF's X-Ray waits to hear whether the phone has Gemini Nano. */
+private const val NANO_CHECK_MS = 2_000L
