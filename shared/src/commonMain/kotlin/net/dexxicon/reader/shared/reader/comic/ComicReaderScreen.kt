@@ -334,7 +334,7 @@ private fun ReaderContent(
             SideColumnButton("slider.horizontal.3", Icons.Filled.Tune, "Reading settings", { showSettings = true })
         }
     }
-    // issue #840 — the settings, in the bottom third, over the page at its full size.
+    // issue #840, #857 — the settings, in the bottom 40%, over the page at its full size.
     val changeSettings: ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit =
         { transform -> scope.launch { onUpdatePreferences(transform) } }
     ReaderSettingsPanel(
