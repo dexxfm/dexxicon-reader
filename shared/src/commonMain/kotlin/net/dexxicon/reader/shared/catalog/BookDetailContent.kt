@@ -875,6 +875,9 @@ private fun RatingRow(rating: Int?, onSetRating: (Int) -> Unit) {
 /** issue #822 — the book's Track / Peek choice for its page: [peeking], and changing it. */
 internal class PeekSlot(val peeking: Boolean, val onSet: (Boolean) -> Unit)
 
+/** issue #822 — the room inside the tray round Read and the Track / Peek switch. */
+private val TrayPadding = 6.dp
+
 /** issue #822 — the line under the switch while the book is on Peek. */
 internal const val PEEK_HELP = "Opens the book without saving your place or syncing progress. Remembered for this book."
 
@@ -973,10 +976,10 @@ private fun ActionButtons(
     val peekSlot = peek?.takeIf { canOpen }
     val several = readAlongInfo != null || listen != null
     if (peekSlot != null) {
-        val tray = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), Pill)
-            .padding(6.dp)
+        // issue #859 — the tray is a pill round one line, and a rounded rectangle (the Details
+        // card's corners) round two, with Track / Peek centred under the button(s).
+        val trayColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+        val stackedTray = MaterialTheme.shapes.large
         val switch: @Composable () -> Unit = {
             ChoiceRow(
                 options = listOf(PeekMode.TRACK, PeekMode.PEEK),
@@ -989,16 +992,28 @@ private fun ActionButtons(
             )
         }
         if (several) {
-            Column(tray, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                Modifier.fillMaxWidth().background(trayColor, stackedTray).padding(TrayPadding),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 ReadButtons(readButton, readAlongInfo != null, listen, readAlong)
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { switch() }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { switch() }
             }
         } else {
-            Row(tray, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Tight sides, so Read keeps to one line beside the switch in a narrow column.
-                readButton(Modifier.weight(1f), PaddingValues(horizontal = 12.dp))
-                switch()
-            }
+            // issue #859 — beside the switch while Read keeps its word on one line (tight sides
+            // help), else Read across the tray and the switch centred under it, as with Listen.
+            ButtonBesideSwitch(
+                gap = 8.dp,
+                lineGap = 6.dp,
+                trayColor = trayColor,
+                trayPadding = TrayPadding,
+                stackedTray = stackedTray,
+                modifier = Modifier.fillMaxWidth(),
+                button = {
+                    readButton(Modifier, PaddingValues(horizontal = 12.dp))
+                },
+                switch = switch,
+            )
         }
         Text(
             if (peekSlot.peeking) {
