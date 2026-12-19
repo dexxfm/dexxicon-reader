@@ -100,6 +100,8 @@ kotlin {
             implementation(libs.mlkit.translate)
             // issue #811 — X-Ray reads the book with Gemini Nano where the phone has it.
             implementation(libs.mlkit.genai.prompt)
+            // issue #811, part 3 — llama.cpp for the downloaded model, on phones without Gemini Nano.
+            implementation(project(":core:llama"))
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)

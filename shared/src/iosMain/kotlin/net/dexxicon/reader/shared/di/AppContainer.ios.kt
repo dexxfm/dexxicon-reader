@@ -151,6 +151,8 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
             ).firstOrNull() as? NSURL)?.path,
         ) + "/webdav",
         networkStatus = net.dexxicon.reader.core.network.ConnectivityMonitor()::currentStatus,
+        // issue #811 — X-Ray's downloaded AI model, kept out of iCloud backups.
+        xrayModelDirectory = net.dexxicon.reader.shared.reader.xray.xrayModelDirectory(),
 
         // identifierForVendor resets if every app from this vendor is uninstalled, unlike
         // Android's ANDROID_ID — acceptable here: a fresh kosync device id just looks like a

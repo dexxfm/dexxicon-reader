@@ -26,6 +26,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.SignalCellularAlt
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Schedule
@@ -166,12 +170,18 @@ fun BoxScope.XRayOverlay(xray: XRayController) {
     val on by xray.on.collectAsState()
     val progress by xray.progress.collectAsState()
     val back by xray.back.collectAsState()
-    val reading = on && progress.reading && !progress.done
+    // Part 3: while the downloaded model comes, the same bar shows the download (board 1c).
+    val model = xray.model?.collectAsState()?.value
+    val downloading = on && model != null && model !is XRayModelState.Ready
+    val stopped = downloading && (model is XRayModelState.Failed || model is XRayModelState.Absent)
+    val reading = downloading || (on && progress.reading && !progress.done)
     // Shown again each time X-Ray is turned on, or the ring is tapped.
     var barShown by rememberSaveable(on) { mutableStateOf(true) }
     var shownAt by remember { mutableStateOf(0) }
-    LaunchedEffect(barShown, shownAt, reading) {
-        if (barShown && reading) {
+    LaunchedEffect(stopped) { if (stopped) barShown = true }
+    LaunchedEffect(barShown, shownAt, reading, stopped) {
+        // A stopped download stays up, for its Try again.
+        if (barShown && reading && !stopped) {
             delay(BAR_SECONDS * 1000L)
             barShown = false
         }
@@ -186,17 +196,75 @@ fun BoxScope.XRayOverlay(xray: XRayController) {
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
         ) {
-            ProgressBar(progress, onHide = { barShown = false })
+            if (downloading && model != null) {
+                DownloadBar(model, onRetry = xray::retryDownload, onHide = { barShown = false })
+            } else {
+                ProgressBar(progress, onHide = { barShown = false })
+            }
         }
     }
     if (reading && (!barShown || b != null)) {
+        val fraction = if (downloading) downloadFraction(model) else progress.fraction
+        val percent = (fraction * 100).toInt().coerceIn(0, 100)
         Ring(
-            progress.fraction,
+            fraction,
             Modifier.align(Alignment.BottomStart).padding(start = 4.dp).clickable(role = Role.Button) {
                 barShown = true
                 shownAt++
-            }.semantics { contentDescription = XRayText.ring(progress.percent) },
+            }.semantics { contentDescription = if (downloading) XRayText.downloadRing(percent) else XRayText.ring(progress.percent) },
         )
+    }
+}
+
+private fun downloadFraction(model: XRayModelState?): Float = when (model) {
+    is XRayModelState.Downloading -> model.fraction
+    is XRayModelState.Checking -> 1f
+    is XRayModelState.Failed -> if (model.total > 0) (model.done.toFloat() / model.total).coerceIn(0f, 1f) else 0f
+    else -> 0f
+}
+
+/** Board 1c: the model's download, in the reading bar's place; stopped, it says why, with Try again. */
+@Composable
+private fun DownloadBar(model: XRayModelState, onRetry: () -> Unit, onHide: () -> Unit) {
+    val fraction = downloadFraction(model)
+    val (head, sub) = when (model) {
+        is XRayModelState.Downloading -> XRayText.downloading((fraction * 100).toInt()) to XRayText.downloadingSub(model.done, model.total)
+        is XRayModelState.Checking -> XRayText.CHECKING to XRayText.CHECKING_SUB
+        is XRayModelState.Failed -> XRayText.DOWNLOAD_STOPPED to XRayText.downloadStopped(model.problem, model.done, model.total)
+        else -> XRayText.DOWNLOAD_STOPPED to XRayText.downloadStopped(null, 0, 0)
+    }
+    val stopped = model is XRayModelState.Failed || model is XRayModelState.Absent
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = einkShadow(6.dp),
+        border = einkBorder(),
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Column(Modifier.padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Filled.Download, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(head, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (stopped) {
+                    TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 40.dp)) { Text(XRayText.TRY_AGAIN) }
+                } else {
+                    IconButton(onClick = onHide) {
+                        Icon(Icons.Filled.Close, contentDescription = XRayText.HIDE_BAR, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (!stopped) {
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth().padding(end = 10.dp),
+                    drawStopIndicator = {},
+                )
+            }
+        }
     }
 }
 
@@ -278,7 +346,9 @@ private fun BackPill(back: XRayBack, xray: XRayController, modifier: Modifier = 
 fun XRaySheets(xray: XRayController) {
     val intro by xray.intro.collectAsState()
     val allNames by xray.allNamesShown.collectAsState()
+    val downloadAsk by xray.downloadAsk.collectAsState()
     if (intro) IntroSheet(xray)
+    if (downloadAsk) DownloadSheet(xray)
     if (allNames) AllNamesSheet(xray)
 }
 
@@ -287,6 +357,8 @@ fun XRaySheets(xray: XRayController) {
 private fun IntroSheet(xray: XRayController) {
     // With the phone's AI, the sheet says so, and that it uses more battery (board 1).
     val ai = xray.brain.summaries
+    // Part 3: with the downloaded model, it doesn't say the AI is built in, and says it's slower.
+    val downloaded = xray.download != null
     // Open all the way: the buttons are at the bottom.
     ModalBottomSheet(
         scrimColor = einkSheetScrim(),
@@ -311,7 +383,7 @@ private fun IntroSheet(xray: XRayController) {
             )
             Text(
                 buildAnnotatedString {
-                    val text = XRayText.introText(xray.bookTitle, ai)
+                    val text = XRayText.introText(xray.bookTitle, ai, downloaded)
                     val at = if (xray.bookTitle.isBlank()) -1 else text.indexOf(xray.bookTitle)
                     if (at < 0) {
                         append(text)
@@ -329,7 +401,12 @@ private fun IntroSheet(xray: XRayController) {
                 if (ai) Icons.Filled.BatteryFull else Icons.Filled.Inventory2,
                 Icons.Filled.VisibilityOff,
             )
-            (if (ai) XRayText.INTRO_POINTS_AI else XRayText.INTRO_POINTS).forEachIndexed { i, (head, text) ->
+            val points = when {
+                ai && downloaded -> XRayText.INTRO_POINTS_DOWNLOADED
+                ai -> XRayText.INTRO_POINTS_AI
+                else -> XRayText.INTRO_POINTS
+            }
+            points.forEachIndexed { i, (head, text) ->
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Icon(icons[i], contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                     Text(
@@ -345,6 +422,66 @@ private fun IntroSheet(xray: XRayController) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 TextButton(onClick = { xray.introAnswered(false) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(XRayText.NOT_NOW) }
                 Button(onClick = { xray.introAnswered(true) }, shape = Pill, modifier = Modifier.heightIn(min = 48.dp)) { Text(XRayText.TURN_ON) }
+            }
+        }
+    }
+}
+
+/**
+ * issue #811, part 3 — board 1b, the second sheet on a phone without built-in AI: X-Ray downloads
+ * its AI model once, for every book. On mobile data it says so. Not now leaves X-Ray off.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DownloadSheet(xray: XRayController) {
+    val files = xray.download ?: return
+    val bytes = files.spec.bytes
+    val metered = remember { files.metered() }
+    ModalBottomSheet(
+        scrimColor = einkSheetScrim(),
+        dragHandle = EinkAwareSheetHandle,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = { xray.downloadAnswered(false) },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 20.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(48.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+            Text(
+                XRayText.DOWNLOAD_TITLE,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(XRayText.DOWNLOAD_TEXT, style = MaterialTheme.typography.bodyLarge)
+            val icons = listOf(Icons.Filled.CloudDownload, Icons.Filled.Storage, Icons.Filled.Lock, Icons.Filled.Schedule)
+            XRayText.downloadPoints(bytes).forEachIndexed { i, (head, text) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(icons[i], contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(head) }
+                            append(" ")
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(text) }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            if (metered) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(Icons.Filled.SignalCellularAlt, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(22.dp))
+                    Text(XRayText.onMobileData(bytes), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                TextButton(onClick = { xray.downloadAnswered(false) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(XRayText.NOT_NOW) }
+                Button(onClick = { xray.downloadAnswered(true) }, shape = Pill, modifier = Modifier.heightIn(min = 48.dp)) { Text(XRayText.DOWNLOAD) }
             }
         }
     }

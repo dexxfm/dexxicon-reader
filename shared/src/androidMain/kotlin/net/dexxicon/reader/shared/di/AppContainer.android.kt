@@ -94,6 +94,8 @@ fun createAppContainer(
     val engine = sharedOkHttpClient
         ?.let { OkHttp.create { preconfigured = it } }
         ?: OkHttp.create()
+    val xrayModelDirectory = appContext.noBackupFilesDir.resolve("xray-model").absolutePath
+    net.dexxicon.reader.shared.reader.xray.installXRayLlama(appContext, xrayModelDirectory)
     return AppContainer(
         engine = engine,
         credentialStore = credentialStore,
@@ -124,6 +126,8 @@ fun createAppContainer(
         // issue #616 — kept with the app's files: details are read once per book, not per launch.
         webDavDirectory = appContext.filesDir.resolve("webdav").absolutePath,
         networkStatus = networkStatus,
+        // issue #811 — X-Ray's downloaded AI model: not in Android's backup, it's downloaded again instead.
+        xrayModelDirectory = xrayModelDirectory,
 
         bookFileWriter = AndroidBookFileWriter(appContext),
         // issue #628 — backups.

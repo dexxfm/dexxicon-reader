@@ -81,7 +81,7 @@ internal fun XRayCardTab(state: LookUpState, lookUp: LookUpController) {
         ) {
             Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(22.dp))
-                Text(XRayText.NO_SUMMARY, style = MaterialTheme.typography.bodyMedium)
+                Text(xray?.noSummary ?: XRayText.NO_SUMMARY, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
