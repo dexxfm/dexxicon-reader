@@ -339,7 +339,7 @@ class LookUpControllerTest {
     }
 }
 
-private class FakePorts : LookUpPorts {
+internal class FakePorts : LookUpPorts {
     override val settings = MutableStateFlow(LookUpSettings())
     override val shelf = MutableStateFlow(Shelf(loaded = true))
     val saved = MutableStateFlow<List<SavedWord>>(emptyList())

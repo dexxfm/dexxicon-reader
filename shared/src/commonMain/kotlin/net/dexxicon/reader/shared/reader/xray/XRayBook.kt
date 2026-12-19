@@ -38,7 +38,7 @@ class XRayBook(val files: List<XRayFile>, val contents: List<XRayContentsEntry>)
     /** For each file, the index in [contents] of the entry it's in (the last one starting at or before it), or null before the first. */
     private val contentsIndex: List<Int?> = run {
         val firstEntryOf = mutableMapOf<Int, Int>()
-        contents.forEachIndexed { i, entry -> byHref[bare(entry.href)]?.let { file -> firstEntryOf.getOrPut(file) { i } } }
+        contents.forEachIndexed { i, entry -> byHref[bare(entry.href)]?.let { file -> if (file !in firstEntryOf) firstEntryOf[file] = i } }
         var last: Int? = null
         files.indices.map { file ->
             firstEntryOf[file]?.let { last = it }
@@ -67,7 +67,8 @@ class XRayBook(val files: List<XRayFile>, val contents: List<XRayContentsEntry>)
         val progression = if (length > 0) (offset.toDouble() / length).coerceIn(0.0, 1.0) else 0.0
         return buildJsonObject {
             put("href", f.href)
-            put("type", f.type)
+            // Readium needs a media type; iOS doesn't pass one, and a book's text is XHTML.
+            put("type", f.type.ifBlank { "application/xhtml+xml" })
             putJsonObject("locations") {
                 put("progression", progression)
                 if (page != null && page > 0) put("position", page)

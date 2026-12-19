@@ -90,7 +90,7 @@ class XRayIndex(val saved: XRaySaved, val book: XRayBook) {
             }
             for (other in near) {
                 counts[other] = (counts[other] ?: 0) + 1
-                firstSeen.getOrPut(other) { order++ }
+                if (other !in firstSeen) firstSeen[other] = order++
             }
         }
         return counts.entries

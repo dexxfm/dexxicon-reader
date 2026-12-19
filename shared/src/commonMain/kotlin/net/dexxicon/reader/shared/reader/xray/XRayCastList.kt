@@ -8,6 +8,8 @@ object XRayCastList {
     /** What a contents title says the section is: a cast list (its names are people), a glossary, or neither (null). */
     fun sectionKind(title: String): XRayKind? {
         val t = title.lowercase().replace(Regex("[^a-z' ]"), " ").replace(Regex("\\s+"), " ").trim()
+        // A long title only mentions the word ("The Characters of the Road Ahead and Their Troubles").
+        if (t.split(' ').size > MAX_TITLE_WORDS) return null
         return when {
             CAST.any { t == it || t.startsWith("$it ") || t.endsWith(" $it") } -> XRayKind.PERSON
             GLOSSARY.any { t == it || t.startsWith("$it ") || t.endsWith(" $it") } -> XRayKind.NAME
@@ -43,6 +45,8 @@ object XRayCastList {
             ?: entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
             ?: entries.firstOrNull { entry -> entry.name.split(' ', '-').any { it == name } }
             ?: entries.firstOrNull { entry -> name.contains(' ') && entry.name.contains(name) }
+
+    private const val MAX_TITLE_WORDS = 5
 
     private val CAST = listOf(
         "cast of characters", "cast", "characters", "list of characters", "dramatis personae", "principal characters",
