@@ -54,6 +54,7 @@ class StumpCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         listBooks(server, mediaFilter(shelfId, null, query, formats), orderBy(sort), page, pageSize)
     }
@@ -154,6 +155,7 @@ class StumpCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         when (group.kind) {
             BookGroupKind.LIBRARY ->
@@ -193,6 +195,7 @@ class StumpCatalogSource(
         format = formatOf(extension),
         shelfId = libraryId,
         seriesId = seriesId,
+        readingStatus = readingStatus(),
     )
 
     private fun StumpSeries.toGroup(server: Server) = BookGroup(

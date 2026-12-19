@@ -100,6 +100,31 @@ class KomgaCatalogSourceTest {
     }
 
     @Test
+    fun unreadOnlyAsksKomgaForUnreadAndInProgressBooks() = runTest {
+        // issue #832
+        val source = source(mapOf("/api/v1/books/list" to (HttpStatusCode.OK to page(epub, comic))))
+
+        val books = (source.books(server, null, null, BookSort.TITLE, 0, 20, unreadOnly = true) as Outcome.Success).value.books
+
+        val body = (requests.single().body as TextContent).text
+        assertThat(body).contains(""""readStatus":{"operator":"is","value":"UNREAD"}""")
+        assertThat(body).contains(""""readStatus":{"operator":"is","value":"IN_PROGRESS"}""")
+        assertThat(books.map { it.readingStatus }).containsExactly(ReadingStatus.READ, ReadingStatus.UNREAD).inOrder()
+    }
+
+    @Test
+    fun withoutUnreadOnlyNoReadStatusIsSent() = runTest {
+        val source = source(mapOf("/api/v1/books/list" to (HttpStatusCode.OK to page(comic))))
+        val series = BookGroup(server.id, BookGroupKind.SERIES, "s2", "GIGANT")
+
+        source.groupBooks(server, series, null, BookSort.RECENT, 0, 50)
+        source.groupBooks(server, series, null, BookSort.RECENT, 0, 50, unreadOnly = true)
+
+        assertThat((requests[0].body as TextContent).text).doesNotContain("readStatus")
+        assertThat((requests[1].body as TextContent).text).contains("readStatus")
+    }
+
+    @Test
     fun aBookDetailDownloadsTheWholeFileAndKnowsItsReadingStatus() = runTest {
         val source = source(
             mapOf(

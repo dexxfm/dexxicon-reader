@@ -41,6 +41,7 @@ class CalibreCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         listBooks(server, shelfId, searchTerms(query), sort, page, pageSize, formats)
     }
@@ -122,6 +123,7 @@ class CalibreCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         when (group.kind) {
             BookGroupKind.LIBRARY -> listBooks(server, group.id, searchTerms(query), sort, page, pageSize, formats)

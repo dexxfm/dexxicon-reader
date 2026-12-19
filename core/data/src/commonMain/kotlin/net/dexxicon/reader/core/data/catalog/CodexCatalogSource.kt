@@ -53,6 +53,7 @@ class CodexCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         if (!offersAny(formats)) return@call BookPage(emptyList(), page, hasMore = false, total = 0)
         val ref = shelfId?.let(GroupRef::parse)
@@ -181,6 +182,7 @@ class CodexCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         val ref = GroupRef.parse(group.id) ?: throw NotFoundException()
         if (!offersAny(formats)) return@call BookPage(emptyList(), page, hasMore = false, total = 0)
@@ -229,6 +231,7 @@ class CodexCatalogSource(
             seriesIndex = issueNumber,
             coverUrl = coverUrl(server, pk),
             format = formatOf(extension),
+            readingStatus = readingStatus(finished, page),
         )
     }
 

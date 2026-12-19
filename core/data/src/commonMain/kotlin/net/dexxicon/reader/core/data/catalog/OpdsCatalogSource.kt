@@ -91,6 +91,7 @@ class OpdsCatalogSource(private val client: OpdsClient) : CatalogSource {
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         val start = when {
             // issue #293 — a chosen facet is its own list (it already carries any search).
@@ -154,6 +155,7 @@ class OpdsCatalogSource(private val client: OpdsClient) : CatalogSource {
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = books(server, group.id, query, sort, page, pageSize, formats, facetHref)
 
     override suspend fun detail(server: Server, bookId: String): Outcome<BookDetail> = call {

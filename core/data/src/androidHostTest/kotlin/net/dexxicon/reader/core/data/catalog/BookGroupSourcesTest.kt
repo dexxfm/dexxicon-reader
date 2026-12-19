@@ -19,6 +19,7 @@ import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitBrowseApi
@@ -274,5 +275,36 @@ class BookGroupSourcesTest {
         assertThat(searched.groups.map { it.id }).containsExactly("Dune")
         // The 3.5.0 response has no paging, so there is no page 2.
         assertThat(source.series(grimmory, null, 1, 40).value().groups).isEmpty()
+    }
+
+    // --- issue #832: each book's reading status comes with the list -------------------------
+
+    @Test
+    fun `BookOrbit list books carry their reading status`() = runBlocking<Unit> {
+        val source = BookOrbitCatalogSource(
+            BookOrbitBrowseApi(
+                client(
+                    """{"items":[{"id":1,"title":"Done","readStatus":{"status":"READ"}},
+                        {"id":2,"title":"Dropped","readStatus":{"status":"ABANDONED"}},
+                        {"id":3,"title":"Untouched"}],"total":3,"page":0,"size":40}""",
+                ),
+            ),
+        )
+        val books = source.books(bookOrbit, null, null, BookSort.TITLE, 0, 40, unreadOnly = true).value().books
+
+        assertThat(books.map { it.readingStatus })
+            .containsExactly(ReadingStatus.READ, ReadingStatus.ABANDONED, null).inOrder()
+        // Nothing about status goes to BookOrbit: the device drops finished books.
+        assertThat(bodies.single()).doesNotContain("readStatus")
+    }
+
+    @Test
+    fun `Grimmory list books carry their reading status`() = runBlocking<Unit> {
+        val read = bookJson(5, "Dune", "EPUB").replaceFirst("{", """{"readStatus":"READ",""")
+        val source = GrimmoryCatalogSource(GrimmoryBrowseApi(routed(mapOf("/api/v1/books/page" to pageJson(read, bookJson(6, "Emma", "EPUB"))))))
+
+        val books = source.books(grimmory, null, null, BookSort.TITLE, 0, 40, unreadOnly = true).value().books
+
+        assertThat(books.map { it.readingStatus }).containsExactly(ReadingStatus.READ, null).inOrder()
     }
 }

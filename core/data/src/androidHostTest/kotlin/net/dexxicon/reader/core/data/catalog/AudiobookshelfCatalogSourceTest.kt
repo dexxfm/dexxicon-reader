@@ -227,6 +227,41 @@ class AudiobookshelfCatalogSourceTest {
     }
 
     @Test
+    fun unreadOnlyAsksForBooksNotFinishedAndReadsEachBooksStatusFromTheAccount() = runTest {
+        // issue #832
+        val source = source(
+            mapOf(
+                "/api/libraries/lib1/items" to page(listItem("i1", "Done", 1), listItem("i2", "Half", 1), listItem("i3", "New", 1)),
+                "/api/me" to """{"mediaProgress":[{"libraryItemId":"i1","isFinished":true},
+                    {"libraryItemId":"i2","currentTime":30}]}""",
+            ),
+        )
+
+        val books = (source.books(server, "lib1", null, BookSort.RECENT, 0, 20, unreadOnly = true) as Outcome.Success).value.books
+
+        assertThat(books.map { it.readingStatus })
+            .containsExactly(ReadingStatus.READ, ReadingStatus.READING, ReadingStatus.UNREAD).inOrder()
+        val items = requests.first { it.url.encodedPath == "/api/libraries/lib1/items" }
+        assertThat(items.url.parameters["filter"]).isEqualTo("progress.bm90LWZpbmlzaGVk")
+    }
+
+    @Test
+    fun theItemsListTakesOneFilterSoEbooksOnlyComesFirst() {
+        assertThat(AudiobookshelfCatalogSource.itemsFilter(null, unreadOnly = false)).isNull()
+        assertThat(AudiobookshelfCatalogSource.itemsFilter(null, unreadOnly = true)).isEqualTo("progress.bm90LWZpbmlzaGVk")
+        assertThat(AudiobookshelfCatalogSource.itemsFilter(setOf(ContentFormat.AUDIOBOOK), unreadOnly = true))
+            .isEqualTo("progress.bm90LWZpbmlzaGVk")
+        assertThat(AudiobookshelfCatalogSource.itemsFilter(setOf(ContentFormat.EPUB), unreadOnly = true)).isEqualTo("ebooks.ZWJvb2s=")
+    }
+
+    @Test
+    fun withoutUnreadOnlyTheAccountIsNotAsked() = runTest {
+        source(mapOf("/api/libraries/lib1/items" to page(listItem("i1", "One", 1)))).library()
+
+        assertThat(requests.map { it.url.encodedPath }).doesNotContain("/api/me")
+    }
+
+    @Test
     fun continueListsPairEachBookWithItsProgress() = runTest {
         val source = source(
             mapOf(

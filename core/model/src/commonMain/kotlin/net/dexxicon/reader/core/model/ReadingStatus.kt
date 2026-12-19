@@ -13,6 +13,12 @@ enum class ReadingStatus(val label: String) {
     READ("Finished"),
     ABANDONED("Did not finish");
 
+    /**
+     * issue #832 — done with, for the Library's "Unread only": Finished, Did not finish, and
+     * Rereading (read through once already). Every other status is still unread.
+     */
+    val countsAsFinished: Boolean get() = this == READ || this == ABANDONED || this == REREADING
+
     companion object {
         /** Parse whatever a server sent (any case, `_`-separated or not). */
         fun fromServer(raw: String?): ReadingStatus? =

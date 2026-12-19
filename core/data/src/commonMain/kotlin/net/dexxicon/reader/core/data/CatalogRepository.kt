@@ -33,6 +33,7 @@ import net.dexxicon.reader.core.model.SeriesPage
 import net.dexxicon.reader.core.model.seriesKey
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
+import net.dexxicon.reader.core.model.UnreadFilter
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -109,9 +110,12 @@ class CatalogRepository(
         /** Keep only these content formats; null = all. Passed to the source (issue #287) and
          *  applied client-side to the page too. */
         formats: Set<ContentFormat>? = null,
+        /** issue #832 — only books not finished; null = all. */
+        unread: UnreadFilter? = null,
     ): Outcome<BookPage> = withContext(io) {
         val (server, source) = resolve(serverId) ?: return@withContext notFound()
-        val result = source.books(server, shelfId, query, sort, page, pageSize, formats)
+        val result = source.books(server, shelfId, query, sort, page, pageSize, formats, unreadOnly = unread != null)
+            .keeping(unread)
         when {
             formats == null -> result
             result is Outcome.Success -> Outcome.Success(
@@ -159,6 +163,8 @@ class CatalogRepository(
         pageSize: Int = DEFAULT_PAGE_SIZE,
         /** Keep only these content formats; null = all. Applied to the merged result. */
         formats: Set<ContentFormat>? = null,
+        /** issue #832 — only books not finished; null = all. Applied to each server's page. */
+        unread: UnreadFilter? = null,
     ): Outcome<AggregatedBookPage> = withContext(io) {
         val servers = serverRepository.servers.first()
         if (servers.isEmpty()) {
@@ -169,7 +175,8 @@ class CatalogRepository(
             servers.map { server ->
                 async {
                     server to inTime(server, servers.size) {
-                        sourceFor(server).books(server, null, query, sort, page, pageSize, formats)
+                        sourceFor(server).books(server, null, query, sort, page, pageSize, formats, unreadOnly = unread != null)
+                            .keeping(unread)
                     }
                 }
             }.awaitAll()
@@ -279,6 +286,8 @@ class CatalogRepository(
         formats: Set<ContentFormat>? = null,
         /** issue #293 — a catalog facet to list instead (only meaningful for one group). */
         facetHref: String? = null,
+        /** issue #832 — only books not finished; null = all. Applied to each server's page. */
+        unread: UnreadFilter? = null,
     ): Outcome<AggregatedBookPage> = withContext(io) {
         if (groups.isEmpty()) return@withContext Outcome.Success(AggregatedBookPage(emptyList(), hasMore = false))
         val facet = facetHref.takeIf { groups.size == 1 }
@@ -288,7 +297,8 @@ class CatalogRepository(
                     val server = serverRepository.get(group.serverId)
                         ?: return@async null to notFound<BookPage>()
                     server to inTime(server, groups.size) {
-                        sourceFor(server).groupBooks(server, group, query, sort, page, pageSize, formats, facet)
+                        sourceFor(server).groupBooks(server, group, query, sort, page, pageSize, formats, facet, unread != null)
+                            .keeping(unread)
                     }
                 }
             }.awaitAll()
@@ -309,6 +319,13 @@ class CatalogRepository(
             else merged.copy(books = merged.books.filter { it.format in formats }),
         )
     }
+
+    /**
+     * issue #832 — [unread] applied to one server's page, before pages merge: a merged book keeps
+     * no status. Its paging stays the server's, so an emptied page still pages on.
+     */
+    private fun Outcome<BookPage>.keeping(unread: UnreadFilter?): Outcome<BookPage> =
+        if (unread == null || this !is Outcome.Success) this else Outcome.Success(value.copy(books = value.books.filter(unread::keeps)))
 
     private fun <T> notFound(): Outcome<T> =
         Outcome.Failure(DexxiconError.NotFound("Server not found"))

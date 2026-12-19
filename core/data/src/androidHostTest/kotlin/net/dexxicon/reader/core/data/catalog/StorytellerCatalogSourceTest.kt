@@ -87,11 +87,11 @@ class StorytellerCatalogSourceTest {
         ),
     )
 
-    private fun source(): StorytellerCatalogSource {
+    private fun source(list: List<String> = books): StorytellerCatalogSource {
         val engine = MockEngine { request ->
             requests += request
             val body = when (request.url.encodedPath) {
-                "/api/v2/books" -> books.joinToString(",", "[", "]")
+                "/api/v2/books" -> list.joinToString(",", "[", "]")
                 "/api/v2/collections" -> """[{"uuid":"c1","name":"Sci-fi","description":null,"public":1}]"""
                 "/api/v2/books/b1" -> books[0]
                 "/api/v2/books/b2" -> books[1]
@@ -167,6 +167,26 @@ class StorytellerCatalogSourceTest {
         assertThat(seveneves.seriesIndex).isEqualTo(2.0)
         assertThat(seveneves.seriesId).isEqualTo("s1")
         assertThat(seveneves.coverUrl).isEqualTo("https://st.test/api/v2/books/b1/cover")
+    }
+
+    @Test
+    fun unreadOnlyLeavesFinishedBooksOutBeforePaging() = runTest {
+        // issue #832 — the whole list is here, so a page is full of unread books.
+        val source = source(
+            listOf(
+                book("r1", "Alpha", "2026-10-01 10:00:00", status = "Read"),
+                book("r2", "Beta", "2026-10-02 10:00:00"),
+                book("r3", "Gamma", "2026-10-03 10:00:00", status = "Reading"),
+            ),
+        )
+
+        val page = source.books(server, null, null, BookSort.TITLE, 0, 2, unreadOnly = true).value()
+        val all = source.books(server, null, null, BookSort.TITLE, 0, 2).value()
+
+        assertThat(page.books.map { it.title }).containsExactly("Beta", "Gamma").inOrder()
+        assertThat(page.hasMore).isFalse()
+        assertThat(page.books.map { it.readingStatus }).containsExactly(ReadingStatus.UNREAD, ReadingStatus.READING).inOrder()
+        assertThat(all.books.first().readingStatus).isEqualTo(ReadingStatus.READ)
     }
 
     @Test

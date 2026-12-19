@@ -74,11 +74,13 @@ class KavitaCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         val statements = listOfNotNull(
             shelfId?.let { statement(FIELD_LIBRARY, EQUAL, it) },
             nameStatement(query),
             formatStatement(formats),
+            unreadStatement(unreadOnly),
         )
         seriesCards(server, statements, sortOptions(sort), page, pageSize)
     }
@@ -252,10 +254,13 @@ class KavitaCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         when (group.kind) {
             BookGroupKind.LIBRARY -> {
-                val statements = listOfNotNull(statement(FIELD_LIBRARY, EQUAL, group.id), nameStatement(query), formatStatement(formats))
+                val statements = listOfNotNull(
+                    statement(FIELD_LIBRARY, EQUAL, group.id), nameStatement(query), formatStatement(formats), unreadStatement(unreadOnly),
+                )
                 seriesCards(server, statements, sortOptions(sort), page, pageSize)
             }
             // Every chapter, in Kavita's reading order: volumes, then loose chapters, then specials.
@@ -278,7 +283,9 @@ class KavitaCatalogSource(
                 }
                 else -> {
                     val id = group.id.removePrefix(COLLECTION_PREFIX)
-                    val statements = listOfNotNull(statement(FIELD_COLLECTION, EQUAL, id), nameStatement(query), formatStatement(formats))
+                    val statements = listOfNotNull(
+                        statement(FIELD_COLLECTION, EQUAL, id), nameStatement(query), formatStatement(formats), unreadStatement(unreadOnly),
+                    )
                     seriesCards(server, statements, sortOptions(sort), page, pageSize)
                 }
             }
@@ -321,7 +328,9 @@ class KavitaCatalogSource(
         if (chapters != null && chapters.isEmpty()) return null
         if (chapters != null && chapters.size == 1) {
             val (volume, chapter) = chapters.single()
+            // issue #832 — the series' own progress comes with this page; the volumes may be cached.
             return chapter.toSummary(server, series, volume, single = true, libraryType)
+                .copy(readingStatus = readingStatusOf(series.pagesRead, series.pages))
         }
         val group = series.toGroup(server, bookCount = chapters?.size)
         return BookSummary(
@@ -334,6 +343,8 @@ class KavitaCatalogSource(
             shelfId = series.libraryId.toString(),
             seriesId = series.id.toString(),
             opensGroup = group,
+            // issue #832 — finished once every page of every book in it is read.
+            readingStatus = readingStatusOf(series.pagesRead, series.pages),
         )
     }
 
@@ -369,6 +380,7 @@ class KavitaCatalogSource(
         format = formatOf(format, extension()),
         shelfId = series.libraryId.toString(),
         seriesId = series.id.toString(),
+        readingStatus = readingStatus(),
     )
 
     private fun KavitaReadingListItem.toSummary(server: Server): BookSummary {
@@ -387,6 +399,7 @@ class KavitaCatalogSource(
             format = formatOf(seriesFormat, null),
             shelfId = libraryId.toString(),
             seriesId = seriesId.toString(),
+            readingStatus = readingStatusOf(pagesRead, pagesTotal),
         )
     }
 
@@ -490,6 +503,10 @@ class KavitaCatalogSource(
         fun nameStatement(query: String?): KavitaFilterStatement? =
             query?.trim()?.takeIf { it.isNotEmpty() }?.let { statement(FIELD_NAME, MATCHES, it) }
 
+        /** issue #832 — series not read to the end (read progress is a percentage); null when not asked. */
+        fun unreadStatement(unreadOnly: Boolean): KavitaFilterStatement? =
+            if (unreadOnly) statement(FIELD_READ_PROGRESS, LESS_THAN, "100") else null
+
         /** The app's formats as Kavita's (1 archive, 3 EPUB, 4 PDF); null when nothing narrows. */
         fun formatStatement(formats: Set<ContentFormat>?): KavitaFilterStatement? {
             val codes = formats.orEmpty().mapNotNull {
@@ -536,7 +553,10 @@ class KavitaCatalogSource(
         fun KavitaChapter.extension(): String? =
             files.firstOrNull()?.extension?.trim()?.removePrefix(".")?.lowercase()?.takeIf { it.isNotBlank() }
 
-        fun KavitaChapter.readingStatus(): ReadingStatus = when {
+        fun KavitaChapter.readingStatus(): ReadingStatus = readingStatusOf(pagesRead, pages)
+
+        /** Read once every page is, reading once one is. */
+        fun readingStatusOf(pagesRead: Int, pages: Int): ReadingStatus = when {
             pages > 0 && pagesRead >= pages -> ReadingStatus.READ
             pagesRead > 0 -> ReadingStatus.READING
             else -> ReadingStatus.UNREAD

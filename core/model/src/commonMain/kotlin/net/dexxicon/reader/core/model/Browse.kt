@@ -166,6 +166,11 @@ data class BookSummary(
     val detailsPending: Boolean = false,
     /** issue #784 — the issue of a magazine this book is (BookOrbit 3.13.0 and later). */
     val issue: MagazineIssue? = null,
+    /**
+     * issue #832 — your reading status, where the server's list says (for the Library's "Unread
+     * only"); null where it doesn't, or for a book with none.
+     */
+    val readingStatus: ReadingStatus? = null,
 ) {
     val authorLine: String get() = authors.joinToString(", ")
 }

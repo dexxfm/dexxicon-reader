@@ -9,6 +9,7 @@ import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.HomeSection
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.core.model.Server
+import net.dexxicon.reader.core.model.UnreadFilter
 import net.dexxicon.reader.shared.home.HomeUiState
 
 internal fun homeShelfBooks(
@@ -16,6 +17,8 @@ internal fun homeShelfBooks(
     home: HomeUiState,
     servers: List<Server>,
     state: LibraryUiState,
+    /** issue #832 — the books read to the end on this device, for "Unread only". */
+    finishedHere: Set<String> = emptySet(),
 ): List<AggregatedBook> {
     val books = when (section) {
         HomeSection.CONTINUE_READING, HomeSection.CONTINUE_LISTENING ->
@@ -27,19 +30,22 @@ internal fun homeShelfBooks(
         }
         HomeSection.DOWNLOADED -> home.downloads.map { it.toLibraryBook(servers) }
     }
-    return books.shownFor(state)
+    return books.shownFor(state, finishedHere)
 }
 
 /**
  * issue #448 — the books on this device, for the Library's Books tab while no server can be
  * reached: finished downloads only, narrowed and ordered by the tab's own search, type and sort.
+ * issue #832 — with "Unread only", books read to the end on this device ([finishedHere]) are left
+ * out: no server is there to say what is finished.
  */
 internal fun downloadedLibraryBooks(
     downloads: List<Download>,
     servers: List<Server>,
     state: LibraryUiState,
+    finishedHere: Set<String> = emptySet(),
 ): List<AggregatedBook> =
-    downloads.filter { it.status == DownloadStatus.DONE }.map { it.toLibraryBook(servers) }.shownFor(state)
+    downloads.filter { it.status == DownloadStatus.DONE }.map { it.toLibraryBook(servers) }.shownFor(state, finishedHere)
 
 private fun Download.toLibraryBook(servers: List<Server>) =
     shelfBook(servers, serverId, bookId, title, authors, coverUrl, format, series, seriesIndex)
@@ -63,10 +69,12 @@ private fun shelfBook(
     )
 }
 
-/** The Library's search, type filter and sort, applied on the device. */
-private fun List<AggregatedBook>.shownFor(state: LibraryUiState): List<AggregatedBook> {
+/** The Library's search, type filter, "Unread only" (issue #832) and sort, applied on the device. */
+private fun List<AggregatedBook>.shownFor(state: LibraryUiState, finishedHere: Set<String>): List<AggregatedBook> {
+    val unread = UnreadFilter(finishedHere)
     val books = filter { book ->
         (state.filter.formats?.contains(book.format) != false) &&
+            (!state.unreadOnly || unread.keeps(book)) &&
             (state.query.isBlank() || book.title.contains(state.query, ignoreCase = true) ||
                 book.authorLine.contains(state.query, ignoreCase = true))
     }

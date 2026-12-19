@@ -50,4 +50,13 @@ class HomeShelfBooksTest {
         val books = homeShelfBooks(HomeSection.ON_DECK, home, servers, LibraryUiState())
         assertThat(books.single().coverAspect).isEqualTo(1.5f)
     }
+
+    @Test
+    fun `unread only drops books read to the end on this device`() {
+        // issue #832
+        val books = homeShelfBooks(HomeSection.DOWNLOADED, home, servers, LibraryUiState(unreadOnly = true), setOf("server::z"))
+        assertThat(books.map { it.primary.bookId }).containsExactly("a")
+        val off = homeShelfBooks(HomeSection.DOWNLOADED, home, servers, LibraryUiState(), setOf("server::z"))
+        assertThat(off.map { it.primary.bookId }).containsExactly("z", "a").inOrder()
+    }
 }

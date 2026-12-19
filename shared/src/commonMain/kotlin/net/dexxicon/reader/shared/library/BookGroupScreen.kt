@@ -233,7 +233,7 @@ fun BookGroupScreen(
                             val shown = state.uiState.value
                             // Every book listed, unfiltered: then the page's own count is the whole of it.
                             val count = shown.books.size.takeIf {
-                                !shown.loading && shown.endReached && shown.query.isBlank() && shown.filter == ContentFilter.ALL
+                                !shown.loading && shown.endReached && shown.query.isBlank() && shown.filter == ContentFilter.ALL && !shown.unreadOnly
                             } ?: group.bookCount
                             collections?.delete(group, allowed, count, onDeleted = onBack)
                         }

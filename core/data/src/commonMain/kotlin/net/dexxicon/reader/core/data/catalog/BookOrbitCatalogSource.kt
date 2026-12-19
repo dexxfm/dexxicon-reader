@@ -68,6 +68,7 @@ class BookOrbitCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         val url = when (shelfId) {
             null -> server.resolve("/api/v1/books/query")
@@ -166,9 +167,10 @@ class BookOrbitCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> {
         val queryPath = when (group.kind) {
-            BookGroupKind.LIBRARY -> return books(server, group.id, query, sort, page, pageSize, formats)
+            BookGroupKind.LIBRARY -> return books(server, group.id, query, sort, page, pageSize, formats, facetHref, unreadOnly)
             BookGroupKind.COLLECTION -> "/api/v1/collections/${group.id}/books/query"
             BookGroupKind.SMART -> "/api/v1/smart-scopes/${group.id}/books/query"
             BookGroupKind.SERIES -> null
@@ -328,6 +330,7 @@ class BookOrbitCatalogSource(
             else -> null
         },
         issue = magazineIssue(),
+        readingStatus = net.dexxicon.reader.core.model.ReadingStatus.fromServer(readStatus?.status),
     )
 
     /** issue #755 — a merged book's audiobook, listed beside its text. */
