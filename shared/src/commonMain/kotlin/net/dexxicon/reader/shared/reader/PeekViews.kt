@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -28,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -78,7 +81,7 @@ fun PeekSwitch(
     here: () -> ReadingProgress? = { null },
     chapterAt: (PeekPlace) -> String? = { null },
 ) {
-    val tonal = MaterialTheme.colorScheme.secondaryContainer
+    val tonal = peekTonal(MaterialTheme.colorScheme.surfaceVariant)
     Surface(
         shape = Pill,
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -97,11 +100,15 @@ fun PeekSwitch(
             colors = ChoiceRowColors(
                 track = MaterialTheme.colorScheme.surfaceVariant,
                 chosen = tonal,
-                onChosen = MaterialTheme.colorScheme.onSecondaryContainer,
+                onChosen = MaterialTheme.colorScheme.onSurface,
             ),
         )
     }
 }
+
+/** issue #822 — a tonal fill: the app's teal (mint in the dark) faintly over [under]. */
+@Composable
+private fun peekTonal(under: Color): Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f).compositeOver(under)
 
 /**
  * issue #822 — "Track from here?", while [peek] asks it: Track from page N, Go back to page M (the
@@ -122,7 +129,7 @@ fun PeekQuestion(peek: ReaderPeek, onGoBack: (ReadingProgress) -> Unit) {
                 Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(PeekMode.TRACK.icon, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(24.dp))
+                Icon(PeekMode.TRACK.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                 Text(
                     "Track from here?",
                     style = MaterialTheme.typography.headlineSmall,
@@ -141,6 +148,10 @@ fun PeekQuestion(peek: ReaderPeek, onGoBack: (ReadingProgress) -> Unit) {
                     }
                     FilledTonalButton(
                         onClick = { peek.goBack()?.let(onGoBack) },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = peekTonal(AlertDialogDefaults.containerColor),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                     ) {
                         Text(asked.backLabel)

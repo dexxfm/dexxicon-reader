@@ -995,7 +995,8 @@ private fun ActionButtons(
             }
         } else {
             Row(tray, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                readButton(Modifier.weight(1f), ButtonDefaults.ContentPadding)
+                // Tight sides, so Read keeps to one line beside the switch in a narrow column.
+                readButton(Modifier.weight(1f), PaddingValues(horizontal = 12.dp))
                 switch()
             }
         }
