@@ -68,6 +68,13 @@ private val FixedMinPadding = 4.dp
 private val FixedMinFontSize = 9.sp
 
 /**
+ * issue #830 — a fixed track's own space at each end: the chosen pill at either end sits as far
+ * in from the track's rounded end as from its top and bottom (4dp). Its options have no gap
+ * between them (only the chosen one shows a pill), and that room goes to the labels' padding.
+ */
+private val FixedEndInset = HalfGap * 2
+
+/**
  * issues #477 and #481 — one setting's choices as a single track, the chosen one filled with
  * the app's teal and ticked, so it stands out in both themes (a FilterChip's chosen colour was
  * the same as the card behind it: 1.0:1 in dark). The options share the width when they fit
@@ -104,6 +111,8 @@ fun <T> ChoiceRow(
     // Clipped to the pill, so a track that scrolls still ends round at the edge it runs under.
     BoxWithConstraints(modifier.fillMaxWidth().clip(Pill)) {
         val available = constraints.maxWidth
+        val endInset = if (scrolls) HalfGap else FixedEndInset
+        val optionGap = if (scrolls) HalfGap else 0.dp
         val scroll = rememberScrollState()
         Layout(
             modifier = Modifier
@@ -129,7 +138,7 @@ fun <T> ChoiceRow(
                         )
                     }
                 }
-                .padding(horizontal = HalfGap),
+                .padding(horizontal = endInset),
             content = {
                 options.forEach { option ->
                     val on = option == selected
@@ -143,7 +152,7 @@ fun <T> ChoiceRow(
                                 role = Role.RadioButton,
                                 onClick = { onSelect(option) },
                             )
-                            .padding(horizontal = HalfGap, vertical = (TapHeight - PillHeight) / 2)
+                            .padding(horizontal = optionGap, vertical = (TapHeight - PillHeight) / 2)
                             .alpha(if (canPick) 1f else 0.38f),
                     ) {
                         Row(
@@ -192,7 +201,7 @@ fun <T> ChoiceRow(
             val height = TapHeight.roundToPx()
             // Each option's label (and tick); the pill padding is added on top by fittedChoiceWidths.
             val content = measurables.map { it.maxIntrinsicWidth(height) }
-            val room = available - (HalfGap * 2).roundToPx()
+            val room = available - (endInset * 2).roundToPx()
             val widths = if (scrolls) {
                 fittedChoiceWidths(
                     content,
