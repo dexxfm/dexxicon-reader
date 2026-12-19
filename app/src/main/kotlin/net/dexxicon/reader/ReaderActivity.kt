@@ -50,6 +50,7 @@ import net.dexxicon.reader.core.data.EndOfBookRules
 import net.dexxicon.reader.core.data.series.SeriesStreamRules
 import net.dexxicon.reader.shared.player.PairedBookAction
 import net.dexxicon.reader.shared.player.PlayerScreen
+import net.dexxicon.reader.shared.player.playerSliderSetting
 import net.dexxicon.reader.shared.reader.ReaderScreenOnController
 import okhttp3.OkHttpClient
 
@@ -257,8 +258,12 @@ class ReaderActivity : FragmentActivity() {
                         val actions = container.playerActions
                         val close: () -> Unit = { if (!navController.popBackStack()) finish() }
                         CloseWhenBookFinishes(container, close)
+                        // issue #821 — the slider's setting, shared with Settings › Audiobooks.
+                        val sliderSetting = playerSliderSetting(container.playerPreferences)
                         if (actions != null) {
                             PlayerScreen(
+                                slider = sliderSetting.slider,
+                                onSwapSlider = sliderSetting.swap,
                                 state = state,
                                 actions = actions,
                                 onBack = close,
