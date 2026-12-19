@@ -2,6 +2,7 @@ package net.dexxicon.reader.shared.reader.curl
 
 import androidx.compose.ui.geometry.Rect
 import kotlin.math.abs
+import net.dexxicon.reader.core.designsystem.component.CURL_DRAG_STEEPNESS
 import net.dexxicon.reader.core.designsystem.component.curlCompletes
 
 /**
@@ -71,17 +72,16 @@ const val PAGE_CURL_FLICK_MIN_POINTS = 16f
 /** A finger held still this long before it moves is choosing text, not turning the page. */
 private const val PAGE_CURL_HOLD_SECONDS = 0.35
 
-/** A pan this much more sideways than up or down is a page turn. */
-private const val PAGE_CURL_SIDEWAYS = 1.2
-
 /**
- * issue #805 — whether a pan on a native page turns it with a curl: clearly sideways ([dx], [dy]:
- * how far it has moved), started straight away rather than after the finger was held still
- * ([heldSeconds]: a long press chooses text), with no text selected and the page not zoomed in.
- * Anything else is left to the page view itself.
+ * issue #805 — whether a pan on a native page turns it with a curl: sideways enough ([dx], [dy]:
+ * how far it has moved; issue #854: up to 60° from level, so a corner pulled up or down turns it
+ * too, as on Android, [CURL_DRAG_STEEPNESS]), started straight away rather than after the finger
+ * was held still ([heldSeconds]: a long press chooses text), with no text selected and the page
+ * not zoomed in. Anything else is left to the page view itself. UIKit starts the pan only once the
+ * finger has moved past its own slop.
  */
 fun pageCurlPanBegins(dx: Double, dy: Double, heldSeconds: Double, selecting: Boolean, zoomed: Boolean): Boolean =
-    !selecting && !zoomed && heldSeconds < PAGE_CURL_HOLD_SECONDS && abs(dx) > 0.0 && abs(dx) >= abs(dy) * PAGE_CURL_SIDEWAYS
+    !selecting && !zoomed && heldSeconds < PAGE_CURL_HOLD_SECONDS && abs(dx) > 0.0 && abs(dy) <= abs(dx) * CURL_DRAG_STEEPNESS
 
 /**
  * issue #805 — whether a drag would have turned the page, for a turn there was no page for (the

@@ -309,7 +309,10 @@ fun Modifier.pageTurnGesture(
                     totalY += d.y
 
                     if (!claimed) {
-                        if (abs(totalX) > slop && abs(totalX) > abs(totalY) * 1.4f) {
+                        // issue #854 — a curl takes a slanting drag too (a corner pulled up or
+                        // down), up to 60° from level; a slide still wants a clearly sideways one.
+                        val drag = if (curls) pageDrag(totalX, totalY, slop) else slideDrag(totalX, totalY, slop)
+                        if (drag == PageDrag.TURN) {
                             val forward = totalX < 0
                             if (!allowTurn(forward, down.position.x, down.position.y)) {
                                 break // e.g. a zoomed page with room to pan this way — let it
@@ -357,7 +360,7 @@ fun Modifier.pageTurnGesture(
                                 if (turn(forward)) turnedForward = forward
                             }
                             change.consume()
-                        } else if (abs(totalY) > slop) {
+                        } else if (drag == PageDrag.OTHER) {
                             break // vertical — hand it to the page (scroll / vertical pan)
                         }
                         if (!stillDown) break
@@ -419,6 +422,17 @@ fun Modifier.pageTurnGesture(
                 }
             }
         }
+}
+
+/**
+ * A slide's drag, as before #854: a turn once it has come past [slop] sideways and clearly more
+ * sideways than up or down (1.4 times), something for the page once it has come past [slop] up
+ * or down without that.
+ */
+internal fun slideDrag(dx: Float, dy: Float, slop: Float): PageDrag = when {
+    abs(dx) > slop && abs(dx) > abs(dy) * 1.4f -> PageDrag.TURN
+    abs(dy) > slop -> PageDrag.OTHER
+    else -> PageDrag.UNDECIDED
 }
 
 /**
