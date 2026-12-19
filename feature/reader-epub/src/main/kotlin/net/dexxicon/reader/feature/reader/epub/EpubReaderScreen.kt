@@ -126,6 +126,7 @@ fun EpubReaderScreen(
                 val resume = viewModel.resumeLocator()
                 s.copy(initialLocator = resume)
             },
+            bookKey = viewModel.bookKey,
             preferences = prefs,
             barFontPath = viewModel::barFontPath,
             highlights = highlights,
@@ -156,6 +157,7 @@ fun EpubReaderScreen(
 @Composable
 private fun ReaderContent(
     state: EpubReaderState.Ready,
+    bookKey: String,
     preferences: net.dexxicon.reader.core.datastore.ReaderDisplayPreferences,
     barFontPath: (String) -> String?,
     highlights: List<net.dexxicon.reader.core.model.Highlight>,
@@ -644,6 +646,7 @@ private fun ReaderContent(
             isReflowable = isReflowable,
             isVerticalText = verticalText,
         ),
+        bookKey = bookKey,
         onBack = onBack,
         preferences = preferences,
         downloadedFonts = state.fonts,

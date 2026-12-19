@@ -14,6 +14,9 @@ import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import net.dexxicon.reader.shared.reader.ReaderScreenOnSetting
 import net.dexxicon.reader.shared.reader.TocList
+import net.dexxicon.reader.shared.reader.ReaderNav
+import net.dexxicon.reader.shared.reader.ReaderNavSheet
+import net.dexxicon.reader.shared.reader.ReaderNavTab
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import net.dexxicon.reader.shared.sideControls
 import net.dexxicon.reader.shared.SideColumnGap
@@ -42,10 +45,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -107,6 +109,8 @@ import net.dexxicon.reader.shared.reader.readerBrightnessGesture
 fun PdfReaderScreen(
     state: PdfReaderUiState,
     onBack: () -> Unit,
+    /** issue #828 — the server and the book, so the reader remembers which tab its sheet was on. */
+    bookKey: String = "",
     preferences: ReaderDisplayPreferences = ReaderDisplayPreferences(),
     bookmarks: List<Bookmark> = emptyList(),
     currentBookmark: Bookmark? = null,
@@ -136,6 +140,7 @@ fun PdfReaderScreen(
         }
         is PdfReaderUiState.Ready -> ReaderContent(
             state = state,
+            bookKey = bookKey,
             onBack = onBack,
             preferences = preferences,
             bookmarks = bookmarks,
@@ -167,6 +172,7 @@ fun PdfReaderScreen(
 @Composable
 private fun ReaderContent(
     state: PdfReaderUiState.Ready,
+    bookKey: String,
     brightness: ReaderBrightness,
     onBack: () -> Unit,
     preferences: ReaderDisplayPreferences,
@@ -185,8 +191,8 @@ private fun ReaderContent(
     readerContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var showBookmarks by remember { mutableStateOf(false) }
-    var showToc by remember { mutableStateOf(false) }
+    // issue #828 — Chapters and Bookmarks share one sheet.
+    var showNav by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     // issue #308 — the app's theme, not the phone's.
     val darkTheme = LocalDarkTheme.current
@@ -230,13 +236,9 @@ private fun ReaderContent(
                                 contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
                             )
                         }
-                        IconButton(onClick = { showBookmarks = true }) {
-                            Icon(Icons.Filled.Bookmarks, contentDescription = "Bookmarks")
-                        }
-                        if (state.toc.isNotEmpty()) {
-                            IconButton(onClick = { showToc = true }) {
-                                Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Contents")
-                            }
+                        // issue #828 — Chapters and Bookmarks, as tabs of one sheet.
+                        IconButton(onClick = { showNav = true }) {
+                            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = NAV_DESCRIPTION)
                         }
                         IconButton(onClick = { showSettings = true }) {
                             Icon(Icons.Filled.Tune, contentDescription = "Display settings")
@@ -295,42 +297,33 @@ private fun ReaderContent(
                 onClick = toggleBookmark,
                 active = currentBookmark != null,
             )
-            SideColumnButton("bookmark.square", Icons.Filled.Bookmarks, "Bookmarks", { showBookmarks = true })
-            if (state.toc.isNotEmpty()) {
-                SideColumnButton("list.bullet", Icons.AutoMirrored.Filled.ListAlt, "Contents", { showToc = true })
-            }
+            SideColumnButton("book", Icons.AutoMirrored.Filled.MenuBook, NAV_DESCRIPTION, { showNav = true })
             SideColumnButton("slider.horizontal.3", Icons.Filled.Tune, "Display settings", { showSettings = true })
         }
     }
     }
 
-    if (showBookmarks) {
-        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showBookmarks = false }) {
-            if (bookmarks.isEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
-                    Text("Tap the bookmark icon to save your place")
-                }
-            } else {
-                LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-                    items(bookmarks.sortedBy { it.pageNumber() ?: Int.MAX_VALUE }, key = { it.id }) { b ->
-                        BookmarkRow(
-                            bookmark = b,
-                            onOpen = { onGoToBookmark(b); showBookmarks = false },
-                            onDelete = { onDeleteBookmark(b.id) },
-                        )
-                    }
-                }
+    if (showNav) {
+        ReaderNavSheet(
+            book = bookKey,
+            tabs = ReaderNav.PDF_TABS,
+            hasChapters = state.toc.isNotEmpty(),
+            bookmarkCount = bookmarks.size,
+            onDismiss = { showNav = false },
+        ) { tab ->
+            when (tab) {
+                ReaderNavTab.BOOKMARKS -> BookmarkList(
+                    bookmarks = bookmarks,
+                    onOpen = { b -> onGoToBookmark(b); showNav = false },
+                    onDelete = { b -> onDeleteBookmark(b.id) },
+                )
+                // A PDF has no highlights: only Chapters and Bookmarks are offered.
+                ReaderNavTab.CHAPTERS, ReaderNavTab.HIGHLIGHTS -> TocList(
+                    entries = state.toc,
+                    currentRef = state.currentTocRef,
+                    onSelect = { entry -> onGoToToc(entry); showNav = false },
+                )
             }
-        }
-    }
-
-    if (showToc) {
-        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showToc = false }) {
-            TocList(
-                entries = state.toc,
-                currentRef = state.currentTocRef,
-                onSelect = { entry -> onGoToToc(entry); showToc = false },
-            )
         }
     }
 
@@ -343,6 +336,33 @@ private fun ReaderContent(
         }
     }
 }
+
+/** The PDF's bookmarks in page order, or the hint for how to add one. */
+@Composable
+private fun BookmarkList(
+    bookmarks: List<Bookmark>,
+    onOpen: (Bookmark) -> Unit,
+    onDelete: (Bookmark) -> Unit,
+) {
+    if (bookmarks.isEmpty()) {
+        Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
+            Text("Tap the bookmark icon to save your place")
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        items(bookmarks.sortedBy { it.pageNumber() ?: Int.MAX_VALUE }, key = { it.id }) { b ->
+            BookmarkRow(
+                bookmark = b,
+                onOpen = { onOpen(b) },
+                onDelete = { onDelete(b) },
+            )
+        }
+    }
+}
+
+/** issue #828 — what the button for the Chapters and Bookmarks sheet says to a screen reader (a PDF has no highlights). */
+private const val NAV_DESCRIPTION = "Chapters and bookmarks"
 
 @Composable
 private fun BookmarkRow(

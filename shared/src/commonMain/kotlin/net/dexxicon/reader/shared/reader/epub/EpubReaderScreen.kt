@@ -23,6 +23,10 @@ import net.dexxicon.reader.shared.reader.ResetTextButton
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import net.dexxicon.reader.shared.reader.ReaderScreenOnSetting
 import net.dexxicon.reader.shared.reader.TocList
+import net.dexxicon.reader.shared.reader.ReaderNav
+import net.dexxicon.reader.shared.reader.ReaderNavSheet
+import net.dexxicon.reader.shared.reader.ReaderNavTab
+import net.dexxicon.reader.shared.reader.ReaderToolFit
 import net.dexxicon.reader.shared.reader.windowIsLandscape
 import net.dexxicon.reader.shared.SideColumnGap
 import net.dexxicon.reader.shared.SideColumnControls
@@ -64,11 +68,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -190,6 +192,8 @@ import net.dexxicon.reader.shared.settings.SettingRow
 fun EpubReaderScreen(
     state: EpubReaderUiState,
     onBack: () -> Unit,
+    /** issue #828 — the server and the book, so the reader remembers which tab its sheet was on. */
+    bookKey: String = "",
     preferences: ReaderDisplayPreferences = ReaderDisplayPreferences(),
     downloadedFonts: List<DownloadedFontFamily> = emptyList(),
     bookmarks: List<Bookmark> = emptyList(),
@@ -267,6 +271,7 @@ fun EpubReaderScreen(
         }
         is EpubReaderUiState.Ready -> ReaderContent(
             state = state,
+            bookKey = bookKey,
             preferences = preferences,
             downloadedFonts = downloadedFonts,
             bookmarks = bookmarks,
@@ -368,10 +373,17 @@ private fun SyncNotice(text: String?, modifier: Modifier = Modifier) {
 
 private const val SYNC_NOTICE_MS = 4_000L
 
+/** issue #828 — the top bar's tools every EPUB has: Add bookmark, the one for chapters, bookmarks and highlights, Display settings. */
+private const val EPUB_FIXED_TOOLS = 3
+
+/** issue #828 — what the button for the Chapters, Bookmarks and Highlights sheet says to a screen reader. */
+private const val NAV_DESCRIPTION = "Chapters, bookmarks and highlights"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReaderContent(
     state: EpubReaderUiState.Ready,
+    bookKey: String,
     brightness: ReaderBrightness,
     preferences: ReaderDisplayPreferences,
     downloadedFonts: List<DownloadedFontFamily>,
@@ -438,10 +450,9 @@ private fun ReaderContent(
             }
         }
     }
-    var showToc by remember { mutableStateOf(false) }
+    // issue #828 — Chapters, Bookmarks and Highlights share one sheet.
+    var showNav by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    var showHighlights by remember { mutableStateOf(false) }
-    var showBookmarks by remember { mutableStateOf(false) }
     var resumeDismissed by remember { mutableStateOf(false) }
     // issue #692 — the slider's chapter label has the space above the slider while it's dragged.
     var scrubbing by remember { mutableStateOf(false) }
@@ -549,9 +560,10 @@ private fun ReaderContent(
         Column(Modifier.fillMaxSize()) {
             if (chromeVisible && sideColumn == null) {
                 BoxWithConstraints {
-                    // Six tools (Listen among them) need the narrow screen's smaller buttons.
-                    val sixTools = listenAction != ListenAction.NONE
-                    val actionModifier = if (sixTools && maxWidth < 360.dp) {
+                    // Add bookmark, Chapters/bookmarks/highlights and Display settings, and Listen
+                    // where the book can be read aloud. A new tool counts itself in here.
+                    val tools = EPUB_FIXED_TOOLS + if (listenAction != ListenAction.NONE) 1 else 0
+                    val actionModifier = if (ReaderToolFit.smallTools(tools, maxWidth.value)) {
                         Modifier.size(40.dp)
                     } else {
                         Modifier
@@ -561,9 +573,9 @@ private fun ReaderContent(
                         expandedHeight = PillTopBarHeight,
                         title = {},
                         navigationIcon = {
-                            // issue #488 — round, with the arrow alone, when six tools leave no
-                            // room for the word.
-                            BackPill(onBack, compact = sixTools && maxWidth < 400.dp)
+                            // issue #488 — round, with the arrow alone, when the tools leave no
+                            // room for the word (issue #828: only on very narrow screens now).
+                            BackPill(onBack, compact = ReaderToolFit.compactBack(tools, maxWidth.value))
                         },
                         actions = {
                             ToolPill {
@@ -573,14 +585,9 @@ private fun ReaderContent(
                                         contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
                                     )
                                 }
-                                IconButton(onClick = { showBookmarks = true }, modifier = actionModifier) {
-                                    Icon(Icons.Filled.Bookmarks, contentDescription = "Bookmarks")
-                                }
-                                IconButton(onClick = { showHighlights = true }, modifier = actionModifier) {
-                                    Icon(Icons.Filled.BorderColor, contentDescription = "Highlights")
-                                }
-                                IconButton(onClick = { showToc = true }, modifier = actionModifier) {
-                                    Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = "Contents")
+                                // issue #828 — Chapters, Bookmarks and Highlights, as tabs of one sheet.
+                                IconButton(onClick = { showNav = true }, modifier = actionModifier) {
+                                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = NAV_DESCRIPTION)
                                 }
                                 if (listenAction != ListenAction.NONE) {
                                     // issue #611 — pressed while a voice reads; the narrated book's menu hangs off it.
@@ -708,9 +715,7 @@ private fun ReaderContent(
                 onClick = toggleBookmark,
                 active = currentBookmark != null,
             )
-            SideColumnButton("bookmark.square", Icons.Filled.Bookmarks, "Bookmarks", { showBookmarks = true })
-            SideColumnButton("highlighter", Icons.Filled.BorderColor, "Highlights", { showHighlights = true })
-            SideColumnButton("list.bullet", Icons.AutoMirrored.Filled.ListAlt, "Contents", { showToc = true })
+            SideColumnButton("book", Icons.AutoMirrored.Filled.MenuBook, NAV_DESCRIPTION, { showNav = true })
             if (listenAction != ListenAction.NONE) {
                 Box {
                     SideColumnButton("headphones", Icons.Filled.Headphones, "Listen", { listen() }, active = narrating)
@@ -731,13 +736,32 @@ private fun ReaderContent(
     }
     }
 
-    if (showToc) {
-        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showToc = false }) {
-            TocList(
-                entries = state.toc,
-                currentRef = state.currentTocRef,
-                onSelect = { entry -> onGoToToc(entry); showToc = false },
-            )
+    if (showNav) {
+        ReaderNavSheet(
+            book = bookKey,
+            tabs = ReaderNav.EPUB_TABS,
+            hasChapters = state.toc.isNotEmpty(),
+            bookmarkCount = bookmarks.size,
+            highlightCount = highlights.size,
+            onDismiss = { showNav = false },
+        ) { tab ->
+            when (tab) {
+                ReaderNavTab.CHAPTERS -> TocList(
+                    entries = state.toc,
+                    currentRef = state.currentTocRef,
+                    onSelect = { entry -> onGoToToc(entry); showNav = false },
+                )
+                ReaderNavTab.BOOKMARKS -> BookmarkList(
+                    bookmarks = bookmarks,
+                    onOpen = { b -> onGoToBookmark(b); showNav = false },
+                    onDelete = { b -> onDeleteBookmark(b.id) },
+                )
+                ReaderNavTab.HIGHLIGHTS -> HighlightList(
+                    highlights = highlights,
+                    onSelect = { h -> onGoToHighlight(h); showNav = false },
+                    onEdit = { onActiveHighlightChange(it.id); showNav = false },
+                )
+            }
         }
     }
 
@@ -747,36 +771,6 @@ private fun ReaderContent(
                 preferences = preferences,
                 downloadedFonts = downloadedFonts,
                 onChange = { transform -> scope.launch { onUpdatePreferences(transform) } },
-            )
-        }
-    }
-
-    if (showBookmarks) {
-        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showBookmarks = false }) {
-            if (bookmarks.isEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
-                    Text("Tap the bookmark icon to save your place")
-                }
-            } else {
-                LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-                    items(bookmarks, key = { it.id }) { b ->
-                        BookmarkRow(
-                            bookmark = b,
-                            onOpen = { onGoToBookmark(b); showBookmarks = false },
-                            onDelete = { onDeleteBookmark(b.id) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (showHighlights) {
-        ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = { showHighlights = false }) {
-            HighlightList(
-                highlights = highlights,
-                onSelect = { h -> onGoToHighlight(h); showHighlights = false },
-                onEdit = { onActiveHighlightChange(it.id); showHighlights = false },
             )
         }
     }
@@ -792,6 +786,29 @@ private fun ReaderContent(
                 colors = HighlightColor.choices(highlightColors, active.color),
                 onDelete = { localOnly -> onDeleteHighlight(active.id, localOnly); onActiveHighlightChange(null) },
                 onRetryUpload = { onRetryHighlightUpload(active.id) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BookmarkList(
+    bookmarks: List<Bookmark>,
+    onOpen: (Bookmark) -> Unit,
+    onDelete: (Bookmark) -> Unit,
+) {
+    if (bookmarks.isEmpty()) {
+        Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
+            Text("Tap the bookmark icon to save your place")
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        items(bookmarks, key = { it.id }) { b ->
+            BookmarkRow(
+                bookmark = b,
+                onOpen = { onOpen(b) },
+                onDelete = { onDelete(b) },
             )
         }
     }

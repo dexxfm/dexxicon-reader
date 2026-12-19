@@ -783,6 +783,7 @@ fun EpubReaderViewController(
         Box(Modifier.fillMaxSize()) {
             EpubReaderScreen(
                 state = screenState,
+                bookKey = "$serverId/$bookId",
                 onBack = onBack,
                 preferences = preferences,
                 downloadedFonts = downloadedFonts.filterNot { it.id in missingFonts },
@@ -966,6 +967,7 @@ fun PdfReaderViewController(
         Box(Modifier.fillMaxSize()) {
             PdfReaderScreen(
                 state = screenState,
+                bookKey = "$serverId/$bookId",
                 onBack = onBack,
                 preferences = preferences,
                 bookmarks = bookmarks,

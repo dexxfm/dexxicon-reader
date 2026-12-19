@@ -76,6 +76,9 @@ class PdfReaderViewModel @Inject constructor(
 
     private val route = savedStateHandle.toRoute<PdfReaderRoute>()
 
+    /** issue #828 — the server and the book, so the reader remembers which tab its sheet was on. */
+    val bookKey: String get() = "${route.serverId}/${route.bookId}"
+
     private val _state = MutableStateFlow<PdfReaderState>(PdfReaderState.Loading)
     val state: StateFlow<PdfReaderState> = _state.asStateFlow()
 

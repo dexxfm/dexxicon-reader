@@ -85,6 +85,7 @@ fun PdfReaderScreen(
                 val resume = viewModel.resumeLocator()
                 s.copy(initialLocator = resume)
             },
+            bookKey = viewModel.bookKey,
             preferences = preferences,
             bookmarks = bookmarks,
             onBack = onBack,
@@ -101,6 +102,7 @@ fun PdfReaderScreen(
 @Composable
 private fun ReaderContent(
     state: PdfReaderState.Ready,
+    bookKey: String,
     preferences: net.dexxicon.reader.core.datastore.ReaderDisplayPreferences,
     bookmarks: List<net.dexxicon.reader.core.model.Bookmark>,
     onBack: () -> Unit,
@@ -239,6 +241,7 @@ private fun ReaderContent(
             pageCount = state.pageCount,
             currentTocRef = currentTocRef,
         ),
+        bookKey = bookKey,
         onBack = onBack,
         preferences = preferences,
         bookmarks = bookmarks,
