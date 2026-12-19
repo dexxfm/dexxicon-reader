@@ -88,6 +88,7 @@ import net.dexxicon.reader.shared.reader.lookup.LookUpController
 import net.dexxicon.reader.shared.reader.xray.XRayController
 import net.dexxicon.reader.shared.reader.xray.XRayEngine
 import net.dexxicon.reader.shared.reader.xray.GeminiNano
+import net.dexxicon.reader.shared.reader.xray.XRayBuiltIn
 import net.dexxicon.reader.shared.reader.xray.XRayLocalAi
 import net.dexxicon.reader.shared.reader.xray.XRayStore
 import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
@@ -215,8 +216,8 @@ class EpubReaderViewModel @Inject constructor(
     /** The screen's page, while it's there: the controller marks and follows sentences on it. */
     private var readAlongPage: ReadAlongPage? = null
     private var shownSentence: Pair<NarrationClip?, ReadAlongSentence>? = null
-    /** issue #811 — whether the phone has Gemini Nano, asked while the book opens. */
-    private val nano = viewModelScope.async { GeminiNano.model(appContext) }
+    /** issue #811 — whether the phone has Gemini Nano (#844: or has it still to download), asked while the book opens. */
+    private val nano = viewModelScope.async { GeminiNano.builtIn(appContext) }
 
     private val pagePort = ReadAlongPage(
         showSentence = { clip, style ->
@@ -562,10 +563,13 @@ class EpubReaderViewModel @Inject constructor(
         val store = XRayStore(appContext.noBackupFilesDir.resolve("xray").absolutePath, Dispatchers.IO)
         // Not worth holding the book for: a phone that doesn't answer quickly reads the plain way.
         // Part 3: without Nano, the downloaded model (llama.cpp) on a phone with the memory for it.
-        val setup = XRayLocalAi.setup(withTimeoutOrNull(NANO_CHECK_MS) { nano.await() })
+        val setup = XRayLocalAi.setup(withTimeoutOrNull(NANO_CHECK_MS) { nano.await() } ?: XRayBuiltIn.None)
         val brain = setup.brain
         val engine = XRayEngine(brain, PublicationXRayText(publication), store, route.serverId, route.bookId)
-        return XRayController(viewModelScope, engine, store, brain, title, setup.download, setup.noSummary, setup.onClose)
+        return XRayController(
+            viewModelScope, engine, store, brain, title, setup.download, setup.noSummary, setup.onClose,
+            builtInDownload = setup.builtInDownload,
+        )
             .also { it.lookUp = lookUp }
     }
 

@@ -92,15 +92,16 @@ object XRayText {
     /** "Downloading X-Ray's AI model · 40%". */
     fun downloading(percent: Int): String = "Downloading X-Ray's AI model · $percent%"
 
-    /** "600 MB of 1.3 GB. You can keep reading." */
-    fun downloadingSub(done: Long, total: Long): String = "${size(done)} of ${size(total)}. You can keep reading."
+    /** "600 MB of 1.3 GB. You can keep reading."; without the sizes while they aren't known (the phone's own download, #844). */
+    fun downloadingSub(done: Long, total: Long): String =
+        if (total <= 0) "You can keep reading." else "${size(done)} of ${size(total)}. You can keep reading."
 
     const val CHECKING = "Checking X-Ray's AI model"
     const val CHECKING_SUB = "Almost ready. You can keep reading."
     const val DOWNLOAD_STOPPED = "X-Ray's AI model didn't finish downloading"
 
     fun downloadStopped(problem: XRayDownloadProblem?, done: Long, total: Long): String = when (problem) {
-        XRayDownloadProblem.SPACE -> "There isn't enough free space. It needs ${size(total)}."
+        XRayDownloadProblem.SPACE -> if (total <= 0) "There isn't enough free space." else "There isn't enough free space. It needs ${size(total)}."
         XRayDownloadProblem.DAMAGED -> "The file came down damaged. Try again to download it again."
         XRayDownloadProblem.SERVER -> "The download site didn't answer. Try again later."
         XRayDownloadProblem.NETWORK -> if (done > 0) "The connection dropped. Try again to carry on from ${size(done)}." else "The connection dropped. Try again."

@@ -56,6 +56,7 @@ import net.dexxicon.reader.shared.reader.lookup.LookUpBook
 import net.dexxicon.reader.shared.reader.lookup.LookUpController
 import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
 import net.dexxicon.reader.shared.reader.xray.GeminiNano
+import net.dexxicon.reader.shared.reader.xray.XRayBuiltIn
 import net.dexxicon.reader.shared.reader.xray.XRayController
 import net.dexxicon.reader.shared.reader.xray.XRayEngine
 import net.dexxicon.reader.shared.reader.xray.XRayLocalAi
@@ -294,10 +295,11 @@ class PdfReaderViewModel @Inject constructor(
                 return@launch
             }
             val store = XRayStore(appContext.noBackupFilesDir.resolve("xray").absolutePath, Dispatchers.IO)
-            val setup = XRayLocalAi.setup(withTimeoutOrNull(NANO_CHECK_MS) { GeminiNano.model(appContext) })
+            val setup = XRayLocalAi.setup(withTimeoutOrNull(NANO_CHECK_MS) { GeminiNano.builtIn(appContext) } ?: XRayBuiltIn.None)
             val engine = XRayEngine(setup.brain, text, store, route.serverId, route.bookId)
             _xray.value = XRayController(
                 viewModelScope, engine, store, setup.brain, title, setup.download, setup.noSummary, setup.onClose, underlines = false,
+                builtInDownload = setup.builtInDownload,
             ).also { it.lookUp = lookUp }
         }
     }
