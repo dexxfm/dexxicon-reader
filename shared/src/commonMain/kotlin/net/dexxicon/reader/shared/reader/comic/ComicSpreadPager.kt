@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,9 +69,12 @@ import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderTapZone
 import net.dexxicon.reader.core.designsystem.component.LocalReaderBackdrop
 import net.dexxicon.reader.core.designsystem.component.PageCurlState
+import net.dexxicon.reader.core.designsystem.component.PageDrag
 import net.dexxicon.reader.core.designsystem.component.PrintedPaper
 import net.dexxicon.reader.core.designsystem.component.curlMaxRadius
+import net.dexxicon.reader.core.designsystem.component.detectStillTaps
 import net.dexxicon.reader.core.designsystem.component.drawPageCurl
+import net.dexxicon.reader.core.designsystem.component.pageDrag
 import net.dexxicon.reader.core.designsystem.component.rememberReduceMotion
 import net.dexxicon.reader.core.designsystem.theme.LocalEink
 import net.dexxicon.reader.shared.reader.SpreadLayoutAnchor
@@ -586,8 +588,9 @@ private fun SpreadSurface(
             .semantics {
                 contentDescription = listOfNotNull(pages.joinToString(prefix = "Page ", separator = " and "), panelLabel).joinToString()
             }
+            // issue #854 — a drag (past the touch slop) is never a tap, even one nothing took.
             .pointerInput(Unit) {
-                detectTapGestures(
+                detectStillTaps(
                     onTap = { if (current.isActive()) current.onTap(it) },
                     onDoubleTap = { if (current.isActive()) current.onDoubleTap(it) },
                 )
@@ -630,7 +633,8 @@ private fun SpreadSurface(
                                 mode = when {
                                     current.isStepping() -> DragMode.PANEL_SWIPE
                                     current.canPan(travel) -> DragMode.PAN
-                                    current.curlSwipes() && abs(travel.x) > abs(travel.y) ->
+                                    // issue #854 — a slanting drag curls too, up to 60° from level.
+                                    current.curlSwipes() && pageDrag(travel.x, travel.y, 0f) == PageDrag.TURN ->
                                         if (current.onCurlStart(down.position, travel.x < 0)) DragMode.CURL else DragMode.IGNORE
                                     else -> null
                                 }
