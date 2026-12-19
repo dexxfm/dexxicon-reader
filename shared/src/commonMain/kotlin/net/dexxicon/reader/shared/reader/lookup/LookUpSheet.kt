@@ -79,6 +79,8 @@ import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
 import net.dexxicon.reader.shared.nav.rememberFieldMenuWidth
+import net.dexxicon.reader.shared.reader.xray.XRayCardTab
+import net.dexxicon.reader.shared.reader.xray.XRayMentionsView
 
 /**
  * issue #619 — the sheet over the page for a selected word or passage: what it means, what it is
@@ -109,10 +111,14 @@ fun LookUpSheet(controller: LookUpController) {
             val asking = state.tab == LookUpTab.DICTIONARY && (dictionary is DictionaryPane.Offer || dictionary is DictionaryPane.Downloading)
             if (asking) {
                 DictionaryOffer(dictionary, state, controller)
+            } else if (state.tab == LookUpTab.XRAY && state.xrayMentions) {
+                // issue #811 — the name's mentions, in place of the card.
+                XRayMentionsView(state, controller)
             } else {
                 SheetHeader(state, controller)
                 ChoiceRow(options = state.tabs, selected = state.tab, label = { it.label }, onSelect = controller::show)
                 when (state.tab) {
+                    LookUpTab.XRAY -> XRayCardTab(state, controller)
                     LookUpTab.DICTIONARY -> DictionaryTab(state, controller)
                     LookUpTab.TRANSLATE -> TranslateTab(state, controller)
                     LookUpTab.WIKIPEDIA -> WikipediaTab(state, controller)
@@ -143,6 +149,11 @@ private fun SheetHeader(state: LookUpState, controller: LookUpController) {
             val pronunciation = (state.dictionary as? DictionaryPane.Entries)?.definition?.pronunciation
             if (state.selection.isWord && state.tab == LookUpTab.DICTIONARY && pronunciation != null) {
                 Text(pronunciation, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // issue #811 — what the name is in the book: "Person", "Name in this book".
+            val kind = state.xray?.kind
+            if (state.tab == LookUpTab.XRAY && kind != null) {
+                Text(kind.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (state.selection.isWord) {

@@ -1,0 +1,56 @@
+package net.dexxicon.reader.shared.reader.xray
+
+/**
+ * issue #811 — the book's own cast list or glossary (RobinD42's idea on #811): found by its title in
+ * the contents, read entry by entry, and shown on a name's card under "From the book".
+ */
+object XRayCastList {
+    /** What a contents title says the section is: a cast list (its names are people), a glossary, or neither (null). */
+    fun sectionKind(title: String): XRayKind? {
+        val t = title.lowercase().replace(Regex("[^a-z' ]"), " ").replace(Regex("\\s+"), " ").trim()
+        return when {
+            CAST.any { t == it || t.startsWith("$it ") || t.endsWith(" $it") } -> XRayKind.PERSON
+            GLOSSARY.any { t == it || t.startsWith("$it ") || t.endsWith(" $it") } -> XRayKind.NAME
+            else -> null
+        }
+    }
+
+    /**
+     * The entries in a section's blocks: "Name — what the book says", "Name: …", "Name, …" or
+     * "Name. …", where the name is short and starts with a capital (a glossary's may not).
+     */
+    fun entries(blocks: List<XRayBlock>, kind: XRayKind): List<Pair<XRayBlock, Pair<String, String>>> =
+        blocks.mapNotNull { block -> parse(block.text, kind)?.let { block to it } }
+
+    /** A block's name and text, or null when it isn't an entry. */
+    fun parse(line: String, kind: XRayKind): Pair<String, String>? {
+        // "Mr. Smith" keeps its dot: it isn't where the name ends.
+        val kept = XRayNameFinder.TITLES.fold(line) { acc, title -> acc.replace("$title. ", "$title.\u0000") }
+        val match = ENTRY.find(kept) ?: return null
+        val name = match.groupValues[1].trim().trim('*', '•', '·', '-', ' ').replace('\u0000', ' ')
+        val text = match.groupValues[3].trim().replace('\u0000', ' ')
+        if (name.isEmpty() || text.length < 3 || name.length > 60) return null
+        if (name.split(' ').size > XRayNameFinder.MAX_WORDS + 1) return null
+        // A cast list's names start with a capital; a glossary may list lower-case terms.
+        if (kind == XRayKind.PERSON && !name.first().isUpperCase()) return null
+        if (!name.first().isLetter()) return null
+        return name to text
+    }
+
+    /** The entry for [name]: its own, else one whose name has it as a whole word ("Mara" in "Mara Venn"). */
+    fun entryFor(name: String, entries: List<XRayBookEntry>): XRayBookEntry? =
+        entries.firstOrNull { it.name == name }
+            ?: entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?: entries.firstOrNull { entry -> entry.name.split(' ', '-').any { it == name } }
+            ?: entries.firstOrNull { entry -> name.contains(' ') && entry.name.contains(name) }
+
+    private val CAST = listOf(
+        "cast of characters", "cast", "characters", "list of characters", "dramatis personae", "principal characters",
+        "main characters", "the characters", "who's who", "whos who", "people", "persons of the story", "the cast",
+        "character list", "list of persons", "personae",
+    )
+    private val GLOSSARY = listOf("glossary", "glossary of terms", "terms", "a glossary", "gazetteer", "lexicon", "places", "guide to names")
+
+    /** "Name — text", "Name: text", "Name, text", "Name. Text". */
+    private val ENTRY = Regex("^(.{1,60}?)\\s*(\\s[—–-]\\s|[—–]|:|,\\s|\\.\\s)\\s*(.+)$")
+}

@@ -84,6 +84,8 @@ kotlin {
             // authenticated HttpClient rather than a second, unauthenticated one.
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
+            // issue #811 — X-Ray keeps what it found about a book in a file.
+            implementation(libs.okio)
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
