@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.xray
 
+import kotlinx.coroutines.flow.StateFlow
+
 /**
  * issue #811, part 3 — the AI model X-Ray downloads on phones without built-in AI: Qwen3.5 2B
  * (Alibaba's Qwen team, March 2026, Apache 2.0), as a GGUF file that llama.cpp runs on the phone.
@@ -49,10 +51,45 @@ object XRayMemory {
     fun enough(reportedBytes: Long): Boolean = reportedBytes >= MIN_REPORTED_BYTES
 }
 
+/**
+ * issue #844 — the phone's own AI as X-Ray finds it when a book opens: ready, built in but with its
+ * model still to come (Android's AICore downloads Gemini Nano itself), or not there.
+ */
+sealed interface XRayBuiltIn {
+    data class Ready(val model: XRayModel) : XRayBuiltIn
+
+    /** Built in, but the phone hasn't got its model yet: [download] fetches it, then [model] answers. */
+    data class Coming(val model: XRayModel, val download: XRayBuiltInDownload) : XRayBuiltIn
+
+    data object None : XRayBuiltIn
+
+    companion object {
+        fun of(model: XRayModel?): XRayBuiltIn = if (model != null) Ready(model) else None
+    }
+}
+
+/**
+ * issue #844 — the phone's own download of its built-in AI (AICore's Gemini Nano). The phone keeps
+ * the model, not the app; X-Ray starts it when it's turned on, follows it on the download pill,
+ * and reads once it's done. [state] is never [XRayModelState.Checking].
+ */
+interface XRayBuiltInDownload {
+    val state: StateFlow<XRayModelState>
+
+    /** Starts the download, or follows the one under way; nothing when it's done or already followed. */
+    fun start()
+
+    /** Suspends until the model is on the phone. */
+    suspend fun awaitReady()
+}
+
 /** issue #811 — which way X-Ray reads a book on this phone. */
 sealed interface XRayAiChoice {
-    /** The phone's own AI (Gemini Nano, Apple's Foundation Models). */
-    data class BuiltIn(val model: XRayModel) : XRayAiChoice
+    /**
+     * The phone's own AI (Gemini Nano, Apple's Foundation Models). [download]: issue #844, the
+     * phone still has to download it, and X-Ray reads once it has.
+     */
+    data class BuiltIn(val model: XRayModel, val download: XRayBuiltInDownload? = null) : XRayAiChoice
 
     /** The downloaded model ([XRayQwen]), downloaded already or still to be. */
     data object Download : XRayAiChoice
@@ -69,8 +106,16 @@ sealed interface XRayAiChoice {
          * that runs here; else the plain way. [memoryOverride] is a debug build's switch to try
          * the model on a phone (or emulator) with too little memory.
          */
-        fun pick(builtIn: XRayModel?, reportedMemory: Long, canRunModel: Boolean, memoryOverride: Boolean = false): XRayAiChoice = when {
-            builtIn != null -> BuiltIn(builtIn)
+        fun pick(builtIn: XRayModel?, reportedMemory: Long, canRunModel: Boolean, memoryOverride: Boolean = false): XRayAiChoice =
+            pick(XRayBuiltIn.of(builtIn), reportedMemory, canRunModel, memoryOverride)
+
+        /**
+         * issue #844 — built-in AI that's still to be downloaded counts as built in: the phone
+         * downloads it, and is never offered the model instead.
+         */
+        fun pick(builtIn: XRayBuiltIn, reportedMemory: Long, canRunModel: Boolean, memoryOverride: Boolean = false): XRayAiChoice = when {
+            builtIn is XRayBuiltIn.Ready -> BuiltIn(builtIn.model)
+            builtIn is XRayBuiltIn.Coming -> BuiltIn(builtIn.model, builtIn.download)
             !canRunModel -> NoAi
             !memoryOverride && !XRayMemory.enough(reportedMemory) -> TooLittleMemory
             else -> Download

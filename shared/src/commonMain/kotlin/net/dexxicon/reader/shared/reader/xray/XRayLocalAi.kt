@@ -21,6 +21,8 @@ class XRaySetup(
     val noSummary: String = XRayText.NO_SUMMARY,
     /** Called when the book closes. */
     val onClose: () -> Unit = {},
+    /** issue #844 — the phone's own download of its built-in AI, when it doesn't have it yet. */
+    val builtInDownload: XRayBuiltInDownload? = null,
 )
 
 /**
@@ -72,14 +74,21 @@ object XRayLocalAi {
     private val release = CoroutineScope(SupervisorJob() + thread)
 
     /** How X-Ray reads on this phone, now. */
-    fun choice(builtIn: XRayModel?): XRayAiChoice {
+    fun choice(builtIn: XRayBuiltIn): XRayAiChoice {
         val files = files
-        return XRayAiChoice.pick(builtIn.takeUnless { ignoreBuiltIn }, xrayReportedMemory(), llama != null && files != null, memoryOverride)
+        val found = if (ignoreBuiltIn) XRayBuiltIn.None else builtIn
+        return XRayAiChoice.pick(found, xrayReportedMemory(), llama != null && files != null, memoryOverride)
     }
 
     /** The brain for a book opening now, with [builtIn] the phone's own AI when it has one. */
-    fun setup(builtIn: XRayModel?): XRaySetup = when (val choice = choice(builtIn)) {
-        is XRayAiChoice.BuiltIn -> XRaySetup(XRayAiBrain(choice.model))
+    fun setup(builtIn: XRayModel?): XRaySetup = setup(XRayBuiltIn.of(builtIn))
+
+    /**
+     * issue #844 — the same, with the phone's own AI possibly still to be downloaded: then it reads
+     * with that AI once the phone has it, and the model X-Ray downloads isn't offered.
+     */
+    fun setup(builtIn: XRayBuiltIn): XRaySetup = when (val choice = choice(builtIn)) {
+        is XRayAiChoice.BuiltIn -> XRaySetup(XRayAiBrain(choice.model), builtInDownload = choice.download)
         XRayAiChoice.TooLittleMemory -> XRaySetup(XRayPlainBrain(), noSummary = XRayText.NO_MEMORY)
         XRayAiChoice.NoAi -> XRaySetup(XRayPlainBrain())
         XRayAiChoice.Download -> {

@@ -26,7 +26,8 @@ class XRayAiBrain(
     private val wait: suspend (Long) -> Unit = { delay(it) },
 ) : XRayBrain {
     override val id: String = "ai-${model.id}-$PROMPT_VERSION"
-    override val chunkChars: Int = chunkCharsFor(model.contextTokens, model.maxOutputTokens)
+    // Asked each time: built-in AI still to be downloaded (#844) only knows its limit once it's here.
+    override val chunkChars: Int get() = chunkCharsFor(model.contextTokens, model.maxOutputTokens)
     override val summaries: Boolean = true
 
     /** One call at a time: a summary waits for the piece being read, not the other way round. */

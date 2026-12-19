@@ -42,6 +42,11 @@ class XRayController(
     private val onClose: () -> Unit = {},
     /** Part 4: false in a PDF, whose pages can't show underlines (the menu's switch says "X-Ray on"). */
     val underlines: Boolean = true,
+    /**
+     * issue #844 — the phone's own download of its built-in AI, when it doesn't have it yet: it
+     * starts when X-Ray is turned on, shows on the download pill, and X-Ray reads once it's done.
+     */
+    private val builtInDownload: XRayBuiltInDownload? = null,
 ) {
     private val _on = MutableStateFlow(false)
 
@@ -88,8 +93,8 @@ class XRayController(
     /** The second sheet, on a phone that downloads the model: "Download the AI model?" (board 1b). */
     val downloadAsk: StateFlow<Boolean> = _downloadAsk.asStateFlow()
 
-    /** The downloaded model's state, for the download pill (board 1c); null without one. */
-    val model: StateFlow<XRayModelState>? = download?.state
+    /** The downloaded model's state (or the built-in AI's, #844), for the download pill (board 1c); null without one. */
+    val model: StateFlow<XRayModelState>? = download?.state ?: builtInDownload?.state
 
     private val _allNames = MutableStateFlow(false)
     val allNamesShown: StateFlow<Boolean> = _allNames.asStateFlow()
@@ -164,6 +169,7 @@ class XRayController(
     /** The download pill's Try again. */
     fun retryDownload() {
         download?.start()
+        builtInDownload?.start()
     }
 
     /** Whether the model has to be downloaded (or finished) before X-Ray can read; not while it's coming. */
@@ -179,9 +185,12 @@ class XRayController(
         if (_on.value) return
         _on.value = true
         reading?.cancel()
+        // #844: a phone still to download its built-in AI starts (or follows) that download now.
+        builtInDownload?.start()
         reading = scope.launch {
             // On a phone that reads with the downloaded model, the reading starts once it's here.
             download?.awaitReady()
+            builtInDownload?.awaitReady()
             engine.run({ _place.value }, foreground)
         }
     }
