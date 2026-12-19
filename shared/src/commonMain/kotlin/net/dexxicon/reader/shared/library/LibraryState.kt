@@ -37,6 +37,7 @@ import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.core.model.ContentFilter
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingStatus
+import net.dexxicon.reader.core.model.UnreadFilter
 import net.dexxicon.reader.core.network.HostHealth
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
@@ -82,6 +83,8 @@ data class LibraryUiState(
     val query: String = "",
     val sort: BookSort = BookSort.RECENT,
     val filter: ContentFilter = ContentFilter.ALL,
+    /** issue #832 — only books not finished (see [UnreadFilter]); goes with [filter]. */
+    val unreadOnly: Boolean = false,
     val viewMode: BookViewMode = BookViewMode.GRID,
     val coverTapAction: CoverTapAction = CoverTapAction.OPEN_DETAILS,
     val books: List<AggregatedBook> = emptyList(),
@@ -299,6 +302,13 @@ class LibraryState(
         reload()
     }
 
+    /** issue #832 — "Unread only", on or off; it stays as set until turned off, like the type. */
+    fun onUnreadOnlyChanged(on: Boolean) {
+        if (on == _uiState.value.unreadOnly) return
+        _uiState.update { it.copy(unreadOnly = on) }
+        reload()
+    }
+
     /** Flips Library's own layout — the Settings default is untouched. */
     fun toggleViewMode() {
         val next = if (_uiState.value.viewMode == BookViewMode.LIST) BookViewMode.GRID else BookViewMode.LIST
@@ -317,10 +327,21 @@ class LibraryState(
         }
     }
 
-    fun markRead(copies: List<Pair<String, String>>) = container.bookActions.markFinished(copies, true)
+    fun markRead(copies: List<Pair<String, String>>) {
+        container.bookActions.markFinished(copies, true)
+        dropFromUnread(copies)
+    }
     fun markUnread(copies: List<Pair<String, String>>) = container.bookActions.markFinished(copies, false)
-    fun setReadingStatus(copies: List<Pair<String, String>>, status: ReadingStatus) =
+    fun setReadingStatus(copies: List<Pair<String, String>>, status: ReadingStatus) {
         container.bookActions.setReadingStatus(copies, status)
+        if (status.countsAsFinished) dropFromUnread(copies)
+    }
+
+    /** issue #832 — a book marked finished from its menu leaves an "Unread only" list at once. */
+    private fun dropFromUnread(copies: List<Pair<String, String>>) {
+        if (!_uiState.value.unreadOnly) return
+        _uiState.update { s -> s.copy(books = s.books.filterNot { b -> b.copies.any { (it.serverId to it.bookId) in copies } }) }
+    }
     fun downloadOrRemove(serverId: String, bookId: String, status: DownloadStatus?) =
         container.bookActions.downloadOrRemove(serverId, bookId, status)
 
@@ -356,7 +377,8 @@ class LibraryState(
             scope.launch {
                 val downloads = container.downloadRepository.downloads.first()
                 val servers = container.serverRepository.allServers.first()
-                _uiState.update { it.withDownloads(downloads, servers) }
+                val finished = finishedHere()
+                _uiState.update { it.withDownloads(downloads, servers, finished) }
             }
         }
         fetchPage(replace = true)
@@ -384,7 +406,7 @@ class LibraryState(
             val fresh = (fetch(state, page = 0) as? Outcome.Success)?.value?.books ?: return@launch
             _uiState.update { now ->
                 val same = now.scope == state.scope && now.query == state.query && now.sort == state.sort &&
-                    now.filter == state.filter && now.facetHref == state.facetHref
+                    now.filter == state.filter && now.unreadOnly == state.unreadOnly && now.facetHref == state.facetHref
                 if (!same || now.loading || now.refreshing) now else now.copy(books = (fresh + now.books.drop(fresh.size)).distinctBy { it.key })
             }
         }
@@ -409,6 +431,7 @@ class LibraryState(
                 sort = state.sort,
                 page = page,
                 formats = state.filter.formats,
+                unread = unreadFilter(state),
             )
             is LibraryScope.Groups -> s.groups
             is LibraryScope.SeriesNamed -> resolvedSeries
@@ -422,13 +445,22 @@ class LibraryState(
             page = page,
             formats = state.filter.formats,
             facetHref = state.facetHref,
+            unread = unreadFilter(state),
         )
     }
+
+    /** issue #832 — "Unread only" for the servers' lists, or null when it's off. */
+    private suspend fun unreadFilter(state: LibraryUiState): UnreadFilter? =
+        if (state.unreadOnly) UnreadFilter(finishedHere()) else null
+
+    /** issue #832 — the books read to the end on this device. */
+    private suspend fun finishedHere(): Set<String> =
+        UnreadFilter.finishedKeys(container.progressRepository.observeAll().first())
 
     private suspend fun fetchHome(section: HomeSection, state: LibraryUiState): Outcome<AggregatedBookPage> {
         val home = requireNotNull(homeState).uiState.first { !it.loading }
         val servers = container.serverRepository.servers.first()
-        return Outcome.Success(AggregatedBookPage(homeShelfBooks(section, home, servers, state), hasMore = false))
+        return Outcome.Success(AggregatedBookPage(homeShelfBooks(section, home, servers, state, finishedHere()), hasMore = false))
     }
 
     private fun fetchPage(replace: Boolean): Job = scope.launch {
@@ -473,8 +505,9 @@ class LibraryState(
                 // issue #448 — when every server fails, the Books tab lists what's downloaded.
                 val downloads = container.downloadRepository.downloads.first()
                 val servers = container.serverRepository.allServers.first()
+                val finished = finishedHere()
                 _uiState.update {
-                    it.failed(result.error.message ?: "Couldn't load books", replace, downloads, servers)
+                    it.failed(result.error.message ?: "Couldn't load books", replace, downloads, servers, finished)
                 }
             }
         }

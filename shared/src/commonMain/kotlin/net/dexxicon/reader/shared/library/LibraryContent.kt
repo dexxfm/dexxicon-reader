@@ -85,7 +85,6 @@ import net.dexxicon.reader.core.datastore.CoverTapAction
 import net.dexxicon.reader.core.model.AggregatedBook
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
-import net.dexxicon.reader.core.model.ContentFilter
 import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.core.model.BookGroup
@@ -280,14 +279,7 @@ fun LibraryBooksPane(
         LibraryControlRow {
             lead()
             Box(Modifier.tourTarget(LibraryTip.TYPE)) {
-                ChoicePill(
-                    ContentFilter.entries,
-                    uiState.filter,
-                    { it.label },
-                    state::onFilterSelected,
-                    name = "Type",
-                    highlighted = uiState.filter != ContentFilter.ALL,
-                )
+                LibraryTypePill(uiState.filter, uiState.unreadOnly, state::onFilterSelected, state::onUnreadOnlyChanged)
             }
             Row(Modifier.tourTarget(LibraryTip.SORT), verticalAlignment = Alignment.CenterVertically) {
                 val catalogSort = uiState.facets.firstOrNull { it.isSort }
@@ -343,20 +335,21 @@ fun LibraryBooksPane(
                     Box(Modifier.padding(32.dp)) { LoadFailed(uiState.error ?: "", onRetry = state::reload) }
                 }
                 uiState.books.isEmpty() -> CenterBox {
-                    Text(
-                        when {
-                            uiState.offline && uiState.query.isNotBlank() -> "No downloaded books match “${uiState.query}”."
-                            uiState.offline && uiState.filter != ContentFilter.ALL -> "No ${uiState.filter.label.lowercase()} downloaded."
-                            uiState.offline -> "No downloaded books."
-                            uiState.query.isNotBlank() -> "No books match “${uiState.query}”."
-                            uiState.filter != ContentFilter.ALL -> "No ${uiState.filter.label.lowercase()} here."
-                            uiState.scope != LibraryScope.All -> "Nothing here yet."
-                            else -> "Add a server in Settings to start browsing."
-                        },
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(32.dp),
-                    )
+                    Column(
+                        Modifier.padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            emptyLibraryText(uiState),
+                            textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        // issue #832 — "Unread only" can empty a list; one tap shows the rest.
+                        showAllText(uiState)?.let { text ->
+                            TextButton(onClick = { state.onUnreadOnlyChanged(false) }) { Text(text) }
+                        }
+                    }
                 }
                 uiState.viewMode == BookViewMode.GRID -> BoxWithConstraints(Modifier.fillMaxSize()) {
                 val columns = CoverAspects.gridColumns(maxWidth)

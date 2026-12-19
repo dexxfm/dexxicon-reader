@@ -124,4 +124,13 @@ class LibraryOfflineTest {
         assertThat(picked.books).isEmpty()
         assertThat(picked.loading).isTrue()
     }
+
+    @Test
+    fun `offline with unread only the downloads read to the end here are left out`() {
+        // issue #832 — no server is there to say what is finished, so this device's progress does.
+        val state = LibraryUiState(unreadOnly = true)
+        val offline = state.failed(unreachable, firstPage = true, downloads, servers, finishedHere = setOf("home::z"))
+        assertThat(ids(offline)).containsExactly("a")
+        assertThat(ids(offline.withDownloads(downloads, servers, setOf("home::a")))).containsExactly("z")
+    }
 }

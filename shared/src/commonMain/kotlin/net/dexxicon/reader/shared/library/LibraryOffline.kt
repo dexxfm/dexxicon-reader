@@ -28,8 +28,13 @@ internal fun LibraryUiState.refreshing(): LibraryUiState =
     copy(refreshing = true, error = if (offline) error else null, endReached = offline)
 
 /** The downloaded books for the current search, type and sort, if they're what's showing. */
-internal fun LibraryUiState.withDownloads(downloads: List<Download>, servers: List<Server>): LibraryUiState =
-    if (showsDownloads) copy(books = downloadedLibraryBooks(downloads, servers, this)) else this
+internal fun LibraryUiState.withDownloads(
+    downloads: List<Download>,
+    servers: List<Server>,
+    /** issue #832 — see [downloadedLibraryBooks]. */
+    finishedHere: Set<String> = emptySet(),
+): LibraryUiState =
+    if (showsDownloads) copy(books = downloadedLibraryBooks(downloads, servers, this, finishedHere)) else this
 
 /** Every server failed with [message]. The first page of the main Books tab falls back to the
  *  downloaded books when there are any; anything else keeps the error pane. */
@@ -38,13 +43,14 @@ internal fun LibraryUiState.failed(
     firstPage: Boolean,
     downloads: List<Download>,
     servers: List<Server>,
+    finishedHere: Set<String> = emptySet(),
 ): LibraryUiState {
     val base = copy(loading = false, loadingMore = false, refreshing = false, error = message)
     val fallback = firstPage && scope == LibraryScope.All && downloads.any { it.status == DownloadStatus.DONE }
     if (!fallback) return base.copy(offline = false, books = if (offline) emptyList() else books)
     return base.copy(
         offline = true,
-        books = downloadedLibraryBooks(downloads, servers, this),
+        books = downloadedLibraryBooks(downloads, servers, this, finishedHere),
         endReached = true,
         facets = emptyList(),
         appSortApplies = true,
