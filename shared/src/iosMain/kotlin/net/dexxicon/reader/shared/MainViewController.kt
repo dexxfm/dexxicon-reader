@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -873,6 +874,8 @@ fun EpubReaderViewController(
                     LaunchedEffect(actions, preferences, geometry) {
                         actions.submitPreferences(preferences, geometry)
                     }
+                    // issue #861 — while the controls show, the curl stays on the page, between the bars.
+                    SideEffect { curl.keepOnSheet = chromeVisible }
                     UIKitViewController(
                         factory = { EpubPageZoomViewController(navigatorViewController) },
                         modifier = Modifier.fillMaxSize(),

@@ -1,5 +1,6 @@
 package net.dexxicon.reader.feature.reader.epub
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -180,5 +181,21 @@ class EpubCurlTest {
             .isEqualTo(Rect(0f, 0f, 2560f, 1600f))
         // No window size yet: the page view.
         assertThat(curlPaperRect(view, zoomed = false, windowWidth = 0f, windowHeight = 0f)).isEqualTo(view)
+    }
+
+    @Test
+    fun `while the controls show the curl stays on the page, full screen it draws anywhere`() {
+        // issue #861 — the page drawn smaller between the toolbar and the bottom bar.
+        val view = Rect(120f, 190f, 2440f, 1260f)
+        val shown = curlPaperRect(view, zoomed = true, windowWidth = 2560f, windowHeight = 1600f)
+        val clip = curlClip(shown, zoomed = true)
+        assertThat(clip).isEqualTo(view)
+        // A corner lifted above the page's top (into the status-bar strip) is outside it.
+        assertThat(clip!!.contains(Offset(1500f, 20f))).isFalse()
+        assertThat(clip.contains(Offset(1500f, 140f))).isFalse()
+        assertThat(clip.contains(Offset(1500f, 600f))).isTrue()
+        // Full screen: no clip, the screen's edges cut the curl, as before.
+        val hidden = curlPaperRect(view, zoomed = false, windowWidth = 2560f, windowHeight = 1600f)
+        assertThat(curlClip(hidden, zoomed = false)).isNull()
     }
 }

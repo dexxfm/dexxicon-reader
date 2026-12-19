@@ -50,8 +50,11 @@ import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.shared.publication.Locator
 import kotlin.math.roundToInt
 
-/** A still of the page as it was on screen: [image] lies at [rect] in the reader's box. */
-internal class PageStill(val image: ImageBitmap, val rect: Rect, val takenAt: Long)
+/**
+ * A still of the page as it was on screen: [image] lies at [rect] in the reader's box. A curl from
+ * it draws only inside [clip] (in the reader's box too), or anywhere when it's null ([curlClip]).
+ */
+internal class PageStill(val image: ImageBitmap, val rect: Rect, val takenAt: Long, val clip: Rect? = null)
 
 /**
  * issue #805 — curl page turns for the EPUB reader on Android.
@@ -154,7 +157,8 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
             androidx.compose.ui.geometry.Size(view.width * view.scaleX, view.height * view.scaleY),
         )
         val decor = window.decorView
-        val paperRect = curlPaperRect(viewRect, zoomed(), decor.width.toFloat(), decor.height.toFloat())
+        val zoomedNow = zoomed()
+        val paperRect = curlPaperRect(viewRect, zoomedNow, decor.width.toFloat(), decor.height.toFloat())
         val left = paperRect.left.roundToInt()
         val top = paperRect.top.roundToInt()
         val width = paperRect.right.roundToInt() - left
@@ -166,6 +170,8 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
         val source = android.graphics.Rect(left, top, left + width, top + height)
         val boxAt = box.positionInWindow()
         val rect = Rect(Offset(left - boxAt.x, top - boxAt.y), androidx.compose.ui.geometry.Size(width.toFloat(), height.toFloat()))
+        // issue #861 — while the controls show, the curl stays on the page.
+        val clip = curlClip(rect, zoomedNow)
         val index = nextBuffer
         nextBuffer = 1 - nextBuffer
         val bitmap = buffers[index]?.takeIf { it.width == width && it.height == height }
@@ -177,7 +183,7 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
                 // issue #739 — how long the still takes: adb shell setprop log.tag.EpubCurl DEBUG
                 if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "still ${width}x$height took ${"%.1f".format(took)} ms (result $code)")
                 result.complete(
-                    if (code == PixelCopy.SUCCESS) PageStill(bitmap.asImageBitmap(), rect, SystemClock.uptimeMillis()) else null,
+                    if (code == PixelCopy.SUCCESS) PageStill(bitmap.asImageBitmap(), rect, SystemClock.uptimeMillis(), clip) else null,
                 )
             }, main)
         } catch (e: IllegalArgumentException) {
@@ -456,6 +462,9 @@ private fun samePlace(a: Locator, b: Locator): Boolean =
  * the reader (the page it goes to, recorded into [live] each frame) placed as [sheet] says.
  */
 internal class CurlPlan(val sheet: EpubCurlSheet, still: PageStill, live: GraphicsLayer) {
+    /** issue #861 — where the curl may draw, or null for anywhere. */
+    val clip: Rect? = still.clip
+
     /** Whether the reader is drawn on the turning page (cut into the curl's bands). */
     val liveInBands = sheet.front == CurlSource.LIVE || sheet.back?.source == CurlSource.LIVE
 
@@ -505,7 +514,16 @@ internal fun Modifier.epubCurl(turns: EpubCurlTurns): Modifier = composed {
             live.compositingStrategy = if (plan.liveInBands) CompositingStrategy.Offscreen else CompositingStrategy.Auto
             // The reader, already on the page the turn goes to.
             live.record { this@drawWithContent.drawContent() }
-            drawPageCurl(turns.curl, curlMaxRadius(plan.sheet.page.width), turns.paper, plan.under, plan.front, plan.back)
+            val clip = plan.clip
+            if (clip == null) {
+                drawPageCurl(turns.curl, curlMaxRadius(plan.sheet.page.width), turns.paper, plan.under, plan.front, plan.back)
+            } else {
+                // issue #861 — the controls show: the page is drawn smaller between the bars, and
+                // the curl stays on it rather than lifting into the status-bar strip.
+                clipRect(clip.left, clip.top, clip.right, clip.bottom) {
+                    drawPageCurl(turns.curl, curlMaxRadius(plan.sheet.page.width), turns.paper, plan.under, plan.front, plan.back)
+                }
+            }
         }
 }
 

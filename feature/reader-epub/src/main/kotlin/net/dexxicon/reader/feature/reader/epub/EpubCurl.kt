@@ -167,3 +167,13 @@ internal const val STILL_MAX_AGE_MILLIS = 1_500L
  */
 internal fun curlPaperRect(view: Rect, zoomed: Boolean, windowWidth: Float, windowHeight: Float): Rect =
     if (zoomed || windowWidth <= 0f || windowHeight <= 0f) view else Rect(0f, 0f, windowWidth, windowHeight)
+
+/**
+ * issue #861 — where a curl over [paper] (the paper that turns, [curlPaperRect]) may draw: null for
+ * anywhere. While the page is drawn smaller for the controls ([zoomed]) the curl stays on the page's
+ * own box: a corner pulled up or down lifts past the page's edge, and nothing over the reader
+ * covers the status-bar strip above the toolbar, so it was drawn there. Comics and PDFs keep their
+ * curl between the bars the same way. Full screen the curl draws anywhere, as before: its paper is
+ * the whole window, and the screen's edges cut it.
+ */
+internal fun curlClip(paper: Rect, zoomed: Boolean): Rect? = if (zoomed) paper else null
