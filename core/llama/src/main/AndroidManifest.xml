@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- issue #811, part 3: the phone's own OpenCL driver (Adreno) for X-Ray's AI model on the GPU.
+             Optional: without it, llama.cpp's OpenCL library doesn't load and the processor reads. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+    </application>
+</manifest>

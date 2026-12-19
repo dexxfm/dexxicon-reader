@@ -14,7 +14,7 @@ apply(from = "$rootDir/gradle/android-common.gradle")
 // Gemini Nano. It's built wherever the pinned NDK is installed, or with
 // -Pdexxicon.llamaNative=true (false skips it anywhere). The PR checks don't build it yet: that
 // waits for the decision to add the NDK there (it adds minutes to every run).
-val llamaNdk = "29.0.13113456"
+val llamaNdk = "29.0.14206865"
 val llamaCmake = "3.31.6"
 
 val sdkDir: File? = run {

@@ -18,6 +18,10 @@ val keystoreProps = Properties().apply {
 android {
     // Kotlin package / R / BuildConfig namespace stays; only the install/Play identity changes.
     namespace = "net.dexxicon.reader"
+    // issue #811, part 3: the NDK that strips the native libraries when they're packaged (llama.cpp's
+    // are about 10x bigger with their symbols). The same one core/llama builds with; without it
+    // installed, the libraries go in unstripped (a warning, not a failure).
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "com.dexxfm.dexxicon_reader"
@@ -91,6 +95,9 @@ android {
             "META-INF/DEPENDENCIES",
             "META-INF/LICENSE*",
         )
+        // issue #811, part 3: llama.cpp's OpenCL library links against Khronos's loader, built only
+        // to link to; the phone's own libOpenCL.so is the one used (core/llama's manifest).
+        jniLibs.excludes += "**/libOpenCL.so"
     }
 }
 
