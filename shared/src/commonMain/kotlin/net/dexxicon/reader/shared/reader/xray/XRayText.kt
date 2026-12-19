@@ -111,6 +111,16 @@ object XRayText {
     /** What the small ring says while the model downloads. */
     fun downloadRing(percent: Int): String = "Downloading X-Ray's AI model, $percent%. Show progress"
 
+    /** issue #848 — the download pill on an iPhone waiting for Apple Intelligence (only iPhones wait). */
+    const val WAITING = "Waiting for Apple Intelligence"
+
+    fun waitingSub(reason: XRayWaitReason): String = when (reason) {
+        XRayWaitReason.GETTING_READY -> "It's still getting ready. You can keep reading."
+        XRayWaitReason.TURNED_OFF -> "Turn it on in Settings › Apple Intelligence & Siri."
+    }
+
+    const val WAITING_RING = "Waiting for Apple Intelligence. Show details"
+
     /** Settings' line for the model. */
     fun modelSettings(bytes: Long): String = "Qwen3.5 2B · ${size(bytes)}. X-Ray uses it to read books on phones without built-in AI."
 

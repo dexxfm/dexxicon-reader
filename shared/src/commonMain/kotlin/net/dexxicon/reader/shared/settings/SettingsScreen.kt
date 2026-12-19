@@ -686,7 +686,8 @@ private fun XRayModelRow(files: XRayModelFiles) {
     LaunchedEffect(files) { files.refresh() }
     val state by files.state.collectAsState()
     val subtitle = when (val s = state) {
-        XRayModelState.Absent -> return
+        // Waiting is the built-in AI's (#848), never the downloaded model's.
+        XRayModelState.Absent, is XRayModelState.Waiting -> return
         is XRayModelState.Ready -> XRayText.modelSettings(s.bytes)
         is XRayModelState.Downloading -> XRayText.modelDownloadingSettings((s.fraction * 100).toInt())
         is XRayModelState.Checking -> XRayText.CHECKING
