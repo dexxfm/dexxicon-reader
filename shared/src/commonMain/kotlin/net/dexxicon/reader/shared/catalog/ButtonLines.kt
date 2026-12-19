@@ -1,10 +1,20 @@
 package net.dexxicon.reader.shared.catalog
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import net.dexxicon.reader.core.designsystem.theme.Pill
 
 /**
  * issue #751 — buttons side by side for as long as each has room for its words on one line; the
@@ -55,22 +65,34 @@ internal fun buttonLines(wanted: List<Int>, available: Int, gap: Int): List<List
 }
 
 /**
- * issue #859 — a button with a switch beside it (Read and Track / Peek): side by side, the switch
- * at its own width and the button taking the rest, for as long as the button keeps its words on one
- * line; otherwise the button gets the whole width and the switch goes under it at the end, as it
- * does under Read along and Listen. [gap] is between them side by side, [lineGap] one above the other.
+ * issue #859 — a button with a switch beside it (Read and Track / Peek), in a tray of [trayColor]
+ * with [trayPadding] inside it: side by side, the switch at its own width and the button taking the
+ * rest, for as long as the button keeps its words on one line, in a pill-shaped tray; otherwise the
+ * button gets the whole width and the switch goes centred under it, as it does under Read along and
+ * Listen, in a tray of [stackedTray]. [gap] is between them side by side, [lineGap] one above the other.
  */
 @Composable
 internal fun ButtonBesideSwitch(
     gap: Dp,
     lineGap: Dp,
+    trayColor: Color,
+    trayPadding: Dp,
+    stackedTray: Shape,
     modifier: Modifier = Modifier,
     button: @Composable () -> Unit,
     switch: @Composable () -> Unit,
 ) {
+    // Set while measuring and read while drawing (the same frame), so the tray's shape follows
+    // the layout without a second pass.
+    var stacked by remember { mutableStateOf(false) }
     Layout(
         contents = listOf(button, switch),
-        modifier = modifier,
+        modifier = modifier
+            .drawBehind {
+                val shape = if (stacked) stackedTray else Pill
+                drawOutline(shape.createOutline(size, layoutDirection, this), trayColor)
+            }
+            .padding(trayPadding),
     ) { (buttons, switches), constraints ->
         val buttonPart = buttons.single()
         val switchPart = switches.single()
@@ -82,6 +104,7 @@ internal fun ButtonBesideSwitch(
         val available = if (constraints.hasBoundedWidth) constraints.maxWidth else wantedButton + space + s.width
         val split = buttonBesideSwitch(wantedButton, s.width, available, space)
         val b = buttonPart.measure(Constraints.fixedWidth(split.button))
+        stacked = !split.beside
         if (split.beside) {
             val height = maxOf(b.height, s.height)
             layout(available, height) {
@@ -92,7 +115,7 @@ internal fun ButtonBesideSwitch(
             val down = lineGap.roundToPx()
             layout(available, b.height + down + s.height) {
                 b.placeRelative(0, 0)
-                s.placeRelative(available - s.width, b.height + down)
+                s.placeRelative((available - s.width) / 2, b.height + down)
             }
         }
     }
