@@ -117,7 +117,7 @@ private fun CustomMarginsSheet(
                     style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp),
                     textAlign = TextAlign.Start,
                 )
-                TextButton(onClick = { set(EpubMarginPreset.DEFAULT.margins!!) }) { Text("Reset to Default") }
+                TextButton(onClick = { set(preferences.defaultEpubMargins) }) { Text("Reset to Default") }
             }
             Text(
                 "Percent of the screen. Two-page spreads use the average of left and right.",

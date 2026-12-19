@@ -64,17 +64,18 @@ fun ReaderDisplayPreferences.toEpubPreferences(
         // issue #613 — E-ink sets the text a weight bolder, so thin strokes hold up on the panel.
         fontWeight = if (theme == ReaderTheme.EINK) EINK_FONT_WEIGHT else null,
         lineHeight = lineSpacing,
-        hyphens = hyphenation,
+        // issue #839 — E-ink justifies and hyphenates unless the reader chose otherwise.
+        hyphens = effectiveHyphenation,
         paragraphIndent = paragraphIndent?.let { if (it) 1.0 else 0.0 },
         paragraphSpacing = paragraphSpacing,
-        textAlign = justification?.let { if (it) TextAlign.JUSTIFY else TextAlign.START },
+        textAlign = effectiveJustification?.let { if (it) TextAlign.JUSTIFY else TextAlign.START },
         // Readium applies these typography overrides only when publisher styles are disabled.
         publisherStyles = if (
             lineSpacing != null ||
             paragraphSpacing != null ||
             paragraphIndent != null ||
-            justification != null ||
-            hyphenation != null
+            effectiveJustification != null ||
+            effectiveHyphenation != null
         ) {
             false
         } else {

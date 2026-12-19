@@ -335,6 +335,13 @@ private fun ReaderContent(
                                 "--RS__colGap" to "0px",
                                 "--RS__colWidth" to "auto",
                                 "--RS__colCount" to "var(--USER__colCount, 1)",
+                                // issue #839 — the page margins alone set how wide the text is:
+                                // Readium otherwise caps a line at 40rem, which grows and shrinks
+                                // with the font size, so a tablet or small text left wide gaps
+                                // whatever the margins. Its single-column rule sets the cap with
+                                // !important; Readium writes these overrides with !important
+                                // too, so this one wins.
+                                "--RS__maxLineLength" to "none",
                             ),
                         )
                     }

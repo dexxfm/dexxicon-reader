@@ -266,6 +266,13 @@ internal fun ReaderTheme.label(): String = when (this) {
 }
 
 /**
+ * issue #839 — what an unset Justification or Hyphenation switch follows: under E-ink, its own
+ * default (on); otherwise Readium's, which keeps the book's.
+ */
+internal fun textDefaultLabel(preferences: ReaderDisplayPreferences): String =
+    if (preferences.theme == ReaderTheme.EINK) "E-ink default" else "Readium default"
+
+/**
  * issue #261 — back to the book's own typography: clears the font, spacing, indent,
  * justification and hyphenation overrides (the size stays). Once any of those is set, Readium
  * turns the publisher's styles off, and a switch can't express "unset" by itself.
