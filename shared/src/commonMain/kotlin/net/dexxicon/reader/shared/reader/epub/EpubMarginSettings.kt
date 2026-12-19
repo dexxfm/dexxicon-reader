@@ -142,7 +142,7 @@ internal fun ResetMarginsButton(onChange: ((ReaderDisplayPreferences) -> ReaderD
 
 /**
  * The four custom margins. [oneLine] (issue #840, the reader's settings panel) puts each one's
- * name, slider and value on one line, so all four fit in the third of the screen.
+ * name, slider and value on one line, so all four fit in the settings panel.
  */
 @Composable
 internal fun CustomMarginsControls(

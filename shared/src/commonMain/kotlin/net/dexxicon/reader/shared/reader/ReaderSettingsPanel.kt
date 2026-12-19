@@ -69,7 +69,7 @@ enum class ReaderSettingsTab { THEME, PAGE, TEXT }
 enum class ReaderSettingsSubPage { CUSTOM_MARGINS, BARS, PICTURE }
 
 /**
- * issue #840 — the rules of the reader's settings panel: it covers the bottom third of the screen
+ * issue #840, #857 — the rules of the reader's settings panel: it covers the bottom 40% of the screen
  * and leaves the page above it in view, at its full size, so each change shows straight away.
  */
 object ReaderSettings {
@@ -79,7 +79,10 @@ object ReaderSettings {
     /** PDF and comics: no text to set, so Theme and Page only. */
     val PAGE_TABS = listOf(ReaderSettingsTab.THEME, ReaderSettingsTab.PAGE)
 
-    /** The least the panel is ever given, in landscape where a third is too short. */
+    /** How much of the window's height the panel takes (#857: a third, in 2.6.0, was too little). */
+    const val HEIGHT_FRACTION = 0.4f
+
+    /** The least the panel is ever given, in landscape where 40% is too short. */
     const val MIN_HEIGHT_DP = 240f
 
     /** The widest the panel gets (a tablet), as Material's own bottom sheet. */
@@ -98,11 +101,11 @@ object ReaderSettings {
     }
 
     /**
-     * The panel's height in a window [windowHeightDp] tall: a third of it, never under
+     * The panel's height in a window [windowHeightDp] tall: [HEIGHT_FRACTION] of it, never under
      * [MIN_HEIGHT_DP], and never more than the window itself.
      */
     fun heightDp(windowHeightDp: Float): Float =
-        maxOf(windowHeightDp / 3f, MIN_HEIGHT_DP).coerceAtMost(windowHeightDp)
+        maxOf(windowHeightDp * HEIGHT_FRACTION, MIN_HEIGHT_DP).coerceAtMost(windowHeightDp)
 
     /**
      * The tab the panel opens on: the one [last] used while the app runs, where this reader has it;
@@ -172,11 +175,11 @@ private val PanelShape = RoundedCornerShape(topStart = PanelCorner, topEnd = Pan
 internal val PanelSidePadding = 20.dp
 
 /**
- * issue #840 — a reader's settings, in the bottom third of the screen. Draw it last in a box that
+ * issue #840 — a reader's settings, in the bottom 40% of the screen (#857). Draw it last in a box that
  * covers the whole reader. Nothing dims the page above; a tap there closes the panel, as Close and
  * Back do. The tabs (Theme, Page and, for EPUB, Text) stay put while each tab's settings scroll;
  * the Theme tab is the theme list itself. A setting with its own page ([ReaderSettingsSubPage])
- * opens inside the same third, with a back arrow, instead of another sheet on top.
+ * opens inside the same panel, with a back arrow, instead of another sheet on top.
  *
  * [content] draws the Page and Text tabs' settings and each sub-page's: it is called inside a
  * column that scrolls and keeps clear of the panel's edges. [subPageActions] go at the right of a

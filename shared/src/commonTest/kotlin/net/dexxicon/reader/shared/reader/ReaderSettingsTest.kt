@@ -9,16 +9,19 @@ import kotlin.test.assertTrue
 /** issue #840 — the reader's settings panel: its height, its tabs and its sub-pages. */
 class ReaderSettingsTest {
     @Test
-    fun takesAThirdOfAPhoneHeldUpright() {
-        assertEquals(305f, ReaderSettings.heightDp(915f))
+    fun takesFortyPercentOfAPhoneHeldUpright() {
+        // issue #857 — 40%, up from a third in 2.6.0.
+        assertEquals(366f, ReaderSettings.heightDp(915f))
         // Boox Palma: 824 x 1648 px at 320 dpi is 412 x 824 dp.
-        assertEquals(824f / 3f, ReaderSettings.heightDp(824f))
+        assertEquals(824f * 0.4f, ReaderSettings.heightDp(824f))
     }
 
     @Test
     fun keepsItsMinimumInLandscape() {
         assertEquals(ReaderSettings.MIN_HEIGHT_DP, ReaderSettings.heightDp(412f))
-        assertEquals(ReaderSettings.MIN_HEIGHT_DP, ReaderSettings.heightDp(720f))
+        assertEquals(ReaderSettings.MIN_HEIGHT_DP, ReaderSettings.heightDp(600f))
+        // A tablet held sideways is tall enough for its 40%.
+        assertEquals(288f, ReaderSettings.heightDp(720f))
     }
 
     @Test
