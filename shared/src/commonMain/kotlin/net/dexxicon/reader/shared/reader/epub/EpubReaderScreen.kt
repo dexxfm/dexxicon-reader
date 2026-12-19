@@ -32,6 +32,12 @@ import net.dexxicon.reader.shared.SideColumnGap
 import net.dexxicon.reader.shared.SideColumnControls
 import net.dexxicon.reader.shared.SideColumnButton
 import net.dexxicon.reader.shared.sideControls
+import net.dexxicon.reader.shared.reader.xray.XRayButton
+import net.dexxicon.reader.shared.reader.xray.XRayController
+import net.dexxicon.reader.shared.reader.xray.XRayOverlay
+import net.dexxicon.reader.shared.reader.xray.XRaySheets
+import net.dexxicon.reader.shared.reader.xray.XRaySideButton
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -237,6 +243,8 @@ fun EpubReaderScreen(
     onPendingListenHandled: () -> Unit = {},
     /** issue #619 — the dictionary and translation sheet, opened from the selection menu. */
     lookUp: LookUpController? = null,
+    /** issue #811 — X-Ray for this book; null where it can't read the text (fixed layout). */
+    xray: XRayController? = null,
     /** issue #495 — the narration bar takes its colour from the cover, like the mini player. */
     coverUrl: String? = null,
     bookTitle: String = "",
@@ -304,6 +312,7 @@ fun EpubReaderScreen(
             readAloud = readAloud,
             pendingListen = pendingListen,
             onPendingListenHandled = onPendingListenHandled,
+            xray = xray?.takeIf { state.isReflowable },
             coverUrl = coverUrl,
             bookTitle = bookTitle.ifBlank { state.title },
             barValues = barValues.copy(bookTitle = barValues.bookTitle.ifBlank { state.title }),
@@ -322,6 +331,7 @@ fun EpubReaderScreen(
     // issue #817 — the one-time Curl question, in a book read in pages.
     if (state is EpubReaderUiState.Ready) PageTurnQuestionHost(preferences, turnsPages = !preferences.scroll, onUpdatePreferences)
     lookUp?.let { LookUpSheet(it) }
+    xray?.let { XRaySheets(it) }
 }
 
 /**
@@ -417,6 +427,7 @@ private fun ReaderContent(
     readAloud: ReadAloudController?,
     pendingListen: PendingListen?,
     onPendingListenHandled: () -> Unit,
+    xray: XRayController?,
     coverUrl: String?,
     bookTitle: String,
     barValues: ReaderBarValues,
@@ -562,7 +573,8 @@ private fun ReaderContent(
                 BoxWithConstraints {
                     // Add bookmark, Chapters/bookmarks/highlights and Display settings, and Listen
                     // where the book can be read aloud. A new tool counts itself in here.
-                    val tools = EPUB_FIXED_TOOLS + if (listenAction != ListenAction.NONE) 1 else 0
+                    // issue #811 — and X-Ray, for a book whose text flows.
+                    val tools = EPUB_FIXED_TOOLS + (if (listenAction != ListenAction.NONE) 1 else 0) + (if (xray != null) 1 else 0)
                     val actionModifier = if (ReaderToolFit.smallTools(tools, maxWidth.value)) {
                         Modifier.size(40.dp)
                     } else {
@@ -585,6 +597,8 @@ private fun ReaderContent(
                                         contentDescription = if (currentBookmark != null) "Remove bookmark" else "Add bookmark",
                                     )
                                 }
+                                // issue #811 — X-Ray, right after Add bookmark.
+                                xray?.let { XRayButton(it, actionModifier) }
                                 // issue #828 — Chapters, Bookmarks and Highlights, as tabs of one sheet.
                                 IconButton(onClick = { showNav = true }, modifier = actionModifier) {
                                     Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = NAV_DESCRIPTION)
@@ -665,6 +679,8 @@ private fun ReaderContent(
                 }
             }
 
+            // issue #811 — X-Ray's progress and the way back after a jump.
+            xray?.let { XRayOverlay(it) }
             SyncNotice(state.syncNotice, Modifier.align(Alignment.BottomCenter))
             // issue #583 — not over the narration bar, which has its own place at the bottom.
             // issue #692 — nor under the slider's chapter label while the slider is dragged.
@@ -715,6 +731,9 @@ private fun ReaderContent(
                 onClick = toggleBookmark,
                 active = currentBookmark != null,
             )
+            xray?.let {
+                XRaySideButton(it) { active, onClick -> SideColumnButton("person.crop.circle.badge.magnifyingglass", Icons.Filled.PersonSearch, "X-Ray", onClick, active = active) }
+            }
             SideColumnButton("book", Icons.AutoMirrored.Filled.MenuBook, NAV_DESCRIPTION, { showNav = true })
             if (listenAction != ListenAction.NONE) {
                 Box {

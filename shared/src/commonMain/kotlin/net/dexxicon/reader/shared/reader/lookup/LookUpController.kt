@@ -27,11 +27,14 @@ import net.dexxicon.reader.core.data.lookup.WikiSummary
 import net.dexxicon.reader.core.data.lookup.WordDefinition
 import net.dexxicon.reader.core.datastore.LookUpSettings
 import net.dexxicon.reader.core.model.SavedWord
+import net.dexxicon.reader.shared.reader.xray.XRayCard
+import net.dexxicon.reader.shared.reader.xray.XRayController
 
 /** The book a word is looked up in. [language] is a base code, or null when the book doesn't say. */
 data class LookUpBook(val serverId: String, val bookId: String, val title: String, val language: String?)
 
-enum class LookUpTab(val label: String) { DICTIONARY("Dictionary"), TRANSLATE("Translate"), WIKIPEDIA("Wikipedia") }
+/** issue #811 — [XRAY] comes first, and only for a name X-Ray knows in this book. */
+enum class LookUpTab(val label: String) { XRAY("X-Ray"), DICTIONARY("Dictionary"), TRANSLATE("Translate"), WIKIPEDIA("Wikipedia") }
 
 /** The selection being looked up: a word, with the sentence it's in, or a passage. */
 data class LookUpSelection(val text: String, val isWord: Boolean, val sentence: String) {
@@ -114,6 +117,10 @@ data class LookUpState(
     val wikipedia: WikiPane = WikiPane.Loading,
     /** False where the selection can't be turned into a highlight. */
     val canNote: Boolean = false,
+    /** issue #811 — the name's X-Ray card, when X-Ray knows it. */
+    val xray: XRayCard? = null,
+    /** issue #811 — the card's list of mentions is open in place of the card. */
+    val xrayMentions: Boolean = false,
 )
 
 /**
@@ -198,11 +205,39 @@ class LookUpController(
         close()
         this.onNote = onNote
         this.onClosed = onClosed
-        val tabs = LookUpTab.entries.filter { it != LookUpTab.TRANSLATE || ports.translator != null }
-        val usual = if (selection.isWord || LookUpTab.TRANSLATE !in tabs) LookUpTab.DICTIONARY else LookUpTab.TRANSLATE
+        // issue #811 — a name X-Ray knows opens on its card.
+        val card = if (selection.isWord) xray?.cardFor(selection.text) else null
+        val tabs = LookUpTab.entries.filter {
+            (it != LookUpTab.TRANSLATE || ports.translator != null) && (it != LookUpTab.XRAY || card != null)
+        }
+        val usual = when {
+            card != null -> LookUpTab.XRAY
+            selection.isWord || LookUpTab.TRANSLATE !in tabs -> LookUpTab.DICTIONARY
+            else -> LookUpTab.TRANSLATE
+        }
         val first = tab?.takeIf { it in tabs } ?: usual
-        _state.value = LookUpState(selection, first, tabs, canNote = onNote != null)
+        _state.value = LookUpState(selection, first, tabs, canNote = onNote != null, xray = card)
         look(first)
+    }
+
+    /** issue #811 — X-Ray for the open book; its names get a card. */
+    var xray: XRayController? = null
+
+    /** issue #811 — an underlined name was tapped: its card, with the sentence it was seen in. */
+    fun openXRay(name: String, sentence: String) {
+        open(LookUpSelection(name, isWord = true, sentence = sentence), tab = LookUpTab.XRAY)
+    }
+
+    /** issue #811 — the card again, after the reader's note changed. */
+    fun refreshXRay() {
+        val index = _state.value?.xray?.index ?: return
+        val card = xray?.cardOf(index) ?: return
+        set { it.copy(xray = card.copy(summary = it.xray?.summary)) }
+    }
+
+    /** issue #811 — the card's list of mentions, or the card again. */
+    fun showMentions(shown: Boolean) {
+        set { it.copy(xrayMentions = shown) }
     }
 
     fun close() {
@@ -232,6 +267,13 @@ class LookUpController(
         jobs[tab]?.cancel()
         jobs[tab] = scope.launch {
             when (tab) {
+                // issue #811 — the card is ready; a brain that writes summaries adds one.
+                LookUpTab.XRAY -> {
+                    val card = _state.value?.xray ?: return@launch
+                    if (xray?.brain?.summaries != true) return@launch
+                    val summary = xray?.summary(card.index) ?: return@launch
+                    set { it.copy(xray = it.xray?.copy(summary = summary)) }
+                }
                 LookUpTab.DICTIONARY -> {
                     set { it.copy(dictionary = DictionaryPane.Loading) }
                     val pane = dictionary(selection)
@@ -463,7 +505,9 @@ class LookUpController(
         val defined = (state.dictionary as? DictionaryPane.Entries)?.definition?.entries?.firstOrNull()?.meanings?.firstOrNull()?.text
         val translated = (state.translate.step as? TranslateStep.Done)?.text
         val described = (state.wikipedia as? WikiPane.Article)?.summary?.takeIf { !it.severalMeanings }?.let { it.description ?: it.extract }
+        val fromBook = state.xray?.let { it.summary ?: it.fromBook?.text }
         val known = when (state.tab) {
+            LookUpTab.XRAY -> listOf(fromBook, defined, translated, described)
             LookUpTab.DICTIONARY -> listOf(defined, translated, described)
             LookUpTab.TRANSLATE -> listOf(translated, defined, described)
             LookUpTab.WIKIPEDIA -> listOf(described, defined, translated)

@@ -29,6 +29,9 @@ import net.dexxicon.reader.shared.reader.readalong.ReadAlongPage
 import net.dexxicon.reader.shared.reader.readaloud.PendingListen
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudController
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudPage
+import net.dexxicon.reader.shared.reader.xray.XRayPage
+import net.dexxicon.reader.shared.reader.xray.XRayPlace
+import net.dexxicon.reader.shared.reader.xray.XRayUnderline
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +46,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
 import androidx.fragment.app.commit
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.dexxicon.reader.core.reader.EdgeTapNavigator
 import net.dexxicon.reader.core.designsystem.theme.ReaderSystemBars
@@ -517,6 +521,58 @@ private fun ReaderContent(
         onDispose { nav?.removeDecorationListener(listener) }
     }
 
+    // issue #811 — X-Ray: names underlined on this page, a tap opens the name's card, and X-Ray's
+    // jumps go through the navigator. It reads only while the reader is on screen.
+    val xray = state.xray
+    if (xray != null) {
+        LaunchedEffect(xray, currentLocator) {
+            val here = currentLocator ?: return@LaunchedEffect
+            xray.atPlace(
+                XRayPlace(
+                    href = here.href.toString(),
+                    progression = here.locations.progression ?: 0.0,
+                    page = here.locations.position,
+                    locatorJson = here.toJSON().toString(),
+                ),
+            )
+        }
+        val marks by xray.marks.collectAsStateWithLifecycle()
+        LaunchedEffect(navigator, marks, darkPage) {
+            val nav = navigator ?: return@LaunchedEffect
+            val tint = XRayUnderline.argb(darkPage)
+            val decorations = marks.mapNotNull { mark ->
+                val locator = runCatching { Locator.fromJSON(org.json.JSONObject(mark.locatorJson)) }.getOrNull()
+                    ?: return@mapNotNull null
+                Decoration(id = mark.id, locator = locator, style = XRayUnderlineStyle(tint))
+            }
+            runCatching { nav.applyDecorations(decorations, XRayUnderline.GROUP) }
+        }
+        DisposableEffect(navigator, xray) {
+            val nav = navigator
+            val listener = object : DecorableNavigator.Listener {
+                override fun onDecorationActivated(event: DecorableNavigator.OnActivatedEvent): Boolean {
+                    xray.tapped(event.decoration.id)
+                    return true
+                }
+            }
+            nav?.addDecorationListener(XRayUnderline.GROUP, listener)
+            xray.attachPage(
+                XRayPage { json ->
+                    val locator = runCatching { Locator.fromJSON(org.json.JSONObject(json)) }.getOrNull()
+                    if (nav != null && locator != null) scope.launch { nav.go(locator, true) }
+                },
+            )
+            onDispose {
+                nav?.removeDecorationListener(listener)
+                xray.attachPage(null)
+            }
+        }
+        LifecycleStartEffect(xray) {
+            xray.foreground(true)
+            onStopOrDispose { xray.foreground(false) }
+        }
+    }
+
     // issue #495 — the sentence being read, marked and followed on this page.
     DisposableEffect(navigator, readAlong, darkPage) {
         val nav = navigator
@@ -700,6 +756,7 @@ private fun ReaderContent(
         coverUrl = state.coverUrl,
         bookTitle = state.title,
         lookUp = state.lookUp,
+        xray = state.xray,
         barValues = ReaderBarValues(
             bookTitle = state.title,
             bookSeries = state.series,

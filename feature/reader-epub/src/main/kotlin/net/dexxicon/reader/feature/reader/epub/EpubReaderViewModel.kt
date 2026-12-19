@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -81,6 +82,10 @@ import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 import net.dexxicon.reader.feature.reader.epub.navigation.EpubReaderRoute
 import net.dexxicon.reader.shared.reader.lookup.LookUpBook
 import net.dexxicon.reader.shared.reader.lookup.LookUpController
+import net.dexxicon.reader.shared.reader.xray.XRayController
+import net.dexxicon.reader.shared.reader.xray.XRayEngine
+import net.dexxicon.reader.shared.reader.xray.XRayPlainBrain
+import net.dexxicon.reader.shared.reader.xray.XRayStore
 import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
@@ -113,6 +118,8 @@ sealed interface EpubReaderState {
         val coverUrl: String? = null,
         /** issue #619 — the dictionary and translation sheet for this book. */
         val lookUp: LookUpController,
+        /** issue #811 — X-Ray for this book; null for a fixed-layout one. */
+        val xray: XRayController? = null,
     ) : EpubReaderState
 }
 
@@ -495,6 +502,7 @@ class EpubReaderViewModel @Inject constructor(
                     syncNotice = syncNoticeText(noticed),
                     coverUrl = detail?.summary?.coverUrl ?: download?.coverUrl,
                     lookUp = lookUp,
+                    xray = xrayFor(opened.value, title, lookUp),
                 )
                 // issue #534 — the reading session starts with the book on screen.
                 readingSessions.bookOpened(
@@ -531,6 +539,18 @@ class EpubReaderViewModel @Inject constructor(
             is Outcome.Failure ->
                 _state.value = EpubReaderState.Error(opened.error.message ?: "Couldn't open this EPUB")
         }
+    }
+
+    /**
+     * issue #811 — X-Ray for a book whose text flows (not fixed layout): off until it's turned on,
+     * reading only while the book is open and on screen. Part 1 finds the names without AI.
+     */
+    private fun xrayFor(publication: Publication, title: String, lookUp: LookUpController): XRayController? {
+        if (publication.metadata.layout == Layout.FIXED) return null
+        val store = XRayStore(appContext.noBackupFilesDir.resolve("xray").absolutePath, Dispatchers.IO)
+        val brain = XRayPlainBrain()
+        val engine = XRayEngine(brain, PublicationXRayText(publication), store, route.serverId, route.bookId)
+        return XRayController(viewModelScope, engine, store, brain, title).also { it.lookUp = lookUp }
     }
 
     /** The narration to read along with, when the file that's open is the one that has it. */
@@ -686,6 +706,7 @@ class EpubReaderViewModel @Inject constructor(
         _readAloud.value?.release()
         readAloudPlayer?.release()
         (_state.value as? EpubReaderState.Ready)?.lookUp?.device?.stopSpeaking()
+        (_state.value as? EpubReaderState.Ready)?.xray?.close()
         runCatching { publication?.close() }
         publication = null
     }

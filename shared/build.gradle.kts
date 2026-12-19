@@ -84,6 +84,10 @@ kotlin {
             // authenticated HttpClient rather than a second, unauthenticated one.
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
+            // issue #811 — X-Ray keeps what it found about a book in a file, written and read as a
+            // stream: a long book's file is many megabytes.
+            implementation(libs.okio)
+            implementation(libs.kotlinx.serialization.json.okio)
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
