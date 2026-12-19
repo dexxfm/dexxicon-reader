@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import net.dexxicon.reader.core.common.DexxiconDispatcher
 import net.dexxicon.reader.core.common.Dispatcher
 import net.dexxicon.reader.core.common.di.ApplicationScope
+import net.dexxicon.reader.core.data.PeekBooks
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.auth.TokenManager
@@ -146,6 +147,7 @@ object ProgressSyncModule {
         downloadRepository: DownloadRepository,
         @ApplicationScope appScope: CoroutineScope,
         @Dispatcher(DexxiconDispatcher.IO) io: CoroutineDispatcher,
+        peekBooks: PeekBooks,
     ): ReadingProgressRepository = ReadingProgressRepository(
         dao = dao,
         koSync = koSync,
@@ -156,5 +158,7 @@ object ProgressSyncModule {
         downloadRepository = downloadRepository,
         appScope = appScope,
         io = io,
+        // issue #822 — the app container's, so this repository and its keep the same places back.
+        peekBooks = peekBooks,
     )
 }

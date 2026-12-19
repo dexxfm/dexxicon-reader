@@ -26,7 +26,9 @@ import net.dexxicon.reader.core.data.aheadOf
 import net.dexxicon.reader.core.data.canonicalBookFileUrl
 import net.dexxicon.reader.core.data.detailForReader
 import net.dexxicon.reader.core.data.OpeningPositionHold
+import net.dexxicon.reader.core.data.PeekBooks
 import net.dexxicon.reader.core.data.ReadingProgressRepository
+import net.dexxicon.reader.shared.reader.ReaderPeek
 import net.dexxicon.reader.core.data.sync.sessions.ReadingSessions
 import net.dexxicon.reader.core.data.sync.sessions.SessionBook
 import net.dexxicon.reader.core.data.sync.sessions.SessionPoint
@@ -71,10 +73,14 @@ class PdfReaderViewModel @Inject constructor(
     private val bookmarkRepository: BookmarkRepository,
     private val readingSessions: ReadingSessions,
     preferencesStore: ReaderPreferencesStore,
+    peekBooks: PeekBooks,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<PdfReaderRoute>()
+
+    /** issue #822 — Peek for this book. */
+    val peek = ReaderPeek.of(route.serverId, route.bookId, audiobook = false, peekBooks, progressRepository, viewModelScope)
 
     /** issue #828 — the server and the book, so the reader remembers which tab its sheet was on. */
     val bookKey: String get() = "${route.serverId}/${route.bookId}"

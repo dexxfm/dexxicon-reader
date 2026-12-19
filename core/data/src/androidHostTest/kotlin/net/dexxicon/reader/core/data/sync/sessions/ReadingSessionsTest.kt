@@ -45,8 +45,12 @@ class ReadingSessionsTest {
             scope = backgroundScope,
             clock = { testScheduler.currentTime },
             newId = { "id${++ids}" },
+            peeking = { serverId, bookId -> "$serverId::$bookId" in peeks },
         ).also { runCurrent() }
     }
+
+    /** issue #822 — books on Peek. */
+    private val peeks = mutableSetOf<String>()
 
     private fun book(server: Server, format: ContentFormat = ContentFormat.EPUB) = SessionBook(server.id, "42", format)
 
@@ -98,6 +102,52 @@ class ReadingSessionsTest {
         assertThat(posted.last().id).isEqualTo("id1")
         assertThat(posted.last().closed).isTrue()
         assertThat(posted.last().durationSeconds).isEqualTo(105)
+        assertThat(dao.rows).isEmpty()
+    }
+
+    @Test
+    fun `a book read on Peek records no session`() = runTest {
+        peeks += "grim::42"
+        val s = sessions()
+        s.bookOpened(book(grim), SessionPoint(0.1, "ch1"))
+        advanceTimeBy(5 * min)
+        s.pageTurned(grim.id, "42", SessionPoint(0.4, "ch4"))
+        advanceTimeBy(5 * min)
+        s.bookClosed(grim.id, "42")
+        runCurrent()
+        assertThat(posted).isEmpty()
+        assertThat(dao.rows).isEmpty()
+    }
+
+    @Test
+    fun `put back on Track in the reader, the session starts from there`() = runTest {
+        peeks += "grim::42"
+        val s = sessions()
+        s.bookOpened(book(grim), SessionPoint(0.1, "ch1"))
+        advanceTimeBy(5 * min)
+        peeks.clear()
+        s.pageTurned(grim.id, "42", SessionPoint(0.4, "ch4"))
+        advanceTimeBy(2 * min)
+        s.pageTurned(grim.id, "42", SessionPoint(0.5, "ch5"))
+        s.bookClosed(grim.id, "42")
+        runCurrent()
+        val sent = posted.single()
+        assertThat(sent.startPercent).isEqualTo(40.0)
+        assertThat(sent.endPercent).isEqualTo(50.0)
+        assertThat(sent.durationSeconds).isEqualTo(120)
+    }
+
+    @Test
+    fun `an audiobook on Peek records no listening`() = runTest {
+        peeks += "orbit::42"
+        val s = sessions()
+        val audio = book(orbit, ContentFormat.AUDIOBOOK)
+        s.playback(audio, true, SessionPoint(0.0, listeningLocation(0)))
+        advanceTimeBy(3 * min)
+        s.playback(audio, false, SessionPoint(0.05, listeningLocation(3 * min)))
+        s.playbackStopped()
+        runCurrent()
+        assertThat(posted).isEmpty()
         assertThat(dao.rows).isEmpty()
     }
 

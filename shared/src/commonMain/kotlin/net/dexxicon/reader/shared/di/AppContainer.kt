@@ -92,6 +92,7 @@ import net.dexxicon.reader.core.data.CollectionsRepository
 import net.dexxicon.reader.core.data.HighlightRepository
 import net.dexxicon.reader.core.model.HighlightColor
 import net.dexxicon.reader.core.data.ProgressSeeder
+import net.dexxicon.reader.core.data.PeekBooks
 import net.dexxicon.reader.core.data.ReadingProgressRepository
 import net.dexxicon.reader.core.data.ServerProber
 import net.dexxicon.reader.core.data.ServerRepository
@@ -521,6 +522,9 @@ class AppContainer(
         deviceModel = koSyncDeviceModel,
         accountFor = syncServerRepository::accountFor,
     )
+    /** issue #822 — books read on Peek. One per app: Android's readers get this one through Hilt. */
+    val peekBooks: PeekBooks = PeekBooks(appPreferences.peekBooks, appPreferences::setPeek)
+
     val progressRepository: ReadingProgressRepository = ReadingProgressRepository(
         dao = database.readingProgressDao(),
         koSync = koSyncRepository,
@@ -531,6 +535,7 @@ class AppContainer(
         downloadRepository = downloadRepository,
         appScope = scope,
         io = io,
+        peekBooks = peekBooks,
     )
     /** Phase 2 of the shared-reader-chrome redesign (issue #183) — moved to commonMain
      * alongside [progressRepository] (same [BookmarkRepository]/[HighlightRepository] doc
@@ -822,6 +827,7 @@ class AppContainer(
         },
         scope = scope,
         now = { currentTimeMillis() },
+        peeking = peekBooks::isPeeking,
     ).also { sync -> scope.launch { HighlightRepository.changes.collect { sync.onChange(it) } } }
 
     /** issue #568 — Hardcover: sign-in, one-way sync from the servers, and what's shown from it. */
@@ -1052,6 +1058,7 @@ class AppContainer(
         serverType = { serverRepository.get(it)?.type },
         enabled = appPreferences.sendReadingTime,
         scope = scope,
+        peeking = peekBooks::isPeeking,
     )
     /**
      * issue #352 — the `Authorization` header for an audio request on iOS, whose player can't go

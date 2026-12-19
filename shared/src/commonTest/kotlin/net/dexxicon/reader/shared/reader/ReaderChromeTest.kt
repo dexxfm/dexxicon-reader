@@ -44,6 +44,21 @@ class ReaderChromeTest {
     }
 
     @Test
+    fun aBookOnPeekShowsTheFooterAlwaysToSaySo() {
+        // issue #822 — with the controls hidden, and with nothing placed in the footer.
+        assertEquals(ShownBars(header = false, footer = true), ReaderChrome.shownBars(listOf(header, footer), visible = false, peekFooter = true))
+        assertEquals(ShownBars(header = true, footer = true), ReaderChrome.shownBars(listOf(header), visible = true, peekFooter = true))
+        // The EPUB layer over the page leaves the footer to the one under it.
+        assertEquals(ShownBars(header = true, footer = false), ReaderChrome.shownBars(listOf(header, footer), visible = true, peekFooter = true, footer = false))
+    }
+
+    @Test
+    fun theFooterSaysPeekingBeforeWhatItShows() {
+        assertEquals("Peeking", peekingBarLabel(""))
+        assertEquals("Peeking · Chapter 3 · page 112", peekingBarLabel("Chapter 3 · page 112"))
+    }
+
+    @Test
     fun `shown bars keep clear of the status bar themselves while hidden ones leave it to the page`() {
         assertTrue(ReaderChrome.barsPadSafeArea(ShownBars(header = true, footer = false)))
         assertTrue(ReaderChrome.barsPadSafeArea(ShownBars(header = false, footer = true)))

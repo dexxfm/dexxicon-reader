@@ -189,6 +189,22 @@ class AppPreferencesStore internal constructor(private val dataStore: DataStore<
         val SHARE_HASHTAGS = stringPreferencesKey("share_hashtags")
         val EINK_DEVICE_CHECKED = booleanPreferencesKey("eink_device_checked")
         val COMIC_ENDS_CORRECTED = booleanPreferencesKey("comic_ends_corrected")
+        val PEEK_BOOKS = stringSetPreferencesKey("peek_books")
+    }
+
+    /**
+     * issue #822 — the books set to Peek on their page ("serverId::bookId"): they open without
+     * saving the place or sending progress. A book not in the set tracks, as every book did before.
+     */
+    val peekBooks: Flow<Set<String>> = dataStore.data.map { it[Keys.PEEK_BOOKS].orEmpty() }.distinctUntilChanged()
+
+    /** issue #822 — puts [books] on Peek, or back on Track. */
+    suspend fun setPeek(books: Collection<String>, peek: Boolean) {
+        dataStore.edit {
+            val now = it[Keys.PEEK_BOOKS].orEmpty()
+            val next = if (peek) now + books else now - books.toSet()
+            if (next.isEmpty()) it.remove(Keys.PEEK_BOOKS) else it[Keys.PEEK_BOOKS] = next
+        }
     }
 
     /**

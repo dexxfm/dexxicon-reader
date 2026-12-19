@@ -40,6 +40,8 @@ class ReadingSessions(
     private val clock: () -> Long = ::currentTimeMillis,
     newId: () -> String = { Uuid.random().toString() },
     private val tickMs: Long = TICK_MS,
+    /** issue #822 — a book on Peek records no sessions. */
+    private val peeking: suspend (serverId: String, bookId: String) -> Boolean = { _, _ -> false },
 ) {
     private val reading = SessionTracker(SessionKind.READ, newId)
     private val listening = SessionTracker(SessionKind.LISTEN, newId)
@@ -47,6 +49,9 @@ class ReadingSessions(
     private val enabledState = enabled.stateIn(scope, SharingStarted.Eagerly, null)
     private val supported = mutableMapOf<String, Boolean>()
     private val lastCheckpointAt = mutableMapOf<SessionKind, Long>()
+
+    /** issue #822 — the book open on Peek, so its session can start if it's put back on Track. */
+    private var peekedBook: SessionBook? = null
 
     private sealed interface Event {
         val at: Long
@@ -153,15 +158,35 @@ class ReadingSessions(
         val checkpoints = mutableListOf<SessionKind>()
         var send = false
         when (event) {
-            is Opened -> ended += if (records(event.book.serverId)) {
-                reading.start(event.book, event.point, now)
-            } else {
-                reading.close(now)
+            is Opened -> {
+                peekedBook = null
+                ended += if (peeking(event.book.serverId, event.book.bookId)) {
+                    // issue #822 — read on Peek: no session (another book's ends as usual).
+                    peekedBook = event.book
+                    reading.close(now)
+                } else if (records(event.book.serverId)) {
+                    reading.start(event.book, event.point, now)
+                } else {
+                    reading.close(now)
+                }
             }
-            is PageTurned -> if (reading.book?.let { it.serverId == event.serverId && it.bookId == event.bookId } == true) {
-                ended += reading.activity(event.point, now)
+            is PageTurned -> {
+                val isOpen = reading.book?.let { it.serverId == event.serverId && it.bookId == event.bookId } == true
+                val peeked = peekedBook?.takeIf { it.serverId == event.serverId && it.bookId == event.bookId }
+                when {
+                    peeking(event.serverId, event.bookId) -> if (isOpen) ended += reading.close(now)
+                    isOpen -> ended += reading.activity(event.point, now)
+                    // issue #822 — put back on Track in the reader: its session starts here.
+                    peeked != null -> {
+                        peekedBook = null
+                        if (records(peeked.serverId)) ended += reading.start(peeked, event.point, now)
+                    }
+                }
             }
             is Closed -> {
+                if (event.serverId == null || peekedBook?.let { it.serverId == event.serverId && it.bookId == event.bookId } == true) {
+                    peekedBook = null
+                }
                 val open = reading.book
                 if (open != null && (event.serverId == null || (open.serverId == event.serverId && open.bookId == event.bookId))) {
                     ended += reading.close(now)
@@ -180,8 +205,10 @@ class ReadingSessions(
             }
             is Playback -> {
                 val same = event.book.isSameBook(listening.book)
-                if (!same) ended += listening.close(now)
-                if (records(event.book.serverId)) {
+                // issue #822 — an audiobook on Peek records no listening.
+                val peek = peeking(event.book.serverId, event.book.bookId)
+                if (!same || peek) ended += listening.close(now)
+                if (!peek && records(event.book.serverId)) {
                     if (event.playing) {
                         ended += listening.start(event.book, event.point, now)
                         ended += listening.activity(event.point, now)

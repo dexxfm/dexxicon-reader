@@ -20,7 +20,9 @@ fun CloseWhenBookFinishes(container: AppContainer, onClose: () -> Unit) {
     LaunchedEffect(container) {
         container.finishedAudiobooks.collect { book ->
             // issue #583 — the review page and What's next, unless both are off for audiobooks.
-            if (container.offersEndOfBook(audiobook = true)) container.requestEndOfBook(book) else container.requestBookDetail(book)
+            // issue #822 — or the book is on Peek: listening to its end doesn't finish it.
+            val peeking = container.peekBooks.isPeeking(book.serverId, book.bookId)
+            if (!peeking && container.offersEndOfBook(audiobook = true)) container.requestEndOfBook(book) else container.requestBookDetail(book)
             close()
         }
     }

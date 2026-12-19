@@ -16,10 +16,21 @@ object ReaderChrome {
     /** Whether the header and footer bars are on screen. */
     fun barsVisible(controlsVisible: Boolean, alwaysShowBars: Boolean): Boolean = controlsVisible || alwaysShowBars
 
-    /** Which of the two bars take space: the header, the footer. Neither while the bars are hidden. */
-    fun shownBars(selections: List<ReaderBarSelection>, visible: Boolean): ShownBars = ShownBars(
+    /**
+     * Which of the two bars take space: the header, the footer. Neither while the bars are hidden.
+     *
+     * issue #822 — while the book is on Peek, [peekFooter] shows the footer always, even with no
+     * items in it and the controls hidden: it says "Peeking". [footer] off leaves the footer out
+     * (the EPUB reader's bars over the page, while the footer under it says so).
+     */
+    fun shownBars(
+        selections: List<ReaderBarSelection>,
+        visible: Boolean,
+        peekFooter: Boolean = false,
+        footer: Boolean = true,
+    ): ShownBars = ShownBars(
         header = visible && selections.any { it.location in HEADER_LOCATIONS },
-        footer = visible && selections.any { it.location in FOOTER_LOCATIONS },
+        footer = footer && (peekFooter || (visible && selections.any { it.location in FOOTER_LOCATIONS })),
     )
 
     /**

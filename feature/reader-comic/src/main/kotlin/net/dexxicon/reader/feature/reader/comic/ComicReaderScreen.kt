@@ -70,6 +70,7 @@ fun ComicReaderScreen(
                 onNoticeDone = onNoticeDone,
                 picture = picture,
                 onPictureChange = viewModel::setPicture,
+                peek = viewModel.peek,
             )
         }
     }

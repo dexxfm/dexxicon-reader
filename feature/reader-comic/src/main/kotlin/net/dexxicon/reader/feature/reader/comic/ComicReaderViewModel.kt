@@ -23,6 +23,8 @@ import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.trace.OpenBookTrace
 import net.dexxicon.reader.core.data.CatalogRepository
+import net.dexxicon.reader.core.data.PeekBooks
+import net.dexxicon.reader.shared.reader.ReaderPeek
 import net.dexxicon.reader.core.data.aheadOf
 import net.dexxicon.reader.core.data.canonicalBookFileUrl
 import net.dexxicon.reader.core.data.detailForReader
@@ -91,10 +93,14 @@ class ComicReaderViewModel @Inject constructor(
     private val preferencesStore: ReaderPreferencesStore,
     private val progressRepository: ReadingProgressRepository,
     private val readingSessions: ReadingSessions,
+    peekBooks: PeekBooks,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<ComicReaderRoute>()
+
+    /** issue #822 — Peek for this comic. */
+    val peek = ReaderPeek.of(route.serverId, route.bookId, audiobook = false, peekBooks, progressRepository, viewModelScope)
 
     private val _state = MutableStateFlow<ComicReaderState>(ComicReaderState.Loading)
     val state: StateFlow<ComicReaderState> = _state.asStateFlow()

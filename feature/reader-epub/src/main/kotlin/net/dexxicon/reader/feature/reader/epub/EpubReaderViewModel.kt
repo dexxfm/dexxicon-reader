@@ -32,7 +32,9 @@ import net.dexxicon.reader.core.data.detailForReader
 import net.dexxicon.reader.core.data.HighlightRepository
 import net.dexxicon.reader.core.data.OpeningPositionHold
 import net.dexxicon.reader.core.data.pairing.chapterIndexMatching
+import net.dexxicon.reader.core.data.PeekBooks
 import net.dexxicon.reader.core.data.PendingReaderJump
+import net.dexxicon.reader.shared.reader.ReaderPeek
 import net.dexxicon.reader.core.data.ReaderStart
 import net.dexxicon.reader.core.data.PendingReadAlong
 import net.dexxicon.reader.core.data.ReadAlongRepository
@@ -143,6 +145,7 @@ class EpubReaderViewModel @Inject constructor(
     private val readAlongRepository: ReadAlongRepository,
     private val readingSessions: ReadingSessions,
     private val readAloudSession: ReadAloudSession,
+    peekBooks: PeekBooks,
     @ApplicationContext private val appContext: Context,
     @DexxiconHttpClient private val okHttpClient: OkHttpClient,
     savedStateHandle: SavedStateHandle,
@@ -152,6 +155,9 @@ class EpubReaderViewModel @Inject constructor(
 
     /** issue #828 — the server and the book, so the reader remembers which tab its sheet was on. */
     val bookKey: String get() = "${route.serverId}/${route.bookId}"
+
+    /** issue #822 — Peek for this book. */
+    val peek = ReaderPeek.of(route.serverId, route.bookId, audiobook = false, peekBooks, progressRepository, viewModelScope)
     private var digestSource: DigestSource? = null
     private var highlightSourceUrl: String? = null
 

@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader.comic
 
+import net.dexxicon.reader.shared.reader.ReaderPeek
 import net.dexxicon.reader.core.common.trace.OpenBookTrace
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,6 +12,7 @@ import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -99,8 +101,16 @@ fun ComicReader(
      */
     picture: ComicPictureChoice? = ComicPictureChoice(hasSeries = false),
     onPictureChange: (ComicPicture, ComicPictureScope) -> Unit = { _, _ -> },
+    /**
+     * issue #822 — Peek for this comic. While it's on Peek, its last page doesn't finish it and a
+     * page after the last doesn't go on (to the end of the book or the next issue).
+     */
+    peek: ReaderPeek? = null,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val widthDp = maxWidth.value
+    val peeking = peek?.peeking?.collectAsState()?.value == true
+    val lastPage = onLastPage.takeUnless { peeking }
+    val end = onFinished.takeUnless { peeking }
     val scope = rememberCoroutineScope()
     val cache = remember { ComicPageCache(scope, loadPage, picture = picture?.picture) }
     val filters = picture?.picture
@@ -155,6 +165,7 @@ fun ComicReader(
         onPictureShown = cache::updateEditing,
         comparing = cache.comparing,
         onCompare = { cache.comparing = it },
+        peek = peek,
         readerContent = {
             ComicSpreadPager(
                 pageCount = pageCount,
@@ -169,11 +180,11 @@ fun ComicReader(
                     lastVisiblePage = spread.pages.max()
                     // issue #809 — turning the device isn't moving through the book.
                     if (openedAt == null) openedAt = spread.first else if (!byLayout && spread.first != openedAt) moved = true
-                    val finish = onLastPage
+                    val finish = lastPage
                     if (finish != null && reachesLastPage(lastVisiblePage, pageCount, moved)) finish(spread.first) else onPageChanged(spread.first)
                 },
                 onToggleChrome = onToggleChrome,
-                onEnd = onFinished,
+                onEnd = end,
                 onPanelChanged = { current, count ->
                     panel = current
                     panels = count

@@ -16,6 +16,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
+import net.dexxicon.reader.core.data.listeningProgress
+import net.dexxicon.reader.shared.reader.PeekQuestion
+import net.dexxicon.reader.shared.reader.PeekRules
+import net.dexxicon.reader.shared.reader.PeekSwitch
+import net.dexxicon.reader.shared.reader.ReaderPeek
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -148,6 +160,8 @@ fun PlayerScreen(
     slider: PlayerSlider = PlayerSlider.BOOK,
     /** issue #821 — the swap chip under the slider: changes [slider] to the other one, and the setting with it. */
     onSwapSlider: () -> Unit = {},
+    /** issue #822 — Peek for the book playing: the switch under the top bar and the Track question. */
+    peek: ReaderPeek? = null,
 ) {
     // issue #394 — playback ends as the screen closes on a finished book: keep showing the book
     // on the way out rather than a loading spinner.
@@ -159,7 +173,7 @@ fun PlayerScreen(
     CoverTheme(state?.coverUrl) {
         PlayerBody(
             state, actions, onBack, error, resumeConflict, onResumeConflict, topBarActions, sideColumnActions, bookAction,
-            slider, onSwapSlider,
+            slider, onSwapSlider, peek,
         )
     }
 }
@@ -178,6 +192,7 @@ private fun PlayerBody(
     bookAction: @Composable () -> Unit,
     slider: PlayerSlider,
     onSwapSlider: () -> Unit,
+    peek: ReaderPeek?,
 ) {
     var showChapters by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
@@ -265,6 +280,24 @@ private fun PlayerBody(
             }
         }
     }
+    // issue #822 — while the book is on Peek: Peeking / Track, under the top bar.
+    val peeking = peek?.peeking?.collectAsState()?.value == true
+    if (peek != null && peeking && state != null) {
+        val now by rememberUpdatedState(state)
+        PeekSwitch(
+            peek,
+            Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .padding(top = PillTopBarHeight + 8.dp),
+            here = { listeningProgress(now.serverId, now.bookId, now.positionMs, now.durationMs, null, null, null, null) },
+            chapterAt = { place -> place.ms?.let { ms -> now.chapters.lastOrNull { it.startMs <= ms }?.title } },
+        )
+    }
+    }
+    // issue #822 — Go back to the saved time.
+    peek?.let { p ->
+        PeekQuestion(p) { saved -> PeekRules.placeOf(saved, audiobook = true)?.ms?.let(actions.seekTo) }
     }
 
     if (showChapters && state != null) {

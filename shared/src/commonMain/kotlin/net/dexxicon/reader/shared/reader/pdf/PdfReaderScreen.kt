@@ -63,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +90,10 @@ import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.model.Bookmark
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 import net.dexxicon.reader.shared.reader.ReaderChrome
+import net.dexxicon.reader.shared.reader.PeekQuestion
+import net.dexxicon.reader.shared.reader.PeekRules
+import net.dexxicon.reader.shared.reader.PeekSwitch
+import net.dexxicon.reader.shared.reader.ReaderPeek
 import net.dexxicon.reader.shared.reader.ReaderBrightness
 import net.dexxicon.reader.shared.reader.ReaderBrightnessSetting
 import net.dexxicon.reader.shared.reader.rememberReaderBrightness
@@ -125,9 +130,12 @@ fun PdfReaderScreen(
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit = {},
     /** issue #583 — the way on to the end of the book, shown on the last page; null when it isn't offered. */
     onEndOfBook: (() -> Unit)? = null,
+    /** issue #822 — Peek for this book: the switch, the footer's "Peeking" and the Track question. */
+    peek: ReaderPeek? = null,
     readerContent: @Composable () -> Unit = {},
 ) {
     val brightness = rememberReaderBrightness(preferences.brightnessGesture)
+    val peeking = peek?.peeking?.collectAsState()?.value == true
     when (state) {
         is PdfReaderUiState.Loading -> Center { CircularProgressIndicator() }
         is PdfReaderUiState.Error -> Center {
@@ -159,10 +167,22 @@ fun PdfReaderScreen(
             onGoToToc = onGoToToc,
             onGoToPage = onGoToPage,
             onUpdatePreferences = onUpdatePreferences,
-            onEndOfBook = onEndOfBook?.takeIf { state.pageCount > 0 && currentPage >= state.pageCount },
+            // issue #822 — a book read on Peek isn't finished by reading to its end.
+            onEndOfBook = onEndOfBook?.takeIf { state.pageCount > 0 && currentPage >= state.pageCount && !peeking },
             brightness = brightness,
+            peek = peek?.takeIf { peeking },
             readerContent = readerContent,
         )
+    }
+    // issue #822 — Go back to the saved page.
+    peek?.let { p ->
+        PeekQuestion(p) { saved ->
+            val pageCount = (state as? PdfReaderUiState.Ready)?.pageCount ?: 0
+            val page = PeekRules.placeOf(saved, audiobook = false)?.let { place ->
+                place.page ?: place.percent?.let { (it * pageCount).toInt() + 1 }
+            }
+            if (page != null && pageCount > 0) onGoToPage(page.coerceIn(1, pageCount))
+        }
     }
     // issue #817 — the one-time Curl question, in a PDF read in pages.
     if (state is PdfReaderUiState.Ready) PageTurnQuestionHost(preferences, turnsPages = !preferences.scroll, onUpdatePreferences)
@@ -188,6 +208,7 @@ private fun ReaderContent(
     onGoToPage: (Int) -> Unit,
     onUpdatePreferences: suspend ((ReaderDisplayPreferences) -> ReaderDisplayPreferences) -> Unit,
     onEndOfBook: (() -> Unit)?,
+    peek: ReaderPeek?,
     readerContent: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -209,6 +230,7 @@ private fun ReaderContent(
         foreground = preferences.paintedColors?.let { Color(it.text) }
             ?: if (surface.luminance() < 0.5f) Color(0xFFE6E7EA) else Color(0xFF1B1C1F),
         visible = ReaderChrome.barsVisible(chromeVisible, preferences.alwaysShowBars),
+        peeking = peek != null,
     ) {
     Scaffold(
         containerColor = surface,
@@ -281,6 +303,10 @@ private fun ReaderContent(
         ) {
             readerContent()
             EndOfBookPill(onEndOfBook, Modifier.align(Alignment.BottomCenter))
+            // issue #822 — Peeking / Track over the bottom of the page.
+            if (peek != null && chromeVisible) {
+                PeekSwitch(peek, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+            }
             // issue #613 — E-ink's "Screen refresh" flash.
             ScreenRefreshFlash(currentPage, preferences)
         }

@@ -313,6 +313,8 @@ class BookActions(
                 series = s.series,
                 seriesIndex = s.seriesIndex,
             ),
+            // issue #822 — set by hand, so it's saved on a book on Peek too.
+            chosenByHand = true,
         )
     }
 
