@@ -145,9 +145,13 @@ private fun xrayDirectory(): String = supportFolder("xray")
 
 /** issue #811, part 3 — where the downloaded AI model is kept: Application Support, not backed up. */
 internal fun xrayModelDirectory(): String = supportFolder("xray-model").also { directory ->
-    // Debug builds: a test model to download instead (test-model.json in that folder).
+    // Debug builds: a test model to download instead (test-model.json in that folder), and the
+    // built-in AI hidden (ignore-built-in-ai), to try the download on a simulator with Apple Intelligence.
     @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
-    if (kotlin.native.Platform.isDebugBinary) XRayLocalAi.testSpec = XRayModelSpec.testFile(directory)
+    if (kotlin.native.Platform.isDebugBinary) {
+        XRayLocalAi.testSpec = XRayModelSpec.testFile(directory)
+        XRayLocalAi.ignoreBuiltIn = NSFileManager.defaultManager.fileExistsAtPath("$directory/${XRayModelFiles.NO_BUILT_IN_MARK}")
+    }
 }
 
 @OptIn(ExperimentalForeignApi::class)

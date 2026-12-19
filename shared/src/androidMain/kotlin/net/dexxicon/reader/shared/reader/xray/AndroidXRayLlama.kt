@@ -51,5 +51,8 @@ fun installXRayLlama(context: Context, modelDirectory: String) {
     }
     val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     XRayLocalAi.memoryOverride = debuggable && File(modelDirectory, XRayModelFiles.LOW_MEMORY_MARK).exists()
-    if (debuggable) XRayLocalAi.testSpec = XRayModelSpec.testFile(modelDirectory)
+    if (debuggable) {
+        XRayLocalAi.testSpec = XRayModelSpec.testFile(modelDirectory)
+        XRayLocalAi.ignoreBuiltIn = File(modelDirectory, XRayModelFiles.NO_BUILT_IN_MARK).exists()
+    }
 }

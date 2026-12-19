@@ -305,7 +305,7 @@ class XRayModelFiles(
 
     /** Files left by an earlier model: a new model replaces the old one. */
     private fun removeOthers() {
-        val keep = setOf(spec.fileName, "${spec.fileName}.part", "${spec.id}.json", SPEED, LOW_MEMORY_MARK, TEST_SPEC)
+        val keep = setOf(spec.fileName, "${spec.fileName}.part", "${spec.id}.json", SPEED, LOW_MEMORY_MARK, TEST_SPEC, NO_BUILT_IN_MARK)
         runCatching {
             fs.list(root).filter { it.name !in keep }.forEach { runCatching { fs.delete(it) } }
         }
@@ -335,6 +335,9 @@ class XRayModelFiles(
 
         /** Debug builds: a test model to download instead ([XRayModelSpec.testFile]). */
         const val TEST_SPEC = "test-model.json"
+
+        /** Debug builds: this file in the model's folder hides the phone's built-in AI from X-Ray. */
+        const val NO_BUILT_IN_MARK = "ignore-built-in-ai"
         private const val BUFFER = 256 * 1024
         private const val PROGRESS_STEP = 4L * 1024 * 1024
 

@@ -63,6 +63,9 @@ object XRayLocalAi {
     /** Debug builds only: a test model to download instead of Qwen ([XRayModelSpec.testFile]); set before the app's container. */
     var testSpec: XRayModelSpec? = null
 
+    /** Debug builds only: act as if the phone had no built-in AI ([XRayModelFiles.NO_BUILT_IN_MARK]), to try the download where it has. */
+    var ignoreBuiltIn: Boolean = false
+
     /** llama.cpp's calls block for a long time: one thread of their own. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val thread = Dispatchers.IO.limitedParallelism(1)
@@ -71,7 +74,7 @@ object XRayLocalAi {
     /** How X-Ray reads on this phone, now. */
     fun choice(builtIn: XRayModel?): XRayAiChoice {
         val files = files
-        return XRayAiChoice.pick(builtIn, xrayReportedMemory(), llama != null && files != null, memoryOverride)
+        return XRayAiChoice.pick(builtIn.takeUnless { ignoreBuiltIn }, xrayReportedMemory(), llama != null && files != null, memoryOverride)
     }
 
     /** The brain for a book opening now, with [builtIn] the phone's own AI when it has one. */
