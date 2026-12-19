@@ -143,6 +143,8 @@ class XRayLocalModelTest {
         assertTrue("The Salt Road" in text)
         assertTrue("will take longer" in XRayText.INTRO_POINTS_DOWNLOADED[1].second)
         assertFalse("minutes" in XRayText.INTRO_POINTS_DOWNLOADED[1].second)
+        assertTrue("will take a while" in XRayText.INTRO_POINTS_AI[1].second)
+        assertFalse("minutes" in XRayText.INTRO_POINTS_AI[1].second)
         assertEquals("Reading a whole book will take longer.", XRayText.downloadPoints(XRayQwen.BYTES)[3].second)
     }
 

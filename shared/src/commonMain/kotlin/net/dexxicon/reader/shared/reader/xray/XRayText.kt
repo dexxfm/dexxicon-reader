@@ -50,7 +50,7 @@ object XRayText {
     /** The points with the phone's AI, as board 1 has them. */
     val INTRO_POINTS_AI = listOf(
         "Stays on your phone." to "The book is never sent anywhere. No account or subscription.",
-        "Your page is ready at once." to "The whole book takes about 15 minutes, while the book is open. You can keep reading.",
+        "Your page is ready at once." to "The whole book will take a while. It reads while the book is open, and you can keep reading.",
         "Uses more battery while it reads." to "It's done once per book and kept, so it's instant after that.",
         "No spoilers." to "It only tells you what the pages before yours say.",
     )
