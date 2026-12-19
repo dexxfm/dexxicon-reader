@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
@@ -20,6 +22,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -116,8 +121,18 @@ fun <T> ChoiceRow(
                 options.forEach { option ->
                     val on = option == selected
                     val canPick = enabled(option)
+                    // issue #828 — on a track that scrolls, the chosen option is brought into view
+                    // rather than left cut off at the edge (three tabs with counts on a narrow phone).
+                    val inView = remember { BringIntoViewRequester() }
+                    LaunchedEffect(on) {
+                        if (on) {
+                            withFrameNanos { }
+                            inView.bringIntoView()
+                        }
+                    }
                     Box(
                         Modifier
+                            .bringIntoViewRequester(inView)
                             .height(TapHeight)
                             .selectable(
                                 selected = on,

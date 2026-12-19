@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,7 +83,14 @@ fun ReaderNavSheet(
 ) {
     val memory = ReaderNavMemory.app
     var tab by remember(book) { mutableStateOf(ReaderNav.opening(tabs, memory.last(book), hasChapters)) }
-    ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = onDismiss) {
+    // Opened all the way: half open, the current chapter could sit below the visible part when
+    // it is near the end of the list (the list scrolls it into view, but only as far as it can).
+    ModalBottomSheet(
+        scrimColor = einkSheetScrim(),
+        dragHandle = EinkAwareSheetHandle,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = onDismiss,
+    ) {
         Column(Modifier.fillMaxWidth()) {
             ChoiceRow(
                 options = tabs,
