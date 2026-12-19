@@ -61,6 +61,7 @@ class AudiobookshelfCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         val libraries = shelfId?.let { listOf(it) } ?: bookLibraries(server).map { it.id }
         val text = query?.trim().orEmpty()
@@ -69,18 +70,17 @@ class AudiobookshelfCatalogSource(
             if (page > 0) return@call BookPage(emptyList(), page, hasMore = false)
             val found = libraries.eachConcurrently { library ->
                 search(server, library, text, pageSize).book.map { it.libraryItem.toSummary(server) }
-            }.flatten()
+            }.flatten().withStatuses(progressFor(server, unreadOnly))
             return@call BookPage(found.sortedFor(sort), page, hasMore = false, total = found.size)
         }
-        // Only ebooks wanted: let the server leave the audio-only items out.
-        val filter = if (formats != null && ContentFormat.AUDIOBOOK !in formats) filterValue("ebooks", "ebook") else null
+        val filter = itemsFilter(formats, unreadOnly)
         val pages = libraries.eachConcurrently { library ->
             val response = api.items(itemsUrl(server, library, page, pageSize, sort, filter))
             response.results.map { it to response.total }
         }
         val items = pages.flatten().map { it.first }
         val total = pages.sumOf { it.firstOrNull()?.second ?: 0 }
-        val summaries = items.map { it.toSummary(server) }
+        val summaries = items.map { it.toSummary(server) }.withStatuses(progressFor(server, unreadOnly))
         BookPage(
             books = if (libraries.size > 1) summaries.sortedFor(sort, items.associate { it.id to (it.addedAt ?: 0L) }) else summaries,
             page = page,
@@ -215,15 +215,16 @@ class AudiobookshelfCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = when (group.kind) {
-        BookGroupKind.LIBRARY -> books(server, group.id, query, sort, page, pageSize, formats)
+        BookGroupKind.LIBRARY -> books(server, group.id, query, sort, page, pageSize, formats, facetHref, unreadOnly)
         BookGroupKind.SERIES -> call {
             val (library, series) = splitGroupId(group.id)
             // A series always reads in its own order.
             val url = itemsUrl(server, library, page, pageSize, sortKey = "sequence", descending = false, filter = filterValue("series", series))
             val response = api.items(url)
             BookPage(
-                books = response.results.map { it.toSummary(server) },
+                books = response.results.map { it.toSummary(server) }.withStatuses(progressFor(server, unreadOnly)),
                 page = page,
                 hasMore = (page + 1) * pageSize < response.total,
                 total = response.total,
@@ -235,6 +236,7 @@ class AudiobookshelfCatalogSource(
             } else {
                 api.collection(server.resolve("/api/collections/${splitGroupId(group.id).second}")).books
                     .map { it.toSummary(server) }
+                    .withStatuses(progressFor(server, unreadOnly))
             }
             BookPage(books, page, hasMore = false, total = books.size)
         }
@@ -253,6 +255,13 @@ class AudiobookshelfCatalogSource(
             progress[item.id]?.let { item.toSummary(server) to it }
         }
     }
+
+    /**
+     * issue #832 — how far this account is into each book, for "Unread only": the items lists leave
+     * it out, so it's read from the account once per page. Null when not asked.
+     */
+    private suspend fun progressFor(server: Server, unreadOnly: Boolean): Map<String, AbsMediaProgress>? =
+        if (!unreadOnly) null else progressByItem(api.me(server.resolve("/api/me")).mediaProgress)
 
     private suspend fun bookLibraries(server: Server): List<AbsLibrary> =
         api.libraries(server.resolve("/api/libraries")).libraries.filter { it.mediaType != "podcast" }
@@ -322,6 +331,8 @@ class AudiobookshelfCatalogSource(
             format = formatOf(this),
             shelfId = libraryId,
             seriesId = series?.id?.let { seriesId -> libraryId?.let { groupId(it, seriesId) } },
+            // Only an item asked for on its own (or in progress) carries its progress.
+            readingStatus = userMediaProgress?.readingStatus(),
         )
     }
 
@@ -360,6 +371,25 @@ class AudiobookshelfCatalogSource(
         @OptIn(ExperimentalEncodingApi::class)
         fun filterValue(group: String, value: String): String =
             "$group." + Base64.Default.encode(value.encodeToByteArray())
+
+        /**
+         * The one `filter` the items list takes: only ebooks when audiobooks aren't wanted, else
+         * (issue #832) only books not finished. With both, the server leaves out the audio-only items
+         * and the finished ones go on the device.
+         */
+        fun itemsFilter(formats: Set<ContentFormat>?, unreadOnly: Boolean): String? = when {
+            formats != null && ContentFormat.AUDIOBOOK !in formats -> filterValue("ebooks", "ebook")
+            unreadOnly -> filterValue("progress", "not-finished")
+            else -> null
+        }
+
+        /** issue #832 — the account's progress by book (not podcast episodes). */
+        fun progressByItem(progress: List<AbsMediaProgress>): Map<String, AbsMediaProgress> =
+            progress.filter { it.episodeId == null }.mapNotNull { p -> p.libraryItemId?.let { it to p } }.toMap()
+
+        /** issue #832 — each book's status from [progress]; unchanged when there's none to go by. */
+        fun List<BookSummary>.withStatuses(progress: Map<String, AbsMediaProgress>?): List<BookSummary> =
+            if (progress == null) this else map { it.copy(readingStatus = progress[it.id].readingStatus()) }
 
         fun coverUrl(server: Server, itemId: String): String = server.resolve("/api/items/$itemId/cover")
 

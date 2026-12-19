@@ -46,6 +46,7 @@ class GrimmoryCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         // Ktor's URLBuilder percent-encodes each parameter for us — java.net.URLEncoder
         // (the original androidMain version's choice) is JVM-only, unreachable from iOS.
@@ -154,6 +155,7 @@ class GrimmoryCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         val facet = when (group.kind) {
             BookGroupKind.LIBRARY -> "library:${group.id}"
@@ -311,6 +313,7 @@ class GrimmoryCatalogSource(
             coverUrl = server.resolve(coverPath),
             format = format,
             shelfId = libraryId?.toString(),
+            readingStatus = net.dexxicon.reader.core.model.ReadingStatus.fromServer(readStatus),
         )
     }
 

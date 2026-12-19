@@ -241,6 +241,7 @@ class WebDavCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = attempt {
         val files = when {
             shelfId == null -> booksUnder(server.baseUrl, libraries(server), serverId = server.id)
@@ -259,6 +260,7 @@ class WebDavCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = books(server, group.id, query, sort, page, pageSize, formats, facetHref)
 
     /**

@@ -39,6 +39,12 @@ interface CatalogSource {
         formats: Set<ContentFormat>? = null,
         /** issue #293 — a catalog facet (see [BookPage.facets]) to list instead: its URL. */
         facetHref: String? = null,
+        /**
+         * issue #832 — only books not finished. A source that can ask its server for them should;
+         * [net.dexxicon.reader.core.data.CatalogRepository] still drops finished books from the page
+         * it gets back (by [BookSummary.readingStatus]), so one that can't may ignore it.
+         */
+        unreadOnly: Boolean = false,
     ): Outcome<BookPage>
 
     suspend fun detail(server: Server, bookId: String): Outcome<BookDetail>
@@ -88,5 +94,6 @@ interface CatalogSource {
         pageSize: Int,
         formats: Set<ContentFormat>? = null,
         facetHref: String? = null,
+        unreadOnly: Boolean = false,
     ): Outcome<BookPage> = Outcome.Failure(DexxiconError.NotFound("Not supported by this server"))
 }

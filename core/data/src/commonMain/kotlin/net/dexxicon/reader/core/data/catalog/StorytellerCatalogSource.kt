@@ -63,8 +63,9 @@ class StorytellerCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
-        pageOf(server, sorted(readable(server).filter { it.matches(query) && it.isIn(formats) }, sort), page, pageSize)
+        pageOf(server, sorted(readable(server).filter { it.matches(query) && it.isIn(formats) && (!unreadOnly || it.isUnread()) }, sort), page, pageSize)
     }
 
     override suspend fun detail(server: Server, bookId: String): Outcome<BookDetail> = call {
@@ -198,8 +199,9 @@ class StorytellerCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
-        val books = readable(server).filter { it.matches(query) && it.isIn(formats) }
+        val books = readable(server).filter { it.matches(query) && it.isIn(formats) && (!unreadOnly || it.isUnread()) }
         when (group.kind) {
             BookGroupKind.COLLECTION ->
                 pageOf(server, sorted(books.filter { book -> book.collections.any { it.uuid == group.id } }, sort), page, pageSize)
@@ -283,6 +285,9 @@ class StorytellerCatalogSource(
 
         private fun StorytellerBook.isIn(formats: Set<ContentFormat>?): Boolean = formats == null || formatOf(this) in formats
 
+        /** issue #832 — filtered before paging, as the whole list is here anyway. */
+        private fun StorytellerBook.isUnread(): Boolean = readingStatusOf(status?.name)?.countsAsFinished != true
+
         /**
          * issue #617 — a book with its text and an audiobook also lists the audiobook, under an
          * [AudiobookHalf] id with the text taken away; null for any other book.
@@ -343,6 +348,7 @@ class StorytellerCatalogSource(
                 coverUrl = coverUrl(server, uuid),
                 format = formatOf(this) ?: ContentFormat.EPUB,
                 seriesId = series?.uuid,
+                readingStatus = readingStatusOf(status?.name),
             )
         }
 

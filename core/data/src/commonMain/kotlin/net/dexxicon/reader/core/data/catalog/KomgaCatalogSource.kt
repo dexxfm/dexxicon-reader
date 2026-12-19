@@ -49,10 +49,12 @@ class KomgaCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         val conditions = buildList {
             shelfId?.let { add(condition("libraryId", it)) }
             formatCondition(formats)?.let(::add)
+            if (unreadOnly) add(UNREAD_CONDITION)
         }
         listBooks(server, conditions, query, sortParam(sort), page, pageSize)
     }
@@ -140,15 +142,16 @@ class KomgaCatalogSource(
         pageSize: Int,
         formats: Set<ContentFormat>?,
         facetHref: String?,
+        unreadOnly: Boolean,
     ): Outcome<BookPage> = call {
         when (group.kind) {
             BookGroupKind.LIBRARY -> {
-                val conditions = listOfNotNull(condition("libraryId", group.id), formatCondition(formats))
+                val conditions = listOfNotNull(condition("libraryId", group.id), formatCondition(formats), unreadCondition(unreadOnly))
                 listBooks(server, conditions, query, sortParam(sort), page, pageSize)
             }
             // A series always reads in its own order.
             BookGroupKind.SERIES ->
-                listBooks(server, listOf(condition("seriesId", group.id)), query, SERIES_ORDER, page, pageSize)
+                listBooks(server, listOfNotNull(condition("seriesId", group.id), unreadCondition(unreadOnly)), query, SERIES_ORDER, page, pageSize)
             BookGroupKind.COLLECTION -> when {
                 group.id.startsWith(READ_LIST_PREFIX) -> {
                     val id = group.id.removePrefix(READ_LIST_PREFIX)
@@ -164,7 +167,7 @@ class KomgaCatalogSource(
                         val anySeries = buildJsonObject {
                             put("anyOf", buildJsonArray { seriesIds.forEach { add(condition("seriesId", it)) } })
                         }
-                        listBooks(server, listOfNotNull(anySeries, formatCondition(formats)), query, sortParam(sort), page, pageSize)
+                        listBooks(server, listOfNotNull(anySeries, formatCondition(formats), unreadCondition(unreadOnly)), query, sortParam(sort), page, pageSize)
                     }
                 }
             }
@@ -214,6 +217,7 @@ class KomgaCatalogSource(
         format = formatOf(this),
         shelfId = libraryId,
         seriesId = seriesId,
+        readingStatus = readingStatus(),
     )
 
     private fun KomgaSeries.toGroup(server: Server) = BookGroup(
@@ -264,6 +268,13 @@ class KomgaCatalogSource(
                 put("value", value)
             }
         }
+
+        /** issue #832 — books not read to the end: Komga's unread or in-progress ones. */
+        val UNREAD_CONDITION: JsonObject = buildJsonObject {
+            put("anyOf", buildJsonArray { listOf("UNREAD", "IN_PROGRESS").forEach { add(condition("readStatus", it)) } })
+        }
+
+        fun unreadCondition(unreadOnly: Boolean): JsonObject? = UNREAD_CONDITION.takeIf { unreadOnly }
 
         /** The app's formats as Komga media profiles; null when nothing narrows the list. */
         fun formatCondition(formats: Set<ContentFormat>?): JsonObject? {

@@ -143,6 +143,38 @@ class KavitaCatalogSourceTest {
     }
 
     @Test
+    fun unreadOnlyAsksForSeriesNotReadToTheEndAndTakesTheSeriesProgress() = runTest {
+        // issue #832 — a finished lone book and a series part-way through.
+        val finishedBook = murderbot.replace("\"pages\":18", "\"pages\":18,\"pagesRead\":18")
+        val started = inuyashiki.replace("\"pages\":400", "\"pages\":400,\"pagesRead\":10")
+        val source = source(
+            mapOf(
+                "/api/Library/libraries" to libraries,
+                "/api/Series/all-v2" to "[$finishedBook,$started]",
+                "/api/Series/volumes?351" to murderbotVolumes,
+                "/api/Series/volumes?428" to inuyashikiVolumes,
+            ),
+        )
+
+        val books = (source.books(server, null, null, BookSort.TITLE, 0, 20, unreadOnly = true) as Outcome.Success).value.books
+
+        assertThat(books.map { it.readingStatus }).containsExactly(ReadingStatus.READ, ReadingStatus.READING).inOrder()
+        val list = requests.first { it.url.encodedPath == "/api/Series/all-v2" }
+        val statements = Json.parseToJsonElement((list.body as TextContent).text).jsonObject["statements"]!!.jsonArray.map { s ->
+            Triple(s.jsonObject["field"]!!.jsonPrimitive.int, s.jsonObject["comparison"]!!.jsonPrimitive.int, s.jsonObject["value"]!!.jsonPrimitive.content)
+        }
+        assertThat(statements).containsExactly(Triple(20, 3, "100"))
+    }
+
+    @Test
+    fun aChaptersStatusComesFromItsPagesRead() {
+        assertThat(KavitaCatalogSource.readingStatusOf(0, 20)).isEqualTo(ReadingStatus.UNREAD)
+        assertThat(KavitaCatalogSource.readingStatusOf(5, 20)).isEqualTo(ReadingStatus.READING)
+        assertThat(KavitaCatalogSource.readingStatusOf(20, 20)).isEqualTo(ReadingStatus.READ)
+        assertThat(KavitaCatalogSource.readingStatusOf(0, 0)).isEqualTo(ReadingStatus.UNREAD)
+    }
+
+    @Test
     fun aSeriesListsEveryChapterInReadingOrderWithKavitasNames() = runTest {
         val volumes = "[" + listOf(
             volume(9, "100000", 100000.0, chapter(702, 9, title = "Robotech GN Vol 02", special = true)),
