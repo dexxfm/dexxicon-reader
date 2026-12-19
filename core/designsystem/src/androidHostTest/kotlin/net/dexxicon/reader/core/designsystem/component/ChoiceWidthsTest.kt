@@ -44,4 +44,36 @@ class ChoiceWidthsTest {
         assertThat(fittedChoiceWidths(List(7) { 60 }, 350, padding = 28, tightPadding = 20))
             .containsExactly(88, 88, 88, 88, 88, 88, 88).inOrder()
     }
+
+    @Test
+    fun fixedTrackUsesTheWidestPaddingThatFits() {
+        // 20 each is too much (60 + 130 + 120 = 310 > 300); 12 fits (52 + 122 + 112 = 286), and
+        // the 14 left over is shared: 4 each, the last also taking the remainder of 2.
+        assertThat(fixedChoiceWidths(listOf(40, 110, 100), 300, listOf(20, 12, 4, 0)))
+            .containsExactly(56, 126, 118).inOrder()
+    }
+
+    @Test
+    fun fixedTrackFillsTheRowExactly() {
+        val widths = fixedChoiceWidths(listOf(40, 110, 100), 300, listOf(20, 12, 4, 0))
+        assertThat(widths.sum()).isEqualTo(300)
+    }
+
+    @Test
+    fun fixedTrackIsEqualWidthWhenTheWidestFits() {
+        assertThat(fixedChoiceWidths(listOf(50, 70, 60), 300, listOf(20, 12)))
+            .containsExactly(100, 100, 100).inOrder()
+    }
+
+    @Test
+    fun fixedTrackNeverScrollsItSharesTheRowForTheLabelsToShrink() {
+        // Even with no extra padding 100 + 200 + 100 = 400 > 200: proportional shares of 200.
+        assertThat(fixedChoiceWidths(listOf(100, 200, 100), 200, listOf(20, 0)))
+            .containsExactly(50, 100, 50).inOrder()
+    }
+
+    @Test
+    fun fixedTrackWithNoOptionsIsEmpty() {
+        assertThat(fixedChoiceWidths(emptyList(), 300, listOf(20))).isEmpty()
+    }
 }

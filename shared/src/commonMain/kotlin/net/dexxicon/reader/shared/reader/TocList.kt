@@ -17,10 +17,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.distinctUntilChanged
 import net.dexxicon.reader.shared.reader.epub.TocEntry
 
 @Composable
@@ -33,7 +35,12 @@ fun TocList(
     val currentIndex = entries.indexOfFirst { it.ref == currentRef }
 
     LaunchedEffect(entries, currentRef) {
-        if (currentIndex >= 0) listState.scrollToItem(currentIndex)
+        if (currentIndex < 0) return@LaunchedEffect
+        // issue #828 — again whenever the list's height settles (a sheet opening, then making
+        // room for the navigation bar): scrolled only once, a last chapter was left half hidden.
+        snapshotFlow { listState.layoutInfo.viewportSize.height }
+            .distinctUntilChanged()
+            .collect { if (!listState.isScrollInProgress) listState.scrollToItem(currentIndex) }
     }
 
     LazyColumn(

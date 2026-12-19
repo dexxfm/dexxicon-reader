@@ -67,8 +67,9 @@ class ReaderNavMemory {
 
 /**
  * issue #828 — Chapters, Bookmarks and Highlights in one sheet, opened from one button in the
- * reader's top bar. The tabs are the same track the Look up sheet uses ([ChoiceRow]); [content]
- * draws the chosen tab's list. [book] keys the remembered tab (the server and the book).
+ * reader's top bar. The tabs are the same track the Look up sheet uses ([ChoiceRow]), but fixed:
+ * all of them always on screen, never scrolling, the chosen one shown by its fill (no tick).
+ * [content] draws the chosen tab's list. [book] keys the remembered tab (the server and the book).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,6 +102,7 @@ fun ReaderNavSheet(
                     memory.used(book, it)
                 },
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                scrolls = false,
             )
             content(tab)
         }
