@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.1 — 2026-12-19
+
+- **X-Ray says why there's no summary** (#852): when the built-in AI can't write a summary, the card tells you why, and offers Try again when it might work later.
+- **Curl pages turn on slanting drags** (#854): a drag that isn't straight across still turns the page, and a drag never counts as a tap that opens the controls.
+- **Curl stays between the bars while the controls show** (#861), on Android and iPhone, and on iPhone an EPUB page curls from its margins then too (#856).
+- **Reader settings take 40% of the screen** (#857), up from a third, so the switches are easier to reach and scroll.
+- **Book page: Read keeps its label on one line** (#859): beside Track / Peek when there's room, and stacked above it on narrow panes such as a tablet's book page.
+
 ## 2.6.0 — 2026-12-19
 
 - **New: X-Ray** (#811): the people, places and things in a book are underlined, and a tap shows a card about them with where they come up. The book's cast list sits behind one button, and X-Ray only shows what you've read so far. Summaries are written on the phone by its built-in AI: Gemini Nano on Android and Apple Intelligence on iPhone. A phone that can get Gemini Nano downloads it (#844), and an iPhone waits for Apple Intelligence to be ready or turned on (#848). Phones without built-in AI and with 6 GB of memory or more can download a small AI model (Qwen3.5 2B, 1.3 GB) once. X-Ray works in EPUB and PDF books.
