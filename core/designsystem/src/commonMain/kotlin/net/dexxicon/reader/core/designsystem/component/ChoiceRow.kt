@@ -68,10 +68,11 @@ private val FixedMinPadding = 4.dp
 private val FixedMinFontSize = 9.sp
 
 /**
- * issue #828 — a fixed track's own space at each end, so the pills at its ends sit 8dp in from
- * its rounded ends (this plus each option's [HalfGap]) rather than 4dp.
+ * issue #830 — a fixed track's own space at each end: the chosen pill at either end sits as far
+ * in from the track's rounded end as from its top and bottom (4dp). Its options have no gap
+ * between them (only the chosen one shows a pill), and that room goes to the labels' padding.
  */
-private val FixedEndInset = 6.dp
+private val FixedEndInset = HalfGap * 2
 
 /**
  * issues #477 and #481 — one setting's choices as a single track, the chosen one filled with
@@ -111,6 +112,7 @@ fun <T> ChoiceRow(
     BoxWithConstraints(modifier.fillMaxWidth().clip(Pill)) {
         val available = constraints.maxWidth
         val endInset = if (scrolls) HalfGap else FixedEndInset
+        val optionGap = if (scrolls) HalfGap else 0.dp
         val scroll = rememberScrollState()
         Layout(
             modifier = Modifier
@@ -150,7 +152,7 @@ fun <T> ChoiceRow(
                                 role = Role.RadioButton,
                                 onClick = { onSelect(option) },
                             )
-                            .padding(horizontal = HalfGap, vertical = (TapHeight - PillHeight) / 2)
+                            .padding(horizontal = optionGap, vertical = (TapHeight - PillHeight) / 2)
                             .alpha(if (canPick) 1f else 0.38f),
                     ) {
                         Row(
