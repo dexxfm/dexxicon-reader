@@ -20,6 +20,7 @@ import net.dexxicon.reader.shared.reader.rememberSteadyInsets
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderBarValues
 import net.dexxicon.reader.shared.reader.ResetTextButton
+import net.dexxicon.reader.shared.reader.textDefaultLabel
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
 import net.dexxicon.reader.shared.reader.ReaderScreenOnSetting
 import net.dexxicon.reader.shared.reader.TocList
@@ -1316,19 +1317,19 @@ private fun DisplaySettings(
             }
             SettingRow(
                 title = "Justification",
-                subtitle = if (preferences.justification == null) "Readium default" else null,
+                subtitle = if (preferences.justification == null) textDefaultLabel(preferences) else null,
             ) {
                 Switch(
-                    checked = preferences.justification ?: false,
+                    checked = preferences.effectiveJustification ?: false,
                     onCheckedChange = { enabled -> onChange { it.copy(justification = enabled) } },
                 )
             }
             SettingRow(
                 title = "Hyphenation",
-                subtitle = if (preferences.hyphenation == null) "Readium default" else null,
+                subtitle = if (preferences.hyphenation == null) textDefaultLabel(preferences) else null,
             ) {
                 Switch(
-                    checked = preferences.hyphenation ?: false,
+                    checked = preferences.effectiveHyphenation ?: false,
                     onCheckedChange = { enabled -> onChange { it.copy(hyphenation = enabled) } },
                 )
             }

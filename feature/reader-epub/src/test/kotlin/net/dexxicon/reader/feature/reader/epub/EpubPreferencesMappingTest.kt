@@ -166,6 +166,26 @@ class EpubPreferencesMappingTest {
         assertThat(white.fontWeight).isNull()
     }
 
+    @Test fun `E-ink justifies and hyphenates unless the reader chose, other themes follow the book`() {
+        val eink = ReaderDisplayPreferences(theme = ReaderTheme.EINK).toEpubPreferences(systemInDark = false)
+        assertThat(eink.textAlign).isEqualTo(TextAlign.JUSTIFY)
+        assertThat(eink.hyphens).isTrue()
+        // Readium applies them only with the publisher's styles off.
+        assertThat(eink.publisherStyles).isFalse()
+
+        val chosen = ReaderDisplayPreferences(theme = ReaderTheme.EINK, justification = false, hyphenation = false)
+            .toEpubPreferences(systemInDark = false)
+        assertThat(chosen.textAlign).isEqualTo(TextAlign.START)
+        assertThat(chosen.hyphens).isFalse()
+
+        for (theme in ReaderTheme.entries - ReaderTheme.EINK) {
+            val other = ReaderDisplayPreferences(theme = theme).toEpubPreferences(systemInDark = false)
+            assertThat(other.textAlign).isNull()
+            assertThat(other.hyphens).isNull()
+            assertThat(other.publisherStyles).isNull()
+        }
+    }
+
     @Test fun `painted themes apply their exact background and foreground colours`() {
         val palettes = mapOf(
             ReaderTheme.SEPIA_DARK to (0xFFC4B090.toInt() to 0xFF2E2014.toInt()),

@@ -345,6 +345,12 @@ final class EpubReaderViewController: UIViewController {
                         "--RS__colGap": "0px",
                         "--RS__colWidth": "auto",
                         "--RS__colCount": "var(--USER__colCount, 1)",
+                        // issue #839 — the page margins alone set how wide the text is:
+                        // Readium otherwise caps a line at 40rem, which grows and shrinks with
+                        // the font size, so an iPad or small text left wide gaps whatever the
+                        // margins. Its single-column rule sets the cap with !important; Readium
+                        // writes these overrides with !important too, so this one wins.
+                        "--RS__maxLineLength": "none",
                     ])
                 }
                 config.contentInset = [
@@ -728,18 +734,19 @@ final class EpubReaderViewController: UIViewController {
             fontFamily = nil
         }
         // Kotlin's optional numbers and flags arrive as KotlinDouble / KotlinBoolean.
+        // issue #839 — E-ink justifies and hyphenates unless the reader chose otherwise.
         let typographySet = prefs.lineSpacing != nil || prefs.paragraphSpacing != nil ||
-            prefs.paragraphIndent != nil || prefs.justification != nil || prefs.hyphenation != nil
+            prefs.paragraphIndent != nil || prefs.effectiveJustification != nil || prefs.effectiveHyphenation != nil
         var epubPrefs = EPUBPreferences(
             fontFamily: fontFamily,
             fontSize: prefs.fontScale,
-            hyphens: prefs.hyphenation?.boolValue,
+            hyphens: prefs.effectiveHyphenation?.boolValue,
             lineHeight: prefs.lineSpacing?.doubleValue,
             paragraphIndent: prefs.paragraphIndent.map { $0.boolValue ? 1.0 : 0.0 },
             paragraphSpacing: prefs.paragraphSpacing?.doubleValue,
             publisherStyles: typographySet ? false : nil,
             scroll: prefs.scroll,
-            textAlign: prefs.justification.map { $0.boolValue ? .justify : .start },
+            textAlign: prefs.effectiveJustification.map { $0.boolValue ? .justify : .start },
             theme: resolvedTheme
         )
         // Grey isn't one of Readium's built-in themes; paint it on with explicit colours —

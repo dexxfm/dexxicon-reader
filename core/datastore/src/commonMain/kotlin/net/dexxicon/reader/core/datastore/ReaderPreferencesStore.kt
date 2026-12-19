@@ -162,10 +162,31 @@ data class ReaderDisplayPreferences(
         return copy(barItems = if (location == ReaderBarLocation.OFF) remaining else remaining + ReaderBarSelection(item, location))
     }
 
+    /**
+     * issue #839 — the margins Default stands for. Under the E-ink theme they're narrow, as
+     * Width's, so the text fills the screen and lines up with the footer on a phone.
+     */
+    val defaultEpubMargins: EpubMargins
+        get() = checkNotNull(if (theme == ReaderTheme.EINK) EpubMarginPreset.WIDTH.margins else EpubMarginPreset.DEFAULT.margins)
+
     /** The EPUB margins in effect: the preset's, or the custom values. */
     val epubMargins: EpubMargins
-        get() = epubMarginPreset.margins
-            ?: EpubMargins(epubMarginTop, epubMarginBottom, epubMarginLeft, epubMarginRight)
+        get() = when (epubMarginPreset) {
+            EpubMarginPreset.DEFAULT -> defaultEpubMargins
+            EpubMarginPreset.CUSTOM -> EpubMargins(epubMarginTop, epubMarginBottom, epubMarginLeft, epubMarginRight)
+            else -> checkNotNull(epubMarginPreset.margins)
+        }
+
+    /**
+     * issue #839 — justification in effect: the reader's own choice, else on under the E-ink
+     * theme (an even right edge reads better there), else the book's (null).
+     */
+    val effectiveJustification: Boolean?
+        get() = justification ?: if (theme == ReaderTheme.EINK) true else null
+
+    /** issue #839 — hyphenation in effect, as [effectiveJustification]: on under E-ink unless the reader chose. */
+    val effectiveHyphenation: Boolean?
+        get() = hyphenation ?: if (theme == ReaderTheme.EINK) true else null
 
     /**
      * Picks a margin preset. The first time Custom is chosen, the custom values start from the

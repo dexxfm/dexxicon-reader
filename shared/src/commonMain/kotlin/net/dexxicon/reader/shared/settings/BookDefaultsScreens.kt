@@ -16,6 +16,7 @@ import net.dexxicon.reader.shared.reader.comic.ComicPictureControls
 import net.dexxicon.reader.shared.reader.comic.ComicPictureRow
 import net.dexxicon.reader.shared.reader.PageTurnSettings
 import net.dexxicon.reader.shared.reader.ResetTextButton
+import net.dexxicon.reader.shared.reader.textDefaultLabel
 import net.dexxicon.reader.shared.reader.ReaderBarSettings
 import net.dexxicon.reader.shared.reader.ReaderBrightnessSetting
 import net.dexxicon.reader.shared.reader.ReaderThemeSetting
@@ -271,19 +272,19 @@ fun BookDefaultsScreen(container: AppContainer, onBack: () -> Unit, onCustomizeW
         }
         SettingRow(
             title = "Justification",
-            subtitle = if (prefs.justification == null) "Readium default" else null,
+            subtitle = if (prefs.justification == null) textDefaultLabel(prefs) else null,
         ) {
             Switch(
-                checked = prefs.justification ?: false,
+                checked = prefs.effectiveJustification ?: false,
                 onCheckedChange = { enabled -> update { it.copy(justification = enabled) } },
             )
         }
         SettingRow(
             title = "Hyphenation",
-            subtitle = if (prefs.hyphenation == null) "Readium default" else null,
+            subtitle = if (prefs.hyphenation == null) textDefaultLabel(prefs) else null,
         ) {
             Switch(
-                checked = prefs.hyphenation ?: false,
+                checked = prefs.effectiveHyphenation ?: false,
                 onCheckedChange = { enabled -> update { it.copy(hyphenation = enabled) } },
             )
         }

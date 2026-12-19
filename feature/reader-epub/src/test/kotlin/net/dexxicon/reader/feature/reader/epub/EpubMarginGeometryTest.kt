@@ -7,6 +7,7 @@ import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
 import net.dexxicon.reader.core.datastore.ReaderFitMode
 import net.dexxicon.reader.core.datastore.ReaderPageLayout
 import net.dexxicon.reader.core.datastore.ReaderScrollMode
+import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.shared.reader.epub.EpubMarginGesture
 import net.dexxicon.reader.shared.reader.epub.classifyMarginGesture
 import net.dexxicon.reader.shared.reader.epub.epubMarginGeometry
@@ -106,6 +107,27 @@ class EpubMarginGeometryTest {
         assertThat(phone.left).isWithin(0.01f).of(32f)
         assertThat(phone.right).isWithin(0.01f).of(32f)
         assertThat(phone.top).isWithin(0.01f).of(40f)
+    }
+
+    @Test
+    fun `under E-ink Default is narrow, and a reader's own margins stay`() {
+        val eink = ReaderDisplayPreferences(theme = ReaderTheme.EINK)
+        assertThat(eink.defaultEpubMargins).isEqualTo(EpubMargins(5, 5, 2, 2))
+        assertThat(eink.epubMargins).isEqualTo(EpubMargins(5, 5, 2, 2))
+        // On a 412dp phone that's about the footer's own 8dp from the edge.
+        assertThat(epubMarginGeometry(eink, 412f, 824f, true).left).isWithin(0.01f).of(8.24f)
+
+        assertThat(eink.copy(epubMarginPreset = EpubMarginPreset.FIT).epubMargins).isEqualTo(EpubMargins(5, 5, 5, 5))
+        val custom = eink.withCustomEpubMargins(EpubMargins(1, 1, 9, 9)).copy(epubMarginPreset = EpubMarginPreset.CUSTOM)
+        assertThat(custom.epubMargins).isEqualTo(EpubMargins(1, 1, 9, 9))
+
+        // Choosing Custom the first time under E-ink starts from E-ink's Default.
+        assertThat(eink.withEpubMarginPreset(EpubMarginPreset.CUSTOM).epubMargins).isEqualTo(EpubMargins(5, 5, 2, 2))
+
+        // Every other theme keeps the usual Default.
+        for (theme in ReaderTheme.entries - ReaderTheme.EINK) {
+            assertThat(ReaderDisplayPreferences(theme = theme).epubMargins).isEqualTo(EpubMargins(5, 5, 8, 8))
+        }
     }
 
     @Test
