@@ -46,6 +46,20 @@ class ChoiceWidthsTest {
     }
 
     @Test
+    fun aWrappedTrackKeepsItsRoomyPaddingWhenItFits() {
+        // issue #859 — Track / Peek beside Read: (70 + 28) + (60 + 28) = 186 fits in 200.
+        assertThat(wrappedChoiceWidths(listOf(70, 60), 200, padding = 28, tightPadding = 20))
+            .containsExactly(98, 88).inOrder()
+    }
+
+    @Test
+    fun aWrappedTrackTightensItsPaddingInANarrowColumn() {
+        // 186 is too wide for 180, so the tighter padding: 90 + 80 = 170.
+        assertThat(wrappedChoiceWidths(listOf(70, 60), 180, padding = 28, tightPadding = 20))
+            .containsExactly(90, 80).inOrder()
+    }
+
+    @Test
     fun fixedTrackUsesTheWidestPaddingThatFits() {
         // 20 each is too much (60 + 130 + 120 = 310 > 300); 12 fits (52 + 122 + 112 = 286), and
         // the 14 left over is shared: 4 each, the last also taking the remainder of 2.

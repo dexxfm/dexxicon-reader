@@ -994,11 +994,11 @@ private fun ActionButtons(
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { switch() }
             }
         } else {
-            Row(tray, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Tight sides, so Read keeps to one line beside the switch in a narrow column.
-                readButton(Modifier.weight(1f), PaddingValues(horizontal = 12.dp))
-                switch()
-            }
+            // issue #859 — beside the switch while Read keeps its word on one line (tight sides
+            // help), else Read across the tray and the switch under it, as with Listen.
+            ButtonBesideSwitch(gap = 8.dp, lineGap = 6.dp, modifier = tray, button = {
+                readButton(Modifier, PaddingValues(horizontal = 12.dp))
+            }, switch = switch)
         }
         Text(
             if (peekSlot.peeking) {

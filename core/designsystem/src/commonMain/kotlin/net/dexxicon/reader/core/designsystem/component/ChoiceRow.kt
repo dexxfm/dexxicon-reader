@@ -221,7 +221,7 @@ fun <T> ChoiceRow(
             val content = measurables.map { it.maxIntrinsicWidth(height) }
             val room = available - (endInset * 2).roundToPx()
             val widths = if (wrap) {
-                content.map { it + (PillPadding * 2).roundToPx() }
+                wrappedChoiceWidths(content, room, (PillPadding * 2).roundToPx(), (TightPillPadding * 2).roundToPx())
             } else if (scrolls) {
                 fittedChoiceWidths(
                     content,
@@ -255,6 +255,15 @@ fun fittedChoiceWidths(content: List<Int>, available: Int, padding: Int, tightPa
     return choiceWidths(natural, available)
         ?: choiceWidths(content.map { it + tightPadding }, available)
         ?: natural
+}
+
+/**
+ * issue #859 — a [wrap] track's options: [content] plus [padding] each, or plus the smaller
+ * [tightPadding] when that's what it takes to fit [available] (a narrow column, a large font).
+ */
+fun wrappedChoiceWidths(content: List<Int>, available: Int, padding: Int, tightPadding: Int): List<Int> {
+    val natural = content.map { it + padding }
+    return if (natural.sum() <= available) natural else content.map { it + tightPadding }
 }
 
 /**
