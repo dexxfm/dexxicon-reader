@@ -33,7 +33,8 @@ void say(const char *text) {
 }
 
 void fromLlama(ggml_log_level level, const char *text, void *) {
-    if (level >= GGML_LOG_LEVEL_WARN) say(text);
+    // Warnings and errors; not the CONT lines (the progress dots while a model loads).
+    if (level >= GGML_LOG_LEVEL_WARN && level != GGML_LOG_LEVEL_CONT) say(text);
 }
 
 bool abortRequested(void *data) {
@@ -96,6 +97,9 @@ xray_llama *xray_llama_load(const char *path, int n_ctx, bool gpu, int threads) 
     // The whole prompt goes in one batch.
     cp.n_batch = static_cast<uint32_t>(n_ctx);
     cp.n_ubatch = 512;
+    // Only the last token's logits are ever read (fillBatch), so room for one output: otherwise
+    // llama.cpp reserves logits for a whole ubatch, 512 x 248k vocab x 4 bytes = ~500 MB.
+    cp.n_outputs_max = 1;
     cp.n_seq_max = 1;
     cp.n_threads = threads;
     cp.n_threads_batch = threads;

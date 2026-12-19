@@ -100,7 +100,10 @@ object XRayQwenPrompt {
     /**
      * llama.cpp's grammar for a reading's answer: the JSON [XRayAnswers.read] takes, at most 16
      * names, names and notes kept short. The model can't answer anything else, so every answer
-     * parses (one cut off by the answer limit still keeps the names it finished).
+     * parses (one cut off by the answer limit still keeps the names it finished). Whitespace has
+     * room for the model's own pretty-printing (a new line and an indent of up to 8): with too
+     * little, its indent before the first entry only fits by skipping the list, so every answer
+     * came out as an empty list.
      */
     const val READ_GRAMMAR = """root ::= "{" ws "\"names\"" ws ":" ws "[" ws ( entry ( ws "," ws entry ){0,15} )? ws "]" ws "}"
 entry ::= "{" ws "\"name\"" ws ":" ws name ws "," ws "\"kind\"" ws ":" ws kind ws "," ws "\"note\"" ws ":" ws note ws "}"
@@ -108,7 +111,7 @@ kind ::= "\"person\"" | "\"place\"" | "\"term\""
 name ::= "\"" char{1,60} "\""
 note ::= "\"" char{0,240} "\""
 char ::= [^"\\\x00-\x1F] | "\\" ["\\/nt]
-ws ::= [ \n]{0,2}
+ws ::= [ \t\n]{0,10}
 """
 }
 

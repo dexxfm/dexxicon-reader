@@ -91,6 +91,9 @@ class XRayLocalModelTest {
         assertTrue("\"\\\"person\\\"\" | \"\\\"place\\\"\" | \"\\\"term\\\"\"" in g)
         // The note may be empty, as the instructions allow; a name may not.
         assertTrue("char{1,60}" in g && "char{0,240}" in g)
+        // Room for a new line and an 8-space indent: Qwen pretty-prints, and with less room its
+        // indent before the first entry only fit by skipping the list (every answer was empty).
+        assertTrue("ws ::= [ \\t\\n]{0,10}" in g)
     }
 
     @Test
