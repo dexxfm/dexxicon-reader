@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6.2 — 2026-12-20 (iPhone and iPad only)
+
+- **iPhone Duo: EPUB pages turn past the end of a chapter** (#864): on screens where the page came out a fraction of a point wide, a turn on a chapter's last page played the curl (or slide) but stayed on the same page, so the first pages of a book seemed stuck.
+
 ## 2.6.1 — 2026-12-19
 
 - **X-Ray says why there's no summary** (#852): when the built-in AI can't write a summary, the card tells you why, and offers Try again when it might work later.
