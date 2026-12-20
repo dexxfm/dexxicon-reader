@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.epub
 
+import kotlin.math.floor
+
 /**
  * issue #699 — how the book's page is drawn while the reader's controls show: the finished page,
  * made smaller to fit between them. The same text stays on the page, only smaller; with the
@@ -14,6 +16,26 @@ data class EpubPageZoom(val scale: Float = 1f, val left: Float = 0f, val top: Fl
         val None = EpubPageZoom()
     }
 }
+
+/**
+ * issue #864 — the size Readium's page view is laid out at on iOS: [width] and [height] (points)
+ * cut down to whole points.
+ *
+ * WebKit lays a chapter's pages out as columns a whole number of CSS pixels (points) wide, so a
+ * view 320.67 points wide gets columns of 321. Readium Swift turns within the chapter while the
+ * next page's start, counted in the view's own width, is short of the content's end: on the last
+ * page that's 8 x 320.67 against 8 x 321, so it turned to the page it was already on and never
+ * went on to the next chapter: at the end of every chapter the page stayed where it was, with the
+ * curl (or slide) played over it. A book's first files (cover, title page, contents) are often a
+ * page each, so there nearly every turn failed. The Compose box the page sits in can be a fraction
+ * of a point wide (its margins are a share of the screen), as on the iPhone Duo's outer screen; at
+ * a whole number of points the columns are exactly as wide as the view.
+ */
+fun epubNativePageSize(width: Double, height: Double): Pair<Double, Double> =
+    wholePoints(width) to wholePoints(height)
+
+/** A hair of floating-point error doesn't cost the page a whole point. */
+private fun wholePoints(value: Double): Double = floor(value + 1e-6).coerceAtLeast(0.0)
 
 /** However little room there is, the page doesn't get smaller than this. */
 private const val MIN_PAGE_ZOOM = 0.3f
