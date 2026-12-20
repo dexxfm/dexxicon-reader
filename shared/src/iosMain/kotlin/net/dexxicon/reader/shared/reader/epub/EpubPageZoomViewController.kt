@@ -33,7 +33,8 @@ internal class EpubPageZoomViewController(private val page: UIViewController) :
 
     override fun viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        val (width, height) = view.bounds.useContents { size.width to size.height }
+        // issue #864 — whole points, or Readium can't turn past a chapter's last page.
+        val (width, height) = view.bounds.useContents { epubNativePageSize(size.width, size.height) }
         val scale = zoom.scale.toDouble()
         page.view.setBounds(CGRectMake(0.0, 0.0, width, height))
         page.view.setTransform(CGAffineTransformMakeScale(scale, scale))
