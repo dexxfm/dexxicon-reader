@@ -24,10 +24,15 @@ import net.dexxicon.reader.core.model.AuthMode
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerProbeResult
 import net.dexxicon.reader.core.model.ServerType
+import net.dexxicon.reader.core.serverapi.oidc.OidcClient
 import net.dexxicon.reader.core.serverapi.oidc.OidcHandshake
 import net.dexxicon.reader.core.serverapi.opds.OpdsClient
 import net.dexxicon.reader.core.serverapi.opds.OpdsFormatException
 import net.dexxicon.reader.shared.sso.Pkce
+import net.dexxicon.reader.shared.sso.OidcRedirectResult
+import net.dexxicon.reader.shared.sso.buildAuthorizeUrl
+import net.dexxicon.reader.shared.sso.readOidcRedirect
+import net.dexxicon.reader.shared.sso.webViewSignInNote
 
 /**
  * The add/edit-server form's state + behaviour — the shared-UI equivalent of the native
@@ -66,6 +71,12 @@ class AddServerState(
     private val reauth: Boolean = false,
     /** issue #616 — tests WebDAV addresses and lists their folders for Libraries. */
     private val webDav: WebDavCatalogSource? = null,
+    /**
+     * issue #867 — the platform has a system sign-in sheet (iPhone), so SSO opens there with the
+     * app's own redirect when the server and its sign-in provider take it, and in the in-app web
+     * view otherwise.
+     */
+    private val hasSystemSheet: Boolean = false,
 ) {
     /** issue #291 — what's being added: a BookOrbit/Grimmory server, a custom OPDS catalog, or
      *  one of the built-in OPDS catalogs. */
@@ -380,7 +391,10 @@ class AddServerState(
     }
 
     /** Step 1 of SSO: discover the provider + fetch a fresh `state`/PKCE pair. */
-    fun discoverSso() {
+    fun discoverSso() = discoverSso(inApp = false, note = null)
+
+    /** [inApp] skips the system sheet (issue #867), with [note] saying why. */
+    private fun discoverSso(inApp: Boolean, note: String?) {
         if (baseUrl.isBlank() || ssoState == SsoState.Discovering) return
         ssoState = SsoState.Discovering
         scope.launch {
@@ -394,11 +408,40 @@ class AddServerState(
             when (val result = oidcAuthenticator.beginHandshake(candidate, pkce.challenge)) {
                 is Outcome.Success -> {
                     pendingPkce = pkce
-                    ssoState = SsoState.Ready(result.value, pkce)
+                    ssoState = chooseSignInPlace(result.value, pkce, inApp, note)
                 }
                 is Outcome.Failure -> ssoState =
                     SsoState.Error(result.error.message ?: "SSO is not available")
             }
+        }
+    }
+
+    /**
+     * issue #867 — the system sheet when it can finish the sign-in: the app's own redirect, which
+     * the identity provider must accept (Audiobookshelf's sign-in already uses it, so no check).
+     * Otherwise the in-app web view with the server's web callback, saying which address the
+     * administrator can add for passkeys.
+     */
+    private suspend fun chooseSignInPlace(handshake: OidcHandshake, pkce: Pkce, inApp: Boolean, note: String?): SsoState {
+        if (!hasSystemSheet) return SsoState.Ready(handshake, pkce)
+        val app = handshake.usingAppRedirect()
+        if (!inApp && app != null) {
+            val accepted = handshake.redirectsToApp ||
+                oidcAuthenticator.providerAcceptsRedirect(buildAuthorizeUrl(app, pkce))
+            if (accepted) return SsoState.Sheet(app, pkce)
+        }
+        return SsoState.Ready(handshake, pkce, note = note ?: webViewSignInNote(handshake))
+    }
+
+    /** issue #867 — the system sheet ended on [capturedUrl], or was closed (null). */
+    fun onSheetResult(handshake: OidcHandshake, capturedUrl: String?, onSaved: () -> Unit) {
+        if (capturedUrl == null) {
+            onSsoCancelled()
+            return
+        }
+        when (val result = readOidcRedirect(capturedUrl, handshake)) {
+            is OidcRedirectResult.Code -> completeSso(handshake, result.code, onSaved)
+            is OidcRedirectResult.Error -> onSsoError(result.message)
         }
     }
 
@@ -425,8 +468,14 @@ class AddServerState(
                     ssoState = SsoState.Idle
                     onSaved()
                 }
-                is Outcome.Failure -> ssoState =
-                    SsoState.Error(result.error.message ?: "Sign-in failed")
+                is Outcome.Failure -> if (handshake.redirectsToApp && OidcClient.isRedirectRefusal(result.error)) {
+                    // issue #867 — the server doesn't take the app's own redirect: sign in again in
+                    // the web view with its web callback, saying which address would allow the sheet.
+                    ssoState = SsoState.Idle
+                    discoverSso(inApp = true, note = webViewSignInNote(handshake, serverRefused = true))
+                } else {
+                    ssoState = SsoState.Error(result.error.message ?: "Sign-in failed")
+                }
             }
         }
     }
@@ -537,7 +586,11 @@ sealed interface TestState {
 sealed interface SsoState {
     data object Idle : SsoState
     data object Discovering : SsoState
-    data class Ready(val handshake: OidcHandshake, val pkce: Pkce) : SsoState
+    /** The in-app web view; [note] (issue #867) says why it isn't the system sheet. */
+    data class Ready(val handshake: OidcHandshake, val pkce: Pkce, val note: String? = null) : SsoState
+
+    /** issue #867 — the system sign-in sheet is open (iPhone). */
+    data class Sheet(val handshake: OidcHandshake, val pkce: Pkce) : SsoState
     data object Exchanging : SsoState
     data class Error(val message: String) : SsoState
 }

@@ -30,7 +30,19 @@ data class OidcHandshake(
     val authorizeUrl: String? = null,
     /** Cookies that tie the code exchange to the request that started it (issue #352). */
     val sessionCookie: String? = null,
-)
+    /**
+     * issue #867 — the app's own redirect for this server family (`grimmory://oauth2-callback`,
+     * `bookorbit://oauth2-callback`, `dexxicon://oauth`), which the system sign-in sheet can catch.
+     * [redirectUri] is the server's web callback, which only an in-app web view can catch.
+     */
+    val appRedirectUri: String? = null,
+) {
+    /** This handshake sent to [appRedirectUri] instead, or null when the family has none. */
+    fun usingAppRedirect(): OidcHandshake? = appRedirectUri?.let { copy(redirectUri = it) }
+
+    /** True when [redirectUri] is the app's own redirect rather than the server's web page. */
+    val redirectsToApp: Boolean get() = appRedirectUri != null && redirectUri == appRedirectUri
+}
 
 @OptIn(ExperimentalTime::class)
 class OidcClient(
@@ -136,6 +148,7 @@ class OidcClient(
                 providerName = null,
                 authorizeUrl = location,
                 sessionCookie = start.cookie,
+                appRedirectUri = AUDIOBOOKSHELF_REDIRECT_URI,
             ),
         )
     }
@@ -181,6 +194,7 @@ class OidcClient(
                 redirectUri = server.normalizedBaseUrl + OAUTH2_CALLBACK_PATH,
                 serverType = ServerType.GRIMMORY,
                 providerName = details.providerName,
+                appRedirectUri = GRIMMORY_APP_REDIRECT_URI,
             ),
         )
     }
@@ -205,9 +219,18 @@ class OidcClient(
                 redirectUri = server.normalizedBaseUrl + OAUTH2_CALLBACK_PATH,
                 serverType = ServerType.BOOKORBIT,
                 providerName = provider.label,
+                appRedirectUri = BOOKORBIT_APP_REDIRECT_URI,
             ),
         )
     }
+
+    /**
+     * issue #867 — whether the identity provider takes [authorizeUrl] (built with the app's own
+     * redirect) instead of refusing its `redirect_uri`. Only a 2xx or 3xx answer counts as yes; an
+     * unreachable provider counts as no, so the sign-in falls back to the in-app web view.
+     */
+    suspend fun providerAcceptsRedirect(authorizeUrl: String): Boolean =
+        runCatching { api.authorizeStatus(authorizeUrl) in 200..399 }.getOrDefault(false)
 
     /**
      * Guarantee `offline_access` is in the requested scopes so the IdP issues a long-lived
@@ -247,8 +270,29 @@ class OidcClient(
         const val AUDIOBOOKSHELF_AUTHORIZE = "/auth/openid"
         const val AUDIOBOOKSHELF_CALLBACK = "/auth/openid/callback"
 
-        /** Only ever caught by the app's own sign-in web view; nothing is registered with the OS. */
+        /**
+         * Caught by the app's sign-in web view, or by the system sign-in sheet on iPhone (issue
+         * #867); nothing is registered with the OS.
+         */
         const val AUDIOBOOKSHELF_REDIRECT_URI = "dexxicon://oauth"
+
+        /**
+         * issue #867 — the app redirects Grimmory and BookOrbit already accept for the code
+         * exchange (Grimmory's default "mobile redirect URI", BookOrbit's `NATIVE_REDIRECT_URI`).
+         * The identity provider must list them too.
+         */
+        const val GRIMMORY_APP_REDIRECT_URI = "grimmory://oauth2-callback"
+        const val BOOKORBIT_APP_REDIRECT_URI = "bookorbit://oauth2-callback"
+
+        /**
+         * issue #867 — true when [error] is the server refusing the app's own redirect for the code
+         * exchange (Grimmory: an invalid-redirect-URI error; BookOrbit: "Redirect URI is not
+         * allowed"), so the sign-in can start again in the web view.
+         */
+        fun isRedirectRefusal(error: DexxiconError): Boolean {
+            val message = error.message ?: return false
+            return Regex("""HTTP 4\d\d""").containsMatchIn(message) && message.contains("redirect", ignoreCase = true)
+        }
         const val BOOKLORE_SETTINGS = "/api/v1/public-settings"
         const val BOOKLORE_STATE = "/api/v1/auth/oidc/state"
         const val BOOKLORE_WEB_CALLBACK = "/api/v1/auth/oidc/callback"
