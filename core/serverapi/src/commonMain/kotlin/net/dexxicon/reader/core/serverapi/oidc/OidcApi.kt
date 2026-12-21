@@ -67,6 +67,13 @@ class OidcApi(private val client: HttpClient) {
 
     private val noRedirects by lazy { client.config { followRedirects = false } }
 
+    /**
+     * issue #867 — the status the provider's sign-in page answers [url] with, redirects not
+     * followed: a provider refuses an unknown `redirect_uri` with an error page (Authentik and
+     * Keycloak answer 400) instead of sending the browser on to its sign-in.
+     */
+    suspend fun authorizeStatus(url: String): Int = noRedirects.get(url) { expectSuccess = false }.status.value
+
     /** `POST /api/v1/auth/oidc/callback` — JSON body, returns access + refresh token. */
     suspend fun exchangeJson(url: String, body: OidcExchangeRequest): LoginResponse =
         client.post(url) {

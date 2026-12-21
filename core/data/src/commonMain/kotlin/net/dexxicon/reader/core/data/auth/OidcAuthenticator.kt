@@ -28,6 +28,10 @@ class OidcAuthenticator(
     suspend fun beginHandshake(server: Server, codeChallenge: String): Outcome<OidcHandshake> =
         withContext(io) { oidcClient.beginHandshake(server, codeChallenge) }
 
+    /** issue #867 — see [OidcClient.providerAcceptsRedirect]. */
+    suspend fun providerAcceptsRedirect(authorizeUrl: String): Boolean =
+        withContext(io) { oidcClient.providerAcceptsRedirect(authorizeUrl) }
+
     /**
      * Exchanges [code] for a session and persists [pendingServer] as an OIDC server.
      * Returns the saved server on success.

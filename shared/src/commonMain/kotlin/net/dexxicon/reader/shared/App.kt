@@ -238,6 +238,8 @@ import net.dexxicon.reader.shared.backup.BackupWording
 import net.dexxicon.reader.shared.backup.RestoreNotice
 import net.dexxicon.reader.shared.backup.backupWebDavForm
 import net.dexxicon.reader.shared.sso.SsoWebViewScreen
+import net.dexxicon.reader.shared.sso.buildAuthorizeUrl
+import net.dexxicon.reader.shared.sso.systemSignInSheet
 import net.dexxicon.reader.shared.stats.AllSessionsScreen
 import net.dexxicon.reader.shared.stats.BookSessionsScreen
 import net.dexxicon.reader.shared.catalog.ReviewEditorScreen
@@ -1939,6 +1941,8 @@ fun AddServerScreen(
 ) {
     val scope = rememberCoroutineScope()
     val localNetwork = rememberLocalNetworkGate()
+    // issue #867 — Apple's sign-in sheet on iPhone (passkeys, saved passwords); null on Android.
+    val signInSheet = remember { systemSignInSheet() }
     val state = remember(editingId) {
         AddServerState(
             container.serverProber,
@@ -1949,6 +1953,7 @@ fun AddServerScreen(
             editingId = editingId,
             reauth = reauth,
             webDav = container.webDavSource,
+            hasSystemSheet = signInSheet != null,
         ).also { state -> initialKind?.let(state::onKindChange) }
     }
     // issue #616 — a WebDAV server's Libraries and Reading progress sheets.
@@ -1973,8 +1978,18 @@ fun AddServerScreen(
             onCode = { code -> state.completeSso(sso.handshake, code, onSaved) },
             onError = state::onSsoError,
             onCancel = state::onSsoCancelled,
+            note = sso.note,
         )
         return
+    }
+    // issue #867 — the system sheet shows over the form; the form waits underneath.
+    if (sso is SsoState.Sheet && signInSheet != null) {
+        LaunchedEffect(sso) {
+            val scheme = sso.handshake.redirectUri.substringBefore("://")
+            signInSheet.open(buildAuthorizeUrl(sso.handshake, sso.pkce), scheme) { redirect ->
+                state.onSheetResult(sso.handshake, redirect, onSaved)
+            }
+        }
     }
 
     Scaffold { padding ->
@@ -2167,6 +2182,12 @@ fun AddServerScreen(
                         enabled = false,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Looking for SSO…") }
+                    // issue #867 — while Apple's sign-in sheet is up, or the sign-in is finishing.
+                    is SsoState.Sheet, is SsoState.Exchanging -> OutlinedButton(
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Signing in…") }
                     else -> TextButton(
                         onClick = {
                             localNetwork.run(state.baseUrl, state::ssoLocalNetworkRefused, state::discoverSso)

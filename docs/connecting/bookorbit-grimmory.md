@@ -12,10 +12,31 @@ Enter your server's address and your normal account, then tap **Test connection*
 ## Sign in with single sign-on
 
 If your server signs you in through an identity provider (Authentik, Keycloak and the like),
-enter the address and tap **Sign in with SSO**. The provider's sign-in page opens inside the app.
+enter the address and tap **Sign in with SSO**.
 
-The app returns through the server's own web sign-in address (`<your server>/oauth2-callback`),
-so a server whose web sign-in already works usually needs nothing added.
+In the identity provider, the server's administrator adds both of these redirect URIs (use the
+one for your server):
+
+```
+https://<your server>/oauth2-callback
+grimmory://oauth2-callback
+```
+
+```
+https://<your server>/oauth2-callback
+bookorbit://oauth2-callback
+```
+
+- The first is the server's own web sign-in address. If signing in on the website already works,
+  it's already there.
+- The second is the return address the server itself accepts from apps. On iPhone and iPad (from
+  2.6.3), the app signs in through Apple's sign-in sheet with it, so passkeys and Safari's saved
+  sign-ins work. In Grimmory, add `grimmory://oauth2-callback` to its mobile redirect URIs too, but
+  only if an admin has filled in that list. In BookOrbit, leave `NATIVE_REDIRECT_URI` unset (or
+  set to `bookorbit://oauth2-callback`), as any other value makes the app sign in inside the app.
+- Without the second address, the iPhone and iPad app signs in inside the app with the first
+  address, and says which address to add for passkeys. Android always signs in inside the app with
+  the first address.
 
 ### Staying signed in
 
