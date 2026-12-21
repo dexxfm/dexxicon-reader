@@ -51,6 +51,20 @@ Android Auto and Apple CarPlay.
 
 You can add several servers at once. Their books appear together in one library.
 
+### Single sign-on (SSO) redirect addresses
+
+For signing in through an identity provider such as Authentik or Keycloak, these are the
+redirect addresses the app uses:
+
+| Server | Add in your identity provider | Add in the server |
+|---|---|---|
+| BookOrbit, Grimmory / BookLore | `https://<your server>/oauth2-callback`, the server's own web sign-in address. If web sign-in already works, it's already there. | Nothing |
+| Audiobookshelf | Nothing beyond what Audiobookshelf's own SSO setup asks for | `dexxicon://oauth` under **Settings › Authentication › OpenID Connect › Allowed Mobile Redirect URIs** |
+
+`<your server>` is the address you enter in the app, for example `https://books.example.com`.
+The app also asks for the `offline_access` scope so that it can stay signed in; see your
+server's guide under [Connecting a server](docs/connecting/README.md).
+
 ## Install
 
 - **iPhone and iPad** (iOS 16 or later): get it on the
