@@ -1,7 +1,6 @@
 package net.dexxicon.reader.shared.reader.xray
 
 import android.content.Context
-import com.google.mlkit.common.MlKit
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.common.GenAiException
@@ -22,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.dexxicon.reader.core.common.Logger
+import net.dexxicon.reader.shared.reader.lookup.MlKitStart
 
 /**
  * issue #811, part 2 — Gemini Nano, the AI built into some Android phones (AICore), through ML Kit's
@@ -63,8 +63,9 @@ object GeminiNano {
             return@withLock XRayBuiltIn.Ready(done.model)
         }
         try {
-            // ML Kit doesn't start with the app (the manifest stops it, #619): it starts here.
-            MlKit.initialize(context.applicationContext)
+            // ML Kit doesn't start with the app (the manifest stops it, #619): it starts once, here or
+            // for translation, whichever comes first (#871).
+            MlKitStart.ensure(context)
             val generation = Generation.getClient()
             val status = generation.checkStatus()
             when (GeminiNanoStatus.of(status)) {

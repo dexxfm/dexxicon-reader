@@ -2,7 +2,6 @@ package net.dexxicon.reader.shared.reader.lookup
 
 import android.content.Context
 import com.google.android.gms.tasks.Task
-import com.google.mlkit.common.MlKit
 import com.google.mlkit.common.MlKitException
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
@@ -32,7 +31,7 @@ import net.dexxicon.reader.core.network.NetworkStatus
  */
 class MlKitTranslator(context: Context, private val networkStatus: () -> NetworkStatus) : Translator {
     private val models by lazy {
-        MlKit.initialize(context)
+        MlKitStart.ensure(context)
         RemoteModelManager.getInstance()
     }
 
