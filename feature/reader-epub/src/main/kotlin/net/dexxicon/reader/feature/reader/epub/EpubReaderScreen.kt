@@ -29,6 +29,7 @@ import net.dexxicon.reader.shared.reader.readalong.ReadAlongPage
 import net.dexxicon.reader.shared.reader.readaloud.PendingListen
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudController
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudPage
+import net.dexxicon.reader.shared.reader.readalong.ai.AiReadAlongController
 import net.dexxicon.reader.shared.reader.xray.XRayPage
 import net.dexxicon.reader.shared.reader.xray.XRayPlace
 import net.dexxicon.reader.shared.reader.xray.XRayUnderline
@@ -118,6 +119,8 @@ fun EpubReaderScreen(
     val highlightColors by viewModel.highlightColors.collectAsStateWithLifecycle()
     val readAlong by viewModel.readAlong.collectAsStateWithLifecycle()
     val readAloud by viewModel.readAloud.collectAsStateWithLifecycle()
+    val readAlongAi by viewModel.readAlongAi.collectAsStateWithLifecycle()
+    val readAlongAiOffered by viewModel.readAlongAiOffered.collectAsStateWithLifecycle()
     // issue #822 — a book read on Peek isn't finished by reading (or hearing) it to its end.
     val peeking by viewModel.peek.peeking.collectAsStateWithLifecycle()
     val finishes = onFinished.takeUnless { peeking }
@@ -156,6 +159,10 @@ fun EpubReaderScreen(
             takeReadAlongStart = viewModel::takeReadAlongStart,
             readAloud = readAloud,
             onAttachReadAloudPage = viewModel::attachReadAloudPage,
+            readAlongAi = readAlongAi,
+            readAlongAiOffered = readAlongAiOffered,
+            onAttachReadAlongAiPage = viewModel::attachReadAlongAiPage,
+            onReadAlongAiHere = viewModel::startReadAlongAiHere,
             onFinished = finishes,
             peek = viewModel.peek,
         )
@@ -188,6 +195,10 @@ private fun ReaderContent(
     takeReadAlongStart: () -> Boolean,
     readAloud: ReadAloudController?,
     onAttachReadAloudPage: (ReadAloudPage?, (suspend () -> Locator?)?) -> Unit,
+    readAlongAi: AiReadAlongController?,
+    readAlongAiOffered: Boolean,
+    onAttachReadAlongAiPage: (ReadAloudPage?, (suspend () -> Locator?)?) -> Unit,
+    onReadAlongAiHere: () -> Unit,
     onFinished: (() -> Unit)?,
     peek: ReaderPeek,
 ) {
@@ -645,6 +656,37 @@ private fun ReaderContent(
         onDispose { onAttachReadAloudPage(null, null) }
     }
 
+    // issue #870 — the sentence Read Along (AI) hears, shaded and followed on this page, as read aloud's is.
+    DisposableEffect(navigator, readAlongAi, darkPage) {
+        val nav = navigator
+        if (nav != null && readAlongAi != null) {
+            onAttachReadAlongAiPage(
+                ReadAloudPage(
+                    showSentence = { json, style ->
+                        scope.launch {
+                            runCatching { nav.applyDecorations(readAloudDecorations(json, style, darkPage), READ_ALONG_AI_GROUP) }
+                        }
+                    },
+                    followSentence = { json ->
+                        readAloudLocator(json)?.let { locator ->
+                            scope.launch {
+                                runCatching {
+                                    when (nav.readAloudOnScreen(locator)) {
+                                        true -> Unit
+                                        false -> curlTurns.follow { nav.go(locator, animated = false) }
+                                        null -> nav.go(locator, animated = false)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                ),
+                { nav.readAloudStart() },
+            )
+        }
+        onDispose { onAttachReadAlongAiPage(null, null) }
+    }
+
     // issue #495 — opened with "Read along": start from this page once it has laid out.
     LaunchedEffect(navigator, readAlong) {
         val nav = navigator ?: return@LaunchedEffect
@@ -767,6 +809,9 @@ private fun ReaderContent(
             if (nav != null && readAlong != null) scope.launch { nav.startNarrationHere(state.publication, readAlong) }
         },
         readAloud = readAloud,
+        readAlongAi = readAlongAi,
+        readAlongAiOffered = readAlongAiOffered,
+        onReadAlongAiHere = onReadAlongAiHere,
         pendingListen = pendingListen,
         onPendingListenHandled = { pendingListen = null },
         coverUrl = state.coverUrl,

@@ -14,6 +14,11 @@
 #   the GPU isn't one ggml-opencl supports, its library doesn't load and the processor reads.
 #   The app's one-time speed test decides between them where both work.
 #   Qualcomm's prebuilt Adreno kernel library isn't fetched (it's for Windows on Arm anyway).
+#
+# issue #870 — and whisper.cpp v1.9.6 (commit 96ec4d98), Read Along (AI)'s listening model, pinned
+# by SHA-256 the same way. It's added after llama.cpp, so it finds the ggml target already there
+# and builds on that ggml (llama.cpp v1.2.0's, which is newer than its own) instead of its own copy:
+# one libggml for X-Ray and Read Along (AI). Change both pins together, checking whisper still builds.
 cmake_minimum_required(VERSION 3.22)
 project(dexxicon_llama LANGUAGES C CXX)
 
@@ -82,7 +87,24 @@ endif ()
 set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(llama_cpp)
 
-add_library(dexxicon_llama SHARED dexxicon_llama.cpp xray_llama.cpp)
+FetchContent_Declare(
+    whisper_cpp
+    URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz
+    URL_HASH SHA256=7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(WHISPER_USE_SYSTEM_GGML OFF CACHE BOOL "" FORCE)
+# Static, inside libdexxicon_llama.so: nothing else is shipped for it (its other library, parakeet,
+# isn't used and isn't packaged).
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+FetchContent_MakeAvailable(whisper_cpp)
+set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+
+add_library(dexxicon_llama SHARED dexxicon_llama.cpp xray_llama.cpp dexxicon_whisper.cpp dx_whisper.cpp)
 target_include_directories(dexxicon_llama PRIVATE include)
-target_link_libraries(dexxicon_llama PRIVATE llama ggml android log)
+target_link_libraries(dexxicon_llama PRIVATE llama whisper ggml android log)
 # 16 KB pages (Android 15+): NDK r28 and later align every library for them by default.

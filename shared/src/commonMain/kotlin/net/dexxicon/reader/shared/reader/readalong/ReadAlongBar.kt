@@ -127,6 +127,8 @@ class NarrationLabels(
     val optionsSubtitle: String,
     /** "Keep the screen on" — what it's on for. */
     val keepScreenOnDetail: String,
+    /** issue #870 — a small turning ring before the second line, while something's being worked out. */
+    val busy: (ReadAlongUiState) -> Boolean = { false },
 )
 
 private fun readAlongLabels(controller: ReadAlongController, bookTitle: String) = NarrationLabels(
@@ -236,14 +238,23 @@ private fun NarrationBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            labels.detail(state),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = 0.82f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (labels.busy(state)) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(11.dp),
+                                    color = Color.White.copy(alpha = 0.82f),
+                                    strokeWidth = 1.5.dp,
+                                )
+                            }
+                            Text(
+                                labels.detail(state),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     IconButton(onClick = onOptions) {
                         Icon(Icons.Filled.Tune, contentDescription = labels.optionsButton)

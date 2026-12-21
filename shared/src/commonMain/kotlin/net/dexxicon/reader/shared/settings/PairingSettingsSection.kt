@@ -32,6 +32,7 @@ import net.dexxicon.reader.core.datastore.PairDownload
 import net.dexxicon.reader.core.datastore.PairMatchBy
 import net.dexxicon.reader.core.datastore.PairSwitch
 import net.dexxicon.reader.shared.di.AppContainer
+import net.dexxicon.reader.shared.reader.readalong.ai.AiReadAlongText
 
 /** issue #617 — Settings › Audiobooks › Books and their audiobooks. */
 @Composable
@@ -54,6 +55,10 @@ internal fun PairingSettingsSection(container: AppContainer, onOpenPairs: () -> 
             subtitle = "Find each book's audiobook on any of your servers, so you can switch between reading and listening",
         ) {
             Switch(checked = settings.autoPair, onCheckedChange = { on -> changed { store.setAutoPair(on) } })
+        }
+        // issue #870 — Read Along (AI) in the Listen menu inside a paired book.
+        SettingRow(title = AiReadAlongText.SWITCH_TITLE, subtitle = AiReadAlongText.SWITCH_TEXT) {
+            Switch(checked = settings.readAlongAi, onCheckedChange = { on -> scope.launch { store.setReadAlongAi(on) } })
         }
         Column {
             SettingTitle("When you switch")

@@ -53,6 +53,7 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.reader.xray.XRayModelFiles
+import net.dexxicon.reader.shared.reader.readalong.ai.AiReadAlongText
 import net.dexxicon.reader.shared.reader.xray.XRayModelState
 import net.dexxicon.reader.shared.reader.xray.XRayText
 import net.dexxicon.reader.shared.home.relativeTime
@@ -276,6 +277,8 @@ fun SettingsScreen(
                 )
                 // issue #811, part 3 — X-Ray's downloaded AI model, with its size and a Remove button.
                 XRayModelRow(container.xrayModel)
+                // issue #870 — Read Along (AI)'s listening model, the same way.
+                XRayModelRow(container.readAlongAi.model, readAlong = true)
             }
         }
         val downloads: @Composable (Boolean) -> Unit = { first ->
@@ -678,22 +681,23 @@ internal fun SettingRow(title: String, subtitle: String?, trailing: @Composable 
 
 /**
  * issue #811, part 3 — X-Ray's downloaded AI model: its size and Remove, once it's on the phone
- * (or partly downloaded). Hidden on a phone that never downloaded it.
+ * (or partly downloaded). Hidden on a phone that never downloaded it. issue #870 — with
+ * [readAlong], Read Along (AI)'s listening model, the same way.
  */
 @Composable
-private fun XRayModelRow(files: XRayModelFiles) {
+private fun XRayModelRow(files: XRayModelFiles, readAlong: Boolean = false) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(files) { files.refresh() }
     val state by files.state.collectAsState()
     val subtitle = when (val s = state) {
         // Waiting is the built-in AI's (#848), never the downloaded model's.
         XRayModelState.Absent, is XRayModelState.Waiting -> return
-        is XRayModelState.Ready -> XRayText.modelSettings(s.bytes)
+        is XRayModelState.Ready -> if (readAlong) AiReadAlongText.settingsLine(s.bytes) else XRayText.modelSettings(s.bytes)
         is XRayModelState.Downloading -> XRayText.modelDownloadingSettings((s.fraction * 100).toInt())
-        is XRayModelState.Checking -> XRayText.CHECKING
+        is XRayModelState.Checking -> if (readAlong) AiReadAlongText.CHECKING else XRayText.CHECKING
         is XRayModelState.Failed -> XRayText.downloadStopped(s.problem, s.done, s.total)
     }
-    SettingRow(title = XRayText.MODEL_NAME, subtitle = subtitle) {
+    SettingRow(title = if (readAlong) AiReadAlongText.SETTINGS_TITLE else XRayText.MODEL_NAME, subtitle = subtitle) {
         TextButton(onClick = { scope.launch { files.remove() } }) { Text(XRayText.REMOVE) }
     }
 }

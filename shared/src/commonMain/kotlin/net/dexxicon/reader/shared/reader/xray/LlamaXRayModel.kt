@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.common.currentTimeMillis
+import net.dexxicon.reader.shared.reader.readalong.ai.LocalModelTurns
 
 /**
  * issue #811, part 3 — llama.cpp on this phone: Android's JNI library (`:core:llama`), or the
@@ -90,7 +91,30 @@ class LlamaXRayModel(
     var lastCallMs: Long = 0
         private set
 
-    override suspend fun generate(task: XRayTask, instructions: String, prompt: String): String = lock.withLock {
+    /** issue #870 — Read Along (AI) is starting: the model is freed (loaded again on the next call, once it's done). */
+    private val freeForReadAlong: suspend () -> Unit = {
+        lock.withLock {
+            if (loaded) withContext(thread) { llama.unload() }
+            loaded = false
+        }
+    }
+
+    init {
+        LocalModelTurns.register(freeForReadAlong)
+    }
+
+    override suspend fun generate(task: XRayTask, instructions: String, prompt: String): String {
+        // issue #870 — not while Read Along (AI)'s listening model is in memory.
+        while (true) {
+            LocalModelTurns.awaitXRayTurn()
+            val answer = lock.withLock {
+                if (LocalModelTurns.readAlong.value) null else generateLocked(task, instructions, prompt)
+            }
+            if (answer != null) return answer
+        }
+    }
+
+    private suspend fun generateLocked(task: XRayTask, instructions: String, prompt: String): String {
         if (closed) throw XRayModelException(XRayModelError.UNAVAILABLE, "The book closed")
         ensureLoaded()
         val text = XRayQwenPrompt.format(instructions, prompt)
@@ -108,12 +132,13 @@ class LlamaXRayModel(
             val code = llama.lastError()
             throw XRayModelException(XRayLlamaError.error(code), "llama.cpp: error $code")
         }
-        XRayQwenPrompt.clean(answer)
+        return XRayQwenPrompt.clean(answer)
     }
 
     /** Frees the model; a later call fails as [XRayModelError.UNAVAILABLE]. */
     suspend fun close() {
         closed = true
+        LocalModelTurns.unregister(freeForReadAlong)
         llama.cancel()
         lock.withLock {
             if (loaded) withContext(thread) { llama.unload() }

@@ -68,6 +68,11 @@ data class PairingSettings(
     val audiobooksOnTheirOwn: Boolean = true,
     val download: PairDownload = PairDownload.ASK,
     /**
+     * issue #870 — Read Along (AI) in the Listen menu inside a book whose audiobook is paired: the
+     * phone matches the narration to the text as it plays (owner: on by default).
+     */
+    val readAlongAi: Boolean = true,
+    /**
      * Pairs made or undone by hand, by the book's "serverId::bookId": the audiobook's
      * "serverId::bookId", or [UNPAIRED] for a book whose audiobook was taken away.
      */
@@ -117,6 +122,7 @@ class PairingStore(context: PlatformStorageContext) : BackupPrefsSection {
             matchBy = PairMatchBy.fromKey(p[MATCH_BY]),
             audiobooksOnTheirOwn = p[ON_THEIR_OWN] ?: true,
             download = PairDownload.fromKey(p[DOWNLOAD]),
+            readAlongAi = p[READ_ALONG_AI] ?: true,
             byHand = decodePairs(p[BY_HAND]),
             known = decodeKnown(p[KNOWN]),
         )
@@ -140,6 +146,10 @@ class PairingStore(context: PlatformStorageContext) : BackupPrefsSection {
 
     suspend fun setDownload(value: PairDownload) {
         dataStore.edit { it[DOWNLOAD] = value.key }
+    }
+
+    suspend fun setReadAlongAi(on: Boolean) {
+        dataStore.edit { it[READ_ALONG_AI] = on }
     }
 
     /** Pairs [bookKey] with [audioKey] by hand; null takes its audiobook away. */
@@ -185,6 +195,7 @@ class PairingStore(context: PlatformStorageContext) : BackupPrefsSection {
         val MATCH_BY = stringPreferencesKey("match_by")
         val ON_THEIR_OWN = booleanPreferencesKey("audiobooks_on_their_own")
         val DOWNLOAD = stringPreferencesKey("download_both")
+        val READ_ALONG_AI = booleanPreferencesKey("read_along_ai")
         val BY_HAND = stringPreferencesKey("pairs_by_hand")
         val KNOWN = stringPreferencesKey("known_pairs")
 

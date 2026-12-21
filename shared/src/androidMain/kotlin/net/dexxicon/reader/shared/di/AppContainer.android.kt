@@ -96,6 +96,8 @@ fun createAppContainer(
         ?: OkHttp.create()
     val xrayModelDirectory = appContext.noBackupFilesDir.resolve("xray-model").absolutePath
     net.dexxicon.reader.shared.reader.xray.installXRayLlama(appContext, xrayModelDirectory)
+    // issue #870 — Read Along (AI)'s listening model, on the same native library.
+    net.dexxicon.reader.shared.reader.readalong.ai.installReadAlongSpeech(appContext)
     return AppContainer(
         engine = engine,
         credentialStore = credentialStore,

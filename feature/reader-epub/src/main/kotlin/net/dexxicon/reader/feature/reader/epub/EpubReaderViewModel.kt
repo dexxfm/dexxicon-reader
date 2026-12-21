@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.common.trace.OpenBookTrace
@@ -50,6 +52,9 @@ import net.dexxicon.reader.shared.reader.readalong.ReadAlongPage
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudBook
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudController
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudPage
+import net.dexxicon.reader.shared.reader.readalong.ai.AiReadAlongController
+import net.dexxicon.reader.shared.reader.readalong.ai.ReadAlongAi
+import net.dexxicon.reader.shared.reader.readalong.ai.ReadAlongAiBooks
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import okhttp3.OkHttpClient
@@ -146,6 +151,7 @@ class EpubReaderViewModel @Inject constructor(
     private val readAlongRepository: ReadAlongRepository,
     private val readingSessions: ReadingSessions,
     private val readAloudSession: ReadAloudSession,
+    private val readAlongAiBooks: ReadAlongAiBooks,
     peekBooks: PeekBooks,
     @ApplicationContext private val appContext: Context,
     @DexxiconHttpClient private val okHttpClient: OkHttpClient,
@@ -253,6 +259,79 @@ class EpubReaderViewModel @Inject constructor(
     fun attachReadAloudPage(page: ReadAloudPage?, here: (suspend () -> Locator?)?) {
         readAloudHere = here
         _readAloud.value?.attachPage(page)
+    }
+
+    /** issue #870 — Read Along (AI) with the book's paired audiobook; null when it has none (or it's off). */
+    private val _readAlongAi = MutableStateFlow<AiReadAlongController?>(null)
+    val readAlongAi: StateFlow<AiReadAlongController?> = _readAlongAi.asStateFlow()
+
+    /** issue #870 — Read Along (AI) is in the Listen menu (greyed out while [readAlongAi] is null: no paired audiobook). */
+    private val _readAlongAiOffered = MutableStateFlow(false)
+    val readAlongAiOffered: StateFlow<Boolean> = _readAlongAiOffered.asStateFlow()
+    private var readAlongAiPlayer: ReadAlongPlayer? = null
+    private var readAlongAiHere: (suspend () -> Locator?)? = null
+
+    /** whisper.cpp's calls block for a long time: one thread of their own. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val whisperThread = Dispatchers.IO.limitedParallelism(1)
+
+    /** The screen's page, and where Read Along (AI) starts on it; both come and go with rotations. */
+    fun attachReadAlongAiPage(page: ReadAloudPage?, here: (suspend () -> Locator?)?) {
+        readAlongAiHere = here
+        _readAlongAi.value?.attachPage(page)
+    }
+
+    /** issue #870 — Listen › Read Along (AI): the audiobook from the page on screen. */
+    fun startReadAlongAiHere() {
+        val controller = _readAlongAi.value ?: return
+        val book = publication ?: return
+        viewModelScope.launch {
+            val locator = readAlongAiHere?.invoke() ?: lastLocator ?: (state.value as? EpubReaderState.Ready)?.initialLocator
+            controller.startHere(book.readAlongPlace(locator))
+        }
+    }
+
+    /**
+     * issue #870 — Read Along (AI), for a book whose text flows and that has no narration of its
+     * own: offered when it's on in Settings and this phone can run the listening model, and set up
+     * once the book's paired audiobook is found.
+     */
+    private fun prepareReadAlongAi(detail: BookDetail, book: Publication) {
+        if (book.metadata.layout == Layout.FIXED || narrationIn(detail) != null) return
+        viewModelScope.launch {
+            val engine = withContext(Dispatchers.IO) { ReadAlongAi.speech }
+            if (engine == null || !readAlongAiBooks.enabled.first()) return@launch
+            _readAlongAiOffered.value = true
+            val audiobook = try {
+                readAlongAiBooks.audiobookFor(detail)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w("EpubReader", "Couldn't find this book's audiobook: ${e.message}")
+                null
+            } ?: return@launch
+            val key = "${route.serverId}::${route.bookId}"
+            val player = ReadAlongPlayer(appContext, okHttpClient, viewModelScope, aiAudiobook = true)
+            val controller = AiReadAlongController(
+                bookKey = key,
+                bookLanguage = book.metadata.language?.code,
+                audiobook = audiobook,
+                loadSentences = { book.readAlongSentences(readAlongAiBooks.store, key) },
+                audio = player.audio,
+                scope = viewModelScope,
+                preferences = playerPreferencesStore.readAlong,
+                updatePreferences = playerPreferencesStore::updateReadAlong,
+                model = readAlongAiBooks.model,
+                speech = engine,
+                pcm = ReadAlongAiPcm(audiobook.tracks, okHttpClient),
+                store = readAlongAiBooks.store,
+                worker = whisperThread,
+                now = ::currentTimeMillis,
+            )
+            player.controller = controller
+            readAlongAiPlayer = player
+            _readAlongAi.value = controller
+        }
     }
 
     private fun prepareReadAloud(book: Publication, chapters: List<Pair<String, String>>) {
@@ -531,11 +610,14 @@ class EpubReaderViewModel @Inject constructor(
                 // issue #495 — narration, when the file open is the one that has it.
                 if (detail != null) {
                     narrationIn(detail)?.let { prepareReadAlong(it, autoStart = wantsReadAlong, book = opened.value) }
+                    // issue #870 — or the paired audiobook, matched on the phone.
+                    prepareReadAlongAi(detail, opened.value)
                 } else {
                     // issue #707 — not asked before opening the downloaded copy.
                     viewModelScope.launch {
                         val late = (catalogRepository.detail(route.serverId, route.bookId) as? Outcome.Success)?.value
                         late?.let(::narrationIn)?.let { prepareReadAlong(it, autoStart = wantsReadAlong, book = opened.value) }
+                        late?.let { prepareReadAlongAi(it, opened.value) }
                     }
                 }
                 locatorStore.noteOpened(
@@ -725,6 +807,8 @@ class EpubReaderViewModel @Inject constructor(
         readAlongPlayer?.release()
         _readAloud.value?.release()
         readAloudPlayer?.release()
+        _readAlongAi.value?.release()
+        readAlongAiPlayer?.release()
         (_state.value as? EpubReaderState.Ready)?.lookUp?.device?.stopSpeaking()
         (_state.value as? EpubReaderState.Ready)?.xray?.close()
         runCatching { publication?.close() }

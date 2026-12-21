@@ -180,7 +180,11 @@ import net.dexxicon.reader.shared.reader.readalong.NarrationPlace
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongOverlay
 import net.dexxicon.reader.shared.reader.readaloud.Listen
 import net.dexxicon.reader.shared.reader.readaloud.ListenAction
-import net.dexxicon.reader.shared.reader.readaloud.ListenChoiceMenu
+import net.dexxicon.reader.shared.reader.readaloud.ListenMenu
+import net.dexxicon.reader.shared.reader.readaloud.ListenReadAlong
+import net.dexxicon.reader.shared.reader.readalong.ai.AiReadAlongController
+import net.dexxicon.reader.shared.reader.readalong.ai.AiReadAlongOverlay
+import net.dexxicon.reader.shared.reader.readalong.ai.AiReadAlongSheets
 import net.dexxicon.reader.shared.reader.readaloud.PendingListen
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudController
 import net.dexxicon.reader.shared.reader.readaloud.ReadAloudOverlay
@@ -250,6 +254,12 @@ fun EpubReaderScreen(
     onReadAlongHere: () -> Unit = {},
     /** issue #611 — the device's voice reading the book aloud; null where it can't (fixed layout). */
     readAloud: ReadAloudController? = null,
+    /** issue #870 — Read Along (AI) with the book's paired audiobook; null when it has none. */
+    readAlongAi: AiReadAlongController? = null,
+    /** issue #870 — Read Along (AI) is in the Listen menu: with [readAlongAi] null, greyed out (no paired audiobook). */
+    readAlongAiOffered: Boolean = false,
+    /** issue #870 — starts Read Along (AI) from the page on screen (the platform finds where). */
+    onReadAlongAiHere: () -> Unit = {},
     /** issue #611 — "Read from here" on a narrated book, waiting for the choice of voice. */
     pendingListen: PendingListen? = null,
     onPendingListenHandled: () -> Unit = {},
@@ -331,6 +341,9 @@ fun EpubReaderScreen(
             readAlong = readAlong,
             onReadAlongHere = onReadAlongHere,
             readAloud = readAloud,
+            readAlongAi = readAlongAi,
+            readAlongAiOffered = readAlongAiOffered,
+            onReadAlongAiHere = onReadAlongAiHere,
             pendingListen = pendingListen,
             onPendingListenHandled = onPendingListenHandled,
             xray = xray?.takeIf { state.isReflowable },
@@ -370,6 +383,8 @@ fun EpubReaderScreen(
     if (state is EpubReaderUiState.Ready) PageTurnQuestionHost(preferences, turnsPages = !preferences.scroll, onUpdatePreferences)
     lookUp?.let { LookUpSheet(it) }
     xray?.let { XRaySheets(it) }
+    // issue #870 — the listening model's download, asked the first time.
+    readAlongAi?.let { AiReadAlongSheets(it) }
 }
 
 /**
@@ -464,6 +479,9 @@ private fun ReaderContent(
     readAlong: ReadAlongController?,
     onReadAlongHere: () -> Unit,
     readAloud: ReadAloudController?,
+    readAlongAi: AiReadAlongController?,
+    readAlongAiOffered: Boolean,
+    onReadAlongAiHere: () -> Unit,
     pendingListen: PendingListen?,
     onPendingListenHandled: () -> Unit,
     xray: XRayController?,
@@ -488,8 +506,18 @@ private fun ReaderContent(
     val readingAlong = readAlong?.let { it.state.collectAsState().value.active } == true
     // issue #611 — or read aloud's, by the device's voice.
     val readingAloud = readAloud?.let { it.state.collectAsState().value.active } == true
-    val narrating = readingAlong || readingAloud
-    val listenAction = Listen.action(readAlong, readAloud, narrating)
+    // issue #870 — or Read Along (AI)'s, with the paired audiobook.
+    val readingAlongAi = readAlongAi?.let { it.state.collectAsState().value.active } == true
+    val narrating = readingAlong || readingAloud || readingAlongAi
+    // A book with its own narration reads along with that, even when an audiobook is paired too.
+    val aiOffered = readAlong == null && (readAlongAi != null || readAlongAiOffered)
+    val listenAction = Listen.action(readAlong, readAloud, narrating, aiOffered)
+    val listenReadAlong = when {
+        readAlong != null -> ListenReadAlong.NARRATION
+        readAlongAi != null -> ListenReadAlong.AI
+        else -> ListenReadAlong.AI_NEEDS_AUDIOBOOK
+    }
+    val readAlongChosen = { pendingListen?.readAlong?.invoke() ?: if (readAlong != null) onReadAlongHere() else onReadAlongAiHere() }
     var listenMenu by remember { mutableStateOf(false) }
     val listen = {
         when (listenAction) {
@@ -500,6 +528,7 @@ private fun ReaderContent(
             ListenAction.STOP -> {
                 readAlong?.stop()
                 readAloud?.stop()
+                readAlongAi?.stop()
             }
         }
     }
@@ -667,14 +696,14 @@ private fun ReaderContent(
                                         ) {
                                             Icon(Icons.Filled.Headphones, contentDescription = null)
                                         }
-                                        ListenChoiceMenu(
+                                        ListenMenu(
                                             expanded = listenMenu || pendingListen != null,
-                                            narrationSeconds = readAlong?.playlist?.durationSeconds,
+                                            readAlong = listenReadAlong,
                                             onDismiss = {
                                                 listenMenu = false
                                                 onPendingListenHandled()
                                             },
-                                            onReadAlong = { pendingListen?.readAlong?.invoke() ?: onReadAlongHere() },
+                                            onReadAlong = readAlongChosen,
                                             onReadAloud = { pendingListen?.readAloud?.invoke() ?: readAloud?.startHere() },
                                         )
                                     }
@@ -733,7 +762,7 @@ private fun ReaderContent(
             // issue #583 — not over the narration bar, which has its own place at the bottom.
             // issue #692 — nor under the slider's chapter label while the slider is dragged.
             EndOfBookPill(
-                onEndOfBook?.takeIf { readAlong == null && !readingAloud && !scrubbing },
+                onEndOfBook?.takeIf { readAlong == null && !readingAloud && !readingAlongAi && !scrubbing },
                 Modifier.align(Alignment.BottomCenter),
             )
             // issue #822 — Peeking / Track over the bottom of the page; the narration bar has it while it plays.
@@ -769,6 +798,16 @@ private fun ReaderContent(
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
+    if (readAlongAi != null && !selecting) {
+        AiReadAlongOverlay(
+            controller = readAlongAi,
+            chromeVisible = chromeVisible,
+            coverUrl = coverUrl,
+            bookTitle = bookTitle,
+            place = narrationPlace,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
     }
     }
     // Issue #343 — the toolbar as round buttons in the side column: Back, then the actions.
@@ -790,14 +829,14 @@ private fun ReaderContent(
             if (listenAction != ListenAction.NONE) {
                 Box {
                     SideColumnButton("headphones", Icons.Filled.Headphones, "Listen", { listen() }, active = narrating)
-                    ListenChoiceMenu(
+                    ListenMenu(
                         expanded = listenMenu || pendingListen != null,
-                        narrationSeconds = readAlong?.playlist?.durationSeconds,
+                        readAlong = listenReadAlong,
                         onDismiss = {
                             listenMenu = false
                             onPendingListenHandled()
                         },
-                        onReadAlong = { pendingListen?.readAlong?.invoke() ?: onReadAlongHere() },
+                        onReadAlong = readAlongChosen,
                         onReadAloud = { pendingListen?.readAloud?.invoke() ?: readAloud?.startHere() },
                     )
                 }
