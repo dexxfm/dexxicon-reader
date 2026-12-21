@@ -18,6 +18,7 @@ final class ReadAlongAudioPlayer {
     private var loader: AudiobookStreamLoader?
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    private var audiobookObserver: NSObjectProtocol?
     private var controlObservation: NSKeyValueObservation?
     private var itemObservation: NSKeyValueObservation?
     /// Where the item being loaded starts: applied once it can seek, and until then, no reports
@@ -80,6 +81,17 @@ final class ReadAlongAudioPlayer {
         ) { [weak self] _ in self?.report() }
         controlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             DispatchQueue.main.async { self?.report() }
+        }
+        // issue #870 — the audiobook started (say from the lock screen): read-along pauses, as
+        // Android's does when the audiobook takes audio focus.
+        audiobookObserver = NotificationCenter.default.addObserver(
+            forName: AudiobookPlaybackController.didStartPlaying,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.wantsToPlay else { return }
+            self.pause()
+            self.report()
         }
     }
 
@@ -252,6 +264,8 @@ final class ReadAlongAudioPlayer {
     }
 
     func release() {
+        if let audiobookObserver { NotificationCenter.default.removeObserver(audiobookObserver) }
+        audiobookObserver = nil
         extracting?.cancel()
         extracting = nil
         wantsToPlay = false

@@ -85,8 +85,16 @@ final class AudiobookPlaybackController: NSObject {
         }
     }
 
+    /// issue #870 — posted when the audiobook starts playing (from the app, the lock screen,
+    /// headphones or CarPlay), so a reader's read-along stops and they don't play over each
+    /// other: what Android's audio focus does.
+    static let didStartPlaying = Notification.Name("DexxiconAudiobookDidStartPlaying")
+
     private(set) var state = State() {
         didSet {
+            if state.isPlaying && !oldValue.isPlaying {
+                NotificationCenter.default.post(name: Self.didStartPlaying, object: self)
+            }
             onUpdate?(state)
             pushNowPlaying()
             pushPlayerState()
