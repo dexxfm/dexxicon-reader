@@ -31,7 +31,8 @@ internal suspend fun Publication.readAlongSentences(store: ReadAlongTimingsStore
 
 /** The book's files, as one string: sentences kept for another version of it aren't used. */
 private fun Publication.readAlongSignature(): String =
-    "${readingOrder.size}:${readingOrder.joinToString("|") { it.url().toString() }.hashCode()}:${metadata.identifier.orEmpty()}"
+    // "2": sentences, not paragraphs (the first builds kept paragraphs).
+    "2:${readingOrder.size}:${readingOrder.joinToString("|") { it.url().toString() }.hashCode()}:${metadata.identifier.orEmpty()}"
 
 @OptIn(ExperimentalReadiumApi::class)
 private suspend fun Publication.findSentences(): List<BookSentence> {
@@ -43,11 +44,12 @@ private suspend fun Publication.findSentences(): List<BookSentence> {
     while (iterator.hasNext()) {
         kotlin.coroutines.coroutineContext.ensureActive()
         val element = iterator.next() as? Content.TextElement ?: continue
-        for (part in tokenizer.tokenize(element)) {
-            val sentence = part as? Content.TextElement ?: continue
-            val text = sentence.text.trim()
+        // The tokenizer gives the paragraph back with one segment per sentence.
+        val segments = tokenizer.tokenize(element).flatMap { (it as? Content.TextElement)?.segments.orEmpty() }
+        for (segment in segments) {
+            val text = segment.text.trim()
             if (text.isEmpty() || text.none { it.isLetterOrDigit() }) continue
-            val locator = sentence.locator
+            val locator = segment.locator
             val spine = order.indexOf(locator.href.toString().substringBefore('#')).coerceAtLeast(0)
             out += BookSentence(
                 text = text,

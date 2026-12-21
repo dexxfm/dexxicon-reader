@@ -20,7 +20,7 @@ private class AndroidReadAlongSpeech : ReadAlongSpeech {
     override fun transcribe(pcm: FloatArray, language: String?): String? {
         val h = handle
         if (h == 0L) return null
-        return WhisperNative.transcribe(h, pcm, language?.encodeToByteArray(), THREADS)?.decodeToString()
+        return WhisperNative.transcribe(h, pcm, language?.encodeToByteArray(), threads)?.decodeToString()
     }
 
     override fun cancel() {
@@ -33,10 +33,12 @@ private class AndroidReadAlongSpeech : ReadAlongSpeech {
         if (h != 0L) WhisperNative.free(h)
     }
 
-    private companion object {
-        /** The speed test's best on phones and the Mac alike (owner, 2026-12-20). */
-        const val THREADS = 4
-    }
+    /**
+     * Four, the speed test's best on phones and the Mac alike (owner, 2026-12-20), leaving two
+     * cores for the player and the page: with every core busy, whisper.cpp's threads wait on each
+     * other and a piece takes many times longer (seen on a 4-core emulator: 30 s of audio in 131 s).
+     */
+    private val threads = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, 4)
 }
 
 /** Sets up Read Along (AI)'s listening model on Android as the app starts, when this build has whisper.cpp for this phone. */

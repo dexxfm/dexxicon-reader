@@ -71,49 +71,55 @@ internal class ReadAlongAiPcm(
             var encoding = AudioFormat.ENCODING_PCM_16BIT
             while (!outputDone) {
                 kotlin.coroutines.coroutineContext.ensureActive()
-                if (!inputDone) {
-                    val inIndex = codec.dequeueInputBuffer(TIMEOUT_US)
-                    if (inIndex >= 0) {
-                        val buffer = codec.getInputBuffer(inIndex)!!
-                        val size = extractor.readSampleData(buffer, 0)
-                        if (size < 0 || extractor.sampleTime > toUs + PAST_END_US) {
-                            codec.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            codec.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
-                            extractor.advance()
-                        }
+                // Every free input buffer is filled at once, and every ready output taken, so the
+                // decoder never sits waiting on one frame at a time (that made 5 minutes take a minute).
+                var fed = false
+                while (!inputDone) {
+                    val inIndex = codec.dequeueInputBuffer(0)
+                    if (inIndex < 0) break
+                    val buffer = codec.getInputBuffer(inIndex)!!
+                    val size = extractor.readSampleData(buffer, 0)
+                    if (size < 0 || extractor.sampleTime > toUs + PAST_END_US) {
+                        codec.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        inputDone = true
+                    } else {
+                        codec.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
+                        extractor.advance()
                     }
+                    fed = true
                 }
-                val outIndex = codec.dequeueOutputBuffer(info, TIMEOUT_US)
-                when {
-                    outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val now = codec.outputFormat
-                        rate = now.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                        channels = now.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                        if (now.containsKey(MediaFormat.KEY_PCM_ENCODING)) encoding = now.getInteger(MediaFormat.KEY_PCM_ENCODING)
-                    }
-                    outIndex >= 0 -> {
-                        val buffer = codec.getOutputBuffer(outIndex)
-                        if (buffer != null && info.size > 0) {
-                            buffer.position(info.offset)
-                            buffer.limit(info.offset + info.size)
-                            buffer.order(ByteOrder.nativeOrder())
-                            val frames: FloatArray = when (encoding) {
-                                AudioFormat.ENCODING_PCM_FLOAT -> {
+                var outIndex = codec.dequeueOutputBuffer(info, if (fed) 0 else TIMEOUT_US)
+                while (outIndex != MediaCodec.INFO_TRY_AGAIN_LATER && !outputDone) {
+                    when {
+                        outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            val now = codec.outputFormat
+                            rate = now.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                            channels = now.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                            if (now.containsKey(MediaFormat.KEY_PCM_ENCODING)) encoding = now.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        }
+                        outIndex >= 0 -> {
+                            val buffer = codec.getOutputBuffer(outIndex)
+                            if (buffer != null && info.size > 0) {
+                                buffer.position(info.offset)
+                                buffer.limit(info.offset + info.size)
+                                buffer.order(ByteOrder.nativeOrder())
+                                if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {
                                     val f = buffer.asFloatBuffer()
-                                    FloatArray(f.remaining()).also { f.get(it) }
-                                }
-                                else -> {
+                                    val frames = FloatArray(f.remaining())
+                                    f.get(frames)
+                                    out.add(frames, channels, rate, info.presentationTimeUs)
+                                } else {
                                     val s = buffer.asShortBuffer()
-                                    FloatArray(s.remaining()) { s.get(it) / 32768f }
+                                    val shorts = ShortArray(s.remaining())
+                                    s.get(shorts)
+                                    out.add(FloatArray(shorts.size) { shorts[it] / 32768f }, channels, rate, info.presentationTimeUs)
                                 }
                             }
-                            out.add(frames, channels, rate, info.presentationTimeUs)
+                            codec.releaseOutputBuffer(outIndex, false)
+                            if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0 || out.full) outputDone = true
                         }
-                        codec.releaseOutputBuffer(outIndex, false)
-                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0 || out.full) outputDone = true
                     }
+                    if (!outputDone) outIndex = codec.dequeueOutputBuffer(info, 0)
                 }
             }
         } catch (e: IllegalStateException) {

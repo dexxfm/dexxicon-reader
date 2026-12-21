@@ -130,6 +130,9 @@ class AiReadAlongController(
     /** Where the voice is, in seconds through the whole audiobook. */
     private var playhead = 0.0
 
+    /** Where the voice last started (Listen, or a jump), for the first piece to hear from there. */
+    private var voiceFrom: Double? = null
+
     /** The sentence shaded, by its number in the book. */
     private var current: Int? = null
 
@@ -368,6 +371,7 @@ class AiReadAlongController(
         val track = trackAt(start)
         val local = start - trackStarts[track]
         playhead = start
+        voiceFrom = start
         if (!loaded) {
             audio.load(audiobook.tracks.map { it.url }, track, local)
             audio.setSpeed(_preferences.value.speed)
@@ -495,14 +499,18 @@ class AiReadAlongController(
         val start: Double
         val length: Double
         if (!coverage.contains(p)) {
-            start = p
-            length = FIRST_PIECE_SECONDS
+            // From where the voice started, when that's only just behind it (the model was still
+            // loading): the first sentences heard are shaded too.
+            val from = voiceFrom?.takeIf { it <= p && p - it < FIRST_PIECE_SECONDS / 2 && !coverage.contains(it) }
+            start = from ?: p
+            length = FIRST_PIECE_SECONDS + (p - start)
         } else {
             val end = coverage.endOf(p)
             if (end >= totalSeconds - 0.5 || end - p >= AHEAD_SECONDS) return null
             start = end
             length = PIECE_SECONDS
         }
+        voiceFrom = null
         val track = trackAt(start)
         val stop = minOf(start + length, trackEnds[track], coverage.nextStart(start) ?: Double.MAX_VALUE)
         if (stop - start < 0.5) {
@@ -551,6 +559,7 @@ class AiReadAlongController(
             inFlight = null
             return
         }
+        val decoded = now()
         val text = withContext(worker) { speech.transcribe(samples, language) }
         inFlight = null
         if (text == null) return // cancelled by a jump: the loop starts where the voice is now
@@ -572,7 +581,8 @@ class AiReadAlongController(
         spannedTotal += result.spanned
         Logger.i(
             TAG,
-            "Read Along (AI): ${(piece.end - piece.start).toInt()} s at ${piece.start.toInt()} s in ${now() - started} ms, " +
+            "Read Along (AI): ${(piece.end - piece.start).toInt()} s at ${piece.start.toInt()} s in ${now() - started} ms " +
+                "(audio ${decoded - started} ms), " +
                 "${heard.size} words heard, ${result.matched} of ${result.spanned} sentences matched",
         )
         if (coverage.contains(playhead)) afterJump = false
@@ -638,6 +648,7 @@ class AiReadAlongController(
         if (!loaded) return
         val (track, local) = localOf(target)
         playhead = target
+        voiceFrom = target
         audio.seek(track, local)
         onJump()
         follow(track, local)
@@ -746,7 +757,7 @@ class AiReadAlongController(
         const val JUMP_SECONDS = 4.0
 
         /** The last sentence stays shaded this long after its end, through a pause. */
-        const val HOLD_SECONDS = 1.5
+        const val HOLD_SECONDS = 3.0
         const val SKIP_SECONDS = 15.0
         const val WAIT_MS = 500L
         const val RETRY_MS = 2_000L
