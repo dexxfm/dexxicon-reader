@@ -1684,7 +1684,7 @@ extension EpubReaderViewController {
         )
         let swift = ReadAlongAiSwift(
             pcm: { url, authHeader, from, to, done in
-                sound.read(url: url, authHeader: authHeader, from: from.doubleValue, to: to.doubleValue, done: done)
+                sound.read(url: url, authHeader: authHeader, from: from.doubleValue, to: to.doubleValue) { _ = done($0) }
             },
             sentences: { done in
                 Task.detached(priority: .utility) {

@@ -23,7 +23,7 @@ final class ReadAlongWhisperCpp: NSObject, ReadAlongWhisper {
         return true
     }
 
-    func transcribe(pcm: Data, language: String?) -> String? {
+    func transcribe(pcm: Data, languageCode language: String?) -> String? {
         guard let s = lock.withLock({ session }) else { return nil }
         var length = 0
         let count = Int32(pcm.count / MemoryLayout<Float>.size)

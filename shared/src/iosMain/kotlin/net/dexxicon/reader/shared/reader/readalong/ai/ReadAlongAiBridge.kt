@@ -45,7 +45,7 @@ interface ReadAlongWhisper {
     fun load(path: String): Boolean
 
     /** [pcm]: 16 kHz mono samples, -1..1, as 32-bit floats; one word a line as "start_ms\tend_ms\tword". */
-    fun transcribe(pcm: NSData, language: String?): String?
+    fun transcribe(pcm: NSData, languageCode: String?): String?
 
     fun cancel()
 
