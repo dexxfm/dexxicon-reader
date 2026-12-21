@@ -36,6 +36,9 @@ import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSHTTPCookieAcceptPolicy
+import platform.Foundation.NSHTTPCookieStorage
+import platform.Foundation.NSURLSessionConfiguration
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDomainMask
 import platform.UIKit.UIDevice
@@ -76,6 +79,27 @@ private class DeferredAuthHeaderProvider : AuthHeaderProvider {
  */
 private fun darwinEngine() = Darwin.create {
     configureRequest { setTimeoutInterval(REQUEST_IDLE_TIMEOUT_SECONDS) }
+    configureSession { keepServerCookies() }
+}
+
+/**
+ * Issue #878 — Ktor's Darwin engine turns cookies off: it sets the session's
+ * `HTTPCookieStorage` to nil (it expects Ktor's own `HttpCookies` plugin instead). So the iPhone
+ * app never kept a cookie. BookOrbit hands out its refresh token only as an `HttpOnly`
+ * `refresh_token` cookie, so a BookOrbit session could never be renewed: a password sign-in
+ * quietly signed in again with the stored password, but an SSO sign-in has no password and
+ * asked to sign in again once its 15-minute access token ran out (and after every update,
+ * which always starts the app afresh). Android keeps them in `PersistentCookieJar`.
+ *
+ * The system's shared cookie store keeps cookies across launches and updates (in the app's own
+ * Library folder, protected by iOS file encryption), and both of the app's HTTP clients share it.
+ * Accept them from every server: a request made in code has no "main document" for iOS's
+ * default rule to compare against. The sign-in web view has its own, separate cookie store.
+ */
+internal fun NSURLSessionConfiguration.keepServerCookies() {
+    setHTTPCookieStorage(NSHTTPCookieStorage.sharedHTTPCookieStorage)
+    setHTTPCookieAcceptPolicy(NSHTTPCookieAcceptPolicy.NSHTTPCookieAcceptPolicyAlways)
+    setHTTPShouldSetCookies(true)
 }
 
 private const val REQUEST_IDLE_TIMEOUT_SECONDS = 15.0
