@@ -97,6 +97,9 @@ object ReadAlongAi {
     /** iPhone: Swift hands over whisper.cpp as the app starts. */
     fun setSpeech(speech: ReadAlongSpeech) = install { speech }
 
+    /** Whether this platform has set up an engine at all (cheap; nothing is loaded). Hides the setting until it has. */
+    val installed: Boolean get() = source != null
+
     /**
      * Whether this build has a listening model engine for this phone (part of whether Read Along
      * (AI) is offered). The first ask loads it (a moment): ask off the main thread.
