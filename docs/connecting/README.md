@@ -72,5 +72,5 @@ Where bookmarks and highlights don't sync, they are kept on your device.
 - **A server is down.** The app gives up on it after 15 seconds and shows the other servers'
   books, then stops asking it for a while. Pull down to try it again, or turn it off.
 - **Anything else:** [open an issue](https://github.com/dexxfm/dexxicon-reader/issues), saying
-  which server and version you use. On Android, **Settings › Feedback › Report a problem** prepares an email
-  with the app's logs.
+  which server and version you use. On Android, iPhone and iPad, **Settings › Feedback › Report a problem**
+  prepares an email with your device's details and the app's logs. Nothing is sent until you send it.

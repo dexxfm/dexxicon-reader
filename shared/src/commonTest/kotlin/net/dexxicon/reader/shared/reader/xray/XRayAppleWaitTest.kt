@@ -203,4 +203,15 @@ class XRayAppleWaitTest {
         brain.asked.await()
         assertIs<XRayModelState.Ready>(xray.model?.value)
     }
+
+    /** issue #874 — the log line and Report a problem's device block say what X-Ray saw. */
+    @Test
+    fun eachCodeIsDescribedInWords() {
+        assertEquals("available (code 0)", AppleAiStatus.describe(AppleAiStatus.AVAILABLE))
+        assertEquals("this device can't run it (code 1)", AppleAiStatus.describe(AppleAiStatus.NOT_ELIGIBLE))
+        assertEquals("turned off in Settings (code 2)", AppleAiStatus.describe(AppleAiStatus.NOT_ENABLED))
+        assertEquals("its model is still downloading (code 3)", AppleAiStatus.describe(AppleAiStatus.NOT_READY))
+        assertEquals("unavailable for a reason this app doesn't know (code 4)", AppleAiStatus.describe(AppleAiStatus.OTHER))
+        assertEquals("not on this iOS version (needs iOS 26) (code -1)", AppleAiStatus.describe(AppleAiStatus.NO_FRAMEWORK))
+    }
 }

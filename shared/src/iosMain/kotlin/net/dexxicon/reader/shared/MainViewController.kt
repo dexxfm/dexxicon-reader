@@ -59,6 +59,7 @@ import net.dexxicon.reader.core.serverapi.annotation.epubSelectionCfiScript
 import net.dexxicon.reader.core.serverapi.annotation.epubVisibleTextRangeScript
 import net.dexxicon.reader.shared.carplay.CarPlayLibraryBridge
 import net.dexxicon.reader.shared.di.AppContainer
+import net.dexxicon.reader.shared.settings.reportProblem
 import net.dexxicon.reader.shared.di.PlatformContext
 import net.dexxicon.reader.shared.di.createAppContainer
 import net.dexxicon.reader.shared.player.AirPlayButton
@@ -230,7 +231,8 @@ private fun ReaderDisplayPreferences.needsBarBook(): Boolean = barItems.any {
  * fully native reader screen on its own `UINavigationController`, outside Compose entirely.
  */
 fun MainViewController(onOpenReader: OnOpenReader) = ComposeUIViewController {
-    App(appContainer, onOpenReader = onOpenReader, onRateApp = ::openAppStorePage)
+    // issue #874 — Settings › Feedback › Report a problem, as on Android (IosProblemReport.kt).
+    App(appContainer, onOpenReader = onOpenReader, onRateApp = ::openAppStorePage, onReportProblem = ::reportProblem)
 }
 
 fun readerScreenOnBridge(): ReaderScreenOnBridge = ReaderScreenOnBridge(appContainer.readerPreferences)

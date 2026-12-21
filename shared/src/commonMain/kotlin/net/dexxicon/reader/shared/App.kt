@@ -227,6 +227,7 @@ import net.dexxicon.reader.shared.sites.SiteListRef
 import net.dexxicon.reader.shared.sites.SiteListScreen
 import net.dexxicon.reader.shared.sites.SiteNotFoundScreen
 import net.dexxicon.reader.shared.sites.SiteScreen
+import net.dexxicon.reader.shared.settings.ProblemReportRunner
 import net.dexxicon.reader.shared.settings.SettingsScreen
 import net.dexxicon.reader.shared.settings.SharingSettingsScreen
 import net.dexxicon.reader.shared.readwise.ReadwiseBookRef
@@ -428,11 +429,12 @@ fun App(
      * here, hence the no-op default. */
     reauthRequests: Flow<String> = emptyFlow(),
     /** issue #262 — threads through to [SettingsScreen]'s own `onReportProblem` param; see
-     * its doc comment for why this stays null on iOS. This was never actually connected here
+     * its doc comment for what each platform passes (iPhone and iPad since issue #874). This was never actually connected here
      * after Stage H (issue #145) moved Settings into this shared NavHost, silently dropping
      * the "Report a problem" button on every platform despite the rest of the screen porting
-     * cleanly. */
-    onReportProblem: (() -> Unit)? = null,
+     * cleanly. Issue #874: it returns once the platform's mail or share sheet is open, and
+     * "Preparing the report…" shows until then ([ProblemReportRunner]). */
+    onReportProblem: (suspend () -> Unit)? = null,
     /** issue #408 — threads through to [SettingsScreen]'s `onRateApp`. */
     onRateApp: (() -> Unit)? = null,
     /** issue #259 — threads through to [SettingsScreen]'s `onPickSaveFolder`; null on iOS. */
@@ -534,6 +536,9 @@ fun App(
         val openSocialEntry: (SocialEntry) -> Unit = { entry -> nav.navigate(FriendEntryRoute(entry.key)) }
         // issues #731, #732 — a book's menu on any screen opens the collection sheets from here.
         val appSnackbar = remember { SnackbarHostState() }
+        // issue #874 — Report a problem's "Preparing the report…", in the same snackbar.
+        val currentReportProblem by rememberUpdatedState(onReportProblem)
+        val problemReport = remember { ProblemReportRunner(appScope, appSnackbar) { currentReportProblem?.invoke() } }
         val currentOpenGroup by rememberUpdatedState(openGroup)
         val collections = remember {
             CollectionsHost(container.collections, appScope, appSnackbar, container.isOffline) { currentOpenGroup(it) }
@@ -975,7 +980,7 @@ fun App(
                                 onShowWelcome = { welcomeAgain = true },
                                 onOpenBackup = { nav.navigate(BackupRoute) },
                                 onOpenReadwise = { nav.navigate(ReadwiseRoute) },
-                                onReportProblem = onReportProblem,
+                                onReportProblem = if (onReportProblem != null) problemReport::start else null,
                                 onRateApp = onRateApp,
                                 onPickSaveFolder = onPickSaveFolder,
                             )

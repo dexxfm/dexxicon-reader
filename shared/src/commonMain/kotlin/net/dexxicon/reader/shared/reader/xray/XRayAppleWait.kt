@@ -60,6 +60,19 @@ enum class AppleAiStatus {
             else -> GETTING_READY
         }
 
+        /**
+         * issue #874 — [code] in words, with the code, for the log and Report a problem's device
+         * block, so a report says what X-Ray saw (issue #871 hung on this).
+         */
+        fun describe(code: Int): String = when (code) {
+            NO_FRAMEWORK -> "not on this iOS version (needs iOS 26)"
+            AVAILABLE -> "available"
+            NOT_ELIGIBLE -> "this device can't run it"
+            NOT_ENABLED -> "turned off in Settings"
+            NOT_READY -> "its model is still downloading"
+            else -> "unavailable for a reason this app doesn't know"
+        } + " (code $code)"
+
         /** What the download pill shows while X-Ray waits. A phone that stops being eligible (it can't) still waits. */
         fun state(code: Int): XRayModelState = when (of(code)) {
             READY -> XRayModelState.Ready(0)

@@ -78,8 +78,8 @@ class CrashReporter @Inject constructor(
         private const val EXT = ".txt"
         private const val MAX_REPORTS = 5
 
-        /** Where crash reports and problem reports are emailed. Change to a dedicated inbox. */
-        const val CONTACT_EMAIL = "dexxfm@outlook.com"
+        /** Where crash reports and problem reports are emailed (issue #874: one address for both platforms). */
+        const val CONTACT_EMAIL = ProblemReport.CONTACT_EMAIL
 
         /** App + device facts, no account data. Shared by the crash prompt and Settings feedback. */
         fun deviceBlock(context: Context): String {
