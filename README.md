@@ -92,8 +92,9 @@ bookorbit://oauth2-callback
 - Same as Grimmory: the first is the server's web sign-in address, and the second, starting with
   `bookorbit://`, is the return address BookOrbit itself accepts from apps (used from 2.6.3 on
   iPhone and iPad).
-- In BookOrbit, nothing to change, unless the server sets its own `NATIVE_REDIRECT_URI`; then that
-  value is the one to add instead of `bookorbit://oauth2-callback`.
+- In BookOrbit, nothing to change, unless the server sets its own `NATIVE_REDIRECT_URI`. The app
+  always returns to `bookorbit://oauth2-callback`, so with a different value there it signs in
+  inside the app with the first address instead, and says so.
 
 #### Audiobookshelf
 
