@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.6.3 — 2026-12-21
+
+- **iPhone and iPad: SSO stays signed in across app updates** (#878): the app now keeps the cookie BookOrbit uses to renew a sign-in, so an SSO sign-in no longer asks again after an update or a long break.
+- **iPhone and iPad: SSO can use passkeys** (#867), reported by Waffull: single sign-on opens in Apple's sign-in sheet, which shares Safari's passkeys and saved passwords. Your identity provider (Authentik, Keycloak and others) must allow the app's address. Add it beside the one you already have:
+  - Grimmory: `grimmory://oauth2-callback`
+  - BookOrbit: `bookorbit://oauth2-callback`
+  - Audiobookshelf: `dexxicon://oauth`, in Allowed Mobile Redirect URIs
+  If it isn't allowed, the app signs in in its own window as before and tells you which address to add. The README has step-by-step instructions.
+- **iPhone and iPad: Settings › Report a problem** (#874): send the app's logs by email, as on Android. On both platforms "Preparing the report…" shows while the logs are gathered.
+- **X-Ray on Pixel 9 and other phones with Google's built-in AI** (#871): X-Ray uses it even after a translation, and translation works after X-Ray.
+- **Audiobookshelf: books with both an audiobook and an EPUB offer both** (#873), Read and Listen. Audiobooks already downloaded from such books need downloading again.
+- **Very long single-file audiobooks play** (#872): an audiobook of 60 hours or more no longer runs out of memory on Android.
+- **Clearer audiobook errors** (#880): "Couldn't reach the server" shows only when the connection really failed; otherwise the message says the audiobook couldn't be played, or is too large for the device.
+
 ## 2.6.2 — 2026-12-20 (iPhone and iPad only)
 
 - **iPhone Duo: EPUB pages turn past the end of a chapter** (#864): on screens where the page came out a fraction of a point wide, a turn on a chapter's last page played the curl (or slide) but stayed on the same page, so the first pages of a book seemed stuck.
