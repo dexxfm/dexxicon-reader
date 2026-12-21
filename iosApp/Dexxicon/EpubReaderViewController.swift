@@ -1706,7 +1706,11 @@ extension EpubReaderViewController {
                         return
                     }
                     var here = await navigator.firstVisibleElementLocator()
-                    if here == nil { here = self?.currentLocator ?? navigator.currentLocation }
+                    // Readium Swift's first visible element often has no progression: the
+                    // page's own place has one, and that's what finds the sentence to start at.
+                    if here?.locations.progression == nil {
+                        here = navigator.currentLocation ?? self?.currentLocator ?? here
+                    }
                     done(try? here?.jsonString())
                 }
             }
