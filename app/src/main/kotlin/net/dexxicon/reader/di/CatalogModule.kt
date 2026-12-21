@@ -84,8 +84,12 @@ object CatalogModule {
     /** issue #352 */
     @Provides
     @Singleton
-    fun provideAudiobookshelfCatalogSource(api: AudiobookshelfBrowseApi): AudiobookshelfCatalogSource =
-        AudiobookshelfCatalogSource(api)
+    fun provideAudiobookshelfCatalogSource(
+        api: AudiobookshelfBrowseApi,
+        // issue #873 — Lazy, as for BookOrbit: the progress repository's seeder needs this source.
+        progress: dagger.Lazy<net.dexxicon.reader.core.data.ReadingProgressRepository>,
+    ): AudiobookshelfCatalogSource =
+        AudiobookshelfCatalogSource(api) { serverId, bookIds -> progress.get().moveAudiobooksToHalves(serverId, bookIds) }
 
     /** issue #329 */
     @Provides

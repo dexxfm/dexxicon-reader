@@ -171,12 +171,13 @@ class NativeProgressSync(
                     api.kavitaMarkChapters(server.resolve(path), KavitaMarkChapters(ref.seriesId, emptyList(), listOf(ref.chapterId)))
                 }
                 // issue #352 — finished or not; unread forgets the progress altogether.
+                // issue #873 — an item's audiobook half is the item; it has one finished flag.
                 ServerType.AUDIOBOOKSHELF -> when (status) {
                     ReadingStatus.READ -> api.audiobookshelfSaveProgress(
-                        server.resolve("/api/me/progress/$bookId"),
+                        server.resolve("/api/me/progress/${AudiobookHalf.serverBookId(bookId)}"),
                         AbsProgressUpdate(isFinished = true),
                     )
-                    ReadingStatus.UNREAD -> forgetAudiobookshelfProgress(server, bookId) ?: return@runCatching
+                    ReadingStatus.UNREAD -> forgetAudiobookshelfProgress(server, AudiobookHalf.serverBookId(bookId)) ?: return@runCatching
                     else -> return@runCatching
                 }
                 // issue #353 — Stump finishes a read-through as read or as given up ("did not
@@ -290,7 +291,8 @@ class NativeProgressSync(
                 ServerType.GRIMMORY -> pullGrimmory(server, bookId, format)
                 ServerType.KOMGA -> pullKomga(server, bookId, format)
                 ServerType.KAVITA -> pullKavita(server, bookId, format)
-                ServerType.AUDIOBOOKSHELF -> pullAudiobookshelf(server, bookId, format)
+                // issue #873 — an item's audiobook half is the item, on Audiobookshelf.
+                ServerType.AUDIOBOOKSHELF -> pullAudiobookshelf(server, AudiobookHalf.serverBookId(bookId), format)
                 ServerType.CALIBRE -> pullCalibre(server, bookId, format, digestUrl)
                 ServerType.STUMP -> pullStump(server, bookId, format)
                 ServerType.CODEX -> codexApi().reader(server.resolve("/api/v4/reader/comics/$bookId"))?.toNativeProgress(format)
@@ -321,7 +323,7 @@ class NativeProgressSync(
                 ServerType.GRIMMORY -> pushGrimmory(server, bookId, format, percent, positionMs, position)
                 ServerType.KOMGA -> pushKomga(server, bookId, format, percent, position)
                 ServerType.KAVITA -> pushKavita(server, bookId, format, percent, position)
-                ServerType.AUDIOBOOKSHELF -> pushAudiobookshelf(server, bookId, format, percent, positionMs, position)
+                ServerType.AUDIOBOOKSHELF -> pushAudiobookshelf(server, AudiobookHalf.serverBookId(bookId), format, percent, positionMs, position)
                 ServerType.CALIBRE -> pushCalibre(server, bookId, format, digestUrl, percent, position)
                 ServerType.STUMP -> pushStump(server, bookId, format, percent, position)
                 ServerType.CODEX -> pushCodex(server, bookId, format, percent, position)

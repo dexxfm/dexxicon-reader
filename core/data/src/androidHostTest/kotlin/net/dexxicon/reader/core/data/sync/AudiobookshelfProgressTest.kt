@@ -61,6 +61,36 @@ class AudiobookshelfProgressTest {
     }
 
     @Test
+    fun anItemWithBothKeepsEachPlaceFromTheSameRecord() {
+        // issue #873 — one record: listening in currentTime, reading in ebookLocation/ebookProgress.
+        val saved = AbsMediaProgress(
+            currentTime = 600.0, duration = 2400.0, progress = 0.25,
+            ebookProgress = 0.6, ebookLocation = JsonPrimitive("epubcfi(/6/10!/4/2)"), lastUpdate = 9,
+        )
+
+        assertThat(saved.toNativeProgress(ContentFormat.AUDIOBOOK))
+            .isEqualTo(NativeProgress(0.25, positionMs = 600_000, updatedAtMillis = 9))
+        assertThat(saved.toNativeProgress(ContentFormat.EPUB)).isEqualTo(NativeProgress(0.6, updatedAtMillis = 9))
+    }
+
+    @Test
+    fun finishingOneHalfDoesNotMoveTheOtherToItsEnd() {
+        // issue #873 — the item's one finished flag, set by the audiobook: the ebook keeps its place.
+        val listened = AbsMediaProgress(currentTime = 2398.0, duration = 2400.0, progress = 1.0, isFinished = true, ebookProgress = 0.3)
+        assertThat(listened.toNativeProgress(ContentFormat.EPUB)).isEqualTo(NativeProgress(0.3))
+        assertThat(listened.toNativeProgress(ContentFormat.AUDIOBOOK)).isEqualTo(NativeProgress(1.0, positionMs = 0))
+
+        // Set by reading the ebook to its end: the audiobook carries on where it was.
+        val read = AbsMediaProgress(currentTime = 600.0, duration = 2400.0, progress = 0.25, isFinished = true, ebookProgress = 1.0)
+        assertThat(read.toNativeProgress(ContentFormat.AUDIOBOOK)).isEqualTo(NativeProgress(0.25, positionMs = 600_000))
+        assertThat(read.toNativeProgress(ContentFormat.EPUB)).isEqualTo(NativeProgress(1.0))
+
+        // An ebook-only item marked read part-way stays finished, as before.
+        assertThat(AbsMediaProgress(isFinished = true, ebookProgress = 0.4).toNativeProgress(ContentFormat.EPUB))
+            .isEqualTo(NativeProgress(1.0))
+    }
+
+    @Test
     fun markedUnreadForgetsTheRecordRatherThanRestoringTheLastPage() {
         assertThat(audiobookshelfUpdate(ContentFormat.COMIC, 0.0, null, "30")).isNull()
         assertThat(audiobookshelfUpdate(ContentFormat.COMIC, 0.0, null, "1")).isNotNull()

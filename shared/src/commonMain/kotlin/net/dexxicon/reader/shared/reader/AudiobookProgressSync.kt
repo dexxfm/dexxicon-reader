@@ -181,7 +181,7 @@ class AudiobookProgressSync(
         localMs: Long,
     ): Long {
         // issue #617 — a book's narration is kept on this device only (issue #755 — so is an
-        // audiobook half, except on BookOrbit).
+        // audiobook half, except on BookOrbit and Audiobookshelf).
         if (durationMs <= 0L) return localMs
         val server = serverRepository.get(serverId) ?: return localMs
         if (keepsPlaceOnDevice(bookId, server.type)) return localMs
@@ -217,7 +217,8 @@ class AudiobookProgressSync(
                 ?: audio?.percentage?.let { (it / 100.0).coerceIn(0.0, 1.0) * durationMs }?.toLong()
         }
         ServerType.AUDIOBOOKSHELF -> {
-            val saved = api.audiobookshelfProgress(server.resolve("/api/me/progress/$bookId"))
+            // issue #873 — an item's audiobook half is the item, on the server.
+            val saved = api.audiobookshelfProgress(server.resolve("/api/me/progress/${AudiobookHalf.serverBookId(bookId)}"))
                 .takeIf { it.isSuccessful }?.body()
             // A finished book starts again from the top (issue #352).
             saved?.takeUnless { it.isFinished }?.currentTime?.let { (it * 1000).toLong() }

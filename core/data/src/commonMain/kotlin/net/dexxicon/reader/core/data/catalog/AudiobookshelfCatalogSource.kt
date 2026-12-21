@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.htmlToPlainText
+import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
 import net.dexxicon.reader.core.model.AudioTrack
@@ -41,13 +42,25 @@ import kotlin.math.roundToLong
 
 /**
  * issue #352 — browses Audiobookshelf through its own REST API (see [AudiobookshelfBrowseApi]).
- * A library item is one book: an audiobook when it has audio files (any ebook beside them isn't
- * offered), otherwise the ebook it holds. Libraries, collections and series become the app's
- * groups; their ids carry the library they belong to ([groupId]). Podcast libraries are left
- * out. The server lists one library at a time, so a list across libraries merges a page of each.
+ * A library item is one book: an audiobook when it has audio files, otherwise the ebook it holds.
+ * Libraries, collections and series become the app's groups; their ids carry the library they
+ * belong to ([groupId]). Podcast libraries are left out. The server lists one library at a time,
+ * so a list across libraries merges a page of each.
+ *
+ * issue #873 — an item can hold an audiobook and an ebook together. Such an item is listed twice,
+ * as a merged BookOrbit book is (issue #755): its ebook under the item's own id, and its audiobook
+ * as an [AudiobookHalf] that pairs with it, so the book page offers Read and Listen. The server
+ * keeps both places in the item's one progress record (`currentTime` and `ebookLocation`), so
+ * each half's place syncs there.
  */
 class AudiobookshelfCatalogSource(
     private val api: AudiobookshelfBrowseApi,
+    /**
+     * issue #873 — items (on [serverId]) that hold both an audiobook and an ebook. The app listed
+     * them as audiobooks under the item's own id before, which is now the ebook's; what it kept
+     * for them as audiobooks moves to the [AudiobookHalf].
+     */
+    private val onMergedAudiobooks: suspend (serverId: String, bookIds: List<String>) -> Unit = { _, _ -> },
 ) : CatalogSource {
 
     override val collectionEditor: CollectionEditor = AudiobookshelfCollections(api)
@@ -68,9 +81,11 @@ class AudiobookshelfCatalogSource(
         if (text.isNotEmpty()) {
             // The search answers once, with no further pages.
             if (page > 0) return@call BookPage(emptyList(), page, hasMore = false)
-            val found = libraries.eachConcurrently { library ->
-                search(server, library, text, pageSize).book.map { it.libraryItem.toSummary(server) }
-            }.flatten().withStatuses(progressFor(server, unreadOnly))
+            val items = libraries.eachConcurrently { library ->
+                search(server, library, text, pageSize).book.map { it.libraryItem }
+            }.flatten()
+            noteMerged(server, items)
+            val found = items.flatMap { it.summaries(server) }.withStatuses(progressFor(server, unreadOnly))
             return@call BookPage(found.sortedFor(sort), page, hasMore = false, total = found.size)
         }
         val filter = itemsFilter(formats, unreadOnly)
@@ -80,7 +95,8 @@ class AudiobookshelfCatalogSource(
         }
         val items = pages.flatten().map { it.first }
         val total = pages.sumOf { it.firstOrNull()?.second ?: 0 }
-        val summaries = items.map { it.toSummary(server) }.withStatuses(progressFor(server, unreadOnly))
+        noteMerged(server, items)
+        val summaries = items.flatMap { it.summaries(server) }.withStatuses(progressFor(server, unreadOnly))
         BookPage(
             books = if (libraries.size > 1) summaries.sortedFor(sort, items.associate { it.id to (it.addedAt ?: 0L) }) else summaries,
             page = page,
@@ -90,8 +106,13 @@ class AudiobookshelfCatalogSource(
     }
 
     override suspend fun detail(server: Server, bookId: String): Outcome<BookDetail> = call {
-        val item = api.item(server.resolve("/api/items/$bookId?expanded=1&include=progress"))
-        val summary = item.toSummary(server)
+        // issue #873 — an item's audiobook half: the item, as its audiobook.
+        val half = AudiobookHalf.bookIdOf(bookId)
+        val item = api.item(server.resolve("/api/items/${half ?: bookId}?expanded=1&include=progress"))
+        val merged = isMerged(item)
+        if (half != null && !merged) throw MissingHalfException()
+        if (half == null) noteMerged(server, listOf(item))
+        val summary = if (half != null) item.audiobookHalfSummary(server) else item.toSummary(server)
         val metadata = item.media.metadata
         val tracks = item.media.tracks.filter { it.contentUrl != null }.sortedBy { it.startOffset }
         val isAudio = summary.format == ContentFormat.AUDIOBOOK && tracks.isNotEmpty()
@@ -122,7 +143,7 @@ class AudiobookshelfCatalogSource(
             isbn = metadata.isbn?.takeIf { it.isNotBlank() },
             narrators = metadata.narrators.ifEmpty { metadata.narratorName.names() },
             categories = metadata.genres,
-            readingStatus = item.userMediaProgress.readingStatus(),
+            readingStatus = item.userMediaProgress.readingStatus(summary.format),
             fileExtension = if (isAudio) {
                 tracks.first().extension()
             } else {
@@ -223,8 +244,9 @@ class AudiobookshelfCatalogSource(
             // A series always reads in its own order.
             val url = itemsUrl(server, library, page, pageSize, sortKey = "sequence", descending = false, filter = filterValue("series", series))
             val response = api.items(url)
+            noteMerged(server, response.results)
             BookPage(
-                books = response.results.map { it.toSummary(server) }.withStatuses(progressFor(server, unreadOnly)),
+                books = response.results.flatMap { it.summaries(server) }.withStatuses(progressFor(server, unreadOnly)),
                 page = page,
                 hasMore = (page + 1) * pageSize < response.total,
                 total = response.total,
@@ -234,16 +256,20 @@ class AudiobookshelfCatalogSource(
             val books = if (page > 0) {
                 emptyList()
             } else {
-                api.collection(server.resolve("/api/collections/${splitGroupId(group.id).second}")).books
-                    .map { it.toSummary(server) }
-                    .withStatuses(progressFor(server, unreadOnly))
+                val items = api.collection(server.resolve("/api/collections/${splitGroupId(group.id).second}")).books
+                noteMerged(server, items)
+                items.flatMap { it.summaries(server) }.withStatuses(progressFor(server, unreadOnly))
             }
             BookPage(books, page, hasMore = false, total = books.size)
         }
         BookGroupKind.SMART -> Outcome.Success(BookPage(emptyList(), page, hasMore = false, total = 0))
     }
 
-    /** The books this user is part-way through, most recently used first, each with its place. */
+    /**
+     * The books this user is part-way through, most recently used first, each with its place.
+     * issue #873 — an item with both an audiobook and an ebook gives each half that has a place
+     * of its own (the audiobook half when listened to, the ebook when read).
+     */
     suspend fun inProgress(server: Server): List<Pair<BookSummary, AbsMediaProgress>> {
         val items = api.itemsInProgress(server.resolve("/api/me/items-in-progress?limit=$IN_PROGRESS_SIZE")).libraryItems
         if (items.isEmpty()) return emptyList()
@@ -251,9 +277,18 @@ class AudiobookshelfCatalogSource(
         val progress = api.me(server.resolve("/api/me")).mediaProgress
             .filter { it.episodeId == null }
             .associateBy { it.libraryItemId }
-        return items.filter { it.mediaType != "podcast" }.mapNotNull { item ->
-            progress[item.id]?.let { item.toSummary(server) to it }
+        return items.filter { it.mediaType != "podcast" }.flatMap { item ->
+            val place = progress[item.id] ?: return@flatMap emptyList()
+            val books = item.summaries(server)
+            if (books.size == 1) return@flatMap listOf(books.single() to place)
+            books.filter { place.hasPlaceFor(it.format) }.map { it to place }
         }
+    }
+
+    /** issue #873 — tells the app which of [items] hold both an audiobook and an ebook. */
+    private suspend fun noteMerged(server: Server, items: List<AbsItem>) {
+        val ids = items.filter { isMerged(it) }.map { it.id }
+        if (ids.isNotEmpty()) runCatching { onMergedAudiobooks(server.id, ids) }
     }
 
     /**
@@ -302,7 +337,7 @@ class AudiobookshelfCatalogSource(
 
     private fun List<BookSummary>.sortedFor(sort: BookSort, addedAt: Map<String, Long> = emptyMap()): List<BookSummary> =
         when (sort) {
-            BookSort.RECENT -> sortedByDescending { addedAt[it.id] ?: 0L }
+            BookSort.RECENT -> sortedByDescending { addedAt[AudiobookHalf.serverBookId(it.id)] ?: 0L }
             BookSort.TITLE, BookSort.SERIES -> sortedBy { it.title.lowercase() }
         }
 
@@ -317,9 +352,11 @@ class AudiobookshelfCatalogSource(
         authors = books.flatMap { it.media.metadata.authorList() }.distinct(),
     )
 
+    /** The item under its own id: its ebook when it holds an audiobook too (issue #873). */
     private fun AbsItem.toSummary(server: Server): BookSummary {
         val metadata = media.metadata
         val series = metadata.firstSeries()
+        val format = formatOf(this)
         return BookSummary(
             id = id,
             serverId = server.id,
@@ -328,13 +365,24 @@ class AudiobookshelfCatalogSource(
             series = series?.name,
             seriesIndex = series?.sequence,
             coverUrl = coverUrl(server, id),
-            format = formatOf(this),
+            format = format,
             shelfId = libraryId,
             seriesId = series?.id?.let { seriesId -> libraryId?.let { groupId(it, seriesId) } },
             // Only an item asked for on its own (or in progress) carries its progress.
-            readingStatus = userMediaProgress?.readingStatus(),
+            readingStatus = userMediaProgress?.readingStatus(format),
         )
     }
+
+    /** issue #873 — the audiobook of an item that holds an ebook too, listed beside the ebook. */
+    private fun AbsItem.audiobookHalfSummary(server: Server): BookSummary = toSummary(server).copy(
+        id = AudiobookHalf.idOf(id),
+        format = ContentFormat.AUDIOBOOK,
+        readingStatus = userMediaProgress?.readingStatus(ContentFormat.AUDIOBOOK),
+    )
+
+    /** The titles this item is listed as: itself, or its ebook and its audiobook (issue #873). */
+    private fun AbsItem.summaries(server: Server): List<BookSummary> =
+        if (isMerged(this)) listOf(toSummary(server), audiobookHalfSummary(server)) else listOf(toSummary(server))
 
     private suspend fun <T, R> List<T>.eachConcurrently(block: suspend (T) -> R): List<R> =
         coroutineScope { map { async { block(it) } }.awaitAll() }
@@ -352,9 +400,14 @@ class AudiobookshelfCatalogSource(
         }
     } catch (e: IOException) {
         Outcome.Failure(DexxiconError.Network(e.message ?: "Network error", cause = e))
+    } catch (e: MissingHalfException) {
+        // issue #873 — the item no longer holds both: its audiobook half is gone.
+        Outcome.Failure(DexxiconError.NotFound("That's no longer on the server"))
     } catch (e: Exception) {
         Outcome.Failure(DexxiconError.Unknown(e.message, e))
     }
+
+    private class MissingHalfException : RuntimeException()
 
     /** A book's place in a series. */
     internal data class SeriesPlace(val id: String?, val name: String, val sequence: Double?)
@@ -389,13 +442,19 @@ class AudiobookshelfCatalogSource(
 
         /** issue #832 — each book's status from [progress]; unchanged when there's none to go by. */
         fun List<BookSummary>.withStatuses(progress: Map<String, AbsMediaProgress>?): List<BookSummary> =
-            if (progress == null) this else map { it.copy(readingStatus = progress[it.id].readingStatus()) }
+            if (progress == null) {
+                this
+            } else {
+                map { it.copy(readingStatus = progress[AudiobookHalf.serverBookId(it.id)].readingStatus(it.format)) }
+            }
 
         fun coverUrl(server: Server, itemId: String): String = server.resolve("/api/items/$itemId/cover")
 
-        fun formatOf(item: AbsItem): ContentFormat {
-            if ((item.media.numTracks ?: 0) > 0 || item.media.tracks.isNotEmpty()) return ContentFormat.AUDIOBOOK
-            return when ((item.media.ebookFile?.ebookFormat ?: item.media.ebookFormat)?.lowercase()) {
+        private fun hasAudio(item: AbsItem): Boolean = (item.media.numTracks ?: 0) > 0 || item.media.tracks.isNotEmpty()
+
+        /** The format of the item's ebook (the list and the detail name it differently); UNKNOWN if none. */
+        private fun ebookFormatOf(item: AbsItem): ContentFormat =
+            when ((item.media.ebookFile?.ebookFormat ?: item.media.ebookFormat)?.lowercase()) {
                 "epub" -> ContentFormat.EPUB
                 "pdf" -> ContentFormat.PDF
                 "cbz", "cbr" -> ContentFormat.COMIC
@@ -404,7 +463,22 @@ class AudiobookshelfCatalogSource(
                 "fb2" -> ContentFormat.FB2
                 else -> ContentFormat.UNKNOWN
             }
+
+        /**
+         * issue #873 — whether [item] holds both an audiobook and an ebook the app can open: then
+         * it's listed as its ebook and its audiobook half ([AudiobookHalf]).
+         */
+        fun isMerged(item: AbsItem): Boolean = hasAudio(item) && ebookFormatOf(item) != ContentFormat.UNKNOWN
+
+        /** What the app opens [item]'s own id as: its ebook when it has one it can open, else its audiobook. */
+        fun formatOf(item: AbsItem): ContentFormat = when {
+            !hasAudio(item) || isMerged(item) -> ebookFormatOf(item)
+            else -> ContentFormat.AUDIOBOOK
         }
+
+        /** issue #873 — whether this record holds a place in the book as [format]: listened, or read. */
+        fun AbsMediaProgress.hasPlaceFor(format: ContentFormat): Boolean =
+            if (format == ContentFormat.AUDIOBOOK) (currentTime ?: 0.0) > 0 else (ebookProgress ?: 0.0) > 0
 
         fun AbsMetadata.authorList(): List<String> =
             authors.map { it.name }.filter { it.isNotBlank() }.ifEmpty { authorName.names() }
@@ -443,10 +517,14 @@ class AudiobookshelfCatalogSource(
 
         fun Double.toMillis(): Long = (this * 1000).roundToLong()
 
-        fun AbsMediaProgress?.readingStatus(): ReadingStatus = when {
+        /**
+         * The book's status as [format]. issue #873 — one record holds both places, so the
+         * audiobook goes by how far it's been listened to and the ebook by how far it's been read.
+         */
+        fun AbsMediaProgress?.readingStatus(format: ContentFormat): ReadingStatus = when {
             this == null -> ReadingStatus.UNREAD
             isFinished -> ReadingStatus.READ
-            (currentTime ?: 0.0) > 0 || (ebookProgress ?: 0.0) > 0 -> ReadingStatus.READING
+            hasPlaceFor(format) -> ReadingStatus.READING
             else -> ReadingStatus.UNREAD
         }
     }

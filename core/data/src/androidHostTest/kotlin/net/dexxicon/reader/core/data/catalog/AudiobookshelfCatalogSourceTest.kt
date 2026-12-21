@@ -88,7 +88,7 @@ class AudiobookshelfCatalogSourceTest {
     @Test
     fun aLibraryPageMapsAudioAndEbooks() = runTest {
         val items = page(
-            listItem("i1", "Audio", tracks = 3, ebook = "epub", series = "Mistborn #2, Cosmere #5"),
+            listItem("i1", "Audio", tracks = 3, series = "Mistborn #2, Cosmere #5"),
             listItem("i2", "Comic", tracks = 0, ebook = "cbz"),
             total = 5,
         )
@@ -118,7 +118,7 @@ class AudiobookshelfCatalogSourceTest {
     @Test
     fun aMultiFileAudiobookCarriesItsTracksAndMakesChaptersFromThem() = runTest {
         val tracks = listOf(track(1, 0.0, 30.0), track(2, 30.0, 60.0)).joinToString(",")
-        val book = source(mapOf("/api/items/i1" to detail(tracks, ebook = """{"ebookFormat":"epub"}"""))).open()
+        val book = source(mapOf("/api/items/i1" to detail(tracks))).open()
 
         assertThat(book.summary.format).isEqualTo(ContentFormat.AUDIOBOOK)
         assertThat(book.summary.seriesId).isEqualTo("lib1:s1")
@@ -129,7 +129,6 @@ class AudiobookshelfCatalogSourceTest {
         assertThat(book.audio!!.tracks.map { it.startMs }).containsExactly(0L, 30_000L).inOrder()
         assertThat(book.audio!!.chapters.map { it.title to it.startMs })
             .containsExactly("01 Part" to 0L, "02 Part" to 30_000L).inOrder()
-        // The audiobook is what's offered; its ebook isn't a second download.
         assertThat(book.acquisitions.map { it.format }).containsExactly(ContentFormat.AUDIOBOOK)
         assertThat(book.fileExtension).isEqualTo("mp3")
         assertThat(book.fileSizeBytes).isEqualTo(200L)

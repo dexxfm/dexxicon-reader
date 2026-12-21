@@ -79,6 +79,15 @@ class NarrationAudioTest {
     }
 
     @Test
+    fun `an Audiobookshelf audiobook half syncs its place too`() {
+        // issue #873 — one record per item, with the listening and the reading place side by side.
+        assertThat(keepsPlaceOnDevice(AudiobookHalf.idOf("li_1"), ServerType.AUDIOBOOKSHELF)).isFalse()
+        assertThat(keepsPlaceOnDevice(NarrationAudio.idOf("li_1"), ServerType.AUDIOBOOKSHELF)).isTrue()
+        assertThat(AudiobookHalf.syncsPlace(ServerType.AUDIOBOOKSHELF)).isTrue()
+        assertThat(AudiobookHalf.syncsPlace(ServerType.STORYTELLER)).isFalse()
+    }
+
+    @Test
     fun `Listen comes with a read-along the server streams`() {
         assertThat(NarrationAudio.canListen(book())).isTrue()
     }
