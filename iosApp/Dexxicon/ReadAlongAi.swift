@@ -356,5 +356,27 @@ enum ReadAlongAiSentences {
         return out
     }
 
+    /// The first sentence from [locator] on (the page's first visible element), found the same
+    /// way as the book's sentences so its progression compares with theirs. The navigator's own
+    /// progression counts pages, not text, and can land a page early or late.
+    static func first(in publication: Publication, from locator: Locator, language: Language?) async -> Locator? {
+        guard let content = publication.content(from: locator) else { return nil }
+        let tokenize = ReadAloudSpeaker.tokenizerFactory(language)
+        let iterator = content.iterator()
+        var looked = 0
+        while looked < 20, let element = try? await iterator.next() {
+            looked += 1
+            guard element is TextContentElement, let pieces = try? tokenize(element) else { continue }
+            for piece in pieces {
+                guard let text = piece as? TextContentElement else { continue }
+                for segment in text.segments where segment.locator.locations.progression != nil {
+                    let sentence = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if sentence.contains(where: { $0.isLetter || $0.isNumber }) { return segment.locator }
+                }
+            }
+        }
+        return nil
+    }
+
     private static let contextCharacters = 32
 }
