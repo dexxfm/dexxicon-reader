@@ -30,6 +30,11 @@ final class ReadAlongAudioPlayer {
     var bookAudio: ((String) async -> Data?)?
     private var extracting: Task<Void, Never>?
 
+    /// issue #870 — who hears where it is: the book's own narration, or Read Along (AI) with the
+    /// paired audiobook (the same player, reporting to its own controller).
+    enum Listener { case narration, readAlongAi }
+    var listener: Listener = .narration
+
     init(authHeader: String?) {
         self.authHeader = authHeader
     }
@@ -167,7 +172,7 @@ final class ReadAlongAudioPlayer {
             }
         case .failed:
             NSLog("[ReadAlong] Narration item failed: \(String(describing: item.error))")
-            ReadAlongBridgeKt.readAlongFailed(message: "Couldn't play the narration")
+            failed()
         default:
             break
         }
@@ -178,7 +183,10 @@ final class ReadAlongAudioPlayer {
             setItem(index + 1, at: 0)
         } else {
             wantsToPlay = false
-            ReadAlongBridgeKt.readAlongEnded()
+            switch listener {
+            case .narration: ReadAlongBridgeKt.readAlongEnded()
+            case .readAlongAi: ReadAlongAiBridgeKt.readAlongAiEnded()
+            }
         }
     }
 
@@ -226,12 +234,21 @@ final class ReadAlongAudioPlayer {
         guard let player, pendingSeek == nil else { return }
         let seconds = CMTimeGetSeconds(player.currentTime())
         guard seconds.isFinite else { return }
-        ReadAlongBridgeKt.readAlongProgress(
-            audioIndex: Int32(index),
-            seconds: seconds,
-            playing: player.timeControlStatus == .playing,
-            buffering: player.timeControlStatus == .waitingToPlayAtSpecifiedRate
-        )
+        let playing = player.timeControlStatus == .playing
+        let buffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        switch listener {
+        case .narration:
+            ReadAlongBridgeKt.readAlongProgress(audioIndex: Int32(index), seconds: seconds, playing: playing, buffering: buffering)
+        case .readAlongAi:
+            ReadAlongAiBridgeKt.readAlongAiProgress(audioIndex: Int32(index), seconds: seconds, playing: playing, buffering: buffering)
+        }
+    }
+
+    private func failed() {
+        switch listener {
+        case .narration: ReadAlongBridgeKt.readAlongFailed(message: "Couldn't play the narration")
+        case .readAlongAi: ReadAlongAiBridgeKt.readAlongAiFailed(message: "Couldn't play the audiobook")
+        }
     }
 
     func release() {

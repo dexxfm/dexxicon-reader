@@ -6,7 +6,8 @@ options:
   createIntermediateGroups: true
   # issue #811, part 3: llama.cpp's pinned source for the XRayLlamaCore package below, fetched and
   # checksum-checked before every generate (it isn't committed). Quick when it's already there.
-  preGenCommand: bash ../tools/llama/fetch_llama_cpp.sh
+  # issue #870: and whisper.cpp's, for Read Along (AI), the same way.
+  preGenCommand: bash ../tools/llama/fetch_llama_cpp.sh && bash ../tools/llama/fetch_whisper_cpp.sh
 
 settings:
   base:

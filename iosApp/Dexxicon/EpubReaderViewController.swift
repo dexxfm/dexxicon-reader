@@ -94,6 +94,11 @@ final class EpubReaderViewController: UIViewController {
     // issue #611 — the phone's voice reading this book aloud.
     private var readAloudSpeaker: ReadAloudSpeaker?
     private var readAloudGeneration = 0
+    /// issue #870 — Read Along (AI): the paired audiobook's player, its sound for the listening
+    /// model, and a generation for its marks.
+    private var readAlongAiPlayer: ReadAlongAudioPlayer?
+    private var readAlongAiSound: ReadAlongAiSound?
+    private var readAlongAiGeneration = 0
     /// issue #811 — X-Ray's underlines on the page, re-applied (as highlights, #278) when a new
     /// resource shows or the page turns dark, and a generation for their ids.
     private var xrayMarks: [XRayMark] = []
@@ -161,6 +166,11 @@ final class EpubReaderViewController: UIViewController {
             readAlongPlayer = nil
             ReadAloudBridgeKt.readAloudCloseReader()
             ReadAloudBridgeKt.readAloudSetReadAlongHere(start: nil)
+            // issue #870 — and Read Along (AI).
+            ReadAlongAiBridgeKt.readAlongAiClose()
+            readAlongAiPlayer = nil
+            readAlongAiSound?.close()
+            readAlongAiSound = nil
             readAloudSpeaker?.stopNow()
             readAloudSpeaker = nil
         }
@@ -393,6 +403,8 @@ final class EpubReaderViewController: UIViewController {
             embedChrome(nav)
             // issue #611 — read aloud with the phone's voice, and "Read along" for the Listen menu.
             prepareReadAloud(publication)
+            // issue #870 — Read Along (AI), for a paired audiobook.
+            prepareReadAlongAi(publication)
             offerReadAlong(narration.available)
             if !waitsForNarration {
                 Task { @MainActor [weak self] in
@@ -1647,5 +1659,82 @@ extension EpubReaderViewController {
         guard let navigator, let locator = try? Locator(jsonString: json) else { return }
         // issue #805 — a page turn curls.
         Task { @MainActor in await self.curlTurner.follow { _ = await navigator.go(to: locator, options: .init()) } }
+    }
+}
+
+// MARK: issue #870 — Read Along (AI) with the book's paired audiobook
+
+extension EpubReaderViewController {
+    /// Sets up Read Along (AI) for a book that reflows: `:shared`'s controller (the matching, the
+    /// bar, the saved timings), with whisper.cpp, the audiobook's sound, the book's sentences and
+    /// where the page is.
+    @MainActor
+    fileprivate func prepareReadAlongAi(_ publication: Publication) {
+        guard publication.metadata.layout != .fixed else { return }
+        let sound = ReadAlongAiSound()
+        readAlongAiSound = sound
+        let language = publication.metadata.language
+        let page = ReadAloudSwiftPage(
+            show: { [weak self] json, underline in
+                DispatchQueue.main.async { self?.showListenedSentence(json, underline: underline.boolValue) }
+            },
+            follow: { [weak self] json in
+                DispatchQueue.main.async { self?.followSpokenSentence(json) }
+            }
+        )
+        let swift = ReadAlongAiSwift(
+            pcm: { url, authHeader, from, to, done in
+                sound.read(url: url, authHeader: authHeader, from: from.doubleValue, to: to.doubleValue, done: done)
+            },
+            sentences: { done in
+                Task.detached(priority: .utility) {
+                    done(await ReadAlongAiSentences.find(in: publication, language: language))
+                }
+            },
+            audio: { [weak self] authHeader in
+                let player = ReadAlongAudioPlayer(authHeader: authHeader)
+                player.listener = .readAlongAi
+                self?.readAlongAiPlayer?.release()
+                self?.readAlongAiPlayer = player
+                return player.audio
+            },
+            page: page,
+            here: { [weak self] done in
+                Task { @MainActor in
+                    guard let navigator = self?.navigator else {
+                        done(nil)
+                        return
+                    }
+                    var here = await navigator.firstVisibleElementLocator()
+                    if here == nil { here = self?.currentLocator ?? navigator.currentLocation }
+                    done(try? here?.jsonString())
+                }
+            }
+        )
+        ReadAlongAiBridgeKt.readAlongAiOpen(
+            serverId: serverId,
+            bookId: bookId,
+            language: language?.code.bcp47,
+            readingOrder: publication.readingOrder.map { $0.href },
+            identifier: publication.metadata.identifier,
+            swift: swift
+        )
+    }
+
+    /// Marks the sentence being heard, in read-along's teal; nil clears it.
+    fileprivate func showListenedSentence(_ json: String?, underline: Bool) {
+        guard let navigator else { return }
+        readAlongAiGeneration += 1
+        guard let json, let locator = try? Locator(jsonString: json) else {
+            navigator.apply(decorations: [], in: "readalongai")
+            return
+        }
+        let dark = darkPage
+        let tint = Self.readAlongTint(dark: dark, underline: underline)
+        let style = Self.highlightStyle(tint: tint, darkPage: dark, style: underline ? "underline" : "highlight")
+        navigator.apply(
+            decorations: [Decoration(id: "readalongai#\(readAlongAiGeneration)", locator: locator, style: style)],
+            in: "readalongai"
+        )
     }
 }
