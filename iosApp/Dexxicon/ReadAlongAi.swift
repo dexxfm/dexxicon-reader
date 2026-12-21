@@ -190,9 +190,7 @@ private final class OpenAudio {
             ext!, kExtAudioFileProperty_ClientDataFormat, UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &client
         ) == noErr else {
             NSLog("[ReadAlongAi] Can't decode this audiobook's format")
-            ExtAudioFileDispose(ext!)
-            if let audioFile { AudioFileClose(audioFile) }
-            return nil
+            return nil // deinit closes it
         }
     }
 
@@ -224,10 +222,11 @@ private final class RangeSource {
     init?(url: URL, authHeader: String?) {
         self.url = url
         self.authHeader = authHeader
-        guard let (data, response) = get(0 ... 0) else {
+        guard let first = get(0 ... 0) else {
             NSLog("[ReadAlongAi] Couldn't reach the audiobook")
             return nil
         }
+        let (data, response) = first
         if response.statusCode == 206, let range = response.value(forHTTPHeaderField: "Content-Range"),
            let total = range.split(separator: "/").last.flatMap({ Int64($0) }) {
             size = total
@@ -274,7 +273,7 @@ private final class RangeSource {
         }
         let start = index * Self.blockSize
         let last = min(start + Self.blockSize, size) - 1
-        guard last >= start, let (data, _) = get(start ... last) else { return nil }
+        guard last >= start, let data = get(start ... last)?.0 else { return nil }
         blocks[index] = data
         recent.append(index)
         if recent.count > Self.keep { blocks[recent.removeFirst()] = nil }
