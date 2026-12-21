@@ -119,7 +119,10 @@ class PlaybackService : MediaLibraryService() {
         // issue #434 — casting reads a book the same way, and passes it to the receiver.
         castRelay = CastRelay(this, dataSourceFactory)
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(AudiobookMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory)))
+            // issue #872 — with an MP4 reader that copes with a very long single-file audiobook.
+            .setMediaSourceFactory(
+                AudiobookMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, AudiobookExtractorsFactory())),
+            )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)

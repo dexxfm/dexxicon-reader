@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.media.AudiobookExtractorsFactory
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongAudio
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
 import okhttp3.OkHttpClient
@@ -67,6 +68,8 @@ internal class ReadAlongPlayer(
                 DefaultMediaSourceFactory(
                     bookAudio?.let { EpubAudioDataSource.Factory(it) }
                         ?: DefaultDataSource.Factory(context, OkHttpDataSource.Factory(httpClient)),
+                    // issue #872 — a read-along's audio can be one very long M4B too.
+                    AudiobookExtractorsFactory(),
                 ),
             )
             .setAudioAttributes(
