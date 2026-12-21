@@ -528,24 +528,3 @@ class AudiobookPlayer @Inject constructor(
         private const val TAG = "AudiobookPlayer"
     }
 }
-
-/** A short, user-facing message for an ExoPlayer-reported playback failure — issue #190. Errors
- *  reading the actual audio stream (a rejected/expired auth header, a 404, an unreachable host)
- *  are by far the most likely cause in this app, since [Audiobook.streamUrl] always points at
- *  the server's own authenticated download endpoint. */
-private fun playbackErrorMessage(error: PlaybackException): String = when (error.errorCode) {
-    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
-    -> "Couldn't reach the server — check your connection and try again."
-    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
-    PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
-    -> "This audiobook's file couldn't be found on the server."
-    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-    PlaybackException.ERROR_CODE_DECODING_FAILED,
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
-    -> "This audiobook's file format isn't supported."
-    else -> "Playback failed — try again."
-}
