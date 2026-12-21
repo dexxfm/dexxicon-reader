@@ -8,9 +8,9 @@ import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.value
-import kotlinx.coroutines.CoroutineScope
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.common.crash.AppleDevice
@@ -50,33 +50,37 @@ import platform.posix.utsname
 class ProblemReportCalls(
     /** This run's log, oldest line first. Called off the main thread. */
     val log: () -> String,
-    /** Opens the email on the main thread; [zipPath] is empty when the zip couldn't be written. */
-    val present: (zipPath: String, recipient: String, subject: String, body: String) -> Unit,
+    /**
+     * Opens the email on the main thread; [zipPath] is empty when the zip couldn't be written.
+     * [done] is called once the sheet is on screen (or couldn't be shown), which clears the
+     * "Preparing the report…" notice.
+     */
+    val present: (zipPath: String, recipient: String, subject: String, body: String, done: () -> Unit) -> Unit,
 )
 
 private var reporter: ProblemReportCalls? = null
-private var preparing = false
 
 /** Swift hands these over when the app starts (`ProblemReportSheet.install()`). */
 fun setProblemReporter(calls: ProblemReportCalls) {
     reporter = calls
 }
 
-/** The row's tap: gathers the report off the main thread, then hands it to Swift. Taps while it's busy are ignored. */
-internal fun reportProblem() {
+/**
+ * The row's tap ([ProblemReportRunner] shows the notice and ignores taps meanwhile): gathers the
+ * report off the main thread, then hands it to Swift and returns once its sheet is up.
+ */
+internal suspend fun reportProblem() {
     val swift = reporter ?: return
-    if (preparing) return
-    preparing = true
     val device = ProblemReport.appleDeviceBlock(appleDevice())
     val now = NSDate()
     val captured = format(now, "yyyy-MM-dd HH:mm:ss zzz")
     val stamp = format(now, "yyyyMMdd-HHmmss")
-    CoroutineScope(Dispatchers.Main).launch {
-        try {
-            val zip = withContext(Dispatchers.Default) { writeZip(device, captured, stamp, swift.log()) }
-            swift.present(zip.orEmpty(), ProblemReport.CONTACT_EMAIL, ProblemReport.SUBJECT, ProblemReport.body(device))
-        } finally {
-            preparing = false
+    val zip = withContext(Dispatchers.Default) { writeZip(device, captured, stamp, swift.log()) }
+    withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { shown ->
+            swift.present(zip.orEmpty(), ProblemReport.CONTACT_EMAIL, ProblemReport.SUBJECT, ProblemReport.body(device)) {
+                if (shown.isActive) shown.resume(Unit)
+            }
         }
     }
 }

@@ -129,11 +129,10 @@ fun DexxiconApp(
                 reauthRequests = shellViewModel.reauthRequests,
                 // issue #262 — Settings › Report a problem, dropped when Stage H (issue #145)
                 // moved this screen into :shared and never actually connected it here.
+                // issue #874 — :shared shows "Preparing the report…" until this returns.
                 onReportProblem = {
-                    scope.launch {
-                        val logsZip = shellViewModel.buildLogArchive()
-                        shareProblemReport(context, logsZip)
-                    }
+                    val logsZip = shellViewModel.buildLogArchive()
+                    shareProblemReport(context, logsZip)
                 },
                 onPickSaveFolder = { saveFolderPicker.launch(null) },
                 onRateApp = { openPlayListing(context) },

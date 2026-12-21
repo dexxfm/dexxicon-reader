@@ -113,7 +113,8 @@ private fun formatGigabytes(bytes: Long): String {
  * and opens the mail app with an Intent; iPhone and iPad's (`IosProblemReport.kt` with
  * `ProblemReportSheet.swift`, issue #874) zips this run's unified log (`OSLogStore`) and opens
  * Apple's mail sheet, or the share sheet where Mail isn't set up. Both write the same email
- * (`ProblemReport`). A platform that passes null simply has no row.
+ * (`ProblemReport`), and [App] shows "Preparing the report…" until the sheet is up
+ * (`ProblemReportRunner`). A platform that passes null simply has no row.
  *
  * **Servers**: Stage D (issue #133) relocated [net.dexxicon.reader.shared.servers]'s server
  * list here — [onManageServers] just navigates to it.

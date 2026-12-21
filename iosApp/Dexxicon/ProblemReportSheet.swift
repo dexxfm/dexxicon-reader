@@ -12,18 +12,20 @@ enum ProblemReportSheet {
     static func install() {
         IosProblemReportKt.setProblemReporter(calls: ProblemReportCalls(
             log: { ProblemReportLog.read() },
-            present: { zipPath, recipient, subject, body in
+            present: { zipPath, recipient, subject, body, done in
                 Task { @MainActor in
                     show(zip: zipPath.isEmpty ? nil : URL(fileURLWithPath: zipPath),
-                         recipient: recipient, subject: subject, body: body)
+                         recipient: recipient, subject: subject, body: body) { _ = done() }
                 }
             }
         ))
     }
 
     @MainActor
-    private static func show(zip: URL?, recipient: String, subject: String, body: String) {
-        guard let top = topViewController() else { return }
+    /// [shown] runs once the sheet is on screen, or straight away when there's nowhere to show it;
+    /// it clears "Preparing the report…".
+    private static func show(zip: URL?, recipient: String, subject: String, body: String, shown: @escaping () -> Void) {
+        guard let top = topViewController() else { return shown() }
         if MFMailComposeViewController.canSendMail() {
             let mail = MFMailComposeViewController()
             mail.mailComposeDelegate = MailDone.shared
@@ -33,7 +35,7 @@ enum ProblemReportSheet {
             if let zip, let data = try? Data(contentsOf: zip) {
                 mail.addAttachmentData(data, mimeType: "application/zip", fileName: zip.lastPathComponent)
             }
-            top.present(mail, animated: true)
+            top.present(mail, animated: true, completion: shown)
         } else {
             let text = ReportText(text: "To: \(recipient)\nSubject: \(subject)\n\n\(body)", subject: subject)
             let items: [Any] = zip.map { [text, $0] } ?? [text]
@@ -43,7 +45,7 @@ enum ProblemReportSheet {
                 popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
                 popover.permittedArrowDirections = []
             }
-            top.present(share, animated: true)
+            top.present(share, animated: true, completion: shown)
         }
     }
 
