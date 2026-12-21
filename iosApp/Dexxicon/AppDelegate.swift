@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         AppleTranslation.install()
         XRayAppleAI.install()
         XRayLlamaCpp.install()
+        ProblemReportSheet.install()
         return true
     }
 

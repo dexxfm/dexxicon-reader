@@ -428,7 +428,7 @@ fun App(
      * here, hence the no-op default. */
     reauthRequests: Flow<String> = emptyFlow(),
     /** issue #262 — threads through to [SettingsScreen]'s own `onReportProblem` param; see
-     * its doc comment for why this stays null on iOS. This was never actually connected here
+     * its doc comment for what each platform passes (iPhone and iPad since issue #874). This was never actually connected here
      * after Stage H (issue #145) moved Settings into this shared NavHost, silently dropping
      * the "Report a problem" button on every platform despite the rest of the screen porting
      * cleanly. */

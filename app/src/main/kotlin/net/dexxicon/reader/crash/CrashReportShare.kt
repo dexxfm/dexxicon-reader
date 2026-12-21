@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import net.dexxicon.reader.core.common.crash.CrashReporter
+import net.dexxicon.reader.core.common.crash.ProblemReport
 import java.io.File
 
 /**
@@ -58,11 +59,8 @@ fun shareCrashReport(context: Context, report: File, note: String, logsZip: File
  * Send in their mail client.
  */
 fun shareProblemReport(context: Context, logsZip: File?) {
-    val body = buildString {
-        appendLine("(Describe what happened, then hit Send — a zip of the app's logs is attached.)")
-        appendLine()
-        appendLine(CrashReporter.deviceBlock(context))
-    }
+    // issue #874 — the same email as the iPhone's.
+    val body = ProblemReport.body(CrashReporter.deviceBlock(context))
 
     val attachment = logsZip?.let { file ->
         runCatching {
@@ -73,7 +71,7 @@ fun shareProblemReport(context: Context, logsZip: File?) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "message/rfc822"
         putExtra(Intent.EXTRA_EMAIL, arrayOf(CrashReporter.CONTACT_EMAIL))
-        putExtra(Intent.EXTRA_SUBJECT, "Dexxicon Reader — feedback")
+        putExtra(Intent.EXTRA_SUBJECT, ProblemReport.SUBJECT)
         putExtra(Intent.EXTRA_TEXT, body)
         if (attachment != null) {
             putExtra(Intent.EXTRA_STREAM, attachment)

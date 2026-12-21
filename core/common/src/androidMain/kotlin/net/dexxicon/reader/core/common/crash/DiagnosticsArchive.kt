@@ -44,13 +44,10 @@ class DiagnosticsArchive @Inject constructor(
         zip
     }.getOrNull()
 
-    private fun summary(): String = buildString {
-        appendLine("Dexxicon Reader — diagnostics")
-        appendLine("=".repeat(30))
-        appendLine("Captured: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(Date())}")
-        appendLine()
-        appendLine(CrashReporter.deviceBlock(context))
-    }
+    private fun summary(): String = ProblemReport.summary(
+        deviceBlock = CrashReporter.deviceBlock(context),
+        captured = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(Date()),
+    )
 
     /** This app's own log buffer. `--pid` keeps it to our process; apps can always read that. */
     private fun captureLogcat(): String = runCatching {

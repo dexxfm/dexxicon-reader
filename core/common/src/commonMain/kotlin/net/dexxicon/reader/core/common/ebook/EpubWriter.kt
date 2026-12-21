@@ -201,8 +201,11 @@ internal object EpubWriter {
     }
 }
 
-/** A ZIP written front to back, every entry stored, all dated 1980-01-01. */
-private class ZipWriter(private val sink: ByteSink) {
+/**
+ * A ZIP written front to back, every entry stored, all dated 1980-01-01. Also writes the iPhone's
+ * Report a problem log zip (issue #874, `ProblemReport.zip`).
+ */
+class ZipWriter(private val sink: ByteSink) {
     private class Written(val name: ByteArray, val crc: Long, val size: Int, val offset: Long)
 
     private val entries = ArrayList<Written>()

@@ -107,13 +107,13 @@ private fun formatGigabytes(bytes: Long): String {
  * account, same as native's version) — see [SettingsState]'s doc comment for exactly what
  * backs each.
  *
- * [onReportProblem] emails a zip of Android-only log files (`CrashReporter`/
- * `DiagnosticsArchive`); no iOS equivalent has ever been designed. It's an optional platform
- * callback — Android's thin wrapper (`DexxiconApp.kt`, wired through [App]'s own
- * `onReportProblem` param, issue #262) passes a real implementation reusing that existing
- * Intent+zip logic (the same shape [net.dexxicon.reader.shared.OnOpenReader] already uses for
- * a platform capability `:shared` doesn't implement itself); leaving it null (iOS, for now)
- * simply omits the section rather than showing a broken one.
+ * [onReportProblem] opens an email to the developer with the device's details and a zip of the
+ * app's log: an optional platform callback, passed through [App]'s own `onReportProblem` param.
+ * Android's (`DexxiconApp.kt`, issue #262) zips this process's logcat (`DiagnosticsArchive`)
+ * and opens the mail app with an Intent; iPhone and iPad's (`IosProblemReport.kt` with
+ * `ProblemReportSheet.swift`, issue #874) zips this run's unified log (`OSLogStore`) and opens
+ * Apple's mail sheet, or the share sheet where Mail isn't set up. Both write the same email
+ * (`ProblemReport`). A platform that passes null simply has no row.
  *
  * **Servers**: Stage D (issue #133) relocated [net.dexxicon.reader.shared.servers]'s server
  * list here — [onManageServers] just navigates to it.

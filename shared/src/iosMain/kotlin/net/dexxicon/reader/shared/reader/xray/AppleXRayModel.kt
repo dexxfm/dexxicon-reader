@@ -59,11 +59,21 @@ fun setXRayAppleModel(apple: XRayAppleCalls) {
  * it on [scope] (the open book's) instead of offering its own model; or not on this phone.
  */
 internal fun appleBuiltIn(scope: CoroutineScope): XRayBuiltIn {
+    val code = appleAiCode()
+    val status = AppleAiStatus.of(code)
+    // issue #874 — every book's X-Ray logs what it saw, so Report a problem's zip carries it.
+    val next = when (status) {
+        AppleAiStatus.READY -> "X-Ray reads with it"
+        AppleAiStatus.GETTING_READY, AppleAiStatus.TURNED_OFF -> "X-Ray waits for it"
+        AppleAiStatus.NONE -> "X-Ray uses its own model or reads the plain way"
+    }
+    Logger.i("XRay", "Apple Intelligence: ${AppleAiStatus.describe(code)}: $next")
     val apple = calls ?: return XRayBuiltIn.None
-    val status = AppleAiStatus.of(appleAvailability(apple))
-    if (status == AppleAiStatus.GETTING_READY || status == AppleAiStatus.TURNED_OFF) Logger.i("XRay", "Apple Intelligence isn't ready (${status.name}): X-Ray waits for it")
     return status.builtIn(model = { AppleXRayModel(apple) }, wait = { XRayAppleWait({ appleAvailability(apple) }, scope) })
 }
+
+/** issue #874 — Apple Intelligence as X-Ray sees it now: an [AppleAiStatus] code. */
+internal fun appleAiCode(): Int = calls?.let(::appleAvailability) ?: AppleAiStatus.NO_FRAMEWORK
 
 /** The phone's answer; in a debug build, the code in [XRayModelFiles.APPLE_AI_MARK] instead while it's there. */
 private fun appleAvailability(apple: XRayAppleCalls): Int = appleAiOverride() ?: apple.availability()
