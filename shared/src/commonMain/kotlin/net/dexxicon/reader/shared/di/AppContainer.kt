@@ -454,7 +454,10 @@ class AppContainer(
     private val audiobookshelfBrowseApi = AudiobookshelfBrowseApi(httpClient)
 
     /** issue #352 — one instance: Library browsing and Continue reading share it. */
-    private val audiobookshelfSource = AudiobookshelfCatalogSource(audiobookshelfBrowseApi)
+    private val audiobookshelfSource = AudiobookshelfCatalogSource(audiobookshelfBrowseApi) { serverId, bookIds ->
+        // issue #873 — what was kept for an item with an ebook too, as an audiobook, moves to its half.
+        progressRepository.moveAudiobooksToHalves(serverId, bookIds)
+    }
     private val nativeProgressApi = NativeProgressApi(httpClient)
     private val koSyncApi = KoSyncApi(httpClient)
 

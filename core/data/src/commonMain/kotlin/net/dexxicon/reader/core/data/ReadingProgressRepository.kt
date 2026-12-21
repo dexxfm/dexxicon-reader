@@ -557,8 +557,9 @@ class ReadingProgressRepository(
     }
 
     /**
-     * issue #755 — [bookIds] (on [serverId]) are BookOrbit books merged with their audiobook. The
-     * app listed some as audiobooks under the book's own id, which is now the text's; their place
+     * issue #755 — [bookIds] (on [serverId]) are BookOrbit books merged with their audiobook (issue
+     * #873, or Audiobookshelf items holding an audiobook and an ebook). The app listed some as
+     * audiobooks under the book's own id, which is now the text's; their place
      * moves to the audiobook half ([AudiobookHalf]) unless the half has one already, and a copy
      * kept offline as an audiobook is removed (the half can be downloaded again).
      */
@@ -617,8 +618,9 @@ class ReadingProgressRepository(
      * for #211) — its rows keep the local-seed-time fallback.
      */
     private suspend fun persistSeeded(server: Server, rows: List<ReadingProgress>) {
-        // issue #755 — a merged BookOrbit book's audiobook, listed on its own: what was kept for it
-        // under the book's id moves to its half first, so it isn't seeded a second time.
+        // issue #755 — a merged BookOrbit book's audiobook (issue #873, or an Audiobookshelf item's),
+        // listed on its own: what was kept for it under the book's id moves to its half first, so
+        // it isn't seeded a second time.
         if (AudiobookHalf.syncsPlace(server.type)) {
             moveAudiobooksToHalves(server.id, rows.mapNotNull { AudiobookHalf.bookIdOf(it.bookId) })
         }

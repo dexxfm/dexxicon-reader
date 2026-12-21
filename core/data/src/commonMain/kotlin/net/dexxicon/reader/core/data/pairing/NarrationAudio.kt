@@ -41,8 +41,9 @@ object NarrationAudio {
 /**
  * issue #617 — a book's audiobook kept by the same server under the same book (Storyteller: one
  * book can hold an ebook and an audiobook; issue #755, BookOrbit: a book merged with its
- * audiobook). Listed as an audiobook of its own, with the book's
- * id and [SUFFIX], so it pairs with its book like an audiobook on another server would.
+ * audiobook; issue #873, Audiobookshelf: an item holding an audiobook and an ebook). Listed as an
+ * audiobook of its own, with the book's id and [SUFFIX], so it pairs with its book like an
+ * audiobook on another server would.
  */
 object AudiobookHalf {
     private const val SUFFIX = "~audiobook"
@@ -59,9 +60,11 @@ object AudiobookHalf {
 
     /**
      * issue #755 — whether [serverType] keeps an audiobook half's place apart from its book's
-     * (BookOrbit: the text's place per file, the audiobook's in its `playback-state`).
+     * (BookOrbit: the text's place per file, the audiobook's in its `playback-state`; issue #873,
+     * Audiobookshelf: `ebookLocation` and `currentTime` side by side in the item's one record).
      */
-    fun syncsPlace(serverType: ServerType?): Boolean = serverType == ServerType.BOOKORBIT
+    fun syncsPlace(serverType: ServerType?): Boolean =
+        serverType == ServerType.BOOKORBIT || serverType == ServerType.AUDIOBOOKSHELF
 
     /** Whether [a] and [b] (`serverId::bookId` keys) are one server book's book and audiobook. */
     fun sameBook(a: String, b: String): Boolean {
@@ -76,9 +79,9 @@ object AudiobookHalf {
  * audiobook half, whose server book is the text's — its place goes to the server once, as the
  * book's, never a second time as the audiobook's.
  *
- * issue #755 — except an audiobook half on BookOrbit ([serverType]), which keeps an audiobook's
- * place (its `playback-state`) apart from the text's: it goes there, as the book's, with
- * [AudiobookHalf.serverBookId].
+ * issue #755 — except an audiobook half on BookOrbit or Audiobookshelf ([serverType], see
+ * [AudiobookHalf.syncsPlace]), which keeps an audiobook's place apart from the text's: it goes
+ * there, as the book's, with [AudiobookHalf.serverBookId].
  */
 fun keepsPlaceOnDevice(bookId: String, serverType: ServerType?): Boolean =
     NarrationAudio.isNarration(bookId) || (AudiobookHalf.isHalf(bookId) && !AudiobookHalf.syncsPlace(serverType))
