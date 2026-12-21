@@ -51,19 +51,62 @@ Android Auto and Apple CarPlay.
 
 You can add several servers at once. Their books appear together in one library.
 
-### Single sign-on (SSO) redirect addresses
+### Single sign-on (SSO): what to add to your identity provider
 
-For signing in through an identity provider such as Authentik or Keycloak, these are the
-redirect addresses the app uses:
+To sign in to your server through an identity provider such as Authentik or Keycloak, the
+provider has to allow the address the app returns to after you sign in. Copy the addresses for
+your server exactly as shown below, replacing `<your server>` with the address you type into the
+app (for example `https://books.example.com`).
 
-| Server | Add in your identity provider | Add in the server |
-|---|---|---|
-| BookOrbit, Grimmory / BookLore | `https://<your server>/oauth2-callback`, the server's own web sign-in address. If web sign-in already works, it's already there. | Nothing |
-| Audiobookshelf | Nothing beyond what Audiobookshelf's own SSO setup asks for | `dexxicon://oauth` under **Settings › Authentication › OpenID Connect › Allowed Mobile Redirect URIs** |
+In **Authentik**: Applications › Providers › your server's provider › Edit › **Redirect
+URIs/Origins**. Add each address as its own line, matching mode **Strict**, and save.
+In **Keycloak**: Clients › your server's client › **Valid redirect URIs**.
 
-`<your server>` is the address you enter in the app, for example `https://books.example.com`.
-The app also asks for the `offline_access` scope so that it can stay signed in; see your
-server's guide under [Connecting a server](docs/connecting/README.md).
+#### Grimmory / BookLore
+
+Add both of these in the identity provider:
+
+```
+https://<your server>/oauth2-callback
+grimmory://oauth2-callback
+```
+
+- The first is the server's own web sign-in address. If signing in on the website already works,
+  it's already there.
+- The second starts with `grimmory://`, not `dexxicon://`, on purpose: it's the return address
+  Grimmory itself accepts from apps, so the server needs no change. The iPhone and iPad app use it
+  from 2.6.3 onwards so that passkeys and Safari's saved sign-ins work. Without it, the app falls
+  back to the first address and says so.
+- In Grimmory, nothing to change, unless an admin has filled in its list of mobile redirect URIs;
+  then add `grimmory://oauth2-callback` to that list too.
+
+#### BookOrbit
+
+Add both of these in the identity provider:
+
+```
+https://<your server>/oauth2-callback
+bookorbit://oauth2-callback
+```
+
+- Same as Grimmory: the first is the server's web sign-in address, and the second, starting with
+  `bookorbit://`, is the return address BookOrbit itself accepts from apps (used from 2.6.3 on
+  iPhone and iPad).
+- In BookOrbit, nothing to change, unless the server sets its own `NATIVE_REDIRECT_URI`; then that
+  value is the one to add instead of `bookorbit://oauth2-callback`.
+
+#### Audiobookshelf
+
+Nothing extra in the identity provider beyond what Audiobookshelf's own SSO setup asks for. In
+Audiobookshelf, add this under **Settings › Authentication › OpenID Connect › Allowed Mobile
+Redirect URIs**:
+
+```
+dexxicon://oauth
+```
+
+The app also asks for the `offline_access` scope so that it stays signed in; see your server's
+guide under [Connecting a server](docs/connecting/README.md).
 
 ## Install
 
