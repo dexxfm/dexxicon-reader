@@ -213,6 +213,9 @@ import net.dexxicon.reader.core.serverapi.user.NativeUserApi
 import net.dexxicon.reader.shared.home.liveHomeLayout
 import net.dexxicon.reader.shared.reader.lookup.LookUpDevice
 import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
+import net.dexxicon.reader.shared.reader.readalong.ai.ReadAlongAi
+import net.dexxicon.reader.shared.reader.readalong.ai.ReadAlongAiBooks
+import net.dexxicon.reader.shared.reader.readalong.ai.ReadAlongTimingsStore
 import net.dexxicon.reader.shared.reader.xray.XRayLocalAi
 import net.dexxicon.reader.shared.reader.xray.XRayModelFiles
 import net.dexxicon.reader.shared.reader.xray.XRayModelSpec
@@ -357,6 +360,11 @@ class AppContainer(
     networkStatus: () -> NetworkStatus,
     /** issue #811 — where X-Ray's downloaded AI model is kept (not backed up). */
     xrayModelDirectory: String,
+    /**
+     * issue #870 — where Read Along (AI)'s listening model and each book's matched timings are kept
+     * (not backed up): beside X-Ray's model unless a platform says otherwise.
+     */
+    readAlongDirectory: String = siblingFolder(xrayModelDirectory, "readalong"),
     /** Phase 4 Stage E1 (issue #136) — Settings' About row. Resolved once per platform, same
      * "plain value, no expect/actual needed" shape as [koSyncRawDeviceId]/[koSyncDeviceModel]:
      * Android reads it via `PackageManager` (the same call
@@ -409,6 +417,14 @@ class AppContainer(
         freeBytes = ::xrayFreeBytes,
     )
         .also { XRayLocalAi.files = it }
+
+    /** issue #870 — Read Along (AI): the listening model (downloaded once, for every book) and the timings matched. */
+    private val readAlongModel: XRayModelFiles = XRayModelFiles(
+        httpClient, "$readAlongDirectory-model", io, scope, networkStatus,
+        spec = ReadAlongAi.WHISPER,
+        freeBytes = ::xrayFreeBytes,
+    )
+    private val readAlongStore = ReadAlongTimingsStore(readAlongDirectory, io)
 
     /** issue #619 — the dictionary, translation, Wiktionary, Wikipedia and saved words. */
     val lookUp: LookUpPorts = LookUpServices(
@@ -627,6 +643,11 @@ class AppContainer(
 
     /** issue #617 — a book's audiobook, or an audiobook's book, on any of your servers. */
     val audiobookPairs: AudiobookPairs = AudiobookPairs(catalogRepository, pairingStore)
+
+    /** issue #870 — what a book needs for Read Along (AI). */
+    val readAlongAi: ReadAlongAiBooks = ReadAlongAiBooks(
+        audiobookPairs, catalogRepository, downloadRepository, pairingStore, readAlongModel, readAlongStore,
+    )
     private val grimmoryStatsApi = GrimmoryStatsApi(httpClient)
 
     /** issue #535 — reading sessions read back, for book details and Stats › Me. */
@@ -1435,3 +1456,10 @@ private object AcceptImages : CoilInterceptor {
 
 /** issue #585 — Keep it in step reads at most this many pages of 100 books per copied collection. */
 private const val MAL_COPY_PAGES = 10
+
+/** issue #870 — a folder called [name] beside [folder]. */
+private fun siblingFolder(folder: String, name: String): String {
+    val trimmed = folder.trimEnd('/', '\\')
+    val cut = maxOf(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+    return if (cut < 0) name else trimmed.substring(0, cut + 1) + name
+}

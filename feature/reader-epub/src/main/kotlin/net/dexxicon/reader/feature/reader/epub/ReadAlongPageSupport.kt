@@ -184,6 +184,9 @@ internal suspend fun Publication.mediaOverlayPlaylist(): NarrationPlaylist? {
 /** issue #611 — the decoration group the sentence read aloud is drawn in. */
 internal const val READ_ALOUD_GROUP = "readaloud"
 
+/** issue #870 — the decoration group Read Along (AI)'s sentence is drawn in. */
+internal const val READ_ALONG_AI_GROUP = "readalongai"
+
 /** A sentence read aloud, as Readium's text to speech gave it (a locator's JSON). */
 internal fun readAloudLocator(json: String?): Locator? =
     json?.let { runCatching { Locator.fromJSON(org.json.JSONObject(it)) }.getOrNull() }

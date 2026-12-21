@@ -31,6 +31,7 @@ import net.dexxicon.reader.core.security.CredentialStore
 import net.dexxicon.reader.core.serverapi.user.NativeUserApi
 import net.dexxicon.reader.shared.di.AndroidAppContainer
 import net.dexxicon.reader.shared.reader.lookup.LookUpPorts
+import net.dexxicon.reader.shared.reader.readalong.ai.ReadAlongAiBooks
 import okhttp3.OkHttpClient
 import javax.inject.Provider
 import javax.inject.Singleton
@@ -154,6 +155,15 @@ object ServerAuthModule {
         database: DexxiconDatabase,
         @DexxiconHttpClient okHttpClient: OkHttpClient,
     ): LookUpPorts = AndroidAppContainer.get(context, database, okHttpClient).lookUp
+
+    /** issue #870 — Read Along (AI): the paired audiobook, the listening model and the timings matched. */
+    @Provides
+    @Singleton
+    fun provideReadAlongAi(
+        @ApplicationContext context: Context,
+        database: DexxiconDatabase,
+        @DexxiconHttpClient okHttpClient: OkHttpClient,
+    ): ReadAlongAiBooks = AndroidAppContainer.get(context, database, okHttpClient).readAlongAi
 
     @Provides
     @Singleton

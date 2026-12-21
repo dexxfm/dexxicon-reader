@@ -35,6 +35,20 @@ class ReadAlongAudio(
     val release: () -> Unit,
 )
 
+/**
+ * issue #870 — what the platform's player reports to: read-along's [ReadAlongController], or
+ * Read Along (AI)'s [net.dexxicon.reader.shared.reader.readalong.ai.AiReadAlongController].
+ */
+interface ReadAlongAudioListener {
+    /** Where the player is: file [audioIndex] at [seconds], a few times a second while playing, and on any seek. */
+    fun onAudioProgress(audioIndex: Int, seconds: Double, playing: Boolean, buffering: Boolean)
+
+    /** The last audio file played to its end. */
+    fun onAudioEnded()
+
+    fun onAudioError(message: String)
+}
+
 /** issue #495 — the reader page, as read-along drives it. Implemented by each platform's embed. */
 class ReadAlongPage(
     /** Marks [clip]'s sentence in [style], or clears the mark for null. */
@@ -86,7 +100,7 @@ class ReadAlongController(
     /** Saves the narration position (BookOrbit keeps it beside the text one). */
     private val save: suspend (NarrationPosition, NarrationClip) -> Unit,
     private val now: () -> Long,
-) : NarrationControls {
+) : NarrationControls, ReadAlongAudioListener {
     private val _state = MutableStateFlow(ReadAlongUiState())
     override val state: StateFlow<ReadAlongUiState> = _state.asStateFlow()
 
@@ -244,7 +258,7 @@ class ReadAlongController(
      * Where the player is: file [audioIndex] at [seconds]. Called by the platform a few times a
      * second while playing, and on any seek.
      */
-    fun onAudioProgress(audioIndex: Int, seconds: Double, playing: Boolean, buffering: Boolean) {
+    override fun onAudioProgress(audioIndex: Int, seconds: Double, playing: Boolean, buffering: Boolean) {
         if (released) return
         lastSeconds = seconds
         val found = playlist.clipAt(audioIndex, seconds)
@@ -276,11 +290,11 @@ class ReadAlongController(
     }
 
     /** The last audio file played to its end. */
-    fun onAudioEnded() {
+    override fun onAudioEnded() {
         finish()
     }
 
-    fun onAudioError(message: String) {
+    override fun onAudioError(message: String) {
         wantPlaying = false
         _state.update { it.copy(playing = false, loading = false, error = message) }
     }

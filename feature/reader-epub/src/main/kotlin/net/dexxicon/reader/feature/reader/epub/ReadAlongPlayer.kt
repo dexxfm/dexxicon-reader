@@ -19,7 +19,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.media.AudiobookExtractorsFactory
 import net.dexxicon.reader.shared.reader.readalong.ReadAlongAudio
-import net.dexxicon.reader.shared.reader.readalong.ReadAlongController
+import net.dexxicon.reader.shared.reader.readalong.ReadAlongAudioListener
 import okhttp3.OkHttpClient
 import org.readium.r2.shared.publication.Publication
 
@@ -28,7 +28,7 @@ import org.readium.r2.shared.publication.Publication
  * playlist, streamed through the app's authenticated OkHttp client (BookOrbit's audio route
  * takes the same bearer token as everything else) or read from local files — or, for a book that
  * carries its own narration (issue #529), out of the EPUB itself. Reports where it is
- * to the [ReadAlongController] five times a second while it plays.
+ * to its controller five times a second while it plays (issue #870: read-along's or Read Along (AI)'s).
  *
  * It lives with the reader, not in the audiobook service: narration plays while the book is
  * open. Taking audio focus pauses an audiobook that was playing.
@@ -40,10 +40,12 @@ internal class ReadAlongPlayer(
     private val scope: CoroutineScope,
     /** issue #529 — set when the narration's audio is inside this book, not on a server. */
     private val bookAudio: Publication? = null,
+    /** issue #870 — playing the book's paired audiobook for Read Along (AI). */
+    private val aiAudiobook: Boolean = false,
 ) {
     private var player: ExoPlayer? = null
     private var ticker: Job? = null
-    var controller: ReadAlongController? = null
+    var controller: ReadAlongAudioListener? = null
 
     val audio = ReadAlongAudio(
         load = { urls, index, seconds -> load(urls, index, seconds) },
@@ -101,7 +103,7 @@ internal class ReadAlongPlayer(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            controller?.onAudioError("Couldn't play the narration")
+            controller?.onAudioError("Couldn't play the " + if (bookAudio == null && aiAudiobook) "audiobook" else "narration")
         }
     }
 
