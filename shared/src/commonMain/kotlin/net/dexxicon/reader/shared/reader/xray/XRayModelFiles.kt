@@ -237,7 +237,7 @@ class XRayModelFiles(
         } catch (e: Exception) {
             val have = fs.metadataOrNull(partial)?.size ?: 0L
             val problem = problemOf(e)
-            Logger.w(TAG, "X-Ray's model download stopped at $have bytes: $problem ${e.message}")
+            Logger.w(TAG, "Model ${spec.id} download stopped at $have bytes: $problem ${e.message}")
             _state.value = XRayModelState.Failed(problem, have, spec.bytes)
         }
     }
@@ -287,7 +287,7 @@ class XRayModelFiles(
             fs.write(marker) { writeUtf8(JSON.encodeToString(Mark.serializer(), Mark(spec.id, spec.bytes, spec.sha256))) }
             _state.value = XRayModelState.Ready(spec.bytes)
         }
-        Logger.i(TAG, "X-Ray's model is downloaded and checked")
+        Logger.i(TAG, "Model ${spec.id} is downloaded and checked")
     }
 
     private suspend fun sha256(path: Path, progress: (Long) -> Unit): String {

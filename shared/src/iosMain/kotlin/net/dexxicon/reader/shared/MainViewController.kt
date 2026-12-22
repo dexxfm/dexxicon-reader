@@ -97,6 +97,9 @@ import net.dexxicon.reader.shared.reader.epub.EpubProgressBridge
 import net.dexxicon.reader.shared.reader.lookup.lookUpSession
 import net.dexxicon.reader.shared.reader.xray.xraySession
 import net.dexxicon.reader.shared.reader.readalong.readAlongSession
+import net.dexxicon.reader.shared.reader.readalong.ai.readAlongAiController
+import net.dexxicon.reader.shared.reader.readalong.ai.readAlongAiOffered
+import net.dexxicon.reader.shared.reader.readalong.ai.readAlongAiStartHere
 import net.dexxicon.reader.shared.reader.readaloud.readAloudSession
 import net.dexxicon.reader.shared.reader.readaloud.readAloudFinished
 import net.dexxicon.reader.shared.reader.readaloud.readAloudPendingListen
@@ -678,6 +681,9 @@ fun EpubReaderViewController(
     // issue #611 — the phone's voice; the car's book has no bar here.
     val readAloud by readAloudSession.collectAsState()
     val readAloudHere = readAloud?.takeIf { it.inReader }
+    // issue #870 — Read Along (AI) with the book's paired audiobook.
+    val readAlongAi by readAlongAiController.collectAsState()
+    val readAlongAiShown by readAlongAiOffered.collectAsState()
     val pendingListen by readAloudPendingListen.collectAsState()
     // issue #619 — the dictionary and translation sheet.
     val lookUp by lookUpSession.collectAsState()
@@ -860,6 +866,9 @@ fun EpubReaderViewController(
                 readAlong = readAlong?.controller,
                 onReadAlongHere = { readAlongHereHook?.invoke() },
                 readAloud = readAloudHere?.controller,
+                readAlongAi = readAlongAi,
+                readAlongAiOffered = readAlongAiShown,
+                onReadAlongAiHere = ::readAlongAiStartHere,
                 pendingListen = pendingListen,
                 onPendingListenHandled = ::readAloudAskHandled,
                 lookUp = lookUp,

@@ -21,6 +21,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         XRayAppleAI.install()
         XRayLlamaCpp.install()
         ProblemReportSheet.install()
+        // issue #870 — Read Along (AI)'s listening model.
+        ReadAlongWhisperCpp.install()
         return true
     }
 

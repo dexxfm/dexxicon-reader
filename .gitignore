@@ -38,5 +38,7 @@ iosApp/DerivedData/
 
 # issue #811 — llama.cpp source for the iPhone build (tools/llama/fetch_llama_cpp.sh)
 core/llama/llama.cpp/
+# issue #870 — whisper.cpp source for the iPhone build (tools/llama/fetch_whisper_cpp.sh)
+core/llama/whisper.cpp/
 core/llama/.build/
 core/llama/.swiftpm/

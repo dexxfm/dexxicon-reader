@@ -16,6 +16,8 @@ import PackageDescription
 
 let root = "llama.cpp"
 let ggml = "\(root)/ggml/src"
+// issue #870 — whisper.cpp for Read Along (AI), built on the same ggml (tools/llama/fetch_whisper_cpp.sh).
+let whisper = "whisper.cpp"
 
 let package = Package(
     name: "XRayLlamaCore",
@@ -29,6 +31,9 @@ let package = Package(
             path: ".",
             sources: [
                 "src/main/cpp/xray_llama.cpp",
+                "src/main/cpp/dx_whisper.cpp",
+                "\(whisper)/src/whisper.cpp",
+                "\(whisper)/src/aneforge/whisper-aneforge.cpp",
                 // llama
                 "\(root)/src",
                 // ggml's base and backend registry
@@ -99,6 +104,9 @@ let package = Package(
                 .unsafeFlags(["-O3"], .when(configuration: .debug)),
             ],
             cxxSettings: [
+                .headerSearchPath("\(whisper)/include"),
+                .headerSearchPath("\(whisper)/src"),
+                .define("WHISPER_VERSION", to: "\"1.9.6\""),
                 .headerSearchPath("\(root)/include"),
                 .headerSearchPath("\(root)/ggml/include"),
                 .headerSearchPath(ggml),
