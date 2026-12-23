@@ -1,9 +1,12 @@
 package net.dexxicon.reader.core.serverapi.epub
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** issue #529 — an EPUB's own narration (Media Overlays), as Storyteller's read-along books carry it. */
 class MediaOverlaysTest {
@@ -85,6 +88,28 @@ class MediaOverlaysTest {
         val plain = opf.replace(Regex(""" media-overlay="[^"]+""""), "")
         assertNull(MediaOverlays.playlist({ if (it == "OEBPS/content.opf") plain else files[it] }))
         assertNull(MediaOverlays.playlist({ null }))
+    }
+
+    /** issue #890 — a book marked word by word: the clips share their files' names. */
+    @Test
+    fun aChapterOfSingleWordsSharesItsAddresses() = runTest {
+        val words = (0 until 20_000).joinToString("") { i ->
+            """<par><text src="../text/Chapter%202.xhtml#w$i"/><audio src="../audio/ch2.m4a" clipBegin="${i}s" clipEnd="${i + 1}s"/></par>"""
+        }
+        val smil = """<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0"><body>$words</body></smil>"""
+        val playlist = MediaOverlays.playlist({ if (it == "OEBPS/smil/ch2.smil") smil else files[it] })!!
+        val clips = playlist.clips.drop(3)
+        assertEquals((0 until 20_000).map { "w$it" }, clips.map { it.fragment })
+        assertEquals("OEBPS/text/Chapter 2.xhtml", clips[0].textHref)
+        assertTrue(clips.all { it.textHref === clips[0].textHref && it.audioHref === clips[0].audioHref })
+    }
+
+    /** issue #890 — the book still opens: it's read without its narration. */
+    @Test
+    fun narrationThatCantBeReadIsNoNarration() = runTest {
+        assertNull(MediaOverlays.playlist({ if (it == "OEBPS/smil/ch2.smil") "<smil><body><par></smil>" else files[it] }))
+        assertNull(MediaOverlays.playlist({ if (it == "OEBPS/smil/ch2.smil") throw Error("out of memory") else files[it] }))
+        assertFailsWith<CancellationException> { MediaOverlays.playlist({ throw CancellationException("closed") }) }
     }
 
     @Test

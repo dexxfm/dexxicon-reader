@@ -352,7 +352,7 @@ class BookDetailState(
         narrationBytesAsked = true
         scope.launch {
             narrationBytes = container.readAlongRepository
-                .playlist(d.summary.serverId, d.summary.id, info.fileId)?.audioBytes
+                .audioBytes(d.summary.serverId, d.summary.id, info.fileId)
         }
     }
 
