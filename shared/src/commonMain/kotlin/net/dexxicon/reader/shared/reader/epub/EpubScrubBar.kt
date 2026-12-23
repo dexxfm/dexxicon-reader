@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import net.dexxicon.reader.core.designsystem.theme.Pill
@@ -212,7 +213,9 @@ internal fun EpubScrubBar(
                     ticks.forEach { f ->
                         val x = inset + f * travel
                         if (kotlin.math.abs(x - thumbX) > THUMB_CLEAR.toPx()) {
-                            drawCircle(if (f <= reached) activeDot else inactiveDot, r, Offset(x, size.height / 2))
+                            // issue #896 — on a phone in Arabic or Hebrew the slider starts on the right.
+                            val at = if (layoutDirection == LayoutDirection.Rtl) size.width - x else x
+                            drawCircle(if (f <= reached) activeDot else inactiveDot, r, Offset(at, size.height / 2))
                         }
                     }
                 }
