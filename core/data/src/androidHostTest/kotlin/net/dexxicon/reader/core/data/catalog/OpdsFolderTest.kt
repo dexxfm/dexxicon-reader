@@ -7,6 +7,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import java.util.Collections
 import kotlinx.coroutines.runBlocking
 import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.model.AuthMode
@@ -40,7 +41,7 @@ class OpdsFolderTest {
 
     private val austen2 = """<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Austen, Jane</title>${book(3)}</feed>"""
 
-    private val fetched = mutableListOf<String>()
+    private val fetched: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private fun source() = OpdsCatalogSource(
         OpdsClient(

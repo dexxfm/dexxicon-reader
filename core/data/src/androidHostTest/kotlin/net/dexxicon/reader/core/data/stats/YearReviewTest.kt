@@ -9,6 +9,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -235,7 +236,7 @@ class YearReviewTest {
 
     @Test
     fun `BookOrbit's year asks back to 1 January and keeps the year's finished books`() = runBlocking<Unit> {
-        val requests = mutableListOf<String>()
+        val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val routes = mapOf(
             "/api/v1/user-statistics/daily-reading" to """[{"day":"2026-02-01","readingSeconds":1800},{"day":"2026-12-22","readingSeconds":60}]""",
             "/api/v1/user-statistics/peak-hours" to """{"items":[{"hour":20,"readingSeconds":1800,"byFormat":{"epub":1800}}]}""",

@@ -13,6 +13,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Clock
@@ -44,7 +45,7 @@ class StumpSignInTest {
         authMode = AuthMode.NATIVE,
         username = "tester",
     )
-    private val requests = mutableListOf<HttpRequestData>()
+    private val requests: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
     private val expiry = Clock.System.now().epochSeconds + 86_400
 
     private fun jwt(id: String): String {

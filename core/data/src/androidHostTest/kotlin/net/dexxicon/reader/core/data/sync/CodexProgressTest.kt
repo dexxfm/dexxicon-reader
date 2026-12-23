@@ -12,6 +12,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -134,7 +135,7 @@ class CodexProgressTest {
 
     @Test
     fun aWriteSetsTheWebAppsSearchAsideAndPutsItBack() = runTest {
-        val requests = mutableListOf<HttpRequestData>()
+        val requests: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
         val codex = api("""{"search":"orbit","filters":{"bookmark":""}}""", requests)
 
         codex.writeBookmark(server, "2", json("""{"page":2}"""))
@@ -158,7 +159,7 @@ class CodexProgressTest {
 
     @Test
     fun aWriteWithNothingRememberedIsJustTheWrite() = runTest {
-        val requests = mutableListOf<HttpRequestData>()
+        val requests: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
         val codex = api("""{"search":"","filters":{"bookmark":"","genres":[]}}""", requests)
 
         codex.writeBookmark(server, "2", json("""{"finished":true}"""))

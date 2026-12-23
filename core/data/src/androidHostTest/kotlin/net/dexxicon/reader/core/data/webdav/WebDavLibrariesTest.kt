@@ -5,6 +5,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
+import java.util.Collections
 import kotlinx.coroutines.test.runTest
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.network.NetworkStatus
@@ -90,7 +91,7 @@ class WebDavLibrariesTest {
         assertEquals(listOf("https://nas.local/dav", "http://nas.local/dav"), WebDavConnection.candidates(" nas.local/dav/ "))
         assertEquals(listOf("http://nas.local"), WebDavConnection.candidates("http://nas.local"))
 
-        val tried = mutableListOf<String>()
+        val tried: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val ok = WebDavConnection.test("nas.local", null) { url, _ ->
             tried += url
             if (url.startsWith("https")) error("connection refused")

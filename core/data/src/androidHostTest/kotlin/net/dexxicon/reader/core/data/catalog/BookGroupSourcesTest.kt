@@ -12,6 +12,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import net.dexxicon.reader.core.common.Outcome
@@ -36,8 +37,8 @@ import org.junit.Test
 class BookGroupSourcesTest {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
-    private val requests = mutableListOf<Pair<HttpMethod, Url>>()
-    private val bodies = mutableListOf<String>()
+    private val requests: MutableList<Pair<HttpMethod, Url>> = Collections.synchronizedList(mutableListOf())
+    private val bodies: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private fun client(response: String): HttpClient {
         val engine = MockEngine { request ->

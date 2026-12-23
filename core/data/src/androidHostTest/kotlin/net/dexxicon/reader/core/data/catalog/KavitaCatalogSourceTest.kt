@@ -11,6 +11,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -41,7 +42,7 @@ class KavitaCatalogSourceTest {
         type = ServerType.KAVITA,
         authMode = AuthMode.NATIVE,
     )
-    private val requests = mutableListOf<HttpRequestData>()
+    private val requests: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
 
     /** Routes on the path plus, when present, the `seriesId` / `chapterId` query parameter. */
     private fun source(routes: Map<String, String>, status: HttpStatusCode = HttpStatusCode.OK, pagination: String? = null): KavitaCatalogSource {

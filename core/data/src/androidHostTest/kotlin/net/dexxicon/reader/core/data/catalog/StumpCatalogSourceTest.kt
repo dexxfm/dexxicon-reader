@@ -11,6 +11,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -46,10 +47,10 @@ class StumpCatalogSourceTest {
         type = ServerType.STUMP,
         authMode = AuthMode.NATIVE,
     )
-    private val requests = mutableListOf<HttpRequestData>()
+    private val requests: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
 
     /** Each request's GraphQL document and variables. */
-    private val sent = mutableListOf<JsonObject>()
+    private val sent: MutableList<JsonObject> = Collections.synchronizedList(mutableListOf())
 
     private fun source(answer: (query: String) -> String): StumpCatalogSource {
         val engine = MockEngine { request ->

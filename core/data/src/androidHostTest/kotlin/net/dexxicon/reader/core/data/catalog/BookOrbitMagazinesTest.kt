@@ -9,6 +9,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import net.dexxicon.reader.core.common.Outcome
@@ -28,7 +29,7 @@ import org.junit.Test
 class BookOrbitMagazinesTest {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
-    private val requests = mutableListOf<String>()
+    private val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private val server = Server(id = "bo", displayName = "Home Library", baseUrl = "https://books.example.org", type = ServerType.BOOKORBIT)
 

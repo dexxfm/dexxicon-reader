@@ -9,6 +9,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -90,7 +91,7 @@ class SessionHistoryTest {
 
     @Test
     fun `a BookOrbit book's sessions come page by page with the server's totals`() = runBlocking<Unit> {
-        val requests = mutableListOf<String>()
+        val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val api = BookOrbitSessionHistoryApi(
             client({ path, query ->
                 if (path != "/api/v1/books/42/sessions") return@client null
@@ -117,7 +118,7 @@ class SessionHistoryTest {
     @Test
     fun `a merged book's audiobook half reads the plain book's sessions`() = runBlocking<Unit> {
         // issue #755 — the half's id never goes into a BookOrbit path.
-        val requests = mutableListOf<String>()
+        val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val api = BookOrbitSessionHistoryApi(
             client({ path, _ ->
                 if (path != "/api/v1/books/42/sessions") return@client null
