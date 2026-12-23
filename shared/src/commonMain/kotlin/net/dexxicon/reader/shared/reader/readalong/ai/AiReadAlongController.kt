@@ -411,7 +411,7 @@ class AiReadAlongController(
             loadSentences().also { list ->
                 sentences = list
                 textHash = hashOf(list)
-                matcher = withContext(compute) { ReadAlongMatcher(list.map { it.text }, bookLanguage) }
+                matcher = withContext(compute) { ReadAlongMatcher(list.map { it.text }, bookLanguage, if (language == "zh" || language == "yue") ::simplifiedChinese else ({ it })) }
             }
         }.also { sentencesJob = it }
         return runCatching { job.await() }.onFailure {
@@ -569,7 +569,9 @@ class AiReadAlongController(
         val heard = HeardWord.parse(text, from).filter { it.start >= keepFrom && it.start < localB }
         val context = if (tailTrack == piece.track && abs(tailEnd - piece.start) < 0.01) tail else emptyList()
         val result = withContext(compute) { matcher.match(context + heard, piece.track) }
-        tail = heard.takeLast(TAIL_WORDS)
+        // At least the last [TAIL_SECONDS]: a "word" can be one Chinese character (issue #898).
+        val recent = heard.lastOrNull()?.let { last -> heard.count { it.start >= last.end - TAIL_SECONDS } } ?: 0
+        tail = heard.takeLast(max(TAIL_WORDS, recent))
         tailEnd = piece.end
         tailTrack = piece.track
         result.times.forEach { times[it.sentence] = it }
@@ -752,6 +754,7 @@ class AiReadAlongController(
         /** Heard either side of a stretch, so words at its edges are heard whole. */
         const val OVERLAP_SECONDS = 2.0
         const val TAIL_WORDS = 60
+        const val TAIL_SECONDS = 24.0
 
         /** A move of more than this between two reports is a jump (they come five times a second). */
         const val JUMP_SECONDS = 4.0
