@@ -257,7 +257,10 @@ final class EpubReaderViewController: UIViewController {
         let openResult = await publicationOpener.open(
             asset: asset,
             allowUserInteraction: true,
-            onCreatePublication: Self.coverAlone
+            onCreatePublication: { manifest, container, services in
+                EpubChapterRepair.apply(manifest: manifest, container: &container)
+                await Self.coverAlone(manifest: &manifest, container: &container, services: &services)
+            }
         )
         guard case let .success(publication) = openResult else {
             if case let .failure(openError) = openResult {

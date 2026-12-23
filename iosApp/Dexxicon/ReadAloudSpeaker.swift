@@ -321,7 +321,13 @@ final class ReadAloudSpeaker: NSObject {
             )
         )
         guard case let .success(asset) = await assetRetriever.retrieve(url: fileURL, mediaType: .epub),
-              case let .success(publication) = await opener.open(asset: asset, allowUserInteraction: false)
+              case let .success(publication) = await opener.open(
+                  asset: asset,
+                  allowUserInteraction: false,
+                  onCreatePublication: { manifest, container, _ in
+                      EpubChapterRepair.apply(manifest: manifest, container: &container)
+                  }
+              )
         else { return nil }
         return publication
     }
