@@ -135,6 +135,22 @@ class AggregateMergeTest {
         assertThat(merged.books.map { it.title }).containsExactly("X", "Z").inOrder()
     }
 
+    /** issue #900 */
+    @Test
+    fun `by title, accented letters stand with their plain ones`() {
+        val books = listOf("Zola", "Émile", "Emma", "Dune").mapIndexed { i, title -> book("$i", title, "A", ContentFormat.EPUB) }
+        val merged = mergeAggregated(listOf(server("a", "A") to page(*books.toTypedArray())), BookSort.TITLE)
+        assertThat(merged.books.map { it.title }).containsExactly("Dune", "Émile", "Emma", "Zola").inOrder()
+    }
+
+    /** issue #900 */
+    @Test
+    fun `by title, a server's own order can stay as it is`() {
+        val books = listOf("Heidi", "The Hobbit", "Holes").mapIndexed { i, title -> book("$i", title, "A", ContentFormat.EPUB) }
+        val merged = mergeAggregated(listOf(server("a", "A") to page(*books.toTypedArray())), BookSort.TITLE, serverOrder = true)
+        assertThat(merged.books.map { it.title }).containsExactly("Heidi", "The Hobbit", "Holes").inOrder()
+    }
+
     @Test
     fun `total is available only for a single source`() {
         val first = server("a", "A") to BookPage(emptyList(), page = 0, hasMore = true, total = 123)

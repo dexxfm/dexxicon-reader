@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.reader.epub
 
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
 import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
@@ -1430,7 +1431,7 @@ private fun FontFamilySelector(
     onSelect: (ReaderFontFamily?) -> Unit,
     onSelectCustom: (String) -> Unit,
 ) {
-    val availableFonts = downloadedFonts.filter { it.enabled }.sortedBy { it.name.lowercase() }
+    val availableFonts = downloadedFonts.filter { it.enabled }.sortedWith(alphabetically { it.name })
     fun fontLabel(font: DownloadedFontFamily): String =
         "${font.name} — ${font.serverName} (${if (font.scope == FontScope.SERVER) "Server" else "Personal"})"
     var expanded by remember { mutableStateOf(false) }

@@ -186,7 +186,10 @@ class CatalogRepository(
             (outcome as? Outcome.Success)?.value?.let { server to it }
         }
         if (pages.isEmpty()) return@withContext combinedFailure(results)
-        val merged = mergeAggregated(pages, sort).copy(
+        // issue #900 — one server's long list comes page by page in its own order. Sorting each page
+        // again would only shuffle it: "The Hobbit", listed under H, would go to the end of its page.
+        val longList = page > 0 || pages.any { (_, p) -> p.hasMore }
+        val merged = mergeAggregated(pages, sort, serverOrder = servers.size == 1 && longList && query.isNullOrBlank()).copy(
             // issue #293 — with a mix of servers the app's sort still orders some of them.
             appSortApplies = pages.any { (_, p) -> p.appSortApplies },
         )

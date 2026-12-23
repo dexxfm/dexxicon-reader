@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
 import net.dexxicon.reader.core.data.social.SocialLibraryLink
@@ -103,7 +104,7 @@ class ComicVineInfo(
 
     /** Story arcs your comics were found in, for Collections; empty when that switch is off. */
     val arcs: Flow<List<CvArcRecord>> = account.store.records(ARC).map { raw ->
-        raw.values.mapNotNull { runCatching { json.decodeFromString<CvArcRecord>(it) }.getOrNull() }.sortedBy { it.name.lowercase() }
+        raw.values.mapNotNull { runCatching { json.decodeFromString<CvArcRecord>(it) }.getOrNull() }.sortedWith(alphabetically { it.name })
     }
 
     suspend fun arcsShown(): Boolean = on(SiteSwitch.IN_COLLECTIONS)

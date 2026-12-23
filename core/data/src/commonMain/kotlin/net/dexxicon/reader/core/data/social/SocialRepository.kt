@@ -17,6 +17,7 @@ import kotlinx.io.IOException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import net.dexxicon.reader.core.common.alphabeticalOrder
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.hardcover.HardcoverAccount
 import net.dexxicon.reader.core.data.hardcover.HardcoverErrors
@@ -221,7 +222,7 @@ class SocialRepository(
                 source = source,
                 admin = me.isAdmin,
                 readers = everyone.map { (id, name) -> SocialReader(source.id, id, name, id in followed, known[id]) }
-                    .sortedWith(compareByDescending<SocialReader> { it.following }.thenBy { it.name.lowercase() }),
+                    .sortedWith(compareByDescending<SocialReader> { it.following }.thenBy(alphabeticalOrder()) { it.name }),
                 shareReviews = share.await(),
             )
         }

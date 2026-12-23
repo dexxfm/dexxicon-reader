@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.model.SeriesEntry
@@ -153,7 +154,7 @@ class SeriesListState(
                 )
             }
         }
-        return byKey.values.sortedBy { seriesKey(it.name) }
+        return byKey.values.sortedWith(alphabetically { seriesKey(it.name) })
     }
 }
 

@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.data.stats
 
+import net.dexxicon.reader.core.common.alphabeticalOrder
 import net.dexxicon.reader.core.model.stats.LibraryStats
 import net.dexxicon.reader.core.model.stats.NameCount
 import net.dexxicon.reader.core.model.stats.ReadingStats
@@ -87,7 +88,7 @@ private fun counted(names: List<String>): List<NameCount> {
         counts[k] = (counts[k] ?: 0) + 1
     }
     return counts.map { (k, count) -> NameCount(firstSpelling.getValue(k), count) }
-        .sortedWith(compareByDescending<NameCount> { it.count }.thenBy { it.name.lowercase() })
+        .sortedWith(compareByDescending<NameCount> { it.count }.thenBy(alphabeticalOrder()) { it.name })
 }
 
 /** The file's extension when it has one, else its Grimmory book type (`EPUB`, `CBX`, …). */

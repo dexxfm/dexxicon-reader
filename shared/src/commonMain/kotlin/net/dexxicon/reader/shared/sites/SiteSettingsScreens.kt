@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.data.hardcover.HardcoverSyncRun
 import net.dexxicon.reader.core.data.hardcover.SyncRunText
 import net.dexxicon.reader.core.data.sites.MalInfo
@@ -336,7 +337,7 @@ fun MalSettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenNotFoun
         val lastSync by container.malStore.lastSyncAt.collectAsState(initial = null)
         val unmatched by container.malNotFound.collectAsState(initial = emptyList())
         val copies by produceState(emptyList<MalTagCopy>()) {
-            container.malStore.records(MalInfo.COPY).collect { value = container.malInfo.copies().values.sortedBy { it.groupName } }
+            container.malStore.records(MalInfo.COPY).collect { value = container.malInfo.copies().values.sortedWith(alphabetically { it.groupName }) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Avatar(user.pictureUrl, user.name, 44)

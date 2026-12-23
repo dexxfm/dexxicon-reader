@@ -20,6 +20,8 @@ import kotlinx.datetime.toLocalDateTime
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.alphabeticalOrder
+import net.dexxicon.reader.core.common.alphabeticallyNullsLast
 import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.data.webdav.AudioFileDetails
 import net.dexxicon.reader.core.data.webdav.AudioFileReader
@@ -29,6 +31,7 @@ import net.dexxicon.reader.core.data.webdav.WebDavDetailsRule
 import net.dexxicon.reader.core.data.webdav.WebDavDetailsStore
 import net.dexxicon.reader.core.data.webdav.WebDavFormats
 import net.dexxicon.reader.core.data.webdav.WebDavLibraries
+import net.dexxicon.reader.core.data.webdav.numbersByValue
 import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
 import net.dexxicon.reader.core.model.BookDetail
@@ -535,7 +538,7 @@ class WebDavCatalogSource(
             BookSort.RECENT -> matching.sortedByDescending { it.entry.modifiedMillis ?: 0L }
             BookSort.TITLE -> matching.sortedWith(compareBy(NaturalNames, titleOf))
             BookSort.SERIES -> matching.sortedWith(
-                compareBy<FileBook> { known[it.path]?.series?.lowercase() ?: "￿" }
+                alphabeticallyNullsLast<FileBook> { known[it.path]?.series }
                     .thenBy { known[it.path]?.seriesIndex ?: Double.MAX_VALUE }
                     .thenBy(NaturalNames, titleOf),
             )
@@ -723,5 +726,6 @@ class WebDavCatalogSource(
     }
 }
 
-/** Names compared case-blind, numbers by value: "Book 2" before "Book 10". */
-private val NaturalNames: Comparator<String> = Comparator { a, b -> net.dexxicon.reader.core.data.webdav.NaturalOrder.compare(a, b) }
+/** Names in alphabetical order, numbers by value: "Book 2" before "Book 10". */
+private val NaturalNames: Comparator<String>
+    get() = numbersByValue(alphabeticalOrder())

@@ -1,5 +1,7 @@
 package net.dexxicon.reader.core.data.catalog
 
+import net.dexxicon.reader.core.common.alphabetically
+import net.dexxicon.reader.core.common.alphabeticallyNullsLast
 import net.dexxicon.reader.core.model.AggregatedBook
 import net.dexxicon.reader.core.model.AggregatedBookPage
 import net.dexxicon.reader.core.model.BookCopy
@@ -19,6 +21,8 @@ import net.dexxicon.reader.core.model.seriesKey
 internal fun mergeAggregated(
     pages: List<Pair<Server, BookPage>>,
     sort: BookSort,
+    /** issue #900 — by title, the books are in the server's own order already, which stays. */
+    serverOrder: Boolean = false,
 ): AggregatedBookPage {
     val merged = LinkedHashMap<String, AggregatedBook>()
     for ((server, bookPage) in pages) {
@@ -62,9 +66,9 @@ internal fun mergeAggregated(
 
     val ordered = when (sort) {
         BookSort.RECENT -> merged.values.toList()
-        BookSort.TITLE -> merged.values.sortedBy { it.title.lowercase() }
+        BookSort.TITLE -> if (serverOrder) merged.values.toList() else merged.values.sortedWith(alphabetically { it.title })
         BookSort.SERIES -> merged.values.sortedWith(
-            compareBy({ it.series?.lowercase() ?: "￿" }, { it.seriesIndex ?: Double.MAX_VALUE }),
+            alphabeticallyNullsLast<AggregatedBook> { it.series }.thenBy { it.seriesIndex ?: Double.MAX_VALUE },
         )
     }
     return AggregatedBookPage(ordered, hasMore = pages.any { it.second.hasMore }, total = pages.singleOrNull()?.second?.total)
@@ -93,7 +97,7 @@ internal fun mergeSeries(pages: List<BookGroupPage>): SeriesPage {
         }
     }
     return SeriesPage(
-        series = merged.values.sortedBy { seriesKey(it.name) },
+        series = merged.values.sortedWith(alphabetically { seriesKey(it.name) }),
         hasMore = pages.any { it.hasMore },
     )
 }

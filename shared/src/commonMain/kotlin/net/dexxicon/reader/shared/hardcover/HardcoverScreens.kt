@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.hardcover
 
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
 import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import androidx.compose.foundation.background
@@ -285,7 +286,7 @@ private fun Lists(state: HardcoverSettingsState) {
         state, HardcoverSwitch.LISTS_IN_COLLECTIONS, "Hardcover lists in Collections",
         "Your lists under Library › Collections. Books on your servers open there",
     )
-    copies.values.sortedBy { it.groupName.lowercase() }.forEach { copy ->
+    copies.values.sortedWith(alphabetically { it.groupName }).forEach { copy ->
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(copy.groupName, style = MaterialTheme.typography.bodyLarge)

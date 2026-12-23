@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import okio.FileSystem
@@ -249,7 +250,7 @@ class BookOrbitFontLibrary(
             faces.groupBy { it.familyName }.map { (name, familyFaces) ->
                 AvailableFontFamily(server.id, server.displayName, scope, name, familyFaces)
             }
-        }.sortedBy { it.name.lowercase() }
+        }.sortedWith(alphabetically { it.name })
         return FontDiscovery(server.displayName, families, failures)
     }
 
