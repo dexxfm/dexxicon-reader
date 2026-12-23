@@ -1,5 +1,6 @@
 package net.dexxicon.reader.core.serverapi.annotation
 
+import net.dexxicon.reader.core.common.ebook.ChapterRepair
 import nl.adaptivity.xmlutil.EventType
 import nl.adaptivity.xmlutil.XmlException
 import nl.adaptivity.xmlutil.xmlStreaming
@@ -27,9 +28,11 @@ fun epubCfiStartKey(cfi: String): String? {
 
 /**
  * Resolves the supported EPUB CFI point and range forms against the original XHTML. Unsupported
- * assertions and malformed or ambiguous paths are rejected rather than guessing a position.
+ * assertions and malformed or ambiguous paths are rejected rather than guessing a position, and so
+ * is a chapter that had to be repaired (issue #889), whose elements aren't the file's own.
  */
 fun epubPositionAnchor(cfi: String, chapterXml: String): EpubPositionAnchor? {
+    if (ChapterRepair.isRepaired(chapterXml)) return null
     val match = CFI.matchEntire(cfi) ?: return null
     val spineStep = match.groupValues[1].toIntOrNull() ?: return null
     if (spineStep < 2 || spineStep % 2 != 0) return null

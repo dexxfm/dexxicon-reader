@@ -14,6 +14,7 @@ import net.dexxicon.reader.core.common.DexxiconDispatcher
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Dispatcher
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.ebook.ChapterRepair
 import net.dexxicon.reader.core.model.epubCoverAlone
 import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Publication
@@ -111,6 +112,7 @@ class PublicationStreamer @Inject constructor(
             asset,
             allowUserInteraction = false,
             onCreatePublication = {
+                repairChapters()
                 coverAlone()
                 onCreatePublication()
             },
@@ -118,6 +120,23 @@ class PublicationStreamer @Inject constructor(
             onSuccess = { Outcome.Success(it) },
             onFailure = { Outcome.Failure(DexxiconError.Parse(it.message)) },
         )
+}
+
+/**
+ * issue #889: a chapter that isn't well-formed XML shows the web view's red error box instead of
+ * its text, so every XHTML file goes through [ChapterRepair], which leaves a good one alone. It
+ * runs only when a file is read: a book's page count comes from the archive, not from here. Files
+ * the book declares as `text/html` are read as HTML, which forgives anything.
+ */
+internal fun Publication.Builder.repairChapters() {
+    val chapters = (manifest.readingOrder + manifest.resources)
+        .filter { it.mediaType?.matches(MediaType.XHTML) == true }
+        .mapTo(HashSet()) { it.url().normalize() }
+    if (chapters.isEmpty()) return
+    container = TransformingContainer(container) { url, resource ->
+        if (url.removeFragment().normalize() !in chapters) return@TransformingContainer resource
+        resource.map { bytes -> Try.success(ChapterRepair.repair(bytes) ?: bytes) }
+    }
 }
 
 /**
