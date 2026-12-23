@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.7.0 — 2026-12-23
+
+**Read Along (AI)**
+
+- **Listen to an audiobook and follow it in the book** (#870): when a book is paired with its audiobook, or your server keeps them as one book, each sentence is shaded as it's read and the pages turn by themselves. Open the book, tap the headphones button and choose Read Along (AI).
+  - It runs on your device. A listening model is downloaded once (60 MB, after asking), and nothing you listen to is sent anywhere.
+  - It starts within seconds and matches the rest while you listen. What it has matched is kept for the next time.
+  - If the audiobook doesn't match the book, it says so and plays without shading.
+  - It works in Chinese, Japanese and Thai too (#898).
+  - Settings has a switch for it and a way to remove the model.
+- The headphones button now opens a **Listen** menu, with Read Along (AI) and Read aloud.
+
+**Books and phones that aren't in English**
+
+- **Arabic and Hebrew titles, descriptions, highlights and reviews** read in the right order, from the right (#895).
+- **Russian, Greek and Vietnamese** titles match the rest of the app (#899). The missing letters come from the Manrope typeface.
+- **Sorting** follows your device's alphabet: "Émile" stands with the E's, not after Z (#900).
+- **The book page names the language**: "Chinese" instead of "zho" (#901).
+- **X-Ray** works with AI in languages without capital letters, such as Chinese and Arabic. Without AI it now says why it can't find names there, and it no longer lists everyday German nouns (#897).
+- **Android phones set to Arabic or Hebrew:** swipes in comics go the same way as taps (#896).
+
+**Fixes**
+
+- **The end of a book opens on tablets and with small text** (#908): "Review & what's next" didn't appear when the last page held a lot of text. On iPhone and iPad it could also open one page early.
+- **Android, Curl:** a short swipe on a book's last page no longer goes back a page (#904).
+
 ## 2.6.4 — 2026-12-23
 
 - **Books with titles in Chinese and other non-Latin scripts all show** (#888), reported by mel2oo: the Library took them for copies of one book and showed only the first. Matching a book with its audiobook now works for these titles too.
