@@ -2,6 +2,7 @@ package net.dexxicon.reader.core.serverapi.annotation
 
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import net.dexxicon.reader.core.common.ebook.ChapterRepair
 
 /**
  * What [epubSelectionCfiScript] answers, given no chapter, when the page doesn't hold that
@@ -16,6 +17,8 @@ const val EPUB_SOURCE_NEEDED = "__dexxicon_source_needed__"
  * issue #462 — the page keeps the chapter's parsed source once it has had it, since a position
  * is captured after every page turn: a null [chapterXml] uses that copy, or answers
  * [EPUB_SOURCE_NEEDED] (leaving the selection in place) when the page doesn't have it.
+ *
+ * issue #889 — a chapter that had to be repaired gives no CFI: its elements aren't the file's own.
  */
 fun epubSelectionCfiScript(
     chapterXml: String?,
@@ -25,7 +28,8 @@ fun epubSelectionCfiScript(
     point: Boolean = false,
 ): String {
     require(spineStep > 0 && spineStep % 2 == 0)
-    val chapter = Json.encodeToString<String?>(chapterXml)
+    // No source at all doesn't parse, which is how the script knows a broken chapter too.
+    val chapter = Json.encodeToString<String?>(chapterXml?.let { if (ChapterRepair.isRepaired(it)) "" else it })
     val expected = Json.encodeToString(expectedText)
     val key = Json.encodeToString(selectionKey)
     return """

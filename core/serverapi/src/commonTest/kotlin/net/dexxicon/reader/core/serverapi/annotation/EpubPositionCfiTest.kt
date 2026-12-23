@@ -1,7 +1,10 @@
 package net.dexxicon.reader.core.serverapi.annotation
 
+import net.dexxicon.reader.core.common.ebook.ChapterRepair
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class EpubPositionCfiTest {
@@ -37,5 +40,15 @@ class EpubPositionCfiTest {
         val cfi = "epubcfi(/6/4!/4/4/1:999999999999999999999)"
         assertNull(epubPositionAnchor(cfi, chapter))
         assertNull(epubCfiStartKey(cfi))
+    }
+
+    /** issue #889 — its elements aren't the ones the server counts in the book's own file. */
+    @Test
+    fun aRepairedChapterGivesAndTakesNoCfi() {
+        val broken = chapter.replace("</em>", "")
+        val repaired = assertNotNull(ChapterRepair.repair(broken.encodeToByteArray())).decodeToString()
+        assertNull(epubPositionAnchor("epubcfi(/6/4!/4/4[second])", repaired))
+        assertContains(epubSelectionCfiScript(repaired, 4, "same"), """})("", 4, "same", null, false)""")
+        assertContains(epubSelectionCfiScript(chapter, 4, "same"), "second")
     }
 }

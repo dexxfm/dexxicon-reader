@@ -150,7 +150,7 @@ internal object Markup {
 
     val VOID = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
 
-    private val CLOSES_P = setOf(
+    internal val CLOSES_P = setOf(
         "address", "article", "aside", "blockquote", "center", "details", "dir", "div", "dl", "fieldset", "figcaption",
         "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "main", "menu", "nav", "ol",
         "p", "pre", "section", "table", "ul", "li", "dd", "dt", "blockquote",
