@@ -16,4 +16,11 @@ class ReaderTapZoneTest {
         assertEquals(ReaderTapZone.RIGHT, ReaderTapZone.at(0.751f))
         assertEquals(ReaderTapZone.RIGHT, ReaderTapZone.at(1f))
     }
+
+    /** issue #894 — the next page is on the right, but on the left in an Arabic or Hebrew book. */
+    @Test
+    fun theNextPageIsOnTheSideTheBookReadsTo() {
+        assertEquals(listOf(false, null, true), ReaderTapZone.entries.map { it.turnsForward(rightToLeft = false) })
+        assertEquals(listOf(true, null, false), ReaderTapZone.entries.map { it.turnsForward(rightToLeft = true) })
+    }
 }

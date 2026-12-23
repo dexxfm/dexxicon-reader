@@ -7,6 +7,16 @@ package net.dexxicon.reader.core.datastore
 enum class ReaderTapZone {
     LEFT, MIDDLE, RIGHT;
 
+    /**
+     * Whether a tap here turns to the next page (true) or the one before (false), or neither
+     * (null). In a right-to-left book the next page is on the left (issue #894).
+     */
+    fun turnsForward(rightToLeft: Boolean): Boolean? = when (this) {
+        LEFT -> rightToLeft
+        RIGHT -> !rightToLeft
+        MIDDLE -> null
+    }
+
     companion object {
         private const val SIDE = 0.25f
 
