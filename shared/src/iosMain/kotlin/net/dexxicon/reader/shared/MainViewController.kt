@@ -558,7 +558,7 @@ fun epubReaderSetLastPage(locatorJson: String, last: Boolean) {
 
 fun epubReaderLastPageScript(scroll: Boolean): String = epubLastPageScript(scroll)
 
-/** issue #583 — Swift made a forward turn; [turned] is what Readium's goForward said. */
+/** issue #583 — a forward turn Swift made is over; [turned] is whether it moved the page. */
 fun epubReaderForwardTurn(turned: Boolean) {
     epubForwardTurns.tryEmit(turned)
 }
@@ -810,15 +810,10 @@ fun EpubReaderViewController(
     val atEnd = epubLocatorAtEnd(currentLocatorJson, positionCount, reflowable, lastPage?.takeIf { it.first == currentLocatorJson }?.second)
     val atEndNow by rememberUpdatedState(atEnd)
     val endNow by rememberUpdatedState(endOfBook)
-    val locatorNow by rememberUpdatedState(currentLocatorJson)
-    // A turn on the last page that leaves the page where it was, as on Android.
+    // Swift's Readium says whether a turn moved the page (Android's can't be trusted to). It's heard
+    // once the turn is over, when the page may already be the last one: arriving there isn't the end.
     LaunchedEffect(Unit) {
-        epubForwardTurns.collect { turned ->
-            if (!atEndNow) return@collect
-            val before = locatorNow
-            if (turned) delay(600)
-            if (atEndNow && locatorNow == before) endNow?.invoke()
-        }
+        epubForwardTurns.collect { turned -> if (!turned && atEndNow) endNow?.invoke() }
     }
 
     // issue #460 — the toolbars in the app's theme, as on Android.
