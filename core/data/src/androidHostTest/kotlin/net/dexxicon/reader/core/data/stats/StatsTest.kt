@@ -28,13 +28,14 @@ import net.dexxicon.reader.core.serverapi.stats.BookOrbitStatsApi
 import net.dexxicon.reader.core.serverapi.stats.GrimmoryStatsApi
 import net.dexxicon.reader.core.serverapi.stats.monthCounts
 import org.junit.Test
+import java.util.Collections
 
 /** issue #455 — the Stats screen's numbers. */
 class StatsTest {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
 
-    private fun client(routes: Map<String, String>, requests: MutableList<String> = mutableListOf()) =
+    private fun client(routes: Map<String, String>, requests: MutableList<String> = Collections.synchronizedList(mutableListOf())) =
         HttpClient(MockEngine { request ->
             val path = request.url.encodedPath
             requests += request.url.toString()
