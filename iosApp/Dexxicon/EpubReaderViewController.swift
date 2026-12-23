@@ -74,6 +74,7 @@ final class EpubReaderViewController: UIViewController {
     private var syncNoticeValue: String?
     private var saveTask: Task<Void, Never>?
     private var chapterBarTask: Task<Void, Never>?
+    private var lastPageTask: Task<Void, Never>?
     private var chapterPositionsTask: Task<Void, Never>?
     private var chapterBarsEnabled = false
     private var captureBookOrbitPosition = false
@@ -157,6 +158,7 @@ final class EpubReaderViewController: UIViewController {
         // issue #495 — narration stops with the reader.
         if isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true {
             chapterBarTask?.cancel()
+            lastPageTask?.cancel()
             chapterPositionsTask?.cancel()
             ReadAlongBridgeKt.readAlongClose()
             lookUpTask?.cancel()
@@ -599,6 +601,32 @@ final class EpubReaderViewController: UIViewController {
         }
     }
 
+    /// issue #908 — tells the shared chrome whether the book's last page shows: the page is asked,
+    /// as one of Readium's positions can be much less than a page on an iPad or with small text.
+    private func updateLastPage() {
+        lastPageTask?.cancel()
+        guard let publication, publication.metadata.layout != .fixed,
+              let navigator, let locator = currentLocator, let locatorJson = currentLocatorJson else { return }
+        guard let last = publication.readingOrder.last,
+              last.url().string.components(separatedBy: "#").first == locator.href.string.components(separatedBy: "#").first else {
+            MainViewControllerKt.epubReaderSetLastPage(locatorJson: locatorJson, last: false)
+            return
+        }
+        let script = MainViewControllerKt.epubReaderLastPageScript(scroll: navigator.settings.scroll)
+        lastPageTask = Task { @MainActor in
+            // Asked again once a slide, or a change of the text's size, has settled.
+            for wait in [0, 400] {
+                if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
+                guard !Task.isCancelled else { return }
+                let result = await navigator.evaluateJavaScript(script)
+                guard !Task.isCancelled, self.currentLocator == locator else { return }
+                if case let .success(value) = result, let shows = value as? Bool {
+                    MainViewControllerKt.epubReaderSetLastPage(locatorJson: locatorJson, last: shows)
+                }
+            }
+        }
+    }
+
     /// issue #805 — Curl: swipes and taps on the page curl it over, in a paginated book.
     private func setUpCurl(_ nav: EPUBNavigatorViewController) {
         let fixed = publication?.metadata.layout == .fixed
@@ -695,6 +723,7 @@ final class EpubReaderViewController: UIViewController {
         }
         navigator?.submitPreferences(epubPreferences(for: prefs, geometry: geometry))
         updateChapterBar()
+        updateLastPage()
     }
 
     private func theme(for prefs: DatastoreReaderDisplayPreferences) -> Theme {
@@ -1280,6 +1309,7 @@ extension EpubReaderViewController: EPUBNavigatorDelegate {
         currentLocator = locator
         pushState()
         updateChapterBar()
+        updateLastPage()
         if let navigator = self.navigator, let publication {
             spreadKeeper.locationChanged(navigator: navigator, publication: publication)
         }
