@@ -2,9 +2,19 @@ package net.dexxicon.reader.core.data.catalog
 
 import net.dexxicon.reader.core.model.ContentFormat
 
-/** Lower-case, strip everything but letters/digits, collapse runs to single spaces. */
-internal fun normalizeKeyPart(value: String?): String =
-    value.orEmpty().lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+/**
+ * Lower-case, strip everything but letters/digits, collapse runs to single spaces. Letters of
+ * every script count (issue #888): kept to a-z, a Chinese title was nothing at all, so every
+ * such book looked like the same one and the Library showed only the first.
+ */
+internal fun normalizeKeyPart(value: String?): String = buildString {
+    for (c in value.orEmpty().lowercase()) {
+        if (c.isLetterOrDigit() || c.isSurrogate() || c.category in MARKS) append(c) else if (isNotEmpty() && last() != ' ') append(' ')
+    }
+}.trim()
+
+/** Vowel signs and accents written as characters of their own: part of the word they're in. */
+private val MARKS = setOf(CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK, CharCategory.ENCLOSING_MARK)
 
 /**
  * The identity two book copies must share to be merged into one Browse entry:
@@ -19,5 +29,7 @@ internal fun aggregateKey(title: String, author: String?, format: ContentFormat)
     if (normalizedAuthor.isNotEmpty() && normalizedTitle.endsWith(" $normalizedAuthor")) {
         normalizedTitle = normalizedTitle.removeSuffix(" $normalizedAuthor").trim()
     }
+    // A title of symbols alone ("???") is still that title, not every such book's.
+    if (normalizedTitle.isEmpty()) normalizedTitle = title.trim()
     return "$normalizedTitle|$normalizedAuthor|${format.name}"
 }
