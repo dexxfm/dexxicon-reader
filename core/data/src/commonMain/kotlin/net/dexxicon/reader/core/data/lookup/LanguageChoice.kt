@@ -23,6 +23,9 @@ object LanguageChoice {
         return (THREE_LETTER[code] ?: code).takeIf { it.length in 2..3 && it !in NO_LANGUAGE && it.all { c -> c in 'a'..'z' } }
     }
 
+    /** "en" for "eng": the two-letter code of a common language's three-letter one, or [code] itself in lower case. */
+    fun shortCode(code: String): String = code.lowercase().let { THREE_LETTER[it] ?: it }
+
     /** issue #768 — the dictionaries a book's words are looked up in: its own language's, English when it doesn't say. */
     fun lookUpLanguage(bookLanguage: String?): String = bookLanguage ?: "en"
 
