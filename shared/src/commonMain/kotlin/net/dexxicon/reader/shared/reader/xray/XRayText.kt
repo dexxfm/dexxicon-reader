@@ -42,6 +42,9 @@ object XRayText {
     const val HIDE_BAR = "Hide. X-Ray keeps reading"
     const val NO_NAMES = "No names found before your page yet."
 
+    /** issue #897 — without AI, in Chinese, Arabic and the like. */
+    const val NO_CAPITALS = "X-Ray can't find names in this book. Without AI it looks for capital letters, and this book's language doesn't have them."
+
     // The first-time sheet.
     const val INTRO_TITLE = "Turn on X-Ray?"
     const val TURN_ON = "Turn on"

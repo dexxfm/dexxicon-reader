@@ -37,6 +37,8 @@ data class XRaySaved(
     @SerialName("scanned") val sectionsScanned: Boolean = false,
     /** Every chunk read, and every mention found. */
     @SerialName("finished") val finished: Boolean = false,
+    /** issue #897 — the book's script has no capital letters; null until enough of it is read (or it was read before this was kept). */
+    @SerialName("nocaps") val noCapitals: Boolean? = null,
     /** The reader's own note on a name, by the name. Kept when the book is read again. */
     @SerialName("yours") val yourNotes: Map<String, String> = emptyMap(),
 ) {
@@ -88,6 +90,8 @@ data class XRayEvidence(
     @SerialName("m") val midSentence: Int = 0,
     @SerialName("p") val person: Int = 0,
     @SerialName("l") val place: Int = 0,
+    /** issue #897 — after an article in German: an everyday noun. */
+    @SerialName("u") val noun: Int = 0,
 )
 
 /**

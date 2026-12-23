@@ -157,9 +157,12 @@ object XRayChunks {
                 val paragraph = window.lastIndexOf('\n')
                 val sentence = maxOf(window.lastIndexOf(". "), window.lastIndexOf("? "), window.lastIndexOf("! "), window.lastIndexOf("” "))
                 val space = window.lastIndexOf(' ')
+                // issue #897 — Chinese and Japanese have no space after a sentence.
+                val fullStop = window.lastIndexOfAny(charArrayOf('。', '！', '？'))
                 val cut = when {
                     paragraph >= 0 -> paragraph + 1
                     sentence >= 0 -> sentence + 2
+                    fullStop >= 0 -> fullStop + 1
                     space >= 0 -> space + 1
                     else -> window.length
                 }

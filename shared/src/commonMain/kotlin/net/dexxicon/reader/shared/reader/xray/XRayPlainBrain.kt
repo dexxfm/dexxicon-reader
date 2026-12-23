@@ -6,9 +6,13 @@ package net.dexxicon.reader.shared.reader.xray
  * minus common words. Someone with "Mr", "Captain" or the like before them, or who "said" something,
  * is a person; a name mostly met after "in", "at" or "from" is a place. Everything else is a
  * "Name in this book". No notes and no summary: the card is the simpler one.
+ *
+ * issue #897 — so it finds nothing in a language without capitals, and the list of names says so
+ * ([XRaySaved.noCapitals]). In German, where every noun has a capital, a word met after "der" or
+ * "eine" is a noun, and one without a hint that it's a person has to come up more often.
  */
 class XRayPlainBrain : XRayBrain {
-    override val id: String = "plain-1"
+    override val id: String = "plain-2"
     override val chunkChars: Int = 12_000
     override val summaries: Boolean = false
 
@@ -23,6 +27,7 @@ object XRayNameFinder {
     /** Every capitalised word or phrase in [text] that could be a name, with how it was seen. */
     fun find(text: String): List<XRayFound> {
         val words = XRayWords.of(text)
+        val german = XRayScripts.isGerman(words)
         val seen = linkedMapOf<String, MutableFound>()
         var i = 0
         while (i < words.size) {
@@ -65,16 +70,23 @@ object XRayNameFinder {
             if (!atStart || from > 0) found.midSentence++
             if (run.any { it.text in TITLES || it.text in SOFT_TITLES }) found.person++
             if (saysNear(text, words, name.first().index, name.last().index)) found.person++
+            if (german && name.size == 1 && run.size == 1) {
+                val word = words.getOrNull(run.first().index - 1)
+                if (word != null && word.text.lowercase() in XRayScripts.GERMAN_DETERMINERS && XRayWords.joined(text, word, run.first())) found.noun++
+            }
             var before = words.getOrNull(run.first().index - 1)
             if (before != null && before.text == "the") before = words.getOrNull(before.index - 1)
             if (from == 0 && before != null && before.text in PLACE_WORDS && !possessive(text, name.last().end)) found.place++
         }
         return seen.map { (name, f) ->
-            XRayFound(name, times = f.times, midSentence = f.midSentence, personHints = f.person, placeHints = f.place)
+            XRayFound(
+                name, times = f.times, midSentence = f.midSentence, personHints = f.person, placeHints = f.place,
+                nounHints = f.noun, needs = if (german && ' ' !in name) GERMAN_TIMES else XRayLearning.TIMES,
+            )
         }
     }
 
-    private class MutableFound(var times: Int = 0, var midSentence: Int = 0, var person: Int = 0, var place: Int = 0)
+    private class MutableFound(var times: Int = 0, var midSentence: Int = 0, var person: Int = 0, var place: Int = 0, var noun: Int = 0)
 
     /** "said Tobin", "Tobin said", "Tobin, who asked". */
     private fun saysNear(text: String, words: List<XRayWord>, first: Int, last: Int): Boolean {
@@ -86,6 +98,9 @@ object XRayNameFinder {
 
     private fun possessive(text: String, end: Int): Boolean =
         end + 1 < text.length && (text[end] == '\'' || text[end] == '’') && text[end + 1] == 's'
+
+    /** How often a word in German must come up, without a hint that it's a person. */
+    private const val GERMAN_TIMES = 4
 
     /** The longest name looked for, in words. */
     const val MAX_WORDS = 4
@@ -109,6 +124,10 @@ object XRayNameFinder {
     private val SPEECH = setOf(
         "said", "says", "asked", "asks", "replied", "shouted", "whispered", "told", "cried", "answered", "called",
         "laughed", "muttered", "snapped", "added", "began", "continued", "nodded", "smiled", "sighed",
+        // issue #897 — German, French, Spanish, Italian, Portuguese and Dutch.
+        "sagte", "fragte", "rief", "antwortete", "meinte", "flüsterte", "erwiderte", "lachte", "nickte",
+        "dit", "demanda", "répondit", "murmura", "cria", "dijo", "preguntó", "respondió", "contestó",
+        "disse", "chiese", "rispose", "perguntou", "respondeu", "zei", "vroeg", "antwoordde",
     )
 
     private val PLACE_WORDS = setOf("in", "at", "from", "across", "towards", "toward", "near", "into", "through", "reached", "beyond")
@@ -143,6 +162,8 @@ object XRayNameFinder {
         "Every", "Whatever", "Whoever", "Wherever", "Whenever", "However", "Nobody", "Somebody", "Everybody", "Ever",
         "Look", "See", "Come", "Go", "Get", "Wait", "Stop", "Listen", "Watch", "Run", "Tell", "Take", "Give", "Keep",
         "Make", "Know", "Think", "Hear", "Remember", "Forget", "Help", "Leave", "Try", "Why", "Fine", "Right", "Sure",
+        // issue #897 — the German polite "you", always with a capital.
+        "Sie", "Ihr", "Ihnen", "Ihre", "Ihrem", "Ihren", "Ihrer", "Ihres",
         "True", "No-one", "Hmm", "Huh", "Uh", "Um", "Hey", "Wow", "Alas", "Aye", "Nay",
     )
 }

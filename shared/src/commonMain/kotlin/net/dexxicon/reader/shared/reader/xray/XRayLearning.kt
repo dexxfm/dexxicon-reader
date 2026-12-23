@@ -28,8 +28,9 @@ object XRayLearning {
                 midSentence = seen.midSentence + found.midSentence,
                 person = seen.person + found.personHints,
                 place = seen.place + found.placeHints,
+                noun = seen.noun + found.nounHints,
             )
-            if (found.sure || (now.times >= TIMES && now.midSentence >= 1)) {
+            if (found.sure || isName(now, found.needs)) {
                 evidence.remove(name)
                 names += XRayName(name, if (found.sure) found.kind else kindOf(now))
             } else {
@@ -42,6 +43,14 @@ object XRayLearning {
             else XRayNote(index, note.page.coerceIn(firstPage, maxOf(firstPage, lastPage)), note.text.trim())
         }
         return saved.copy(names = names, evidence = evidence, notes = saved.notes + notes)
+    }
+
+    /** Whether a word has come up often enough to be a name, and isn't an everyday (German) noun. */
+    private fun isName(seen: XRayEvidence, needs: Int): Boolean {
+        val times = if (seen.person > 0) TIMES else needs
+        // "die Mara" is said too, so a person may have an article now and then.
+        val nouns = if (seen.person > 0) seen.noun * 2 > seen.times else seen.noun * 5 >= seen.times && seen.noun > 0
+        return seen.times >= times && seen.midSentence >= 1 && !nouns
     }
 
     /** A person when something said so; a place when it's mostly met "in" or "at"; otherwise not known. */
@@ -78,7 +87,7 @@ object XRayMentions {
                 val start = match.range.first
                 val end = match.range.last + 1
                 if (end > range.last + 1) break
-                if (!wholeWord(text, start, end)) continue
+                if (!XRayScripts.wholeWord(text, start, end)) continue
                 val from = start - range.first
                 val to = end - range.first
                 if ((from until to).any { taken[it] }) continue
@@ -114,9 +123,6 @@ object XRayMentions {
         if (words.isEmpty()) return null
         return Regex(words.joinToString("\\s+") { Regex.escape(it) }, if (name.caseless) setOf(RegexOption.IGNORE_CASE) else emptySet())
     }
-
-    private fun wholeWord(text: String, start: Int, end: Int): Boolean =
-        (start == 0 || !text[start - 1].isLetterOrDigit()) && (end >= text.length || !text[end].isLetterOrDigit())
 
     private const val SENTENCE_REACH = 240
 }
