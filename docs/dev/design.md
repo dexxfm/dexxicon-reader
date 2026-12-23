@@ -51,7 +51,7 @@ Use `Pill` directly for anything that must stay fully rounded at any height.
 
 Figtree (`theme/Type.kt`) in static weights from Regular to ExtraBold, bundled as Compose
 resources so both platforms load the same files. Every Material type slot uses it. Large headlines
-and `titleLarge` are ExtraBold. Licence: [Figtree OFL](../licenses/FIGTREE_OFL.txt).
+and `titleLarge` are ExtraBold. Its Cyrillic, Greek and Vietnamese letters are Manrope's, put into the same files by `tools/fonts/build_app_font.py`. Licences: [Figtree OFL](../licenses/FIGTREE_OFL.txt), [Manrope OFL](../licenses/MANROPE_OFL.txt).
 
 ## Navigation
 
