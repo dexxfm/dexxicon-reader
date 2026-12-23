@@ -60,6 +60,7 @@ import net.dexxicon.reader.core.data.sites.MalTrendingBook
 import net.dexxicon.reader.core.data.social.TrendingBook
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
+import net.dexxicon.reader.core.designsystem.theme.passage
 import net.dexxicon.reader.shared.hardcover.Avatar
 import net.dexxicon.reader.shared.hardcover.HardcoverLoadingLine
 import net.dexxicon.reader.shared.hardcover.HardcoverProblem
@@ -280,7 +281,7 @@ internal fun ReviewText(entry: SocialEntry, spoilerShown: Boolean, onShow: () ->
             TextButton(onClick = onShow) { Text("Show") }
         }
     } else {
-        Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        Text(text, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium.passage(), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 

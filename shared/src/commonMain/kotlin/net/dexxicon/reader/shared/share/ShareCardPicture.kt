@@ -213,7 +213,7 @@ private fun Line(
         text,
         maxLines = lines,
         overflow = TextOverflow.Ellipsis,
-        textAlign = if (center) TextAlign.Center else TextAlign.Start,
+        textAlign = if (center) TextAlign.Center else null,
         style = MaterialTheme.typography.bodyMedium.merge(
             TextStyle(
                 color = color,

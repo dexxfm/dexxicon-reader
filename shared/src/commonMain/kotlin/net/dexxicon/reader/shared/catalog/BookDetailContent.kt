@@ -86,6 +86,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import net.dexxicon.reader.core.data.hardcover.HardcoverBookPanel
 import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
+import net.dexxicon.reader.core.designsystem.theme.passage
 import net.dexxicon.reader.shared.hardcover.HardcoverBookArea
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -685,7 +686,7 @@ private fun HeroBlock(
     }
     val titleColumn: @Composable (Alignment.Horizontal) -> Unit = { alignment ->
         val centred = alignment == Alignment.CenterHorizontally
-        val textAlign = if (centred) TextAlign.Center else TextAlign.Start
+        val textAlign = if (centred) TextAlign.Center else null
         val gap = 8.dp
         // issue #784 — an issue is headed by its magazine, with its date and number under it.
         val issue = s.issue
@@ -1218,13 +1219,13 @@ private fun AboutSection(detail: BookDetail) {
     val description = detail.description?.takeIf { it.isNotBlank() }
     Text(
         description ?: "No description available.",
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodyMedium.passage(),
         color = if (description != null) {
             MaterialTheme.colorScheme.onSurface
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        modifier = Modifier.padding(top = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
     )
 }
 

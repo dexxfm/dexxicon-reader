@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.SeriesReview
 import net.dexxicon.reader.core.data.social.SocialEntry
 import net.dexxicon.reader.core.data.social.SocialLoad
+import net.dexxicon.reader.core.designsystem.theme.passage
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.shared.catalog.ReviewTarget
@@ -104,11 +105,11 @@ private fun SeriesAbout(text: String) {
         SectionHeader("About")
         Text(
             text,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.passage(),
             maxLines = if (expanded) Int.MAX_VALUE else ABOUT_LINES,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         )
         if (overflows || expanded) {
             Text(
