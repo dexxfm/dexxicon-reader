@@ -10,6 +10,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import net.dexxicon.reader.core.common.DexxiconError
@@ -30,7 +31,7 @@ import org.junit.Test
 class AudiobookshelfCatalogSourceTest {
 
     private val server = Server(id = "a", displayName = "ABS", baseUrl = "https://abs.test", type = ServerType.AUDIOBOOKSHELF)
-    private val requests = mutableListOf<HttpRequestData>()
+    private val requests: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
 
     private fun source(routes: Map<String, String>): AudiobookshelfCatalogSource {
         val engine = MockEngine { request ->

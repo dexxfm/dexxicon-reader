@@ -14,6 +14,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -42,8 +43,8 @@ class ReadingHistoryRepositoryTest {
         username = "tester",
     )
     private val grimmory = bookOrbit.copy(id = "gr", type = ServerType.GRIMMORY)
-    private val requests = mutableListOf<HttpRequestData>()
-    private val bodies = mutableListOf<String>()
+    private val requests: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
+    private val bodies: MutableList<String> = Collections.synchronizedList(mutableListOf())
     @get:Rule
     val temp = TemporaryFolder()
 

@@ -10,6 +10,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import net.dexxicon.reader.core.common.DexxiconError
@@ -38,7 +39,7 @@ class CodexCatalogSourceTest {
         type = ServerType.CODEX,
         authMode = AuthMode.NATIVE,
     )
-    private val requests = mutableListOf<HttpRequestData>()
+    private val requests: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
 
     private fun source(answer: (HttpRequestData) -> Pair<HttpStatusCode, String>): CodexCatalogSource {
         val engine = MockEngine { request ->

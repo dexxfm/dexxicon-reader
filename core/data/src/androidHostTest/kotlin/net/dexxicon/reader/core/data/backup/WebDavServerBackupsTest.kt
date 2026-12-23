@@ -10,6 +10,7 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import java.io.File
+import java.util.Collections
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import net.dexxicon.reader.core.datastore.BackupStore
@@ -29,7 +30,7 @@ class WebDavServerBackupsTest {
         type = ServerType.WEBDAV, authMode = AuthMode.BASIC, username = "server",
     )
     private var folderExists = false
-    private val seen = mutableListOf<HttpRequestData>()
+    private val seen: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
 
     private val http = HttpClient(
         MockEngine { req ->

@@ -9,6 +9,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headers
+import java.util.Collections
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -48,7 +49,7 @@ class ReadwiseSyncTest {
 
     /** A small Readwise: one book per title, highlights kept by their highlight_url. */
     private class FakeReadwise {
-        val requests = mutableListOf<Pair<HttpRequestData, String>>()
+        val requests: MutableList<Pair<HttpRequestData, String>> = Collections.synchronizedList(mutableListOf())
         var rejectToken = false
         var offline = false
         private var nextId = 1000L

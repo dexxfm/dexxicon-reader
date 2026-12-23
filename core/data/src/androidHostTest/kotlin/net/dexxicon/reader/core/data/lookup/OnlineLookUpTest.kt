@@ -8,12 +8,13 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
 import java.io.IOException
+import java.util.Collections
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 /** issue #619 — reading Wiktionary's and Wikipedia's answers, and what's sent to them. */
 class OnlineLookUpTest {
-    private val asked = mutableListOf<HttpRequestData>()
+    private val asked: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
 
     private fun site(answers: Map<String, String>) = OnlineLookUp(
         HttpClient(

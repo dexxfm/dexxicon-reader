@@ -14,6 +14,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +39,7 @@ import org.junit.Test
 @OptIn(ExperimentalTime::class)
 class StorytellerSignInTest {
 
-    private val requests = mutableListOf<HttpRequestData>()
+    private val requests: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
 
     private fun MockRequestHandleScope.reply(body: String, status: HttpStatusCode = HttpStatusCode.OK, type: String = "application/json") =
         respond(body, status, headersOf(HttpHeaders.ContentType, type))

@@ -10,6 +10,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -26,7 +27,7 @@ class SeriesReviewsTest {
     private val server = Server(id = "k", displayName = "Kavita", baseUrl = "https://kavita.test", type = ServerType.KAVITA)
 
     /** What the app sent, as "METHOD path?query body". */
-    private val sent = mutableListOf<String>()
+    private val sent: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private fun reviews(myStatus: HttpStatusCode = HttpStatusCode.OK, my: String = "{}", scope: kotlinx.coroutines.CoroutineScope) =
         SeriesReviews(

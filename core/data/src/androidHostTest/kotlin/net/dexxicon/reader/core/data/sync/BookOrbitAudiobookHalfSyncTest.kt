@@ -10,6 +10,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -38,7 +39,7 @@ import org.robolectric.annotation.Config
 class BookOrbitAudiobookHalfSyncTest {
 
     private val server = Server(id = "bo", displayName = "BookOrbit", baseUrl = "https://orbit.test", type = ServerType.BOOKORBIT)
-    private val calls = mutableListOf<String>()
+    private val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private val sync = run {
         val engine = MockEngine { request ->

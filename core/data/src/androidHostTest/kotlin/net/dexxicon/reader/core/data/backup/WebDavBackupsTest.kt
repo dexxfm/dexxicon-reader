@@ -9,6 +9,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
+import java.util.Collections
 import kotlinx.coroutines.test.runTest
 import net.dexxicon.reader.core.datastore.BackupSettings
 import org.junit.Test
@@ -18,7 +19,7 @@ class WebDavBackupsTest {
     private val base = "https://cloud.example.org/dav/Backups/"
     private val files = linkedMapOf<String, ByteArray>()
     private var folderExists = false
-    private val seen = mutableListOf<HttpRequestData>()
+    private val seen: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
 
     private fun multistatus(): String = buildString {
         append("""<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">""")

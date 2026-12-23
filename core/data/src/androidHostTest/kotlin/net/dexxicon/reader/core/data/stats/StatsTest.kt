@@ -193,7 +193,7 @@ class StatsTest {
 
     @Test
     fun `Grimmory's book list is downloaded once until a refresh`() = runBlocking<Unit> {
-        val requests = mutableListOf<String>()
+        val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val routes = mapOf(
             "/api/v1/books" to """[{"id":1,"readStatus":"READ","metadata":{"authors":["A"]},"primaryFile":{"id":1,"extension":"epub"}}]""",
             "/api/v1/user-stats/reading/completion-timeline" to """[{"year":2026,"month":3,"finishedBooks":1}]""",

@@ -7,6 +7,7 @@ import io.ktor.client.engine.mock.respondOk
 import java.lang.reflect.Proxy
 import java.security.Provider
 import java.security.Security
+import java.util.Collections
 import kotlin.coroutines.Continuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -46,8 +47,8 @@ class ServerRepositoryTest {
         CredentialStore(RuntimeEnvironment.getApplication(), CryptoStore())
     }
     private val saved = listOf(server("home"), server("off").copy(enabled = false)).map(ServerEntity::fromDomain)
-    private val deleted = mutableListOf<String>()
-    private val swept = mutableListOf<Set<String>>()
+    private val deleted: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    private val swept: MutableList<Set<String>> = Collections.synchronizedList(mutableListOf())
 
     private val repository = ServerRepository(
         serverDao = fake<ServerDao> { if (it == "getAll") saved else Unit },

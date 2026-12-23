@@ -12,6 +12,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headers
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Clock
@@ -45,7 +46,7 @@ class AudiobookshelfSignInTest {
         authMode = AuthMode.NATIVE,
         username = "tester",
     )
-    private val requests = mutableListOf<HttpRequestData>()
+    private val requests: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
     private val expiry = Clock.System.now().epochSeconds + 3600
 
     private fun jwt(id: String): String {

@@ -10,6 +10,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import net.dexxicon.reader.core.common.DexxiconError
@@ -38,8 +39,8 @@ class BookOrbitMergedBooksTest {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
     private val server = Server(id = "bo", displayName = "BookOrbit", baseUrl = "https://orbit.test", type = ServerType.BOOKORBIT)
-    private val requests = mutableListOf<String>()
-    private val bodies = mutableListOf<String>()
+    private val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    private val bodies: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val merged = mutableListOf<Pair<String, List<String>>>()
 
     /** The merged book: an EPUB and an M4B, [primary] naming which BookOrbit calls primary. */

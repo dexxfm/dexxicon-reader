@@ -12,6 +12,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.CancellationException
@@ -143,7 +144,7 @@ class BookOrbitAnnotationPushTest {
     @Test
     fun `an older unclassified edit uploads its note and color once`() = runBlocking {
         val dao = FakeHighlightDao(row(note = "local").copy(color = "ORANGE", pendingUnclassified = true))
-        val bodies = mutableListOf<String>()
+        val bodies: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val api = api(MockEngine { request ->
             assertThat(request.method).isEqualTo(HttpMethod.Patch)
             bodies += request.body.toByteArray().decodeToString()

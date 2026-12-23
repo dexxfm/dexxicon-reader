@@ -10,6 +10,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import net.dexxicon.reader.core.common.DexxiconError
@@ -36,7 +37,7 @@ class StorytellerCatalogSourceTest {
         type = ServerType.STORYTELLER,
         authMode = AuthMode.NATIVE,
     )
-    private val requests = mutableListOf<HttpRequestData>()
+    private val requests: MutableList<HttpRequestData> = Collections.synchronizedList(mutableListOf())
 
     private fun file(size: Long = 1000, path: String? = "/books/x.epub", missing: String = "0") =
         """{"uuid":"f","filepath":${path?.let { "\"$it\"" } ?: "null"},"missing":$missing,"fileSize":$size}"""

@@ -14,6 +14,7 @@ import io.ktor.serialization.kotlinx.json.json
 import java.lang.reflect.Proxy
 import java.security.Provider
 import java.security.Security
+import java.util.Collections
 import kotlin.coroutines.Continuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -295,9 +296,9 @@ class BookOrbitPageBookmarksTest {
         val pageMarks: MutableList<String> = mutableListOf(),
         val refusePages: Boolean = false,
     ) {
-        val requests = mutableListOf<String>()
-        val created = mutableListOf<String>()
-        val deleted = mutableListOf<String>()
+        val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val created: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val deleted: MutableList<String> = Collections.synchronizedList(mutableListOf())
         var failCreates = false
         private var nextId = 500
 

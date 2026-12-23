@@ -6,6 +6,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import java.util.Collections
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -157,7 +158,7 @@ class WebDavAudiobookCatalogTest {
         ),
     )
 
-    private val ranges = mutableListOf<String>()
+    private val ranges: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private val client = WebDavClient(
         HttpClient(

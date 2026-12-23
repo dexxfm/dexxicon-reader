@@ -10,6 +10,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import java.util.Collections
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import net.dexxicon.reader.core.common.DexxiconError
@@ -39,7 +40,7 @@ import org.junit.Test
 class CollectionRenameDeleteTest {
 
     /** A request as sent: `PATCH /path?query body`. */
-    private val sent = mutableListOf<String>()
+    private val sent: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val writes get() = sent.filterNot { it.startsWith("GET") }
 
     /** Answers `METHOD /path` or `METHOD /path?query`, the longer one first; the last of a list repeats. */

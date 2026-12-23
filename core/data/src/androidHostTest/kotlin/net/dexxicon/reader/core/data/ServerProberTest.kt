@@ -10,6 +10,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import java.net.ConnectException
+import java.util.Collections
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -27,7 +28,7 @@ import org.junit.Test
  */
 class ServerProberTest {
 
-    private val requested = mutableListOf<String>()
+    private val requested: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     /** [httpsFails]/[httpFails]: what each scheme's connection attempt throws, null = login OK. */
     private fun prober(httpsFails: Exception? = null, httpFails: Exception? = null): ServerProber {
