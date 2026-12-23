@@ -1,9 +1,9 @@
 package net.dexxicon.reader.core.data
 
 import com.google.common.truth.Truth.assertThat
+import net.dexxicon.reader.core.model.NarrationClip
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
-import net.dexxicon.reader.core.serverapi.browse.BookOrbitMediaOverlayItem
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitMediaOverlayPlaylist
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitMediaOverlayResource
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitMediaOverlaySection
@@ -37,8 +37,8 @@ class ReadAlongRepositoryTest {
         val playlist = BookOrbitMediaOverlayPlaylist(
             durationSeconds = 12.5,
             items = listOf(
-                BookOrbitMediaOverlayItem(0, "OEBPS/ch1.xhtml", "s1", "OEBPS/a1.mp3", 0.0, 2.0),
-                BookOrbitMediaOverlayItem(0, "OEBPS/ch1.xhtml", "s2", "OEBPS/a1.mp3", 2.0, null),
+                NarrationClip("OEBPS/ch1.xhtml", "s1", "OEBPS/a1.mp3", 0.0, 2.0, 0),
+                NarrationClip("OEBPS/ch1.xhtml", "s2", "OEBPS/a1.mp3", 2.0, null, 0),
             ),
             sections = listOf(BookOrbitMediaOverlaySection(0, "OEBPS/ch1.xhtml", "One", 0.0)),
             resources = listOf(
