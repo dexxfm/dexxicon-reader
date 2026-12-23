@@ -671,7 +671,9 @@ private fun ReaderContent(
         val nav = navHolder[0]
         epubCurls(curlOn, scroll = nav == null || nav.overflow.value.scroll, verticalText = verticalText)
     }
-    curlTurns.rightToLeft = { navHolder[0]?.overflow?.value?.readingProgression == ReadingProgression.RTL }
+    // An Arabic or Hebrew book, or a manga: its next page is on the left.
+    val rightToLeft = { navHolder[0]?.overflow?.value?.readingProgression == ReadingProgression.RTL }
+    curlTurns.rightToLeft = rightToLeft
     curlTurns.spread = { pageGeometry.spread }
     curlTurns.atEnd = { atEndNow }
     curlTurns.atStart = {
@@ -696,6 +698,7 @@ private fun ReaderContent(
                 viewWidth = { it.publicationView.width },
                 onCenterTap = { chromeVisible = !chromeVisible },
                 enabled = { tapNavEnabled },
+                rightToLeft = rightToLeft,
                 onForward = forwardTurn,
                 animated = { slideTurns },
                 tapPosition = { x, width ->
@@ -746,13 +749,14 @@ private fun ReaderContent(
         onUpdatePreferences = onUpdatePreferences,
         onMarginTap = { position ->
             val nav = navigator
-            when (if (tapNavEnabled) ReaderTapZone.at(position) else ReaderTapZone.MIDDLE) {
-                ReaderTapZone.LEFT -> if (!curlTurns.tap(false)) nav?.goBackward(slideTurns)
-                ReaderTapZone.RIGHT -> if (!curlTurns.tap(true)) nav?.goForward(slideTurns)?.let(forwardTurn)
-                ReaderTapZone.MIDDLE -> chromeVisible = !chromeVisible
+            when ((if (tapNavEnabled) ReaderTapZone.at(position) else ReaderTapZone.MIDDLE).turnsForward(rightToLeft())) {
+                true -> if (!curlTurns.tap(true)) nav?.goForward(slideTurns)?.let(forwardTurn)
+                false -> if (!curlTurns.tap(false)) nav?.goBackward(slideTurns)
+                null -> chromeVisible = !chromeVisible
             }
         },
-        onMarginSwipe = { forward ->
+        onMarginSwipe = { leftwards ->
+            val forward = leftwards != rightToLeft()
             if (curlTurns.tap(forward)) {
                 Unit
             } else if (forward) {
