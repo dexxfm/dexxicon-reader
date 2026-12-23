@@ -107,6 +107,8 @@ fun narrationAudiobook(playlist: NarrationPlaylist, urls: List<String>): Audiobo
     val chapters = buildList {
         var last: String? = null
         playlist.clips.forEachIndexed { i, clip ->
+            // The same section has the same name.
+            if (i > 0 && playlist.clips[i - 1].sectionIndex == clip.sectionIndex) return@forEachIndexed
             val label = playlist.sectionLabel(i)?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEachIndexed
             if (label == last) return@forEachIndexed
             last = label

@@ -1,5 +1,9 @@
 package net.dexxicon.reader.core.serverapi.epub
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.model.NarrationClip
 import net.dexxicon.reader.core.model.NarrationPlaylist
 import net.dexxicon.reader.core.model.NarrationSection
@@ -20,7 +24,7 @@ object MediaOverlays {
     /**
      * The narration of the EPUB whose files [read] returns (by path from its root; null when
      * missing). [labels] names chapters by document path, from the book's contents. Null when
-     * the book has no narration.
+     * the book has no narration, or none that can be read.
      */
     suspend fun playlist(read: suspend (String) -> String?, labels: Map<String, String> = emptyMap()): NarrationPlaylist? =
         playlist(read) { labels }
@@ -28,33 +32,48 @@ object MediaOverlays {
     /**
      * As above, with [labels] asked for only once the files are read: on iOS the narration is
      * set up while the book is still opening, and its contents are known only after that.
+     *
+     * issue #890 — a book marked word by word has a clip for every word: working them out is kept
+     * off the caller's thread ([read] and [labels] stay on it), and a book whose narration can't
+     * be read, or that there isn't the memory for, opens without it.
      */
-    suspend fun playlist(read: suspend (String) -> String?, labels: suspend () -> Map<String, String>): NarrationPlaylist? {
+    suspend fun playlist(read: suspend (String) -> String?, labels: suspend () -> Map<String, String>): NarrationPlaylist? = try {
+        readPlaylist(read, labels)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Logger.w(TAG, "Couldn't read the book's narration: ${e.message}")
+        null
+    }
+
+    private suspend fun readPlaylist(read: suspend (String) -> String?, labels: suspend () -> Map<String, String>): NarrationPlaylist? {
         val opfPath = read(CONTAINER)?.let(::rootFile) ?: return null
         val opf = read(opfPath) ?: return null
         val pkg = parsePackage(opf, directoryOf(opfPath))
         val spine = pkg.spine
         val sectionOf = spine.withIndex().associate { (i, href) -> href to i }
 
-        val clips = mutableListOf<NarrationClip>()
+        val clips = ArrayList<NarrationClip>()
         for ((index, href) in spine.withIndex()) {
             val smilPath = pkg.overlays[href] ?: continue
             val smil = read(smilPath) ?: continue
-            for (par in parseSmil(smil, directoryOf(smilPath))) {
-                clips += NarrationClip(
-                    textHref = par.textHref,
-                    fragment = par.fragment,
-                    audioHref = par.audioHref,
-                    begin = par.begin,
-                    end = par.end,
-                    sectionIndex = sectionOf[par.textHref] ?: index,
-                )
+            withContext(Dispatchers.Default) {
+                for (par in parseSmil(smil, directoryOf(smilPath))) {
+                    clips += NarrationClip(
+                        textHref = par.textHref,
+                        fragment = par.fragment,
+                        audioHref = par.audioHref,
+                        begin = par.begin,
+                        end = par.end,
+                        sectionIndex = sectionOf[par.textHref] ?: index,
+                    )
+                }
             }
         }
         if (clips.isEmpty()) return null
         val normalizedLabels = labels().mapKeys { NarrationPlaylist.normalizeHref(it.key) }
         val sections = spine.withIndex().map { (i, href) -> NarrationSection(i, href, normalizedLabels[href]) }
-        return NarrationPlaylist(clips, sections, durationSeconds = pkg.duration)
+        return withContext(Dispatchers.Default) { NarrationPlaylist(clips, sections, durationSeconds = pkg.duration) }
     }
 
     /**
@@ -73,7 +92,7 @@ object MediaOverlays {
                 ?: ncx?.let { path -> read(path)?.let { ncxLabels(it, directoryOf(path)) } }
                 ?: emptyMap()
         }
-    } catch (e: kotlinx.coroutines.CancellationException) {
+    } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         emptyMap()
@@ -253,6 +272,10 @@ object MediaOverlays {
     /** Every `par` with both a text and an audio part, in document order (nested `seq`s flattened). */
     internal fun parseSmil(smil: String, base: String): List<Par> {
         val reader = xmlStreaming.newReader(smil)
+        // The same few files, named again for every sentence (or word): each is worked out once,
+        // and the clips share its name.
+        val paths = HashMap<String, String>()
+        fun path(src: String) = paths.getOrPut(src) { resolve(base, src) }
         val pars = mutableListOf<Par>()
         var inPar = false
         var textSrc: String? = null
@@ -282,9 +305,9 @@ object MediaOverlays {
                     val a = audioSrc
                     if (t != null && a != null) {
                         pars += Par(
-                            textHref = resolve(base, t.substringBefore('#')),
+                            textHref = path(t.substringBefore('#')),
                             fragment = t.substringAfter('#', "").takeIf { it.isNotEmpty() }?.let(::decode),
-                            audioHref = resolve(base, a),
+                            audioHref = path(a),
                             begin = begin?.let(::clockValue) ?: 0.0,
                             end = end?.let(::clockValue),
                         )
@@ -321,6 +344,7 @@ object MediaOverlays {
     // Longest suffixes first: "ms" and "min" before "s"… and "h".
     private val UNITS = listOf("min" to 60.0, "ms" to 0.001, "h" to 3600.0, "s" to 1.0)
 
+    private const val TAG = "MediaOverlays"
     private const val CONTAINER = "META-INF/container.xml"
 
     private fun attr(reader: nl.adaptivity.xmlutil.XmlReader, name: String): String? =

@@ -60,6 +60,10 @@ data class NarrationPosition(
  * issue #495 — every sentence of a book's narration in reading order, from BookOrbit's
  * media-overlay playlist or the EPUB's own SMIL files. Pure, so the timing rules are tested once
  * for both platforms.
+ *
+ * issue #890 — with word-by-word highlighting each clip is one word, so a long novel has a couple
+ * of hundred thousand: what's worked out about each clip is kept in plain number arrays, once, and
+ * nothing asked while narration plays goes through the whole list.
  */
 class NarrationPlaylist(
     val clips: List<NarrationClip>,
@@ -70,29 +74,63 @@ class NarrationPlaylist(
     val audioBytes: Long? = null,
 ) {
     /** The audio files in the order narration first reaches them. */
-    val audioHrefs: List<String> = clips.map { it.audioHref }.distinct()
+    val audioHrefs: List<String>
 
-    private val audioIndex: Map<String, Int> = audioHrefs.withIndex().associate { (i, h) -> h to i }
+    private val audioIndex: Map<String, Int>
 
     /** Each clip's index in [clips], grouped by audio file and sorted by start, to find by time. */
-    private val byAudio: List<List<Int>> = audioHrefs.indices.map { a ->
-        clips.indices.filter { audioIndex[clips[it].audioHref] == a }.sortedBy { clips[it].begin }
+    private val byAudio: Array<IntArray>
+
+    /** The clip after each one in its audio file (by start); [NONE] for the file's last. */
+    private val nextInAudio: IntArray
+
+    /** Each clip's index in [clips], grouped by text document (its [normalizeHref] path), in reading order. */
+    private val byDocument: Map<String, IntArray>
+
+    init {
+        val files = LinkedHashMap<String, Int>()
+        val audioOf = IntArray(clips.size) { i -> files.getOrPut(clips[i].audioHref) { files.size } }
+        audioHrefs = files.keys.toList()
+        audioIndex = files
+        byAudio = groupsOf(audioOf, files.size)
+        byAudio.forEach(::sortByBegin)
+        nextInAudio = IntArray(clips.size) { NONE }
+        for (inFile in byAudio) {
+            for (k in 0 until inFile.lastIndex) nextInAudio[inFile[k]] = inFile[k + 1]
+        }
+
+        // Each address is worked out once, not once for each of its clips.
+        val paths = LinkedHashMap<String, Int>()
+        val documentOf = HashMap<String, Int>()
+        val textOf = IntArray(clips.size) { i ->
+            val href = clips[i].textHref
+            documentOf.getOrPut(href) { paths.getOrPut(normalizeHref(href)) { paths.size } }
+        }
+        val inDocuments = groupsOf(textOf, paths.size)
+        byDocument = paths.mapValues { (_, document) -> inDocuments[document] }
     }
 
     /** How long each clip is: its own end, else up to the next clip in the same file. */
-    private val lengths: List<Double> = clips.indices.map { i ->
-        val clip = clips[i]
-        val end = clip.end ?: nextInSameAudio(i)?.let { clips[it].begin }
-        ((end ?: clip.begin) - clip.begin).coerceAtLeast(0.0)
+    private val lengths = DoubleArray(clips.size) { i ->
+        val begin = clips[i].begin
+        ((endOf(i) ?: begin) - begin).coerceAtLeast(0.0)
     }
 
     /** Seconds of narration before each clip: the sum of the clips before it, as BookOrbit counts. */
-    private val starts: List<Double> = buildList {
+    private val starts = DoubleArray(clips.size)
+
+    /** The last clip of each run of clips in one section, in order. */
+    private val sectionEnds: IntArray
+
+    init {
         var total = 0.0
-        for (length in lengths) {
-            add(total)
-            total += length
+        for (i in lengths.indices) {
+            starts[i] = total
+            total += lengths[i]
         }
+        sectionEnds = clips.indices
+            .filter { i -> i == clips.lastIndex || clips[i].sectionIndex != clips[i + 1].sectionIndex }
+            .toIntArray()
     }
 
     val durationSeconds: Double = durationSeconds?.takeIf { it > 0.0 } ?: lengths.sum()
@@ -104,7 +142,7 @@ class NarrationPlaylist(
     /** Where the clip ends in its audio file, when that is known. */
     fun endOf(clipIndex: Int): Double? {
         val clip = clips.getOrNull(clipIndex) ?: return null
-        return clip.end ?: nextInSameAudio(clipIndex)?.let { clips[it].begin }
+        return clip.end ?: nextInAudio[clipIndex].takeIf { it != NONE }?.let { clips[it].begin }
     }
 
     /**
@@ -154,17 +192,14 @@ class NarrationPlaylist(
 
     /** The first clip whose text is [href] and, when given, element [fragment]. */
     fun clipFor(href: String, fragment: String? = null): Int? {
-        val path = normalizeHref(href)
-        val inDoc = clips.indices.filter { normalizeHref(clips[it].textHref) == path }
+        val inDoc = byDocument[normalizeHref(href)] ?: return null
         if (fragment == null) return inDoc.firstOrNull()
         return inDoc.firstOrNull { clips[it].fragment == fragment }
     }
 
     /** The fragment ids narrated in text document [href], in reading order. */
-    fun fragmentsIn(href: String): List<String> {
-        val path = normalizeHref(href)
-        return clips.filter { normalizeHref(it.textHref) == path }.mapNotNull { it.fragment }
-    }
+    fun fragmentsIn(href: String): List<String> =
+        byDocument[normalizeHref(href)]?.asList()?.mapNotNull { clips[it].fragment }.orEmpty()
 
     /** The label of the section clip [clipIndex] belongs to, when the book names it. */
     fun sectionLabel(clipIndex: Int): String? {
@@ -175,19 +210,39 @@ class NarrationPlaylist(
 
     /** The last clip of the section clip [clipIndex] is in, for "sleep at the end of this chapter". */
     fun lastClipOfSection(clipIndex: Int): Int {
-        val section = clips.getOrNull(clipIndex)?.sectionIndex ?: return clipIndex
-        var last = clipIndex
-        while (clips.getOrNull(last + 1)?.sectionIndex == section) last++
-        return last
+        if (clipIndex !in clips.indices) return clipIndex
+        var low = 0
+        var high = sectionEnds.lastIndex
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (sectionEnds[mid] < clipIndex) low = mid + 1 else high = mid
+        }
+        return sectionEnds[low]
     }
 
-    private fun nextInSameAudio(clipIndex: Int): Int? {
-        val inFile = byAudio.getOrNull(audioIndex[clips[clipIndex].audioHref] ?: return null) ?: return null
-        val at = inFile.indexOf(clipIndex)
-        return inFile.getOrNull(at + 1)
+    /** The clips' indices split into [count] groups by [groupOf], each in reading order. */
+    private fun groupsOf(groupOf: IntArray, count: Int): Array<IntArray> {
+        val sizes = IntArray(count)
+        for (group in groupOf) sizes[group]++
+        val groups = Array(count) { IntArray(sizes[it]) }
+        val filled = IntArray(count)
+        for (i in groupOf.indices) {
+            val group = groupOf[i]
+            groups[group][filled[group]++] = i
+        }
+        return groups
+    }
+
+    /** Sorts one file's clips by start, ones that start together staying in reading order. */
+    private fun sortByBegin(inFile: IntArray) {
+        // Narration nearly always reads its audio straight through: then there's nothing to sort.
+        if ((1..inFile.lastIndex).all { clips[inFile[it - 1]].begin <= clips[inFile[it]].begin }) return
+        inFile.sortedBy { clips[it].begin }.forEachIndexed { k, clip -> inFile[k] = clip }
     }
 
     companion object {
+        private const val NONE = -1
+
         private const val EPSILON = 0.001
 
         /** Clips this close apart, or overlapping by this much (seconds), count as one run. */

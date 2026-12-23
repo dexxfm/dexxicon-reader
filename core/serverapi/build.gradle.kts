@@ -25,7 +25,7 @@ kotlin {
         // in src/androidHostTest, not src/test as with the classic com.android.library plugin.
         // commonTest sources (all of this module's tests, now) run there too, alongside
         // iosSimulatorArm64Test on a real Mac build host.
-        withHostTestBuilder {}.configure {}
+        withHostTestBuilder {}.configure { isReturnDefaultValues = true }
     }
     iosArm64()
     iosSimulatorArm64()
@@ -36,6 +36,9 @@ kotlin {
             api(project(":core:common"))
             implementation(project(":core:network"))
             implementation(libs.kotlinx.serialization.json)
+            // issue #890 — reads BookOrbit's narration playlist (tens of megabytes) as it arrives.
+            implementation(libs.okio)
+            implementation(libs.kotlinx.serialization.json.okio)
             implementation(libs.xmlutil.core)
             implementation(libs.ktor.client.core)
         }

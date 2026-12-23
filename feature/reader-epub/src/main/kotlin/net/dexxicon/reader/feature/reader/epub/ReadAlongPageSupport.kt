@@ -1,5 +1,7 @@
 package net.dexxicon.reader.feature.reader.epub
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.datastore.ReadAlongSentence
 import net.dexxicon.reader.core.model.HighlightStyle
 import net.dexxicon.reader.core.model.NarrationClip
@@ -172,7 +174,8 @@ internal suspend fun Publication.mediaOverlayPlaylist(): NarrationPlaylist? {
             val resource = (org.readium.r2.shared.util.Url.fromDecodedPath(path) ?: org.readium.r2.shared.util.Url(path))
                 ?.let(::get) ?: return@playlist null
             try {
-                resource.read().getOrNull()?.decodeToString()
+                val bytes = resource.read().getOrNull()
+                withContext(Dispatchers.Default) { bytes?.decodeToString() }
             } finally {
                 resource.close()
             }

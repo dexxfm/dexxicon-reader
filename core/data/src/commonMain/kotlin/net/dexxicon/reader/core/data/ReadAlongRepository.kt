@@ -13,6 +13,7 @@ import net.dexxicon.reader.core.model.NarrationSection
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitMediaOverlayPlaylist
+import net.dexxicon.reader.core.serverapi.browse.BookOrbitMediaOverlayResource
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitNarrationPosition
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitProgressWrite
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitProgressWrites
@@ -28,18 +29,27 @@ class ReadAlongRepository(
     private val io: CoroutineDispatcher,
 ) {
     /** The playlist for [fileId] of book [bookId]; null when the server has none to give. */
-    suspend fun playlist(serverId: String, bookId: String, fileId: Long): NarrationPlaylist? = withContext(io) {
-        val server = bookOrbit(serverId) ?: return@withContext null
-        try {
-            api.mediaOverlay(server.resolve("/api/v1/epub/$bookId/media-overlay?fileId=$fileId"))
-                .toPlaylist().takeUnless { it.isEmpty }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(TAG, "Couldn't load the narration: ${e.message}")
-            null
+    suspend fun playlist(serverId: String, bookId: String, fileId: Long): NarrationPlaylist? =
+        ask(serverId, bookId, fileId) { url -> api.mediaOverlay(url).toPlaylist().takeUnless { it.isEmpty } }
+
+    /** What the audio of [fileId]'s narration weighs, without keeping its playlist; null when the server doesn't say. */
+    suspend fun audioBytes(serverId: String, bookId: String, fileId: Long): Long? =
+        ask(serverId, bookId, fileId) { url -> api.mediaOverlayResources(url).audioBytes() }
+
+    private suspend fun <T : Any> ask(serverId: String, bookId: String, fileId: Long, read: suspend (url: String) -> T?): T? =
+        withContext(io) {
+            val server = bookOrbit(serverId) ?: return@withContext null
+            try {
+                read(server.resolve("/api/v1/epub/$bookId/media-overlay?fileId=$fileId"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // issue #890 — running out of memory too (an Error, not an Exception): the book is
+                // read without its narration then.
+                Logger.w(TAG, "Couldn't load the narration: ${e.message}")
+                null
+            }
         }
-    }
 
     /** Where audio file [href] (a path from the EPUB's root) streams from. */
     suspend fun audioUrl(serverId: String, bookId: String, fileId: Long, href: String): String? {
@@ -86,24 +96,17 @@ class ReadAlongRepository(
 }
 
 internal fun BookOrbitMediaOverlayPlaylist.toPlaylist(): NarrationPlaylist = NarrationPlaylist(
-    clips = items.map {
-        NarrationClip(
-            textHref = it.textHref,
-            fragment = it.textFragment,
-            audioHref = it.audioHref,
-            begin = it.clipBeginSeconds,
-            end = it.clipEndSeconds,
-            sectionIndex = it.sectionIndex,
-        )
-    },
+    clips = items,
     sections = sections.map { NarrationSection(it.index, it.href, it.label) },
     durationSeconds = durationSeconds,
-    audioBytes = resources
-        .filter { it.mediaType?.startsWith("audio/") == true }
+    audioBytes = resources.audioBytes(),
+)
+
+private fun List<BookOrbitMediaOverlayResource>.audioBytes(): Long? =
+    filter { it.mediaType?.startsWith("audio/") == true }
         .mapNotNull { it.size }
         .takeIf { it.isNotEmpty() }
-        ?.sum(),
-)
+        ?.sum()
 
 /** BookOrbit's route for one audio file of a read-along EPUB; each path segment is escaped. */
 internal fun bookOrbitAudioUrl(server: Server, bookId: String, fileId: Long, href: String): String {
