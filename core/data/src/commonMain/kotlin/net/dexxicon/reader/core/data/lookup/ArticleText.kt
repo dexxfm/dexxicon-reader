@@ -1,5 +1,7 @@
 package net.dexxicon.reader.core.data.lookup
 
+import net.dexxicon.reader.core.common.decodeHtmlEntities
+
 /** issue #768 — what an article says, laid out for the look-up sheet. */
 data class ArticleParts(
     val pronunciation: String?,
@@ -136,12 +138,6 @@ internal object Html {
         "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "header", "footer", "pre",
     )
     private val TAG = Regex("<(/?)([A-Za-z][A-Za-z0-9:-]*)[^>]*?(/?)>|<!--.*?-->|<![^>]*>", RegexOption.DOT_MATCHES_ALL)
-    private val ENTITY = Regex("&(#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z]+);")
-    private val NAMED = mapOf(
-        "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ",
-        "ndash" to "–", "mdash" to "—", "hellip" to "…", "lsquo" to "‘", "rsquo" to "’", "ldquo" to "“",
-        "rdquo" to "”", "middot" to "·", "laquo" to "«", "raquo" to "»", "deg" to "°", "times" to "×",
-    )
 
     fun parse(html: String): List<Node> {
         val root = Element("")
@@ -175,25 +171,7 @@ internal object Html {
 
     private fun text(parent: Element, raw: String) {
         if (raw.isEmpty()) return
-        parent.children += Text(decode(raw))
-    }
-
-    fun decode(text: String): String = ENTITY.replace(text) { match ->
-        val name = match.groupValues[1]
-        when {
-            name.startsWith("#x") || name.startsWith("#X") -> name.substring(2).toIntOrNull(16)?.let(::character)
-            name.startsWith("#") -> name.substring(1).toIntOrNull()?.let(::character)
-            else -> NAMED[name]
-        } ?: match.value
-    }
-
-    private fun character(code: Int): String? = when {
-        code in 0..0xFFFF -> code.toChar().toString()
-        code in 0x10000..0x10FFFF -> {
-            val c = code - 0x10000
-            charArrayOf((0xD800 + (c shr 10)).toChar(), (0xDC00 + (c and 0x3FF)).toChar()).concatToString()
-        }
-        else -> null
+        parent.children += Text(raw.decodeHtmlEntities())
     }
 
     fun find(nodes: List<Node>, name: String): Element? {
