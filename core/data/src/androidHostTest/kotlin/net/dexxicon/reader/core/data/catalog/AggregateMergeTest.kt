@@ -30,6 +30,39 @@ class AggregateMergeTest {
     }
 
     @Test
+    fun `normalizeKeyPart keeps the letters of every script`() {
+        assertThat(normalizeKeyPart("万历十五年（经典版）")).isEqualTo("万历十五年 经典版")
+        assertThat(normalizeKeyPart("Война и мир!")).isEqualTo("война и мир")
+        assertThat(normalizeKeyPart("गोदान")).isEqualTo("गोदान")
+        assertThat(normalizeKeyPart("𠮷野家")).isEqualTo("𠮷野家")
+        assertThat(normalizeKeyPart("Les Misérables")).isEqualTo("les misérables")
+    }
+
+    /** issue #888 — nine books, all with Chinese titles or authors, came out as three. */
+    @Test
+    fun `books with Chinese titles on one server all stay`() {
+        val books = listOf(
+            "万历十五年（经典版）" to "黄仁宇", "三体" to "刘慈欣", "活着" to "余华", "围城" to "钱钟书",
+            "平凡的世界" to "路遥", "红楼梦" to "曹雪芹", "明朝那些事儿 1" to "当年明月", "明朝那些事儿 2" to "当年明月", "???" to "佚名",
+        ).mapIndexed { i, (title, author) -> book("$i", title, author, ContentFormat.EPUB) }
+        val merged = mergeAggregated(listOf(server("gr", "Grimmory") to page(*books.toTypedArray())), BookSort.RECENT)
+        assertThat(merged.books.map { it.title }).isEqualTo(books.map { it.title })
+    }
+
+    @Test
+    fun `a Chinese book on two servers is one book with two copies`() {
+        val merged = mergeAggregated(
+            listOf(
+                server("bo", "BookOrbit") to page(book("1", "三体", "刘慈欣", ContentFormat.EPUB), book("2", "活着", "余华", ContentFormat.EPUB)),
+                server("gr", "Grimmory") to page(book("9", "三体 - 刘慈欣", "刘慈欣", ContentFormat.EPUB)),
+            ),
+            BookSort.RECENT,
+        )
+        assertThat(merged.books.map { it.title }).containsExactly("三体", "活着").inOrder()
+        assertThat(merged.books.first().copies.map { it.serverId }).containsExactly("bo", "gr").inOrder()
+    }
+
+    @Test
     fun `aggregateKey differs by format but not by punctuation`() {
         val a = aggregateKey("Dune", "Frank Herbert", ContentFormat.EPUB)
         val b = aggregateKey("dune!", "frank  herbert", ContentFormat.EPUB)

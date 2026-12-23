@@ -29,6 +29,13 @@ class PairingRulesTest {
     }
 
     @Test
+    fun `titles and authors in Chinese pair too, and different ones don't`() {
+        val book = PairIdentity("三体", "刘慈欣")
+        assertThat(pairMatch(book, PairIdentity("三体 (Unabridged)", "刘慈欣"), both)).isEqualTo(PairMatch.TITLE_AND_AUTHOR)
+        assertThat(pairMatch(book, PairIdentity("活着", "余华"), both)).isNull()
+    }
+
+    @Test
     fun `a subtitle on one side still pairs`() {
         val book = PairIdentity("Frankenstein; or, The Modern Prometheus", "Mary Shelley")
         val audio = PairIdentity("Frankenstein", "Mary Shelley")
