@@ -90,6 +90,9 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
     var paper: Color = Color.White
     var atStart: () -> Boolean = { false }
     var atEnd: () -> Boolean = { false }
+
+    /** Whether the page is in the book's last file (or its first, going back), where there may be no page to turn to. */
+    var inEdgeFile: (forward: Boolean) -> Boolean = { false }
     var textSelected: () -> Boolean = { false }
 
     /** Whether the page is drawn smaller under the controls: then only the page view turns. */
@@ -409,7 +412,11 @@ internal class EpubCurlTurns(private val scope: CoroutineScope) {
                     // Laid back: undo the move behind the still, and keep it until the page is back.
                     val nav = navigator
                     val from = before
-                    if (nav != null) {
+                    // issue #904 — with no page that way nothing moved, and undoing it would go
+                    // back a page. Only the first and last files can have none; in any other the
+                    // move may just be waiting for its chapter to load, so it's always undone.
+                    val moved = !inEdgeFile(turnForward) || awaitMoved(from, MOVE_WAIT_MILLIS) != null
+                    if (nav != null && moved) {
                         if (turnForward) nav.goBackward(false) else nav.goForward(false)
                         if (from != null) withTimeoutOrNull(MOVE_WAIT_MILLIS) {
                             while (!samePlace(nav.currentLocator.value, from)) withFrameNanos { }

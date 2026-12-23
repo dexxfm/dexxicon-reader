@@ -59,8 +59,10 @@ import net.dexxicon.reader.shared.reader.epub.EpubPageZoom
 import net.dexxicon.reader.shared.reader.epub.epubTapPosition
 import net.dexxicon.reader.shared.reader.epub.EpubScrub
 import net.dexxicon.reader.shared.reader.epub.EpubReaderUiState
+import net.dexxicon.reader.shared.reader.epub.epubAtEnd
 import net.dexxicon.reader.shared.reader.epub.epubChapterBarScript
 import net.dexxicon.reader.shared.reader.epub.epubChapterPositionStarts
+import net.dexxicon.reader.shared.reader.epub.epubLastPageScript
 import net.dexxicon.reader.shared.reader.epub.needsEpubChapterBar
 import net.dexxicon.reader.shared.reader.epub.EpubVisibleChapter
 import net.dexxicon.reader.shared.reader.epub.keptFor
@@ -95,6 +97,9 @@ private const val NAV_FRAGMENT_TAG = "dexxicon.epub.navigator"
 
 /** issue #583 — how long a forward turn gets to move the page before the reader counts it as past the end. */
 private const val PAST_END_SETTLE_MS = 600L
+
+/** issue #908 — how long after a page turn the page is asked again whether it's the last. */
+private const val LAST_PAGE_SETTLE_MS = 400L
 
 /**
  * The EPUB reader's native embed point (Phase 2 of #183) — everything genuinely tied to
@@ -473,15 +478,36 @@ private fun ReaderContent(
     } else {
         chapterIndexAtPosition(chapterStarts, currentLocator?.locations?.position)
     }
-    val atEnd = remember(currentLocator, lastPosition) {
-        val locations = currentLocator?.locations ?: return@remember false
-        val position = locations.position
-        if (position != null && lastPosition > 0) {
-            // A reflowed page can hold the last two positions.
-            position >= lastPosition - if (fixedLayout) 0 else 1
-        } else {
-            (locations.totalProgression ?: 0.0) >= 0.995
+    // issues #904/#908 — in the book's last file, whether its last page shows; null until it's known.
+    val inLastFile = remember(currentLocator) {
+        val here = currentLocator?.href?.toString()
+        here != null && here == state.publication.readingOrder.lastOrNull()?.url()?.toString()
+    }
+    var lastPageOfFile by remember(currentLocator) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(navigator, currentLocator, preferences) {
+        val nav = navigator ?: return@LaunchedEffect
+        if (fixedLayout) return@LaunchedEffect
+        if (!inLastFile) {
+            lastPageOfFile = false
+            return@LaunchedEffect
         }
+        // Asked again once a slide, or a change of the text's size, has settled.
+        repeat(2) { again ->
+            if (again > 0) delay(LAST_PAGE_SETTLE_MS)
+            val answer = try {
+                nav.evaluateJavascript(epubLastPageScript(nav.overflow.value.scroll))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w("EpubReader", "Could not tell whether the last page shows: ${e.message}")
+                null
+            }
+            lastPageOfFile = answer?.toBooleanStrictOrNull()
+        }
+    }
+    val atEnd = remember(currentLocator, lastPosition, lastPageOfFile) {
+        val locations = currentLocator?.locations ?: return@remember false
+        epubAtEnd(inLastFile, lastPageOfFile, locations.position, lastPosition, locations.totalProgression, fixedLayout)
     }
     val finished by rememberUpdatedState(onFinished)
     val atEndNow by rememberUpdatedState(atEnd)
@@ -718,6 +744,11 @@ private fun ReaderContent(
     curlTurns.rightToLeft = rightToLeft
     curlTurns.spread = { pageGeometry.spread }
     curlTurns.atEnd = { atEndNow }
+    curlTurns.inEdgeFile = { forward ->
+        val order = state.publication.readingOrder
+        val edge = if (forward) order.lastOrNull() else order.firstOrNull()
+        currentLocator?.href?.toString() == edge?.url()?.toString()
+    }
     curlTurns.atStart = {
         val here = currentLocator
         here == null || (
