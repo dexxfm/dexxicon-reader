@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.4 — 2026-12-23
+
+- **Books with titles in Chinese and other non-Latin scripts all show** (#888), reported by mel2oo: the Library took them for copies of one book and showed only the first. Matching a book with its audiobook now works for these titles too.
+- **Broken EPUB chapters show their text** (#889), reported by mel2oo: a chapter with a mistake in its code showed a red error box instead of the page. The app now repairs it as you read; your file isn't changed. Chapters saved in GBK, Big5, UTF-16 and other older encodings show too.
+- **Read-along no longer crashes on long books with word-by-word highlighting** (#890): BookOrbit's list of words for such a book could use up the device's memory.
+- **Descriptions show accented letters** (#893): "très célèbre" instead of "tr&egrave;s c&eacute;l&egrave;bre".
+- **Android: edge taps follow right-to-left EPUBs** (#894): in Arabic and Hebrew books, and manga EPUBs that read right to left, the left edge goes to the next page. Swipes in the margins follow too.
+
 ## 2.6.3 — 2026-12-21
 
 - **iPhone and iPad: SSO stays signed in across app updates** (#878): the app now keeps the cookie BookOrbit uses to renew a sign-in, so an SSO sign-in no longer asks again after an update or a long break.
