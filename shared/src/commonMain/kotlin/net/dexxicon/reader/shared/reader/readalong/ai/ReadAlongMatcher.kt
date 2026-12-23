@@ -41,7 +41,12 @@ data class PieceMatch(
  * Text the model repeats over and over (it can loop on a line) is left out, so that stretch has no
  * match. Pure, so it's tested once for both phones.
  */
-class ReadAlongMatcher(sentences: List<String>, private val language: String?) {
+class ReadAlongMatcher(
+    sentences: List<String>,
+    private val language: String?,
+    /** issue #898 — brings two spellings of the same text together before they're compared (traditional and simplified Chinese). */
+    private val fold: (String) -> String = { it },
+) {
     val sentenceCount: Int = sentences.size
 
     private val words: Array<String>
@@ -50,7 +55,19 @@ class ReadAlongMatcher(sentences: List<String>, private val language: String?) {
     /** The first word of each sentence, and the book's word count at the end. */
     private val firstWord: IntArray
 
-    /** Four words in a row, by hash, to where they are in the book; [REPEATED] when more than once. */
+    /** issue #898 — the script most of the book is in, when it's one without spaces: then a "word" is a character. */
+    private val unspaced: UnspacedScript?
+
+    /** How many words in a row make an anchor. */
+    private val gram: Int
+
+    /** Most heard words lined up one by one between anchors, or before and after them. */
+    private val maxStretch: Int
+
+    /** Book words allowed beyond what was heard, between anchors (headings, skipped lines). */
+    private val maxExtra: Int
+
+    /** [gram] words in a row, by hash, to where they are in the book; [REPEATED] when more than once. */
     private val grams = HashMap<Long, Int>()
 
     init {
@@ -59,7 +76,7 @@ class ReadAlongMatcher(sentences: List<String>, private val language: String?) {
         firstWord = IntArray(sentences.size + 1)
         sentences.forEachIndexed { s, text ->
             firstWord[s] = all.size
-            for (w in ReadAlongWords.of(text, language)) {
+            for (w in ReadAlongWords.of(fold(text), language)) {
                 all += w
                 owner += s
             }
@@ -67,8 +84,12 @@ class ReadAlongMatcher(sentences: List<String>, private val language: String?) {
         firstWord[sentences.size] = all.size
         words = all.toTypedArray()
         sentenceOf = owner.toIntArray()
-        for (p in 0..words.size - GRAM) {
-            val h = hash(words, p)
+        unspaced = UnspacedScript.entries.firstOrNull { script -> words.count { UnspacedScript.of(it[0]) == script } * 2 > words.size }
+        gram = unspaced?.gram ?: GRAM
+        maxStretch = if (unspaced == null) MAX_STRETCH else MAX_STRETCH * 2
+        maxExtra = if (unspaced == null) MAX_EXTRA_WORDS else MAX_EXTRA_WORDS * 3
+        for (p in 0..words.size - gram) {
+            val h = hash(words, p, gram)
             grams[h] = if (grams.containsKey(h)) REPEATED else p
         }
     }
@@ -94,7 +115,7 @@ class ReadAlongMatcher(sentences: List<String>, private val language: String?) {
         val starts = ArrayList<Double>()
         val ends = ArrayList<Double>()
         for (word in heard) {
-            val parts = ReadAlongWords.of(word.text, language)
+            val parts = ReadAlongWords.of(fold(word.text), language)
             if (parts.isEmpty()) continue
             val step = (word.end - word.start) / parts.size
             parts.forEachIndexed { k, part ->
@@ -103,18 +124,18 @@ class ReadAlongMatcher(sentences: List<String>, private val language: String?) {
                 ends += word.start + step * (k + 1)
             }
         }
-        if (tokens.size < GRAM || words.size < GRAM) return PieceMatch(emptyList(), 0, 0)
+        if (tokens.size < gram || words.size < gram) return PieceMatch(emptyList(), 0, 0)
         val heardWords = tokens.toTypedArray()
-        val looped = repeatedRuns(heardWords)
+        val looped = if (unspaced == null) repeatedRuns(heardWords) else repeatedRuns(heardWords, longest = 40, atLeast = 30)
 
-        // Anchors: four heard words in a row found once in the book.
+        // Anchors: [gram] heard words in a row found once in the book.
         val anchorHeard = ArrayList<Int>()
         val anchorBook = ArrayList<Int>()
-        for (i in 0..heardWords.size - GRAM) {
-            if ((i until i + GRAM).any { looped[it] }) continue
-            val p = grams[hash(heardWords, i)] ?: continue
+        for (i in 0..heardWords.size - gram) {
+            if ((i until i + gram).any { looped[it] }) continue
+            val p = grams[hash(heardWords, i, gram)] ?: continue
             if (p == REPEATED) continue
-            if ((0 until GRAM).any { words[p + it] != heardWords[i + it] }) continue
+            if ((0 until gram).any { words[p + it] != heardWords[i + it] }) continue
             anchorHeard += i
             anchorBook += p
         }
@@ -129,7 +150,7 @@ class ReadAlongMatcher(sentences: List<String>, private val language: String?) {
             if (last != null) {
                 val heardGap = anchorHeard[k] - anchorHeard[last]
                 val bookGap = anchorBook[k] - anchorBook[last]
-                if (bookGap > 3 * heardGap + MAX_EXTRA_WORDS) {
+                if (bookGap > 3 * heardGap + maxExtra) {
                     segments += current
                     current = ArrayList()
                 }
@@ -150,29 +171,29 @@ class ReadAlongMatcher(sentences: List<String>, private val language: String?) {
             // Before the first anchor: as far back as the heard words go, ending at the anchor.
             val h0 = anchorHeard[first]
             val b0 = anchorBook[first]
-            val headFrom = max(heardFloor, h0 - MAX_STRETCH)
-            val bookHeadFrom = max(bookFloor, b0 - (2 * (h0 - headFrom) + MAX_EXTRA_WORDS))
+            val headFrom = max(heardFloor, h0 - maxStretch)
+            val bookHeadFrom = max(bookFloor, b0 - (2 * (h0 - headFrom) + maxExtra))
             align(heardWords, looped, headFrom, h0, bookHeadFrom, b0, freeStart = true, freeEnd = false).forEach { (h, b) -> add(h, b) }
             for ((n, k) in segment.withIndex()) {
                 val h = anchorHeard[k]
                 val b = anchorBook[k]
-                for (j in 0 until GRAM) add(h + j, b + j)
+                for (j in 0 until gram) add(h + j, b + j)
                 val next = segment.getOrNull(n + 1) ?: break
-                val hFrom = h + GRAM
-                val bFrom = b + GRAM
+                val hFrom = h + gram
+                val bFrom = b + gram
                 val hTo = anchorHeard[next]
                 val bTo = anchorBook[next]
-                if (hTo > hFrom && bTo > bFrom && hTo - hFrom <= MAX_STRETCH && bTo - bFrom <= MAX_STRETCH * 2) {
+                if (hTo > hFrom && bTo > bFrom && hTo - hFrom <= maxStretch && bTo - bFrom <= maxStretch * 2) {
                     align(heardWords, looped, hFrom, hTo, bFrom, bTo, freeStart = false, freeEnd = false).forEach { (x, y) -> add(x, y) }
                 }
             }
             // After the last anchor: as far on as the heard words go, starting from it.
             val last = segment.last()
-            val hl = anchorHeard[last] + GRAM
-            val bl = anchorBook[last] + GRAM
+            val hl = anchorHeard[last] + gram
+            val bl = anchorBook[last] + gram
             val nextSegment = segments.getOrNull(segments.indexOf(segment) + 1)
-            val tailTo = min(heardWords.size, min(hl + MAX_STRETCH, nextSegment?.let { anchorHeard[it.first()] } ?: heardWords.size))
-            val bookTailTo = min(words.size, bl + 2 * (tailTo - hl) + MAX_EXTRA_WORDS)
+            val tailTo = min(heardWords.size, min(hl + maxStretch, nextSegment?.let { anchorHeard[it.first()] } ?: heardWords.size))
+            val bookTailTo = min(words.size, bl + 2 * (tailTo - hl) + maxExtra)
             if (tailTo > hl && bookTailTo > bl) {
                 align(heardWords, looped, hl, tailTo, bl, bookTailTo, freeStart = false, freeEnd = true).forEach { (h, b) -> add(h, b) }
             }
@@ -292,6 +313,7 @@ class ReadAlongMatcher(sentences: List<String>, private val language: String?) {
     }
 
     companion object {
+        /** Words in a row that make an anchor, where words have spaces; [UnspacedScript.gram] elsewhere. */
         private const val GRAM = 4
         private const val REPEATED = -1
 
@@ -314,9 +336,9 @@ class ReadAlongMatcher(sentences: List<String>, private val language: String?) {
         private const val UP: Byte = 3
         private const val LEFT: Byte = 4
 
-        private fun hash(of: Array<String>, at: Int): Long {
+        private fun hash(of: Array<String>, at: Int, length: Int): Long {
             var h = 1125899906842597L
-            for (k in 0 until GRAM) h = 31 * h + of[at + k].hashCode() + k * 7919L
+            for (k in 0 until length) h = 31 * h + of[at + k].hashCode() + k * 7919L
             return h
         }
 
@@ -352,17 +374,18 @@ class ReadAlongMatcher(sentences: List<String>, private val language: String?) {
 
         /**
          * The words in a run the model repeated: a stretch of one to eight words said three times or
-         * more in a row, twelve words or more in all ("no, no, no" isn't one).
+         * more in a row, twelve words or more in all ("no, no, no" isn't one). Where a "word" is a
+         * character (issue #898), a stretch of up to [longest] and [atLeast] in all.
          */
-        internal fun repeatedRuns(heard: Array<String>): BooleanArray {
+        internal fun repeatedRuns(heard: Array<String>, longest: Int = 8, atLeast: Int = 12): BooleanArray {
             val out = BooleanArray(heard.size)
             var i = 0
             while (i < heard.size) {
                 var marked = false
-                for (k in 1..8) {
+                for (k in 1..longest) {
                     var times = 1
                     while (i + (times + 1) * k <= heard.size && (0 until k).all { heard[i + it] == heard[i + times * k + it] }) times++
-                    if (times >= 3 && times * k >= 12) {
+                    if (times >= 3 && times * k >= atLeast) {
                         for (x in i until i + times * k) out[x] = true
                         i += times * k
                         marked = true

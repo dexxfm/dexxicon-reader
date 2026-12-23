@@ -7,6 +7,7 @@
 #include "dx_whisper.h"
 
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -58,6 +59,28 @@ void appendWord(std::string &out, const std::string &word, int64_t startMs, int6
         out += (c == '\t' || c == '\n') ? ' ' : c;
     }
     out += '\n';
+}
+
+// issue #898 — whether [word] can end where it does although no space follows: it's whole UTF-8 (a
+// token can hold part of a character) and its last character is of a script written without spaces
+// (Chinese, Japanese, Thai, Lao, Khmer, Burmese). Without this a whole Chinese line was one word,
+// with one time for all of it.
+bool endsUnspaced(const std::string &word) {
+    size_t at = word.size();
+    int trailing = 0;
+    while (at > 0 && (static_cast<unsigned char>(word[at - 1]) & 0xC0) == 0x80 && trailing < 3) {
+        at--;
+        trailing++;
+    }
+    if (at == 0 || trailing != 2) return false;
+    const auto lead = static_cast<unsigned char>(word[at - 1]);
+    if ((lead & 0xF0) != 0xE0) return false;
+    const uint32_t c = (static_cast<uint32_t>(lead & 0x0F) << 12) |
+                       (static_cast<uint32_t>(static_cast<unsigned char>(word[at]) & 0x3F) << 6) |
+                       static_cast<uint32_t>(static_cast<unsigned char>(word[at + 1]) & 0x3F);
+    return (c >= 0x0E00 && c <= 0x0EFF) || (c >= 0x1000 && c <= 0x109F) || (c >= 0x1780 && c <= 0x17FF) ||
+           (c >= 0x3001 && c <= 0x30FF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) ||
+           (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF01 && c <= 0xFF1F);
 }
 
 }  // namespace
@@ -120,7 +143,7 @@ char *dx_whisper_transcribe(dx_whisper *w, const float *pcm, int n_samples, cons
             // Centiseconds. DTW's moment is the better start; plain times when it has none.
             const int64_t start = (data.t_dtw >= 0 ? data.t_dtw : data.t0) * 10;
             const int64_t end = data.t1 * 10;
-            if (text[0] == ' ' && !word.empty()) {
+            if (!word.empty() && (text[0] == ' ' || endsUnspaced(word))) {
                 appendWord(out, word, wordStart, wordEnd);
                 word.clear();
             }
