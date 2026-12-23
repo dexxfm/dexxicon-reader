@@ -17,18 +17,17 @@ import kotlin.math.abs
  *    paginated mode, so this only takes effect where it otherwise wouldn't (e.g. vertical
  *    scroll mode), giving a consistent left/right page turn in every layout.
  *
- * [OverflowableNavigator.goForward]/[goBackward][OverflowableNavigator.goBackward] decide +1
- * vs -1 from the *system locale's* layout direction, not the book's own reading direction —
- * so for a manga read right-to-left on an otherwise LTR device, calling the "correct" method
- * for the edge tapped would still turn pages the wrong way. [rightToLeft] flips which edge
- * (and swipe direction) maps to which call, independent of the system locale.
+ * [OverflowableNavigator.goForward]/[goBackward][OverflowableNavigator.goBackward] go on and
+ * back in the book's own reading direction. [rightToLeft] says when that is right to left
+ * (Arabic, Hebrew, manga), where the next page is on the left: it flips which edge, and which
+ * way of swiping, goes on.
  */
 class EdgeTapNavigator(
     private val navigator: OverflowableNavigator,
     private val viewWidth: () -> Int,
     private val onCenterTap: () -> Unit,
     private val enabled: () -> Boolean,
-    private val rightToLeft: () -> Boolean = { false },
+    private val rightToLeft: () -> Boolean,
     /**
      * issue #583 — after each forward turn, with what [OverflowableNavigator.goForward] said.
      * Reflowable EPUBs say true even on the last page, so the caller checks the page moved.
@@ -63,11 +62,10 @@ class EdgeTapNavigator(
             onCenterTap()
             return true
         }
-        val rtl = rightToLeft()
-        return when (ReaderTapZone.at(tapPosition(event.point.x, width))) {
-            ReaderTapZone.LEFT -> if (rtl) turnForward() else turnBackward()
-            ReaderTapZone.RIGHT -> if (rtl) turnBackward() else turnForward()
-            ReaderTapZone.MIDDLE -> {
+        return when (ReaderTapZone.at(tapPosition(event.point.x, width)).turnsForward(rightToLeft())) {
+            true -> turnForward()
+            false -> turnBackward()
+            null -> {
                 onCenterTap()
                 true
             }
