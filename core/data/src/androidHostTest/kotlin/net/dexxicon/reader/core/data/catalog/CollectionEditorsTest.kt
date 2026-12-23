@@ -29,6 +29,7 @@ import net.dexxicon.reader.core.serverapi.browse.KavitaBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.KomgaBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.StorytellerApi
 import org.junit.Test
+import java.util.Collections
 
 /**
  * issues #731, #732 — putting a book in a collection, taking it out and making a collection, on
@@ -36,8 +37,8 @@ import org.junit.Test
  */
 class CollectionEditorsTest {
 
-    /** A request as sent: `POST /path?query body`. */
-    private val sent = mutableListOf<String>()
+    /** A request as sent: `POST /path?query body`. Some go out at the same time, hence the lock. */
+    private val sent: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val writes get() = sent.filterNot { it.startsWith("GET") }
 
     /** Answers `METHOD /path` or `METHOD /path?query`, the longer one first; the last of a list repeats. */
