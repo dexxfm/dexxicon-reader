@@ -11,6 +11,9 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.alphabeticalOrder
+import net.dexxicon.reader.core.common.alphabetically
+import net.dexxicon.reader.core.common.alphabeticallyNullsLast
 import net.dexxicon.reader.core.common.htmlToPlainText
 import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import net.dexxicon.reader.core.model.Acquisition
@@ -184,7 +187,7 @@ class StorytellerCatalogSource(
         val needle = query?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val all = seriesGroups(server, readable(server))
             .filter { needle == null || needle in it.name.lowercase() }
-            .sortedBy { it.name.lowercase() }
+            .sortedWith(alphabetically { it.name })
         val from = (page * pageSize).coerceAtMost(all.size)
         val to = (from + pageSize).coerceAtMost(all.size)
         BookGroupPage(groups = all.subList(from, to), hasMore = to < all.size)
@@ -208,7 +211,7 @@ class StorytellerCatalogSource(
             // A series always reads in its own order.
             BookGroupKind.SERIES -> {
                 val members = books.filter { book -> book.series.any { it.uuid == group.id } }
-                    .sortedWith(compareBy<StorytellerBook> { it.seriesPosition(group.id) ?: Double.MAX_VALUE }.thenBy { it.title.lowercase() })
+                    .sortedWith(compareBy<StorytellerBook> { it.seriesPosition(group.id) ?: Double.MAX_VALUE }.thenBy(alphabeticalOrder()) { it.title })
                 pageOf(server, members, page, pageSize)
             }
             BookGroupKind.LIBRARY -> pageOf(server, sorted(books, sort), page, pageSize)
@@ -377,11 +380,11 @@ class StorytellerCatalogSource(
         fun sorted(books: List<StorytellerBook>, sort: BookSort): List<StorytellerBook> = when (sort) {
             // Storyteller's timestamps are ISO or SQLite (`2026-10-01 12:00:00`) text; either sorts as text.
             BookSort.RECENT -> books.sortedByDescending { it.createdAt.orEmpty() }
-            BookSort.TITLE -> books.sortedBy { it.title.lowercase() }
+            BookSort.TITLE -> books.sortedWith(alphabetically { it.title })
             BookSort.SERIES -> books.sortedWith(
-                compareBy<StorytellerBook> { it.mainSeries()?.name?.lowercase() ?: "￿" }
+                alphabeticallyNullsLast<StorytellerBook> { it.mainSeries()?.name }
                     .thenBy { it.mainSeries()?.position ?: Double.MAX_VALUE }
-                    .thenBy { it.title.lowercase() },
+                    .thenBy(alphabeticalOrder()) { it.title },
             )
         }
 

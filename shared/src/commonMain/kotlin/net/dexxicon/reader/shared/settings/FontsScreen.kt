@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.data.font.AvailableFontFamily
 import net.dexxicon.reader.core.data.font.BookOrbitFont
 import net.dexxicon.reader.core.data.font.DownloadedFontFamily
@@ -209,7 +210,7 @@ fun FontsScreen(container: AppContainer, onBack: () -> Unit) {
             if (downloaded.isNotEmpty()) {
                 FontsHeading("Downloaded")
                 Column {
-                    downloaded.sortedBy { it.name.lowercase() }.forEach { family ->
+                    downloaded.sortedWith(alphabetically { it.name }).forEach { family ->
                         DownloadedFontRow(family, family.id in missing, busy, state)
                     }
                 }

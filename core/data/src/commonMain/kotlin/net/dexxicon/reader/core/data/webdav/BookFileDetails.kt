@@ -65,22 +65,24 @@ object BookFileReader {
 }
 
 /** Names with numbers compared by value: `page2` before `page10`. */
-internal object NaturalOrder : Comparator<String> {
-    private val CHUNK = Regex("""\d+|\D+""")
-    override fun compare(a: String, b: String): Int {
-        val x = CHUNK.findAll(a.lowercase()).map { it.value }.toList()
-        val y = CHUNK.findAll(b.lowercase()).map { it.value }.toList()
-        for (i in 0 until minOf(x.size, y.size)) {
-            val p = x[i]
-            val q = y[i]
-            val c = if (p[0].isDigit() && q[0].isDigit()) {
-                p.trimStart('0').length.compareTo(q.trimStart('0').length).takeIf { it != 0 }
-                    ?: p.trimStart('0').compareTo(q.trimStart('0'))
-            } else {
-                p.compareTo(q)
-            }
-            if (c != 0) return c
+internal val NaturalOrder: Comparator<String> = numbersByValue(compareBy { it })
+
+private val CHUNK = Regex("""\d+|\D+""")
+
+/** Numbers by their value, and the lower-case text between them in the order of [text]. */
+internal fun numbersByValue(text: Comparator<String>): Comparator<String> = Comparator { a, b ->
+    val x = CHUNK.findAll(a.lowercase()).map { it.value }.toList()
+    val y = CHUNK.findAll(b.lowercase()).map { it.value }.toList()
+    for (i in 0 until minOf(x.size, y.size)) {
+        val p = x[i]
+        val q = y[i]
+        val c = if (p[0].isDigit() && q[0].isDigit()) {
+            p.trimStart('0').length.compareTo(q.trimStart('0').length).takeIf { it != 0 }
+                ?: p.trimStart('0').compareTo(q.trimStart('0'))
+        } else {
+            text.compare(p, q)
         }
-        return x.size.compareTo(y.size)
+        if (c != 0) return@Comparator c
     }
+    x.size.compareTo(y.size)
 }

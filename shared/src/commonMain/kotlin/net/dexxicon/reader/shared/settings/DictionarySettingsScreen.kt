@@ -73,6 +73,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.data.lookup.Dictionaries
 import net.dexxicon.reader.core.data.lookup.DictionaryDownload
 import net.dexxicon.reader.core.data.lookup.DictionaryImport
@@ -122,13 +123,13 @@ internal class DictionarySettingsState(private val ports: LookUpPorts, private v
         }
         scope.launch {
             val translator = ports.translator ?: return@launch
-            _languages.value = translator.languages().sortedBy(::name)
+            _languages.value = translator.languages().sortedWith(alphabetically(::name))
             refresh()
         }
     }
 
     private suspend fun refresh() {
-        _downloaded.value = ports.translator?.downloaded()?.sortedBy(::name)
+        _downloaded.value = ports.translator?.downloaded()?.sortedWith(alphabetically(::name))
     }
 
     fun name(language: String): String = ports.device.languageName(language)
@@ -147,7 +148,7 @@ internal class DictionarySettingsState(private val ports: LookUpPorts, private v
     val readerDictLanguages: List<String>
         get() {
             val own = ports.device.language()
-            return ReaderDict.SIZES.keys.sortedBy(::name).sortedByDescending { it == own }
+            return ReaderDict.SIZES.keys.sortedWith(alphabetically(::name)).sortedByDescending { it == own }
         }
 
     /** The language "Add a dictionary" starts on: the device's, if reader.dict has it. */
@@ -609,7 +610,7 @@ private fun ImportSheet(step: ImportStep.Asking, state: DictionarySettingsState)
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Use it for books in", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val languages = LanguageGuess.LANGUAGES.sortedBy(state::name)
+                val languages = LanguageGuess.LANGUAGES.sortedWith(alphabetically(state::name))
                 LanguageMenu(languages, selected = step.language, label = { state.name(it.orEmpty()) }, onPick = { it?.let(state::importLanguage) }) { open ->
                     DropdownField(state.name(step.language), "Use it for books in", open)
                 }

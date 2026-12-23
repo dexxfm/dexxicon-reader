@@ -12,6 +12,7 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+import net.dexxicon.reader.core.common.alphabeticalOrder
 
 /** issue #506 — the dates one server's Year in Review counts, both ends included. */
 data class YearWindow(val year: Int, val start: LocalDate, val end: LocalDate) {
@@ -215,7 +216,7 @@ fun buildYearStory(
     asOf: LocalDate,
 ): YearStory {
     val data = servers.map { it.second }
-    val books = data.flatMap { it.books }.sortedWith(compareBy({ it.finishedOn }, { it.title.lowercase() }))
+    val books = data.flatMap { it.books }.sortedWith(compareBy<YearBook> { it.finishedOn }.thenBy(alphabeticalOrder()) { it.title })
     val months = (0 until 12).map { m -> data.fold(MonthTime()) { acc, d -> acc + (d.months.getOrNull(m) ?: MonthTime()) } }
     val monthFinished = (1..12).map { m -> books.count { it.finishedOn.month.number == m } }
     val hours = (0 until 24).map { h -> data.sumOf { it.hours.getOrElse(h) { 0L } } }

@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.sites
 
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
 import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
 import androidx.compose.foundation.clickable
@@ -147,7 +148,7 @@ fun AniListSettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenNot
         val lastSync by container.aniListStore.lastSyncAt.collectAsState(initial = null)
         val unmatched by container.aniListNotFound.collectAsState(initial = emptyList())
         val copies by produceState(emptyList<AniListCopy>()) {
-            container.aniListStore.records(AniListInfo.COPY).collect { value = container.aniListInfo.copies().values.sortedBy { it.groupName } }
+            container.aniListStore.records(AniListInfo.COPY).collect { value = container.aniListInfo.copies().values.sortedWith(alphabetically { it.groupName }) }
         }
         val following by produceState<String?>(null, user) {
             value = container.aniListInfo.runCatching { friends() }.getOrNull()?.let { f ->

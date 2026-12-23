@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.readaloud
 
+import net.dexxicon.reader.core.common.alphabeticalOrder
+
 /**
  * issue #611 — one of the phone's voices, as its text-to-speech engine lists it.
  */
@@ -295,7 +297,7 @@ object ReadAloudVoices {
             .filter { it.usable || !it.phoneDefault }
             .mapNotNull { voice -> localeOf(voice.language)?.let { ReadAloudLocale(it, voice.languageName) } }
             .distinctBy { it.code }
-            .sortedWith(compareBy<ReadAloudLocale>({ baseLanguage(it.code) != reading }, { it.name }, { it.code }))
+            .sortedWith(compareBy<ReadAloudLocale> { baseLanguage(it.code) != reading }.thenBy(alphabeticalOrder()) { it.name }.thenBy { it.code })
     }
 
     /** The best voice of one menu entry, [locale]: with [online], online voices first. */

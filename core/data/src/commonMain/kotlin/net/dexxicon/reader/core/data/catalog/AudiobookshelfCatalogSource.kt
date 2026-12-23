@@ -13,6 +13,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.common.htmlToPlainText
 import net.dexxicon.reader.core.data.pairing.AudiobookHalf
 import net.dexxicon.reader.core.model.Acquisition
@@ -214,7 +215,7 @@ class AudiobookshelfCatalogSource(
                     seriesGroup(server, library.id, it.series.id.orEmpty(), it.series.name, it.books)
                 }
             }.flatten()
-            return@call BookGroupPage(found.sortedBy { it.name.lowercase() }, hasMore = false)
+            return@call BookGroupPage(found.sortedWith(alphabetically { it.name }), hasMore = false)
         }
         val pages = libraries.eachConcurrently { library ->
             val url = server.resolve("/api/libraries/${library.id}/series?limit=$pageSize&page=$page&sort=name&minified=1")
@@ -222,7 +223,7 @@ class AudiobookshelfCatalogSource(
             response.results.map { seriesGroup(server, library.id, it.id, it.name, it.books) } to response.total
         }
         BookGroupPage(
-            groups = pages.flatMap { it.first }.sortedBy { it.name.lowercase() },
+            groups = pages.flatMap { it.first }.sortedWith(alphabetically { it.name }),
             hasMore = pages.any { (page + 1) * pageSize < it.second },
         )
     }
@@ -338,7 +339,7 @@ class AudiobookshelfCatalogSource(
     private fun List<BookSummary>.sortedFor(sort: BookSort, addedAt: Map<String, Long> = emptyMap()): List<BookSummary> =
         when (sort) {
             BookSort.RECENT -> sortedByDescending { addedAt[AudiobookHalf.serverBookId(it.id)] ?: 0L }
-            BookSort.TITLE, BookSort.SERIES -> sortedBy { it.title.lowercase() }
+            BookSort.TITLE, BookSort.SERIES -> sortedWith(alphabetically { it.title })
         }
 
     private fun seriesGroup(server: Server, library: String, id: String, name: String, books: List<AbsItem>) = BookGroup(

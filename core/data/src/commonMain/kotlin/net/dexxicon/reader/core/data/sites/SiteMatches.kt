@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.datastore.SiteStore
 
 /**
@@ -50,7 +51,7 @@ class SiteMatches(
     val all: Flow<Map<String, SiteMatch>> = store.records(KIND).map { raw -> raw.mapNotNull { (k, v) -> decode(v)?.let { k to it } }.toMap() }
 
     val unmatched: Flow<List<SiteUnmatched>> = all.map { matches ->
-        matches.filter { it.value.id == null }.map { SiteUnmatched(it.key, it.value) }.sortedBy { it.match.title.lowercase() }
+        matches.filter { it.value.id == null }.map { SiteUnmatched(it.key, it.value) }.sortedWith(alphabetically { it.match.title })
     }
 
     suspend fun cached(key: String): SiteMatch? = store.record(KIND, key)?.let(::decode)

@@ -15,6 +15,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.ByteArrayContent
 import io.ktor.util.encodeBase64
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.datastore.BackupSettings
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
@@ -152,6 +153,6 @@ class WebDavBackups(
 
         /** issue #660 — the WebDAV servers the backup place can use, by name. */
         fun choices(servers: List<Server>): List<Server> =
-            servers.filter { it.type == ServerType.WEBDAV && it.enabled }.sortedBy { it.displayName.lowercase() }
+            servers.filter { it.type == ServerType.WEBDAV && it.enabled }.sortedWith(alphabetically { it.displayName })
     }
 }

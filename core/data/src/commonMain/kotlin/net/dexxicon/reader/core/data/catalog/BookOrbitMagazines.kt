@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import net.dexxicon.reader.core.common.alphabeticalOrder
 import net.dexxicon.reader.core.model.IssueDatePrecision
 import net.dexxicon.reader.core.model.IssueDay
 import net.dexxicon.reader.core.model.IssueEntry
@@ -249,7 +250,7 @@ class BookOrbitMagazines(
         fun newestFirst(magazines: List<Magazine>): List<Magazine> =
             magazines.sortedWith(
                 compareByDescending<Magazine> { it.latest?.date }
-                    .thenBy { it.name.lowercase() },
+                    .thenBy(alphabeticalOrder()) { it.name },
             )
     }
 }

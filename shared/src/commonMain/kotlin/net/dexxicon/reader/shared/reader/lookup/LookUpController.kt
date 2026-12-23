@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.data.lookup.Dictionaries
 import net.dexxicon.reader.core.data.lookup.DictionaryChoice
@@ -431,7 +432,7 @@ class LookUpController(
         }
         val wait = (_state.value?.translate?.step as? TranslateStep.NeedsDownload)?.takeIf { download }
             ?.let { TranslateStep.Downloading(it.languages) } ?: TranslateStep.Working
-        set { it.copy(translate = TranslatePane(from, to, languages.sortedBy { l -> device.languageName(l) }, step ?: wait)) }
+        set { it.copy(translate = TranslatePane(from, to, languages.sortedWith(alphabetically { l -> device.languageName(l) }), step ?: wait)) }
         if (step != null || from == null || to == null) return
         val done = when (val result = translator.translate(selection.text, from, to, download)) {
             is TranslateResult.Done -> TranslateStep.Done(result.text)

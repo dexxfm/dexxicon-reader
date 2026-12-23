@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.reader.xray
 
+import net.dexxicon.reader.core.common.alphabeticalOrder
+
 /**
  * issue #811 — what the card, the list of mentions, All names and the underlines show, from what
  * X-Ray has found. Everything about a name is only from the pages up to the reader's
@@ -112,7 +114,7 @@ class XRayIndex(val saved: XRaySaved, val book: XRayBook) {
             XRayNameRow(i, n.name, n.kind, mentions.size, entry?.text ?: XRayText.firstSeen(book.chapterNumber(first.chapter), first.page, book.chapterTitle(first.chapter)))
         }
         return XRayKind.entries.mapNotNull { kind ->
-            val ofKind = rows.filter { it.kind == kind }.sortedWith(compareByDescending<XRayNameRow> { it.mentions }.thenBy { it.name })
+            val ofKind = rows.filter { it.kind == kind }.sortedWith(compareByDescending<XRayNameRow> { it.mentions }.thenBy(alphabeticalOrder()) { it.name })
             if (ofKind.isEmpty()) null else XRayNameGroup(kind, ofKind)
         }
     }

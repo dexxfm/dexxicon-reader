@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.BookSummary
@@ -59,7 +60,7 @@ class HardcoverMatcher(
             if (match.bookId != null) return@mapNotNull null
             val (serverId, bookId) = splitKey(key) ?: return@mapNotNull null
             HardcoverUnmatched(serverId, bookId, match)
-        }.sortedBy { it.match.title.lowercase() }
+        }.sortedWith(alphabetically { it.match.title })
     }
 
     suspend fun cached(serverId: String, bookId: String): HardcoverMatch? =

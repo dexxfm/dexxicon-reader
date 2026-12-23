@@ -6,6 +6,8 @@ import io.ktor.http.appendPathSegments
 import kotlinx.io.IOException
 import net.dexxicon.reader.core.common.DexxiconError
 import net.dexxicon.reader.core.common.Outcome
+import net.dexxicon.reader.core.common.alphabeticalOrder
+import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.common.htmlToPlainText
 import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
@@ -97,7 +99,7 @@ class CalibreCatalogSource(
             category.items.forEach { counts[it.name] = (counts[it.name] ?: 0) + it.count }
         }
         val wanted = query?.trim().orEmpty()
-        val names = counts.keys.filter { it.contains(wanted, ignoreCase = true) }.sortedBy { it.lowercase() }
+        val names = counts.keys.filter { it.contains(wanted, ignoreCase = true) }.sortedWith(alphabeticalOrder())
         val from = page * pageSize
         BookGroupPage(
             groups = names.drop(from).take(pageSize).map { name ->
@@ -198,9 +200,9 @@ class CalibreCatalogSource(
 
     private fun merged(books: List<Pair<CalibreBookRef, CalibreBook>>, sort: BookSort) = when (sort) {
         BookSort.RECENT -> books.sortedByDescending { it.second.timestamp.orEmpty() }
-        BookSort.TITLE -> books.sortedBy { (it.second.titleSort ?: it.second.title).lowercase() }
+        BookSort.TITLE -> books.sortedWith(alphabetically { it.second.titleSort ?: it.second.title })
         BookSort.SERIES -> books.sortedWith(
-            compareBy({ it.second.series.orEmpty().lowercase() }, { it.second.seriesIndex ?: 0.0 }),
+            alphabetically<Pair<CalibreBookRef, CalibreBook>> { it.second.series.orEmpty() }.thenBy { it.second.seriesIndex ?: 0.0 },
         )
     }
 

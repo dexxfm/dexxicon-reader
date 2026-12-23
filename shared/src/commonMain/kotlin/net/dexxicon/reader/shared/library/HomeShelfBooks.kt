@@ -1,5 +1,7 @@
 package net.dexxicon.reader.shared.library
 
+import net.dexxicon.reader.core.common.alphabetically
+import net.dexxicon.reader.core.common.alphabeticallyNullsLast
 import net.dexxicon.reader.core.model.AggregatedBook
 import net.dexxicon.reader.core.model.BookCopy
 import net.dexxicon.reader.core.model.BookSort
@@ -80,7 +82,7 @@ private fun List<AggregatedBook>.shownFor(state: LibraryUiState, finishedHere: S
     }
     return when (state.sort) {
         BookSort.RECENT -> books
-        BookSort.TITLE -> books.sortedBy { it.title.lowercase() }
-        BookSort.SERIES -> books.sortedWith(compareBy({ it.series?.lowercase() ?: "￿" }, { it.seriesIndex ?: Double.MAX_VALUE }))
+        BookSort.TITLE -> books.sortedWith(alphabetically { it.title })
+        BookSort.SERIES -> books.sortedWith(alphabeticallyNullsLast<AggregatedBook> { it.series }.thenBy { it.seriesIndex ?: Double.MAX_VALUE })
     }
 }
