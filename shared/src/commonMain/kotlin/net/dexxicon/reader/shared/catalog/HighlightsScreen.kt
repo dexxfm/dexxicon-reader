@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared.catalog
 
+import net.dexxicon.reader.core.designsystem.theme.passage
 import net.dexxicon.reader.shared.detailForOpening
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -310,14 +311,16 @@ private fun HighlightCard(highlight: Highlight, onClick: () -> Unit) {
                 // Three lines, then "…" — the full text is one tap away in the book.
                 Text(
                     highlight.text,
-                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyMedium.passage(),
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
                 highlight.note?.takeIf { it.isNotBlank() }?.let {
                     Text(
                         it,
-                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodySmall.passage(),
                         fontStyle = FontStyle.Italic,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -368,7 +371,7 @@ private fun WordCard(word: SavedWord, onRemove: () -> Unit) {
             ) {
                 Text(word.word, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 if (word.meaning.isNotBlank()) {
-                    Text(word.meaning, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Text(word.meaning, style = MaterialTheme.typography.bodyMedium.passage(), maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
                 if (word.sentence.isNotBlank()) {
                     Text(

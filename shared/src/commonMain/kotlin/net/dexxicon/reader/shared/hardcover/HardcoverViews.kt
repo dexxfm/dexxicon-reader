@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.core.data.hardcover.HardcoverBookPanel
 import net.dexxicon.reader.core.data.hardcover.HardcoverGoalView
 import net.dexxicon.reader.core.data.hardcover.HardcoverLoad
+import net.dexxicon.reader.core.designsystem.theme.passage
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverOAuth
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverReview
 import net.dexxicon.reader.shared.social.FriendsSection
@@ -231,7 +232,7 @@ internal fun ReviewCard(review: HardcoverReview, spoilerShown: Boolean, onShowSp
             } else if (text.isNotEmpty()) {
                 Text(
                     text,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.passage(),
                     maxLines = if (expanded) Int.MAX_VALUE else 6,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Show less" else "Show all") {

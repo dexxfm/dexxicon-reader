@@ -916,6 +916,8 @@ private fun StoryText(
         overflow = TextOverflow.Ellipsis,
         style = TextStyle(
             fontFamily = family ?: MaterialTheme.typography.bodyLarge.fontFamily,
+            textDirection = MaterialTheme.typography.bodyLarge.textDirection,
+            textAlign = MaterialTheme.typography.bodyLarge.textAlign,
             lineHeight = lineHeight?.let { (size * it).sp } ?: TextStyle.Default.lineHeight,
             lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
         ),

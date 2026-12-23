@@ -591,7 +591,7 @@ private fun TrackInfo(state: PlayerUiSnapshot, centered: Boolean) {
         Text(
             state.title,
             style = MaterialTheme.typography.headlineMedium,
-            textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+            textAlign = if (centered) TextAlign.Center else null,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )

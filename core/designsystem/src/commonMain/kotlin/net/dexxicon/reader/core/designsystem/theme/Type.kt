@@ -2,9 +2,13 @@ package net.dexxicon.reader.core.designsystem.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.core.designsystem.generated.resources.Res
 import net.dexxicon.reader.core.designsystem.generated.resources.figtree_bold
@@ -36,36 +40,53 @@ private fun figtree(): FontFamily = FontFamily(
     Font(Res.font.figtree_extrabold, FontWeight.ExtraBold),
 )
 
-/** Applies [family] to every M3 type-scale slot, keeping each slot's own weight/size/spacing —
- * the mockup uses one face for both heading and body, so this is a blanket swap rather than
- * per-slot cherry-picking. Weights this family doesn't declare (e.g. M3's default Medium on
- * several slots) fall back to Compose's normal nearest-match font synthesis. */
-private fun Typography.withFontFamily(family: FontFamily): Typography = copy(
-    displayLarge = displayLarge.copy(fontFamily = family),
-    displayMedium = displayMedium.copy(fontFamily = family),
-    displaySmall = displaySmall.copy(fontFamily = family),
-    headlineLarge = headlineLarge.copy(fontFamily = family),
-    headlineMedium = headlineMedium.copy(fontFamily = family),
-    headlineSmall = headlineSmall.copy(fontFamily = family),
-    titleLarge = titleLarge.copy(fontFamily = family),
-    titleMedium = titleMedium.copy(fontFamily = family),
-    titleSmall = titleSmall.copy(fontFamily = family),
-    bodyLarge = bodyLarge.copy(fontFamily = family),
-    bodyMedium = bodyMedium.copy(fontFamily = family),
-    bodySmall = bodySmall.copy(fontFamily = family),
-    labelLarge = labelLarge.copy(fontFamily = family),
-    labelMedium = labelMedium.copy(fontFamily = family),
-    labelSmall = labelSmall.copy(fontFamily = family),
+/** Changes every M3 type-scale slot in the same way: one face, and one rule for its direction,
+ * for headings and body alike (issue #402, issue #895). */
+internal fun Typography.eachStyle(change: (TextStyle) -> TextStyle): Typography = copy(
+    displayLarge = change(displayLarge),
+    displayMedium = change(displayMedium),
+    displaySmall = change(displaySmall),
+    headlineLarge = change(headlineLarge),
+    headlineMedium = change(headlineMedium),
+    headlineSmall = change(headlineSmall),
+    titleLarge = change(titleLarge),
+    titleMedium = change(titleMedium),
+    titleSmall = change(titleSmall),
+    bodyLarge = change(bodyLarge),
+    bodyMedium = change(bodyMedium),
+    bodySmall = change(bodySmall),
+    labelLarge = change(labelLarge),
+    labelMedium = change(labelMedium),
+    labelSmall = change(labelSmall),
 )
 
+/**
+ * issue #895 — Arabic and Hebrew text runs from the right, with its brackets, numbers and full stop
+ * where they belong: a text goes the way its own first letters do. Titles and labels stay on the
+ * left all the same, under their covers and beside their icons; a longer [passage] starts on the
+ * right too. On a phone that is itself in Arabic or Hebrew everything already runs from the right,
+ * and stays so.
+ */
+internal fun TextStyle.followingItsLetters(layout: LayoutDirection): TextStyle =
+    if (layout == LayoutDirection.Ltr) copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left) else this
+
+/** issue #895 — this style for a description, a review or a quote: each starts on the side its language does. */
+fun TextStyle.passage(): TextStyle = copy(textAlign = TextAlign.Start)
+
 @Composable
-internal fun dexxiconTypography(): Typography = Typography().withFontFamily(figtree()).run {
-    copy(
-        // issue #395 — big titles are heavy and set close.
-        headlineLarge = headlineLarge.merge(TextStyle(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)),
-        headlineMedium = headlineMedium.merge(TextStyle(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)),
-        titleLarge = titleLarge.merge(TextStyle(fontWeight = FontWeight.ExtraBold)),
-        titleMedium = titleMedium.merge(TextStyle(fontWeight = FontWeight.SemiBold)),
-        labelLarge = labelLarge.merge(TextStyle(letterSpacing = 0.1.sp)),
-    )
+internal fun dexxiconTypography(): Typography {
+    val family = figtree()
+    val layout = LocalLayoutDirection.current
+    // Each slot keeps its own weight, size and spacing. Weights the family doesn't declare fall
+    // back to Compose's normal nearest match.
+    return Typography().eachStyle { it.copy(fontFamily = family).followingItsLetters(layout) }.withAppWeights()
 }
+
+private fun Typography.withAppWeights(): Typography = copy(
+    // issue #395 — big titles are heavy and set close.
+    headlineLarge = headlineLarge.merge(TextStyle(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)),
+    headlineMedium = headlineMedium.merge(TextStyle(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)),
+    titleLarge = titleLarge.merge(TextStyle(fontWeight = FontWeight.ExtraBold)),
+    titleMedium = titleMedium.merge(TextStyle(fontWeight = FontWeight.SemiBold)),
+    labelLarge = labelLarge.merge(TextStyle(letterSpacing = 0.1.sp)),
+)

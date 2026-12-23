@@ -3,6 +3,7 @@ package net.dexxicon.reader.shared.reader.epub
 import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.designsystem.theme.einkSheetScrim
 import net.dexxicon.reader.core.designsystem.theme.EinkAwareSheetHandle
+import net.dexxicon.reader.core.designsystem.theme.passage
 import net.dexxicon.reader.shared.reader.ScreenRefreshFlash
 import net.dexxicon.reader.shared.reader.PageTurnQuestionHost
 import net.dexxicon.reader.shared.reader.PageTurnSettings
@@ -1107,7 +1108,7 @@ private fun HighlightEditor(
             .imePadding()
             .navigationBarsPadding(),
     ) {
-        Text(highlight.text, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Text(highlight.text, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium.passage(), maxLines = 4, overflow = TextOverflow.Ellipsis)
         if (highlight.bookOrbitCreatePending) {
             Text(
                 "The BookOrbit upload could not be confirmed. Check the server before retrying.",

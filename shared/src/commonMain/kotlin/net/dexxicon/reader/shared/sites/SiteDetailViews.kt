@@ -61,6 +61,7 @@ import net.dexxicon.reader.core.data.sites.ReadingSite
 import net.dexxicon.reader.core.data.sites.SiteCandidate
 import net.dexxicon.reader.core.data.sites.SiteUnmatched
 import net.dexxicon.reader.core.data.sites.AniListMangaFriends
+import net.dexxicon.reader.core.designsystem.theme.passage
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.serverapi.anilist.AniListReview
 import net.dexxicon.reader.core.serverapi.metron.Metron
@@ -265,7 +266,7 @@ internal fun AniListReviewCard(review: AniListReview, spoilerShown: Boolean, onS
             } else if (text.isNotEmpty()) {
                 Text(
                     text,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.passage(),
                     maxLines = if (expanded) Int.MAX_VALUE else 6,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Show less" else "Show all") { expanded = !expanded },
