@@ -1248,7 +1248,7 @@ private fun DetailsSection(detail: BookDetail) {
         detail.narratorLine.takeIf { it.isNotBlank() }?.let { "Narrator" to it },
         detail.publisher?.let { "Publisher" to it },
         detail.publishedDate?.let { "Published" to it },
-        detail.language?.let { "Language" to it },
+        detail.language?.let { "Language" to bookLanguageName(it) },
         detail.isbn?.let { "ISBN" to it },
         detail.pageCount?.let { "Pages" to it.toString() },
         // issue #819 — an audiobook's length, where a book has its pages.
