@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import net.dexxicon.reader.core.common.decodeHtmlEntities
 import net.dexxicon.reader.core.network.NO_AUTH_HEADER
 
 internal fun lookUpFailure(e: Throwable): LookUpFailure =
@@ -98,8 +99,6 @@ object WiktionaryPage {
     private val FORM_OF = Regex("form-of-definition-link\".*?<a [^>]*title=\"([^\"]+)\"")
     private val TAG = Regex("<[^>]+>")
     private val SPACES = Regex("\\s+")
-    private val ENTITY = Regex("&(#x?[0-9a-fA-F]+|[a-zA-Z]+);")
-    private val NAMED = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ", "ndash" to "–", "mdash" to "—")
 
     /** The entries for [language] (a base code, "de"), else English, else whichever come first; null for none. */
     fun definition(page: JsonObject, word: String, language: String?): WordDefinition? {
@@ -123,7 +122,7 @@ object WiktionaryPage {
             .mapNotNull { it as? JsonObject }.filter { it.string("language") != SHARED }
             .flatMap { (it["definitions"] as? JsonArray).orEmpty() }
             .mapNotNull { (it as? JsonObject)?.string("definition") }.filter { plain(it).isNotEmpty() }
-        val bases = meanings.map { FORM_OF.find(it)?.groupValues?.get(1)?.let(::decode) }
+        val bases = meanings.map { FORM_OF.find(it)?.groupValues?.get(1)?.decodeHtmlEntities() }
         return bases.firstOrNull()?.takeIf { it != word && null !in bases }
     }
 
@@ -148,17 +147,7 @@ object WiktionaryPage {
     /** The words of a piece of HTML, without any list nested in it (Wiktionary's finer meanings). */
     internal fun plain(html: String): String {
         val text = html.replace('\n', ' ').replace(HIDDEN, "").replace(NESTED_LIST, "").replace(TAG, "")
-        return decode(text).replace(SPACES, " ").replace(" ,", ",").replace("( ", "(").replace(" )", ")").trim().trimEnd(':')
-    }
-
-    private fun decode(text: String): String = ENTITY.replace(text) { m ->
-        val name = m.groupValues[1]
-        val code = when {
-            name.startsWith("#x", ignoreCase = true) -> name.drop(2).toIntOrNull(16)
-            name.startsWith("#") -> name.drop(1).toIntOrNull()
-            else -> null
-        }
-        if (code != null && code in 1..0xFFFF) code.toChar().toString() else NAMED[name] ?: m.value
+        return text.decodeHtmlEntities().replace(SPACES, " ").replace(" ,", ",").replace("( ", "(").replace(" )", ")").trim().trimEnd(':')
     }
 
     private const val SHARED = "Translingual"

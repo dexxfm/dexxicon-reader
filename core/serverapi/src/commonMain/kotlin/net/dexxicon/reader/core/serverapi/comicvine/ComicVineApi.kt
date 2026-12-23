@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import net.dexxicon.reader.core.common.decodeHtmlEntities
 import net.dexxicon.reader.core.network.apiResponse
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverApi
 
@@ -340,7 +341,7 @@ private fun JsonObject.int(name: String): Int? {
 
 /**
  * issue #586 — Comic Vine's descriptions are HTML articles; the app shows plain text. Block
- * ends become line breaks, tags go, the common entities are decoded, and runs of blank lines
+ * ends become line breaks, tags go, entities are decoded, and runs of blank lines
  * shrink to one. Null when nothing is left.
  */
 internal fun cvPlainText(html: String): String? {
@@ -348,8 +349,7 @@ internal fun cvPlainText(html: String): String? {
         .replace(Regex("(?i)<br\\s*/?>"), "\n")
         .replace(Regex("(?i)</(p|div|h[1-6]|li|tr|blockquote|figure|table|ul|ol)\\s*>"), "\n")
     val text = withBreaks.replace(Regex("<[^>]*>"), "")
-    val decoded = decodeEntities(text)
-    return decoded
+    return text.decodeHtmlEntities()
         .lines()
         .map { it.replace(Regex("[ \\t\\u00A0]+"), " ").trim() }
         .joinToString("\n")
@@ -357,24 +357,3 @@ internal fun cvPlainText(html: String): String? {
         .trim()
         .takeIf { it.isNotEmpty() }
 }
-
-private val namedEntities = mapOf(
-    "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ",
-    "ndash" to "–", "mdash" to "—", "hellip" to "…", "lsquo" to "‘", "rsquo" to "’",
-    "ldquo" to "“", "rdquo" to "”",
-)
-
-private fun decodeEntities(text: String): String =
-    Regex("&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+);").replace(text) { match ->
-        val body = match.groupValues[1]
-        val codePoint = when {
-            body.startsWith("#x") || body.startsWith("#X") -> body.drop(2).toIntOrNull(16)
-            body.startsWith("#") -> body.drop(1).toIntOrNull()
-            else -> null
-        }
-        when {
-            codePoint != null && codePoint in 1..0xFFFF -> codePoint.toChar().toString()
-            codePoint != null -> match.value
-            else -> namedEntities[body.lowercase()] ?: match.value
-        }
-    }

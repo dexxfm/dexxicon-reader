@@ -85,6 +85,12 @@ class OpdsParserTest {
         assertEquals("application/epub+zip", open.acquisitions.first { it.isOpenAccess }.type)
     }
 
+    /** issue #893 — a French catalog's accents, sent as entities. */
+    @Test
+    fun entitiesInDescriptionsAreLetters() {
+        assertEquals(listOf("Émile & Zoé", "déjà vu"), OpdsText.paragraphsOf("<p>&Eacute;mile &amp; Zo&#233;</p><p>d&eacute;j&agrave; vu</p>"))
+    }
+
     // ---- The client: 2.0 first, 1.2 fallback ------------------------------------------------
 
     private fun client(body: String, contentType: String, seenAccept: MutableList<String> = mutableListOf()) =
