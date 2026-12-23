@@ -125,7 +125,8 @@ data class XRayRead(val found: List<XRayFound>, val notes: List<XRayChunkNote> =
 /**
  * A name a brain found. [sure] names count at once (a model, or the book's own cast list); the rest
  * count once they've come up [XRayLearning.TIMES] times, at least once not at the start of a sentence.
- * [times], [midSentence] and the hints are how often each was seen in this chunk.
+ * [times], [midSentence] and the hints are how often each was seen in this chunk. [nounHints]: met
+ * after an article in German, so an everyday noun (issue #897). [needs]: the times it must come up.
  */
 data class XRayFound(
     val name: String,
@@ -135,6 +136,8 @@ data class XRayFound(
     val midSentence: Int = 0,
     val personHints: Int = 0,
     val placeHints: Int = 0,
+    val nounHints: Int = 0,
+    val needs: Int = XRayLearning.TIMES,
 )
 
 /** A short note on [name] from a chunk, and the page it's from. */

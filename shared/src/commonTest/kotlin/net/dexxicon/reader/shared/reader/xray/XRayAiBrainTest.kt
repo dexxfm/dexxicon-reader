@@ -455,7 +455,7 @@ class XRayAiBrainTest {
     @Test
     fun aBookReadWithoutAiIsReadAgainWithAi() {
         val plain = XRayPlainBrain()
-        val saved = XRaySaved(brain = plain.id, chunkChars = plain.chunkChars, book = "sig", finished = true)
+        val saved = XRaySaved(brain = plain.id, chunkChars = plain.chunkChars, book = "sig", names = listOf(XRayName("Mara")), finished = true)
         assertTrue(XRayBrains.fits(saved, plain, "sig"))
         assertFalse(XRayBrains.fits(saved, XRayAiBrain(FakeModel()), "sig"))
     }
@@ -463,7 +463,7 @@ class XRayAiBrainTest {
     @Test
     fun aWholeBookReadWithAiIsKeptWhileTheAiIsAway() {
         val ai = XRayAiBrain(FakeModel())
-        val finished = XRaySaved(brain = ai.id, chunkChars = ai.chunkChars, book = "sig", finished = true)
+        val finished = XRaySaved(brain = ai.id, chunkChars = ai.chunkChars, book = "sig", names = listOf(XRayName("Mara")), finished = true)
         assertTrue(XRayBrains.fits(finished, XRayPlainBrain(), "sig"))
         assertFalse(XRayBrains.fits(finished.copy(finished = false), XRayPlainBrain(), "sig"))
         assertFalse(XRayBrains.fits(finished, XRayPlainBrain(), "another edition"))

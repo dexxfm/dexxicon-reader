@@ -508,6 +508,8 @@ private fun AllNamesSheet(xray: XRayController) {
     val index by xray.index.collectAsState()
     xray.place.collectAsState().value
     val groups = index?.allNames(xray.pageNow).orEmpty()
+    // issue #897 — without AI there's nothing to go by in a script without capitals.
+    val noCapitals = index?.saved?.noCapitals == true && !xray.brain.summaries
     var kind by remember { mutableStateOf<XRayKind?>(null) }
     val selected = groups.firstOrNull { it.kind == kind } ?: groups.firstOrNull()
     ModalBottomSheet(scrimColor = einkSheetScrim(), dragHandle = EinkAwareSheetHandle, onDismissRequest = xray::hideAllNames) {
@@ -531,7 +533,7 @@ private fun AllNamesSheet(xray: XRayController) {
                 )
             }
             if (selected == null) {
-                Text(XRayText.NO_NAMES, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 24.dp))
+                Text(if (noCapitals) XRayText.NO_CAPITALS else XRayText.NO_NAMES, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 24.dp))
             } else {
                 if (groups.size > 1) {
                     ChoiceRow(
@@ -548,7 +550,7 @@ private fun AllNamesSheet(xray: XRayController) {
                     }
                 }
             }
-            Small(XRayText.allNamesFooter(xray.brain.summaries), Modifier.padding(bottom = 16.dp))
+            if (selected != null) Small(XRayText.allNamesFooter(xray.brain.summaries), Modifier.padding(bottom = 16.dp))
         }
     }
 }

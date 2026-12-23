@@ -106,6 +106,7 @@ class XRayEngine(
                 }
                 val first = book.pageAt(file, range.first, chapter.length)
                 val last = book.pageAt(file, range.last, chapter.length)
+                XRayScripts.hasCapitals(chapter)?.let { s = s.copy(noCapitals = !it) }
                 val known = s.names.map { XRayKnown(it.name, it.kind) }
                 val read = try {
                     withContext(work) { brain.read(XRayChunk(file, k, chapter.substring(range.first, range.last + 1), first, last), known) }

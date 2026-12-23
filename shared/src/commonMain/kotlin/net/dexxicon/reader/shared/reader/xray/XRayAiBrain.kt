@@ -419,12 +419,14 @@ object XRayAnswers {
         known.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { k ->
             if (offsets(text, k.name).isNotEmpty()) return k.name
         }
+        // issue #897 — a script without capitals (Chinese, Arabic): the model's word is taken for it.
+        if (name.none(XRayScripts::isCased)) return name.takeIf { it !in CASELESS_COMMON && offsets(text, it).isNotEmpty() }
         // A name has a capital: "road" and "figs" aren't names. A known one in lower case (a glossary's
         // "salt guild") was matched above.
         if (name.any { it.isUpperCase() } && offsets(text, name).isNotEmpty()) return name
         // As the passage writes it, when the model changed only the case ("SALT GUILD", "kesh").
         val match = Regex(pattern(name), RegexOption.IGNORE_CASE).findAll(text)
-            .firstOrNull { wholeWord(text, it.range.first, it.range.last + 1) } ?: return null
+            .firstOrNull { XRayScripts.wholeWord(text, it.range.first, it.range.last + 1) } ?: return null
         val written = match.value.replace(Regex("\\s+"), " ")
         if (!written.first().isUpperCase() || written in XRayNameFinder.COMMON) return null
         return written
@@ -433,14 +435,17 @@ object XRayAnswers {
     /** Where [name] comes up in [text] as a whole word. */
     internal fun offsets(text: String, name: String): List<Int> {
         if (name.isEmpty()) return emptyList()
-        return Regex(pattern(name)).findAll(text).filter { wholeWord(text, it.range.first, it.range.last + 1) }.map { it.range.first }.toList()
+        return Regex(pattern(name)).findAll(text).filter { XRayScripts.wholeWord(text, it.range.first, it.range.last + 1) }.map { it.range.first }.toList()
     }
 
     /** [name]'s words, any spaces between. */
     private fun pattern(name: String): String = name.split(' ').filter { it.isNotEmpty() }.joinToString("\\s+") { Regex.escape(it) }
 
-    private fun wholeWord(text: String, start: Int, end: Int): Boolean =
-        (start == 0 || !text[start - 1].isLetterOrDigit()) && (end >= text.length || !text[end].isLetterOrDigit())
+    /** Pronouns of two characters or more, in Chinese and Japanese. */
+    private val CASELESS_COMMON = setOf(
+        "我们", "你们", "他们", "她们", "它们", "我們", "你們", "他們", "她們", "它們", "自己", "咱们", "大家", "别人", "別人",
+        "彼女", "私たち", "彼ら", "自分", "あなた", "わたし", "みんな",
+    )
 
     private fun noteOf(raw: String?, name: String): String? {
         val note = raw?.replace(Regex("\\s+"), " ")?.trim()?.trim('"', '“', '”') ?: return null
@@ -469,6 +474,8 @@ object XRayBrains {
      */
     fun fits(saved: XRaySaved, brain: XRayBrain, book: String): Boolean {
         if (saved.book != book) return false
+        // issue #897 — a whole book without one name, from before X-Ray could read its language: read it again.
+        if (saved.finished && saved.names.isEmpty() && saved.noCapitals == null) return false
         if (saved.brain == brain.id && saved.chunkChars == brain.chunkChars) return true
         return saved.finished && isAi(saved.brain) && !isAi(brain.id)
     }
