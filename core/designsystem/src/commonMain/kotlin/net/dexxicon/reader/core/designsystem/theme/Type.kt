@@ -20,6 +20,9 @@ import org.jetbrains.compose.resources.Font
 // iOS has no access to it at all — a bundled file works identically on both. Files + OFL
 // license text: docs/licenses/FIGTREE_OFL.txt.
 //
+// issue #899 — the files also hold Manrope's Cyrillic, Greek and Vietnamese letters, which Figtree
+// doesn't have (docs/licenses/MANROPE_OFL.txt). tools/fonts/build_app_font.py makes them.
+//
 // Phase 4 restructure (issue #126) — this used to be two copies (this module's own
 // R.font.*-based version, and an identical one in shared/theme/Type.kt using Compose
 // Multiplatform resources). Now that this module is KMP, there's one copy, loaded via Compose
