@@ -87,9 +87,6 @@ final class ArrivingFile: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         }
     }
 
-    /// Whether everything has arrived.
-    var isWhole: Bool { lock.withLock { arrived == length && stopped == nil } }
-
     func close() {
         let (waiters, whole) = lock.withLock { () -> ([CheckedContinuation<Void, Error>], Bool) in
             guard !closed else { return ([], false) }

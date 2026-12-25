@@ -30,7 +30,7 @@ enum ComicFile {
         // Left behind by a comic that was open when the app was stopped.
         let leftovers = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         for file in leftovers where file.pathExtension == "part" { try? FileManager.default.removeItem(at: file) }
-        // The CBZ copies versions before 2.7.2 made.
+        // The CBZ copies earlier versions made of every comic.
         try? FileManager.default.removeItem(
             at: FileManager.default.temporaryDirectory.appendingPathComponent("comic-cbz", isDirectory: true)
         )
@@ -50,7 +50,11 @@ enum ComicFile {
             return pages
         }
 
-        let arriving = try await ArrivingFile(source: url, authHeader: authHeader, finished: kept)
+        guard let arriving = try? await ArrivingFile(source: url, authHeader: authHeader, finished: kept) else {
+            // The server didn't say how long the file is, or the sign-in has run out.
+            try await fetchWhole(url, authHeader: authHeader, to: kept)
+            return try await open(file: kept)
+        }
         do {
             try await arriving.need(0..<8)
             if try isRar(arriving.url) {
@@ -65,6 +69,20 @@ enum ComicFile {
             arriving.close()
             throw error
         }
+    }
+
+    private static func fetchWhole(_ url: URL, authHeader: String?, to kept: URL) async throws {
+        var request = URLRequest(url: url)
+        if let authHeader { request.setValue(authHeader, forHTTPHeaderField: "Authorization") }
+        var (file, response) = try await URLSession.shared.download(for: request)
+        if (response as? HTTPURLResponse)?.statusCode != 200,
+           let renewed = await RemoteZipSource.renewedSignIn(request, response) {
+            request.setValue(renewed, forHTTPHeaderField: "Authorization")
+            (file, response) = try await URLSession.shared.download(for: request)
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        try? FileManager.default.removeItem(at: kept)
+        try FileManager.default.moveItem(at: file, to: kept)
     }
 
     private static func open(file: URL) async throws -> ComicPages {
