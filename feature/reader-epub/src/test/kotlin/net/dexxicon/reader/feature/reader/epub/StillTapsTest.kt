@@ -33,13 +33,14 @@ class StillTapsTest {
     private var taps = 0
     private var doubleTaps = 0
 
-    private fun page(doubleTap: Boolean) {
+    private fun page(doubleTap: Boolean, tapsAtOnce: (Offset) -> Boolean = { false }) {
         compose.setContent {
             Box(
                 Modifier.fillMaxSize().testTag("page").pointerInput(Unit) {
                     detectStillTaps(
                         onTap = { taps++ },
                         onDoubleTap = if (doubleTap) ({ doubleTaps++ }) else null,
+                        tapsAtOnce = tapsAtOnce,
                     )
                 },
             )
@@ -120,5 +121,23 @@ class StillTapsTest {
             assertThat(taps).isEqualTo(1)
             assertThat(doubleTaps).isEqualTo(1)
         }
+    }
+
+    /** issue #924 — guided view's side taps: as fast as a swipe, and quick ones each count. */
+    @Test
+    fun `where taps act at once, one doesn't wait and two are two taps`() {
+        page(doubleTap = true, tapsAtOnce = { it.x < 100f })
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("page").performTouchInput { click(Offset(40f, 300f)) }
+        assertThat(taps).isEqualTo(1)
+        compose.onNodeWithTag("page").performTouchInput { doubleClick(Offset(40f, 300f)) }
+        assertThat(taps).isEqualTo(3)
+        assertThat(doubleTaps).isEqualTo(0)
+
+        // Elsewhere a tap still waits for a second one.
+        compose.onNodeWithTag("page").performTouchInput { click(center) }
+        assertThat(taps).isEqualTo(3)
+        compose.mainClock.advanceTimeBy(1_000)
+        assertThat(taps).isEqualTo(4)
     }
 }

@@ -20,17 +20,19 @@ import androidx.compose.ui.input.pointer.isOutOfBounds
  * showed or hid the reader's controls.
  *
  * [onTap] and [onDoubleTap] get where the finger lifted. With a double-tap handler a tap waits
- * the double-tap time first, as with `detectTapGestures`.
+ * the double-tap time first, as with `detectTapGestures` — except where [tapsAtOnce] (issue #924):
+ * there a tap is reported as the finger lifts, and two quick taps are two taps.
  */
 suspend fun PointerInputScope.detectStillTaps(
     onTap: (Offset) -> Unit,
     onDoubleTap: ((Offset) -> Unit)? = null,
+    tapsAtOnce: (Offset) -> Boolean = { false },
 ) {
     awaitEachGesture {
         val down = awaitFirstDown()
         val up = awaitStillUp(down) ?: return@awaitEachGesture
         up.consume()
-        if (onDoubleTap == null) {
+        if (onDoubleTap == null || tapsAtOnce(up.position)) {
             onTap(up.position)
             return@awaitEachGesture
         }
