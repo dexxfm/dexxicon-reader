@@ -100,10 +100,11 @@ private val CURL_FLICK_DISTANCE = 16.dp
  * In guided view (issue #621, Smart zoom before it) a spread shows whole first, then the panels
  * of both its pages are framed one at a time in reading order, with the rest dimmed. A swipe or a
  * tap at the side steps to the next panel, and past the last one turns the page ([GuidedPlace]).
- * Double-tapping a panel frames it, and stepping carries on from there; double-tapping the framed
- * panel (or a gutter) shows the whole spread again. A pinch leaves the panel for free zoom, until
- * it is zoomed back out, the page turns or a panel is double-tapped. A spread whose panels can't
- * be found shows whole ([onNoPanels]) and its pages turn as usual.
+ * A tap at the side steps as the finger lifts, like a swipe, so double-taps are for the middle of
+ * the page (issue #924): double-tapping a panel there frames it, and stepping carries on from it;
+ * double-tapping the framed panel (or a gutter) shows the whole spread again. A pinch leaves the
+ * panel for free zoom, until it is zoomed back out, the page turns or a panel is double-tapped. A
+ * spread whose panels can't be found shows whole ([onNoPanels]) and its pages turn as usual.
  *
  * [onSpreadChanged] reports the spread showing whenever it changes (its leading page is the
  * reading position), and whether a change of layout rather than a page turn brought it. [jumpRequest] moves straight to a page (the page slider).
@@ -434,6 +435,12 @@ fun ComicSpreadPager(
                 val aspects = visual.map(cache::aspect)
                 val base = spreadBaseRect(viewport, aspects, fitWidth)
                 val active = index == pagerState.settledPage && !pagerState.isScrollInProgress
+                fun tapZone(position: Offset): ReaderTapZone {
+                    val width = viewport.width
+                    val zoomed = if (guided) freeZoom else zoom.current(base, viewport).isZoomed
+                    val turns = tapNavigation && !zoomed && width > 0f
+                    return if (turns) ReaderTapZone.at(position.x / width) else ReaderTapZone.MIDDLE
+                }
                 val transform = if (index == pagerState.settledPage) {
                     zoom.current(base, viewport)
                 } else {
@@ -489,12 +496,10 @@ fun ComicSpreadPager(
                                 finishCurl(target.takeIf { turned })
                             }
                         },
+                        tapsAtOnce = { position -> guided && tapZone(position) != ReaderTapZone.MIDDLE },
                         onTap = { position ->
-                            val width = viewport.width
-                            val zoomed = if (guided) freeZoom else zoom.current(base, viewport).isZoomed
-                            val turns = tapNavigation && !zoomed && width > 0f
                             val move: (Boolean) -> Unit = { forward -> if (guided) step(forward) else turn(forward) }
-                            when (if (turns) ReaderTapZone.at(position.x / width) else ReaderTapZone.MIDDLE) {
+                            when (tapZone(position)) {
                                 ReaderTapZone.LEFT -> move(rightToLeft)
                                 ReaderTapZone.RIGHT -> move(!rightToLeft)
                                 ReaderTapZone.MIDDLE -> onToggleChrome()
@@ -564,6 +569,8 @@ private class SpreadGestures(
     val onPan: (Offset) -> Unit,
     val onPinch: (factor: Float, centroid: Offset, pan: Offset) -> Unit,
     val onPanelSwipe: (physicallyForward: Boolean) -> Unit,
+    /** issue #924 — whether a tap here acts as the finger lifts, without waiting for a double-tap. */
+    val tapsAtOnce: (Offset) -> Boolean,
     val onTap: (Offset) -> Unit,
     val onDoubleTap: (Offset) -> Unit,
     /** issue #805 — whether a swipe curls the page (Curl, not zoomed in, not in guided view). */
@@ -606,6 +613,7 @@ private fun SpreadSurface(
                 detectStillTaps(
                     onTap = { if (current.isActive()) current.onTap(it) },
                     onDoubleTap = { if (current.isActive()) current.onDoubleTap(it) },
+                    tapsAtOnce = { current.isActive() && current.tapsAtOnce(it) },
                 )
             }
             .pointerInput(Unit) {
