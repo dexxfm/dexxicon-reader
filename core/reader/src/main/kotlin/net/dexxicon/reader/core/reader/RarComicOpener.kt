@@ -40,7 +40,7 @@ class RarComicOpener @Inject constructor(
 ) {
     /** Where solid archives keep the pages they've unpacked, while open. */
     private val unpackedDir: File by lazy {
-        // The whole-comic copies versions before 2.7.2 made of every CBR; nothing cleared them.
+        // The whole-comic copies earlier versions made of every CBR; nothing cleared them.
         File(context.cacheDir, "comic-cbz").deleteRecursively()
         // And what a comic open when the app was stopped left behind.
         File(context.cacheDir, "comic-pages").apply { deleteRecursively() }
