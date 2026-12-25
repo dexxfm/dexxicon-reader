@@ -14,11 +14,9 @@ import Foundation
 /// record from a `TailCachingResource` seeked to near the very end of the file, so this
 /// oversized range request happens on almost every real book (whose length is rarely an exact
 /// multiple of 6 MiB past that seek point) — confirmed live via NSLog against
-/// books.ballhome.me: two different books both failed with HTTP 416 (Range Not Satisfiable) on
+/// a real server: two different books both failed with HTTP 416 (Range Not Satisfiable) on
 /// a range whose span was exactly 6 MiB − 1 byte. Downloading the whole file up front sidesteps
-/// ranged reads entirely — the same workaround `ComicArchiveNormalizer` needs for a different
-/// reason (RAR-based comics can't be range-streamed at all; see issue #179 for why comics don't
-/// use this cache directly).
+/// ranged reads entirely. Comics have their own way (`ComicFile`).
 enum RemoteFileCache {
     enum DownloadError: Error {
         case badStatus(Int)

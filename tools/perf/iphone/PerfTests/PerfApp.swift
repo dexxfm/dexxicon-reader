@@ -55,7 +55,7 @@ struct PerfApp {
     static func forgetFetchedBooks() throws {
         guard let data = ProcessInfo.processInfo.environment["PERF_DATA"] else { throw Problem("PERF_DATA isn't set") }
         app.terminate()
-        for folder in ["book-cache", "comic-cbz"] {
+        for folder in ["book-cache", "comic-files"] {
             try? FileManager.default.removeItem(atPath: "\(data)/tmp/\(folder)")
         }
     }

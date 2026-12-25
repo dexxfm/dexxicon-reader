@@ -3,7 +3,7 @@ package net.dexxicon.reader.core.reader
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
-class ComicArchiveNormalizerTest {
+class ComicSourceTest {
 
     @Test
     fun `detects cbr and rar by extension`() {

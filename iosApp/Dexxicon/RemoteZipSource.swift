@@ -25,6 +25,18 @@ final class RemoteZipSource: DataSource {
 
     func openRead() async throws -> DataSourceTransaction { Transaction(reader: reader) }
 
+    /// A new `Authorization` value when the server turned the one sent down; else nil.
+    static func renewedSignIn(_ request: URLRequest, _ response: URLResponse) async -> String? {
+        guard let url = request.url, let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
+        return await withCheckedContinuation { continuation in
+            MainViewControllerKt.renewedAuthHeader(
+                url: url.absoluteString,
+                status: Int32(status),
+                rejected: request.value(forHTTPHeaderField: "Authorization")
+            ) { continuation.resume(returning: $0) }
+        }
+    }
+
     private actor Transaction: DataSourceTransaction {
         private let reader: Reader
         private var offset: UInt64 = 0
@@ -114,23 +126,11 @@ final class RemoteZipSource: DataSource {
             let sent = request
             let (data, response) = try await URLSession.shared.data(for: Self.part(of: sent, range))
             if Self.total(response) != nil { return data }
-            guard let renewed = await Self.renewedSignIn(sent, response) else { throw URLError(.badServerResponse) }
+            guard let renewed = await RemoteZipSource.renewedSignIn(sent, response) else { throw URLError(.badServerResponse) }
             request.setValue(renewed, forHTTPHeaderField: "Authorization")
             let (again, secondResponse) = try await URLSession.shared.data(for: Self.part(of: request, range))
             guard Self.total(secondResponse) != nil else { throw URLError(.badServerResponse) }
             return again
-        }
-
-        /// A new `Authorization` value when the server turned the one sent down; else nil.
-        private static func renewedSignIn(_ request: URLRequest, _ response: URLResponse) async -> String? {
-            guard let url = request.url, let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
-            return await withCheckedContinuation { continuation in
-                MainViewControllerKt.renewedAuthHeader(
-                    url: url.absoluteString,
-                    status: Int32(status),
-                    rejected: request.value(forHTTPHeaderField: "Authorization")
-                ) { continuation.resume(returning: $0) }
-            }
         }
 
         private static func part(of request: URLRequest, _ range: String) -> URLRequest {

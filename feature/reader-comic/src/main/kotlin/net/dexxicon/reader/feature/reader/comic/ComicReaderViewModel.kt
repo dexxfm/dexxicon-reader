@@ -49,8 +49,8 @@ import net.dexxicon.reader.core.datastore.ComicPicture
 import net.dexxicon.reader.core.datastore.ComicPictureChoice
 import net.dexxicon.reader.core.datastore.ComicPictureScope
 import kotlinx.coroutines.flow.stateIn
-import net.dexxicon.reader.core.reader.ComicArchiveNormalizer
 import net.dexxicon.reader.core.reader.PublicationStreamer
+import net.dexxicon.reader.core.reader.RarComicOpener
 import java.io.File
 import net.dexxicon.reader.core.reader.ReaderLocatorStore
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
@@ -88,7 +88,7 @@ class ComicReaderViewModel @Inject constructor(
     private val locatorStore: ReaderLocatorStore,
     private val downloadRepository: DownloadRepository,
     private val streamer: PublicationStreamer,
-    private val archiveNormalizer: ComicArchiveNormalizer,
+    private val rarComics: RarComicOpener,
     private val remoteBookCache: RemoteBookCache,
     private val preferencesStore: ReaderPreferencesStore,
     private val progressRepository: ReadingProgressRepository,
@@ -229,9 +229,7 @@ class ComicReaderViewModel @Inject constructor(
             // issue #349 — read page by page from the server: there's no single file to open.
             streamer.openPages(pageStream, detail.summary.title)
         } else if (localFile != null) {
-            // A downloaded .cbr is repacked to CBZ on first open (no-op for real ZIPs).
-            val normalized = runCatching { archiveNormalizer.fromFile(localFile) }.getOrDefault(localFile)
-            streamer.open(normalized, MediaType.CBZ)
+            rarComics.open(localFile)
         } else {
             val acquisition = detail!!.acquisitions.firstOrNull { it.format == ContentFormat.COMIC }
                 ?: detail.primaryAcquisition
@@ -240,25 +238,19 @@ class ComicReaderViewModel @Inject constructor(
                 return
             }
             val isRar = detail.fileExtension?.lowercase() in setOf("cbr", "rar") ||
-                archiveNormalizer.looksLikeRar(acquisition.href, acquisition.mediaType)
+                rarComics.looksLikeRar(acquisition.href, acquisition.mediaType)
             if (acquisition.relation == AcquisitionRelation.OPEN_ACCESS) {
                 // issue #327 — a whole-file source (Komga, which ignores range requests; an OPDS
-                // catalog's file): fetch it in full, then open the copy (repacked if it's a CBR).
+                // catalog's file): fetch it in full, then open the copy.
                 val file = runCatching { remoteBookCache.fetch(acquisition.href, if (isRar) "cbr" else "cbz") }.getOrNull()
-                    ?.let { runCatching { archiveNormalizer.fromFile(it) }.getOrDefault(it) }
                 if (file == null) {
                     _state.value = ComicReaderState.Error("Couldn't download this comic from the server")
                     return
                 }
-                streamer.open(file, MediaType.CBZ)
+                rarComics.open(file)
             } else if (isRar) {
-                // RAR can't be range-streamed — fetch in full, then repack to CBZ.
-                val cbz = runCatching { archiveNormalizer.fromUrl(acquisition.href) }.getOrNull()
-                if (cbz == null) {
-                    _state.value = ComicReaderState.Error("Couldn't unpack this .cbr comic")
-                    return
-                }
-                streamer.open(cbz, MediaType.CBZ)
+                // issue #923 — read while it downloads.
+                rarComics.open(acquisition.href, acquisition.sizeBytes)
             } else {
                 streamer.open(acquisition.href, MediaType.CBZ)
             }

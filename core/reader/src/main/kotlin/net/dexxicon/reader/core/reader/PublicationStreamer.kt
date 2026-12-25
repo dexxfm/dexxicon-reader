@@ -30,6 +30,14 @@ import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.adapter.pdfium.document.PdfiumDocumentFactory
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.DefaultPublicationParser
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.readium.r2.shared.util.RelativeUrl
+import org.readium.r2.shared.util.Url
+import org.readium.r2.shared.util.data.Container
+import org.readium.r2.shared.util.data.ReadError
+import org.readium.r2.shared.util.resource.InMemoryResource
+import org.readium.r2.shared.util.resource.Resource
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -104,6 +112,34 @@ class PublicationStreamer @Inject constructor(
         return Outcome.Success(Publication(manifest, container, services))
     }
 
+    /**
+     * issue #923 — a CBR, read page by page. Its pages come in the order Readium gives a CBZ's and
+     * under the same addresses, so places saved when CBRs were repacked as CBZs still fit. (Readium
+     * itself would first read every page through, to see what kind of image it is.)
+     */
+    internal fun openRar(comic: RarComic): Outcome<Publication> {
+        val container = RarContainer(comic, io)
+        val pages = container.entries
+            .filterNot { it.filename?.startsWith(".") == true }
+            .sortedBy { it.toString() }
+            .map { Link(href = it, mediaType = imageType(it.extension?.value)) }
+        if (pages.isEmpty()) return Outcome.Failure(DexxiconError.Parse("This comic has no pages the app can show"))
+        val manifest = Manifest(metadata = Metadata(conformsTo = setOf(Publication.Profile.DIVINA)), readingOrder = pages)
+        val services = Publication.ServicesBuilder(positions = PerResourcePositionsService.createFactory(MediaType("image/*")!!))
+        return Outcome.Success(Publication(manifest, container, services))
+    }
+
+    private fun imageType(extension: String?): MediaType? = when (extension?.lowercase()) {
+        "jpg", "jpeg" -> MediaType.JPEG
+        "png" -> MediaType.PNG
+        "gif" -> MediaType.GIF
+        "webp" -> MediaType.WEBP
+        "bmp" -> MediaType.BMP
+        "avif" -> MediaType.AVIF
+        "jxl" -> MediaType.JXL
+        else -> null
+    }
+
     private suspend fun openAsset(
         asset: Asset,
         onCreatePublication: Publication.Builder.() -> Unit,
@@ -120,6 +156,31 @@ class PublicationStreamer @Inject constructor(
             onSuccess = { Outcome.Success(it) },
             onFailure = { Outcome.Failure(DexxiconError.Parse(it.message)) },
         )
+}
+
+/** The pages of [comic] as Readium's resources. */
+private class RarContainer(private val comic: RarComic, private val io: CoroutineDispatcher) : Container<Resource> {
+    /** Pages are unpacked one at a time. */
+    private val turn = Mutex()
+
+    override val entries: Set<Url> = comic.paths.mapNotNullTo(LinkedHashSet(), Url::fromDecodedPath)
+
+    override fun get(url: Url): Resource? {
+        val path = (url as? RelativeUrl)?.path?.takeIf { it in comic.paths } ?: return null
+        return InMemoryResource(sourceUrl = null, properties = Resource.Properties()) {
+            withContext(io) {
+                turn.withLock {
+                    try {
+                        comic.page(path)?.let { Try.success(it) } ?: Try.failure(ReadError.Decoding("No page at $path"))
+                    } catch (e: Exception) {
+                        Try.failure(ReadError.Decoding(e))
+                    }
+                }
+            }
+        }
+    }
+
+    override fun close() = comic.close()
 }
 
 /**

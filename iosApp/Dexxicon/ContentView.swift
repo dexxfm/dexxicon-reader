@@ -52,9 +52,7 @@ struct ComposeView: UIViewControllerRepresentable {
                 // fixed-layout/Divina reuse of EPUBNavigatorViewController (per its 3.8.0
                 // changelog) never actually painted a comic page on a real device, so comics
                 // get their own reader instead, mirroring Android's own from-scratch comic
-                // reader. CBR needs one extra step first — ComicArchiveNormalizer unpacks +
-                // repacks it as a real ZIP, since format sniffing is ZIP-only — but that
-                // happens inside the pager's own async load, transparently to this switch.
+                // reader. Which of the two it is, the pager finds out as it opens it (ComicFile).
                 // issue #183: serverId/bookId/digestUrl mirror the EPUB/PDF cases — position
                 // save/restore is new for this reader too. `title` is new for every case, but
                 // only the comic reader actually needs it — see OnOpenReader's own doc comment
