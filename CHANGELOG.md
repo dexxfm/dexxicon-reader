@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.1 — 2026-12-24
+
+- **Android: PDFs open again on Android 12 to 14** (#919): on phones with a recent Google system update, opening any PDF crashed the app.
+
+This is 2.7.0 plus the fix from 2.6.5, for Android. If you moved from 2.7.0 to 2.6.5, this brings back Read Along (AI) and the other new features. The iPhone and iPad app doesn't have this problem and stays at 2.7.0.
+
 ## 2.7.0 — 2026-12-23
 
 **Read Along (AI)**
