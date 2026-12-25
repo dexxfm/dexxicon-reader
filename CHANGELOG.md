@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.5 — 2026-12-24
+
+- **Android: PDFs open again on Android 12 to 14** (#919): on phones with a recent Google system update, opening any PDF crashed the app. This has been so since 2.6.0.
+
+This is 2.6.4 with only this fix, for Android. Read Along (AI) and the other new features of 2.7.0 are not in it. The iPhone and iPad app doesn't have this problem.
+
 ## 2.6.4 — 2026-12-23
 
 - **Books with titles in Chinese and other non-Latin scripts all show** (#888), reported by mel2oo: the Library took them for copies of one book and showed only the first. Matching a book with its audiobook now works for these titles too.
