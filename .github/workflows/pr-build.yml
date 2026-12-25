@@ -207,6 +207,15 @@ jobs:
         if: ${{ !cancelled() && hashFiles('.editorconfig') != '' }}
         run: ./gradlew checkUnusedImports --console=plain
 
+      # issue #921 — calls to functions that older Android versions don't have, in the app and its
+      # libraries. A PR branched before the check existed skips it.
+      - name: Functions older Android versions don't have
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' && hashFiles('tools/ci/check_android_api.py') != '' }}
+        run: >-
+          python3 tools/ci/check_android_api.py
+          app/build/outputs/apk/debug/app-debug.apk
+          --summary "$GITHUB_STEP_SUMMARY"
+
       - name: Test results
         if: always() && steps.tests.outcome != 'skipped'
         run: |
@@ -405,6 +414,15 @@ jobs:
       - name: Unused imports
         if: ${{ !cancelled() && hashFiles('.editorconfig') != '' }}
         run: ./gradlew checkUnusedImports --console=plain
+
+      # issue #921 — calls to functions that older Android versions don't have, in the app and its
+      # libraries. A PR branched before the check existed skips it.
+      - name: Functions older Android versions don't have
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' && hashFiles('tools/ci/check_android_api.py') != '' }}
+        run: >-
+          python3 tools/ci/check_android_api.py
+          app/build/outputs/apk/debug/app-debug.apk
+          --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Test results
         if: always() && steps.tests.outcome != 'skipped'
