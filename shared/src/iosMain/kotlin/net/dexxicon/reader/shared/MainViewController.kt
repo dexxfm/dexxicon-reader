@@ -93,6 +93,8 @@ import net.dexxicon.reader.core.common.Outcome
 import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.shared.reader.comic.ComicProgressBridge
 import net.dexxicon.reader.shared.reader.comic.ComicReader
+import net.dexxicon.reader.shared.reader.comic.RarBlock
+import net.dexxicon.reader.shared.reader.comic.RarBlocks
 import net.dexxicon.reader.core.data.series.IssueRef
 import net.dexxicon.reader.core.data.series.SeriesStreamRules
 import net.dexxicon.reader.shared.reader.epub.EpubProgressBridge
@@ -1253,6 +1255,11 @@ private fun comicSeries(serverId: String, bookId: String): ComicSeries? {
     }
     return series
 }
+
+/** issue #923 — [RarBlocks.signatureSize] and [RarBlocks.block], for iOS's reading of a CBR as it downloads. */
+fun rarSignatureSize(head: NSData): Int = RarBlocks.signatureSize(head.toByteArray())
+
+fun rarBlock(head: NSData, signatureSize: Int): RarBlock? = RarBlocks.block(head.toByteArray(), signatureSize)
 
 /** Copies an `NSData`'s bytes into a Kotlin array. */
 @OptIn(ExperimentalForeignApi::class)

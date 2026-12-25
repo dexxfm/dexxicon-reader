@@ -1,6 +1,6 @@
 """Write stored (uncompressed) RAR4 and RAR5 archives, per RARLAB's format notes.
 
-Issue #501: makes the rar4.cbr / rar5.cbr fixtures for ComicArchiveNormalizerTest without
+Issue #501: makes the rar4.cbr / rar5.cbr fixtures for RarComicTest without
 needing WinRAR. The fixtures hold two 300x450 PNG pages, page01.png (CRC 7832113f, 1600 bytes)
 and page02.png (CRC d48b806d, 1703 bytes); libarchive (bsdtar) lists and extracts both files.
 

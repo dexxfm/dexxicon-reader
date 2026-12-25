@@ -1,5 +1,4 @@
 import UIKit
-import ReadiumZIPFoundation
 import SharedKit
 
 /// The comic reader's outer owner on iOS: opens the book, resolves where to start via
@@ -8,10 +7,8 @@ import SharedKit
 /// guided view included, the same code Android runs), so all this class does past opening the
 /// book is answer its page requests with each page's encoded image.
 ///
-/// Reads page images directly from the local CBZ file that `ComicArchiveNormalizer` always
-/// produces (it downloads the comic in full and verifies its real magic bytes, unpacking+
-/// repacking as CBZ only when the source turns out to be RAR) via `ReadiumZIPFoundation`, or,
-/// for a comic served page by page (issue #349), straight from the server. Comics used to go
+/// Reads page images straight from the comic (`ComicFile`: a CBZ or a CBR, here or still on its
+/// server), or, for a comic served page by page (issue #349), from the server's own pages. Comics used to go
 /// through Readium's `EPUBNavigatorViewController`, which never painted anything for them on a
 /// real device (issue #179).
 final class ComicPagerViewController: UIViewController {
@@ -22,10 +19,9 @@ final class ComicPagerViewController: UIViewController {
     private let bookId: String
     private let digestUrl: String?
 
-    private var archive: ReadiumZIPFoundation.Archive?
-    /// The archive's images in natural (ascending filename) reading order. Reading direction
-    /// is the shared reader's own live setting ("Right-to-left"), applied when it lays pages out.
-    private var pageEntries: [ReadiumZIPFoundation.Entry] = []
+    /// The comic's pages, in natural (ascending filename) reading order. Reading direction is the
+    /// shared reader's own live setting ("Right-to-left"), applied when it lays pages out.
+    private var pages: ComicPages?
 
     /// issue #349 — a comic served page by page (a Kavita chapter made of several files): its
     /// image URL with `{pageNumber}` (0-based) and its page count, from `:shared`. Nil for a
@@ -36,13 +32,11 @@ final class ComicPagerViewController: UIViewController {
     private var streamFirstPage = 0
 
     /// How many pages this comic has, whichever way it's read.
-    private var pageCount: Int { streamTemplate != nil ? streamCount : pageEntries.count }
+    private var pageCount: Int { streamTemplate != nil ? streamCount : pages?.count ?? 0 }
+
+    private var left = false
 
     private let loadingIndicator = UIActivityIndicatorView(style: .large)
-
-    private static let imageExtensions: Set<String> = [
-        "jpg", "jpeg", "png", "gif", "webp", "bmp",
-    ]
 
     /// `isManga` is no longer read here: the shared reader takes right-to-left from the reader
     /// preferences, as it did before (the old pager's own default was overwritten by the first
@@ -77,6 +71,16 @@ final class ComicPagerViewController: UIViewController {
         Task { await loadPages() }
     }
 
+    /// issue #923 — a comic still downloading stops when its reader is left.
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard isBeingDismissed || navigationController?.isBeingDismissed == true || parent == nil else { return }
+        left = true
+        pages?.close()
+    }
+
+    deinit { pages?.close() }
+
     @MainActor
     private func loadPages() async {
         // issue #349 — no single file to open: every page comes from the server as it's shown.
@@ -96,48 +100,24 @@ final class ComicPagerViewController: UIViewController {
 
         // issue #707 — the server's place is asked for while the comic opens, not after.
         async let place = initialPageFromBridge()
-        var opened = await openRemote()
-        if opened == nil {
-            guard let cbzURL = try? await ComicArchiveNormalizer.normalize(url: url, authHeader: authHeader) else {
-                NSLog("[ComicPager] normalize failed for \(url)")
-                showError("Couldn't open this comic.")
-                return
-            }
-            guard let archive = try? await ReadiumZIPFoundation.Archive(url: cbzURL, accessMode: .read),
-                  let pages = try? await Self.pages(of: archive) else {
-                NSLog("[ComicPager] failed to open archive at \(cbzURL)")
-                showError("Couldn't open this comic.")
-                return
-            }
-            opened = (archive, pages)
+        guard let pages = try? await ComicFile.open(url: url, authHeader: authHeader) else {
+            NSLog("[ComicPager] couldn't open \(url)")
+            showError("Couldn't open this comic.")
+            return
         }
-        guard let (archive, pages) = opened, !pages.isEmpty else {
+        // The reader may have been left while the comic was on its way.
+        guard !left else {
+            pages.close()
+            return
+        }
+        self.pages = pages
+        guard pages.count > 0 else {
             showError("This comic has no readable pages.")
             return
         }
 
-        self.archive = archive
-        pageEntries = pages
-
         let initialPage = await place
-        embedReader(initialPage: (initialPage ?? 1).clamped(to: 1...pageEntries.count))
-    }
-
-    /// issue #707 — the comic read from the server page by page, when it can be; nil means it has
-    /// to be fetched whole first.
-    private func openRemote() async -> (ReadiumZIPFoundation.Archive, [ReadiumZIPFoundation.Entry])? {
-        guard !ComicArchiveNormalizer.isLocal(url),
-              let source = await RemoteZipSource(url: url, authHeader: authHeader),
-              let archive = try? await ReadiumZIPFoundation.Archive(url: nil, dataSource: source, defaultReadChunkSize: 256 * 1024),
-              let pages = try? await Self.pages(of: archive), !pages.isEmpty else { return nil }
-        return (archive, pages)
-    }
-
-    /// The archive's images, in reading order.
-    private static func pages(of archive: ReadiumZIPFoundation.Archive) async throws -> [ReadiumZIPFoundation.Entry] {
-        try await archive.entries()
-            .filter { imageExtensions.contains(($0.path as NSString).pathExtension.lowercased()) }
-            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        embedReader(initialPage: (initialPage ?? 1).clamped(to: 1...pages.count))
     }
 
     /// issue #183: ComicProgressBridge already resolved the local-vs-server position — see
@@ -191,15 +171,13 @@ final class ComicPagerViewController: UIViewController {
         if let template = streamTemplate {
             return await streamedPageData(template: template, index: index)
         }
-        guard let archive, pageEntries.indices.contains(index) else { return nil }
-        var data = Data()
-        guard (try? await archive.extract(pageEntries[index], consumer: { chunk in
-            data.append(chunk)
-        })) != nil else {
-            NSLog("[ComicPager] failed to extract page \(index)")
+        guard let pages, (0..<pages.count).contains(index) else { return nil }
+        do {
+            return try await pages.data(at: index)
+        } catch {
+            NSLog("[ComicPager] failed to read page \(index): \(error)")
             return nil
         }
-        return data
     }
 
     /// issue #349 — one page of a page-streamed comic, straight from the server (the URL

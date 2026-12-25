@@ -67,6 +67,20 @@ class RemoteBookCache @Inject constructor(
         }
     }
 
+    /** The copy of [url] already here, if it's still the server's file (see [fetch]). */
+    internal fun copyOf(url: String, extension: String, sizeBytes: Long? = null): File? =
+        File(cacheDir, "${sha1(url)}.$extension").takeIf { isCurrentCopy(it.length(), sizeBytes) }
+            ?.also { it.setLastModified(System.currentTimeMillis()) }
+
+    /** issue #923 — a file for [url] to download into, for [keep] to take once it's all here. */
+    internal fun newPart(): File = File.createTempFile("book", ".part", cacheDir)
+
+    /** [part] is all of [url]: the copy [copyOf] gives from now on. */
+    internal fun keep(url: String, extension: String, part: File) {
+        val out = File(cacheDir, "${sha1(url)}.$extension")
+        if (part.renameTo(out)) trim(keep = out) else part.delete()
+    }
+
     /** Keeps the copies read last, within [MAX_CACHE_BYTES]; the one being opened always stays. */
     private fun trim(keep: File) {
         val others = cacheDir.listFiles().orEmpty().filter { it != keep && it.extension != "part" }
