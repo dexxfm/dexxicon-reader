@@ -1,38 +1,51 @@
 # Branding
 
 The logo, and listing assets for the app stores (Amazon Appstore, Google Play, App Store). Regenerate
-whenever the icon or the UI changes materially. `concepts/` holds the original logo concepts
-(B became the logo). Moved here from `store/branding/` to match other projects (issue #326).
+whenever the icon or the UI changes materially. Moved here from `store/branding/` to match other
+projects (issue #326).
 
-## Logo colours (issue #324)
+## The logo (issue #927)
+
+A fox's head with an open book and a bookmark, in use since December 2026. `logo.svg` is the original
+artwork ("Scout-Reader") with a see-through background, and `logo-1024x1024.png` is the same picture as
+an image. Everything else is made from `logo.svg`.
 
 | Part | Colour |
 |---|---|
 | Background | `#152238` |
-| Head outline (4.6-unit stroke on the 108-unit canvas) | `#C7CED9` |
+| Head outline and pages | `#C7CED9` |
 | Eyes and nose | `#9AA4B4` |
-| Muzzle | `#57C9B4` (Aqua) |
-| Bookmark | `#8A94A6` |
+| Cheeks, bookmark and book cover | `#60B8FF` |
 
-The muzzle is drawn under the outline. The same artwork is in
-`app/src/main/res/drawable/ic_launcher_foreground.xml` (the source of truth) and the iOS app
-icon, `iosApp/Dexxicon/Assets.xcassets/AppIcon.appiconset/icon-1024.png`.
+**Layout:** on the square icons (`icon.svg`, the store icons, the promo image and the iOS app icon)
+the logo is 78% of the tile's width, centred, which keeps the ears clear of rounded corners. The
+Android launcher icon is smaller: Android crops it to a circle or another shape, so the ears and the
+book stay inside the 66dp circle that every shape shows. Themed icons use one colour, with the blue
+parts half see-through.
 
-**Layout (issue #333):** `icon.svg` centres the fox vertically and scales it 1.25× about the
-tile centre, so it fills about 80% of the tile's height. The store icons, the promo image's
-icon tile, the iOS app icon (rendered straight from `icon.html` at 1024) and the app store
-header (`app-store-header.html`) all use this layout. The Android launcher foreground keeps
-the original, unscaled layout, because Android crops launcher icons to a circle or squircle
-and a 1.25× fox would push the ears out of the adaptive-icon safe zone.
+**Copies of the artwork:** `icon.svg`, `icon.html` and `app-store-header.html` hold it unchanged. The
+Android ones, `app/src/main/res/drawable/ic_launcher_foreground.xml` and `ic_launcher_monochrome.xml`,
+have the head cut where `logo.svg`'s mask leaves a gap round the book, because Android's vector format
+has no masks. The iOS app icon is
+`iosApp/Dexxicon/Assets.xcassets/AppIcon.appiconset/icon-1024.png`.
+
+## Archive
+
+`archive/2026-12-bookmark-fox/` holds the logo used before (the fox with a bookmark tail): its store
+images, sources and early concepts, the Android launcher files and the iOS app icon. Don't use them
+for anything new.
 
 ## Files
 
 | File | Size | Used for |
 |---|---|---|
-| `icon.svg` | vector | Source for the launcher/store icon — the `ic_launcher` adaptive icon flattened (background `#152238` + `ic_launcher_foreground` paths). |
+| `logo.svg` | vector | The original logo artwork, see-through background. |
+| `logo-1024x1024.png` | 1024×1024 | The same picture as an image. |
+| `icon.svg` | vector | The logo on the navy tile: source for the store icons and the iOS app icon. |
 | `icon-512x512.png` | 512×512 | Store icon (Amazon "512 x 512px", Play "hi-res icon"). PNG-32. |
 | `icon-114x114.png` | 114×114 | Amazon small icon. |
 | `promotional-1024x500.png` | 1024×500 | Amazon promotional image / Play feature graphic (landscape). |
+| `app-store-header-5244x2950.png` | 5244×2950 | App Store header, rendered from `app-store-header.html`. |
 | `screenshots/play-phone/` | 1280×2560 | Google Play phone screenshots (Play allows at most 2:1). |
 | `screenshots/play-tablet/` | 2560×1600 | Google Play tablet screenshots, landscape; also Amazon's largest accepted size. |
 | `screenshots/appstore-iphone-6.3/` | 1206×2622 | App Store 6.3" iPhone (iPhone 18 Pro simulator). |
@@ -78,12 +91,9 @@ chrome --headless --disable-gpu --force-device-scale-factor=1 \
 then resize with Pillow to 512 / 114, and composite the 1024×500 promo (icon left, title +
 tagline right, `#152238` background).
 
-When only the icon changes, keep the promo's text: resize the render to 300×300 and paste it
-over the icon tile at (64, 100) (issue #312 did this for the Aqua muzzle). Keep `icon.svg` in
-step with `app/src/main/res/drawable/ic_launcher_foreground.xml`, which is the source of truth
-for the artwork. One intended difference (issue #314): the store icon shifts the mark up 9.25
-units so it is vertically centred on the square, while the launcher keeps its original layout
-for Android's icon masks.
+The 1024 render, without transparency, is also the iOS app icon. When only the icon changes, keep the
+promo's text: resize the render to 300×300 and paste it over the icon tile at (64, 100). The command
+for the App Store header is at the top of `app-store-header.html`.
 
 Screenshots — see "Store screenshots" above. On Android, `adb exec-out screencap -p > x.png`
 per screen, and `adb shell wm size reset` afterwards if the size was forced.
