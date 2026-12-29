@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.7.2 — 2026-12-28
+
+- **CBR comics open much sooner** (#923): a CBR is now read page by page, and one on your server opens while it's still downloading. Before, the app downloaded the whole file and converted it before showing page 1. The converted copies it kept are deleted, which frees space.
+- **Guided view answers taps at once** (#924): a tap at the side of the page moves to the next or previous panel straight away, like a swipe. Double-tapping a panel to go to it now works in the middle half of the screen.
+- **A new app icon** (#927): the fox now has a book.
+
+On iPhone and iPad this follows 2.7.0. On Android it also has the PDF fix from 2.7.1.
+
 ## 2.7.1 — 2026-12-24
 
 - **Android: PDFs open again on Android 12 to 14** (#919): on phones with a recent Google system update, opening any PDF crashed the app.
