@@ -72,6 +72,7 @@ import io.ktor.http.Url
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -226,6 +227,9 @@ import net.dexxicon.reader.shared.endofbook.EndOfBookSessions
 import net.dexxicon.reader.shared.seriesstream.SeriesStream
 import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
 import net.dexxicon.reader.shared.player.NowPlaying
+import net.dexxicon.reader.core.data.profile.ProfileRegistry
+import net.dexxicon.reader.shared.profile.ProfileHost
+import net.dexxicon.reader.shared.profile.ProfilesController
 import net.dexxicon.reader.shared.player.AudiobookRef
 import net.dexxicon.reader.shared.player.PlayerActions
 import net.dexxicon.reader.shared.player.PlayerUiSnapshot
@@ -378,12 +382,38 @@ class AppContainer(
     backupStore: BackupStore? = null,
     /** issue #628 — Google through Play services and WorkManager (Android), iCloud and background tasks (iOS). */
     val backupPlatform: BackupPlatform = NoBackupPlatform,
+    /** issue #937 — this device's profiles; everything else here is the active one's. */
+    profileRegistry: ProfileRegistry? = null,
+    profileHost: ProfileHost? = null,
+    /** issue #937 — what the platform started for this container and [close] should end. */
+    private val onClose: () -> Unit = {},
 ) {
     /** Process-lifetime scope for [AuthHeaderProviderImpl]'s server-list collector — mirrors
      * `:app`'s `@ApplicationScope` (`CoroutineScope(SupervisorJob() + Dispatchers.Default)`)
      * closely enough for this one purpose without needing a second platform-supplied
      * dispatcher; [io] already differs correctly per platform (see this class's doc comment). */
     private val scope = CoroutineScope(SupervisorJob() + io)
+
+    /**
+     * issue #937 — iOS, when another profile opens: ends this one's background work. Not needed
+     * on Android, where changing profiles starts the app again.
+     */
+    fun close() {
+        onClose()
+        scope.cancel()
+    }
+
+    /** issue #937 — switching profiles, and their PINs. Its work outlives [close], which it calls for. */
+    val profiles: ProfilesController? = if (profileRegistry == null || profileHost == null) null else {
+        ProfilesController(
+            registry = profileRegistry,
+            host = profileHost,
+            activeId = profileRegistry.current.active.id,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+            now = { currentTimeMillis() },
+            stopPlayback = { onMiniPlayerDismiss() },
+        )
+    }
 
     private lateinit var realAuthHeaderProvider: AuthHeaderProvider
 
@@ -1039,6 +1069,8 @@ class AppContainer(
             now = { currentTimeMillis() },
             webDav = { webDavBackups.destination(it) },
             webDavForget = { webDavBackups.forget() },
+            // issue #937 — named in the restore list, and thinned out on its own.
+            profile = { profiles?.active?.takeUnless { it.isFirst } },
         ).also { manager -> scope.launch { runCatching { manager.ensureScheduled() } } }
     }
 

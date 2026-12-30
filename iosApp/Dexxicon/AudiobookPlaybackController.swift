@@ -152,15 +152,14 @@ final class AudiobookPlaybackController: NSObject {
     private var lastPushedChapterIndex: Int = -1
     private var coverImage: UIImage?
 
-    /// The `:shared` Kotlin object this whole feature is built around (issue #114) — held
-    /// once rather than re-fetched via `MainViewControllerKt.audiobookProgressSync()` on
-    /// every call; it's the same one process-lifetime instance either way.
-    private lazy var progressSync = MainViewControllerKt.audiobookProgressSync()
+    /// The `:shared` Kotlin object this whole feature is built around (issue #114) — asked for
+    /// each time (issue #937): it's the open profile's, and another profile has its own.
+    private var progressSync: AudiobookProgressSync { MainViewControllerKt.audiobookProgressSync() }
 
     /// issue #425 — Settings › Book Defaults › Audiobooks, as Android's `AudiobookPlayer`
     /// applies them. These hold until the stored ones arrive.
     private var options = AudiobookOptions(speed: 1, skipForwardSeconds: 30, skipBackSeconds: 15, rewindOnResumeMs: 5_000, chapterSlider: false)
-    private lazy var optionsBridge = MainViewControllerKt.audiobookOptions()
+    private var optionsBridge: AudiobookOptionsBridge { MainViewControllerKt.audiobookOptions() }
 
     /// How far playback moves, in either direction, before the position is saved again while
     /// playing — same cadence class as Android's `ServicePositionWriter`. Stopping and seeking
@@ -178,6 +177,10 @@ final class AudiobookPlaybackController: NSObject {
         )
         configureRemoteCommands()
         optionsBridge.observe { [weak self] options in self?.apply(options) }
+        // issue #937 — another profile has options of its own.
+        MainViewControllerKt.onProfileOpened { [weak self] in
+            self?.optionsBridge.observe { options in self?.apply(options) }
+        }
     }
 
     private func apply(_ options: AudiobookOptions) {

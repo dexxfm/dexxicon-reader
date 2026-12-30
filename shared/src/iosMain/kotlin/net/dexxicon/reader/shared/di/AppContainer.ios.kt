@@ -8,8 +8,12 @@ import io.ktor.http.Url
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import net.dexxicon.reader.core.common.profile.ProfileSpace
+import net.dexxicon.reader.core.common.profile.profileDocumentsDirectory
+import net.dexxicon.reader.core.common.profile.profileSupportDirectory
 import net.dexxicon.reader.core.data.download.IosDownloadRepository
 import net.dexxicon.reader.core.database.finish
 import net.dexxicon.reader.core.database.getDatabaseBuilder
@@ -28,13 +32,13 @@ import net.dexxicon.reader.core.datastore.SyncStateStore
 import net.dexxicon.reader.core.network.AuthHeaderProvider
 import net.dexxicon.reader.core.network.createHttpClient
 import net.dexxicon.reader.core.security.CredentialStore
+import net.dexxicon.reader.shared.profile.OpenProfile
 import net.dexxicon.reader.shared.reader.lookup.AppleTranslator
 import net.dexxicon.reader.shared.reader.lookup.IosLookUpDevice
 import net.dexxicon.reader.shared.reader.lookup.dictionaryDirectory
 import platform.Foundation.NSBundle
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSCachesDirectory
-import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHTTPCookieAcceptPolicy
 import platform.Foundation.NSHTTPCookieStorage
@@ -112,6 +116,7 @@ private const val REQUEST_IDLE_TIMEOUT_SECONDS = 15.0
  * on [io][AppContainer]).
  */
 actual fun createAppContainer(context: PlatformContext): AppContainer {
+    val profile = ProfileSpace.active
     val database = getDatabaseBuilder().finish(Dispatchers.Default)
     val credentialStore = CredentialStore()
     // issue #174 — real downloads now: a dedicated authenticated HttpClient (via the same
@@ -126,10 +131,7 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
         downloadLimitBytes = { downloadPreferences.preferences.first().downloadLimitBytes },
         appScope = downloadScope,
         io = Dispatchers.Default,
-        documentsDir = {
-            (NSFileManager.defaultManager.URLsForDirectory(NSDocumentDirectory, NSUserDomainMask).firstOrNull() as? NSURL)
-                ?.path ?: NSFileManager.defaultManager.currentDirectoryPath
-        },
+        documentsDir = { profileDocumentsDirectory(profile) },
     )
     val container = AppContainer(
         engine = darwinEngine(),
@@ -168,12 +170,7 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
             ).firstOrNull() as? NSURL)?.path,
         ) + "/narration",
         // issue #616 — kept with the app's files: details are read once per book, not per launch.
-        webDavDirectory = requireNotNull(
-            (NSFileManager.defaultManager.URLsForDirectory(
-                NSApplicationSupportDirectory,
-                NSUserDomainMask,
-            ).firstOrNull() as? NSURL)?.path,
-        ) + "/webdav",
+        webDavDirectory = profileSupportDirectory(profile) + "/webdav",
         networkStatus = net.dexxicon.reader.core.network.ConnectivityMonitor()::currentStatus,
         // issue #811 — X-Ray's downloaded AI model, kept out of iCloud backups.
         xrayModelDirectory = net.dexxicon.reader.shared.reader.xray.xrayModelDirectory(),
@@ -189,6 +186,10 @@ actual fun createAppContainer(context: PlatformContext): AppContainer {
         // issue #628 — backups.
         backupStore = BackupStore(PlatformStorageContext()),
         backupPlatform = IosBackupPlatform(),
+        // issue #937
+        profileRegistry = OpenProfile.registry,
+        profileHost = OpenProfile,
+        onClose = downloadScope::cancel,
     )
     deferredAuth.delegate = container.authHeaderProvider
     // issue #719 — downloads the app was closed in the middle of.

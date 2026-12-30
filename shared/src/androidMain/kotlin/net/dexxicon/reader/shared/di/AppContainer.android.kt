@@ -8,7 +8,9 @@ import android.os.Build
 import android.provider.Settings
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.Dispatchers
+import net.dexxicon.reader.core.common.profile.profileFilesDir
 import net.dexxicon.reader.core.data.download.AndroidDownloadRepository
+import net.dexxicon.reader.core.data.profile.DeviceProfiles
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.database.finish
 import net.dexxicon.reader.core.database.getDatabaseBuilder
@@ -26,6 +28,7 @@ import net.dexxicon.reader.core.datastore.ReaderPreferencesStore
 import net.dexxicon.reader.core.datastore.SyncStateStore
 import net.dexxicon.reader.core.security.CredentialStore
 import net.dexxicon.reader.core.security.CryptoStore
+import net.dexxicon.reader.shared.profile.AndroidProfileHost
 import net.dexxicon.reader.shared.reader.lookup.AndroidLookUpDevice
 import net.dexxicon.reader.shared.reader.lookup.MlKitTranslator
 import okhttp3.OkHttpClient
@@ -126,7 +129,7 @@ fun createAppContainer(
         // issue #617 — the same folder as the app's own (Hilt) catalog uses.
         narrationDirectory = appContext.cacheDir.resolve("narration").absolutePath,
         // issue #616 — kept with the app's files: details are read once per book, not per launch.
-        webDavDirectory = appContext.filesDir.resolve("webdav").absolutePath,
+        webDavDirectory = appContext.profileFilesDir().resolve("webdav").absolutePath,
         networkStatus = networkStatus,
         // issue #811 — X-Ray's downloaded AI model: not in Android's backup, it's downloaded again instead.
         xrayModelDirectory = xrayModelDirectory,
@@ -138,6 +141,9 @@ fun createAppContainer(
         appVersionName = runCatching {
             appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
         }.getOrNull() ?: "unknown",
+        // issue #937
+        profileRegistry = DeviceProfiles.registry(appContext),
+        profileHost = AndroidProfileHost(appContext),
     )
 }
 

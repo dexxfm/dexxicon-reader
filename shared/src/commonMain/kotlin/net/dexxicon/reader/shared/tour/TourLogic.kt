@@ -4,12 +4,13 @@ import net.dexxicon.reader.core.datastore.TourPrefs
 import net.dexxicon.reader.shared.servers.ServerKind
 
 /**
- * issue #557 — the steps of the first-open welcome, in order: what the app is, add your first
+ * issue #557 — the steps of the first-open welcome, in order: what the app is, your profile
+ * (issue #937), add your first
  * server (the kind list, then the Add server form), what Home, Library and Stats are for, the tour
  * question, then Welcome and Start.
  */
 enum class OnboardingStep {
-    WELCOME, ADD, FORM, HOME, LIBRARY, STATS, TOUR, DONE;
+    WELCOME, PROFILE, ADD, FORM, HOME, LIBRARY, STATS, TOUR, DONE;
 
     /** The next step. Adding a server, or skipping it, both go on to Home's page. */
     val next: OnboardingStep get() = entries.getOrElse(ordinal + 1) { DONE }
@@ -33,6 +34,7 @@ enum class OnboardingStep {
     val label: String
         get() = when (this) {
             WELCOME, DONE -> ""
+            PROFILE -> "Your profile"
             ADD, FORM -> "Your first server"
             HOME, LIBRARY, STATS -> "What’s where"
             TOUR -> "Almost done"
@@ -42,7 +44,7 @@ enum class OnboardingStep {
     val nextLabel: String?
         get() = when (this) {
             WELCOME -> "Get started"
-            ADD, HOME, LIBRARY, STATS -> "Next"
+            PROFILE, ADD, HOME, LIBRARY, STATS -> "Next"
             DONE -> "Start"
             FORM, TOUR -> null
         }

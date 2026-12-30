@@ -18,7 +18,9 @@ import net.dexxicon.reader.core.common.crash.CrashReporter
 import net.dexxicon.reader.core.common.di.ApplicationScope
 import net.dexxicon.reader.core.data.auth.SessionRefreshWorker
 import net.dexxicon.reader.core.data.auth.SignInNotifier
+import net.dexxicon.reader.core.data.download.AndroidDownloadRepository
 import net.dexxicon.reader.core.data.download.CoreDataWorkerFactory
+import net.dexxicon.reader.core.data.profile.DeviceProfiles
 import net.dexxicon.reader.core.database.DexxiconDatabase
 import net.dexxicon.reader.core.media.AudiobookPlayer
 import net.dexxicon.reader.core.model.ContentFormat
@@ -57,6 +59,10 @@ class DexxiconApplication :
     @Inject
     lateinit var crashReporter: CrashReporter
 
+    /** issue #937 — see [resumeProfileDownloads]. */
+    @Inject
+    lateinit var downloads: Lazy<AndroidDownloadRepository>
+
     /** Process-lifetime real player engine (Media3-backed) — see [wireMiniPlayer]'s doc
      * comment for why its state gets bridged into `:shared`'s [AndroidAppContainer] here. */
     @Inject
@@ -73,6 +79,9 @@ class DexxiconApplication :
     lateinit var database: DexxiconDatabase
 
     override fun onCreate() {
+        // issue #937 — first: Hilt opens the settings, database and sign-ins inside super.onCreate(),
+        // and all of them are the active profile's.
+        DeviceProfiles.start(this)
         super.onCreate()
         crashReporter.install()
         // WorkManager.getInstance() + a periodic enqueue does disk I/O; keep it off the
@@ -81,6 +90,13 @@ class DexxiconApplication :
             SessionRefreshWorker.schedule(this)
         }
         wireMiniPlayer()
+        resumeProfileDownloads()
+    }
+
+    /** issue #937 — switching profiles stops the downloads of the one being left; carry on with this one's. */
+    private fun resumeProfileDownloads() {
+        if (!DeviceProfiles.registry(this).current.several) return
+        applicationScope.launch { runCatching { downloads.get().resumeInterrupted() } }
     }
 
     /**

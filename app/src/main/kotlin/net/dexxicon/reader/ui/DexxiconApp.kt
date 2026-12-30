@@ -67,6 +67,12 @@ fun DexxiconApp(
     val signInPrompts by shellViewModel.signInPrompts.collectAsStateWithLifecycle()
     val pendingCrash by shellViewModel.pendingCrash.collectAsStateWithLifecycle()
 
+    val choosingProfile = container.profiles?.let { profiles ->
+        val asking by profiles.asking.collectAsState()
+        val opening by profiles.opening.collectAsState()
+        asking || opening != null
+    } ?: false
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -141,7 +147,8 @@ fun DexxiconApp(
             )
 
             Column(Modifier.fillMaxWidth()) {
-                signInPrompts.forEach { prompt ->
+                // issue #937 — not over "Who's reading?": they name this profile's servers.
+                if (!choosingProfile) signInPrompts.forEach { prompt ->
                     SignInBanner(
                         displayName = prompt.displayName,
                         onClick = { shellViewModel.requestReauth(prompt.serverId) },

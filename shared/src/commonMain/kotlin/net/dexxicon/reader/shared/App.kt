@@ -84,6 +84,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.produceState
@@ -111,6 +112,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.navigation.NavDestination
@@ -229,6 +231,12 @@ import net.dexxicon.reader.shared.sites.SiteNotFoundScreen
 import net.dexxicon.reader.shared.sites.SiteScreen
 import net.dexxicon.reader.shared.settings.ProblemReportRunner
 import net.dexxicon.reader.shared.settings.SettingsScreen
+import net.dexxicon.reader.shared.profile.EditProfileScreen
+import net.dexxicon.reader.shared.profile.NewProfileScreen
+import net.dexxicon.reader.shared.profile.OpeningProfile
+import net.dexxicon.reader.shared.profile.ProfileButton
+import net.dexxicon.reader.shared.profile.ProfileSwitcher
+import net.dexxicon.reader.shared.profile.ProfilesScreen
 import net.dexxicon.reader.shared.settings.SharingSettingsScreen
 import net.dexxicon.reader.shared.readwise.ReadwiseBookRef
 import net.dexxicon.reader.shared.readwise.ReadwiseConnectScreen
@@ -301,6 +309,10 @@ import net.dexxicon.reader.shared.tour.tipDue
 @Serializable private object DictionaryAddRoute
 @Serializable private object HomeLayoutRoute
 @Serializable private object SharingRoute
+/** issue #937 — Settings › Profiles, adding one, and editing one (the first profile's id is empty). */
+@Serializable private object ProfilesRoute
+@Serializable private object NewProfileRoute
+@Serializable private data class EditProfileRoute(val id: String = "")
 @Serializable private object BackupRoute
 /** issue #796 — Settings › Export highlights › Readwise, and connecting it (from a book, or to change the token). */
 @Serializable private object ReadwiseRoute
@@ -394,6 +406,10 @@ private fun SeriesReviewEditRoute.target() = ReviewTarget.Series(serverId, serie
 /** Same breakpoint as native's `DexxiconApp.kt` — Material's "medium" window-width class. */
 private val RAIL_BREAKPOINT = 600.dp
 
+/** issue #937 — how tall the screen has to be for the profile button to stand under the side menu,
+ * with the mini player showing too. */
+private val RAIL_BUTTON_MIN_HEIGHT = 650.dp
+
 
 /** Phase 5 (issue #115) — same breakpoint [BookDetailContent][net.dexxicon.reader.shared.catalog.BookDetailContent]
  * already uses for its own cover/text split, reused here so Library's two-pane switch lines
@@ -454,6 +470,21 @@ fun App(
         AppTheme.SYSTEM -> isSystemInDarkTheme()
         AppTheme.EINK -> false
     }
+    // issue #937 — while someone picks who's reading, and while another profile opens, nothing of
+    // this one is on the screen, or asks anything over it.
+    container.profiles?.let { profiles ->
+        val asking by profiles.asking.collectAsState()
+        val next by profiles.opening.collectAsState()
+        val opening = next
+        if (asking || opening != null) {
+            DexxiconTheme(darkTheme = darkTheme, eink = theme.theme == AppTheme.EINK) {
+                if (opening != null) OpeningProfile(opening) else ProfileSwitcher(profiles, onClose = null)
+            }
+            return
+        }
+    }
+    val profileList = container.profiles?.list?.collectAsState()?.value
+    var switchingProfile by rememberSaveable { mutableStateOf(false) }
     val nowPlaying by container.nowPlaying.collectAsState()
     // Batch B — one LibraryState for both the Library tab and the two-pane layout's Library
     // pane (see LibraryScreen's doc comment). Lazy so nothing loads until Library is opened.
@@ -669,6 +700,13 @@ fun App(
             val showRail = wide && (currentTopLevel != null || showTwoPane) &&
                 sideColumn == null && statusBand == null
 
+            // issue #937 — at the foot of the side menu, or at the top of Home without one (or where
+            // the menu's pill leaves no room under it, as on a phone held sideways).
+            val buttonInRail = showRail && maxHeight >= RAIL_BUTTON_MIN_HEIGHT
+            val profileButton: (@Composable (Dp) -> Unit)? = container.profiles
+                ?.takeIf { profileList?.several == true }
+                ?.let { profiles -> { size -> ProfileButton(profiles, onClick = { switchingProfile = true }, size = size) } }
+
             Scaffold { innerPadding ->
                 // issue #140 — without this, a screen further down the tree (Home/Library's
                 // own Scaffold+TopAppBar) that also asks for WindowInsets.statusBars sees it
@@ -703,6 +741,7 @@ fun App(
                                 icon = { it.icon },
                                 label = { it.label },
                                 onSelect = { nav.switchTopLevel(it) },
+                                foot = profileButton?.takeIf { buttonInRail }?.let { button -> { button(56.dp) } },
                             )
                         }
                         if (showTwoPane) {
@@ -743,6 +782,7 @@ fun App(
                                 onOpenSection = { nav.navigate(HomeSectionRoute(it.name)) },
                                 onOpenGroup = openGroup,
                                 onOpenMagazine = openMagazineOf,
+                                profileButton = profileButton?.takeUnless { buttonInRail }?.let { button -> { button(38.dp) } },
                                 siteShelf = {
                                     MetronNewThisWeek(container, openBookDetail) {
                                         nav.navigate(SiteListRoute(SiteListRef.MT_PULL, "Pull list"))
@@ -971,6 +1011,7 @@ fun App(
                             SettingsScreen(
                                 container = container,
                                 onManageServers = { nav.navigate(ManageServersRoute) },
+                                onOpenProfiles = { nav.navigate(ProfilesRoute) },
                                 onOpenAudiobookDefaults = { nav.navigate(AudiobookDefaultsRoute) },
                                 onOpenBookDefaults = { nav.navigate(BookDefaultsRoute) },
                                 onOpenFonts = { nav.navigate(FontsRoute) },
@@ -1181,6 +1222,24 @@ fun App(
                                 onBack = { nav.popBackStack() },
                                 onDone = { nav.popBackStack() },
                             )
+                        }
+                        composable<ProfilesRoute> {
+                            container.profiles?.let { profiles ->
+                                ProfilesScreen(
+                                    profiles = profiles,
+                                    onAdd = { nav.navigate(NewProfileRoute) },
+                                    onEdit = { nav.navigate(EditProfileRoute(it)) },
+                                    onBack = { nav.popBackStack() },
+                                )
+                            }
+                        }
+                        composable<NewProfileRoute> {
+                            container.profiles?.let { NewProfileScreen(it, onBack = { nav.popBackStack() }) }
+                        }
+                        composable<EditProfileRoute> { entry ->
+                            container.profiles?.let {
+                                EditProfileScreen(it, entry.toRoute<EditProfileRoute>().id, onBack = { nav.popBackStack() })
+                            }
                         }
                         composable<SharingRoute> {
                             SharingSettingsScreen(container = container, onBack = { nav.popBackStack() })
@@ -1476,6 +1535,7 @@ fun App(
                     }
                     // issue #557 — the welcome, the tour offer and the tour's tips, over everything.
                     val openingNow = opening
+                    val addedProfile = container.profiles?.active?.isFirst == false
                     val prefs = tour
                     when {
                         // A moment, while the app works out whether this is a first open.
@@ -1484,12 +1544,17 @@ fun App(
                             container = container,
                             onTourAnswer = { on -> appScope.launch { container.appPreferences.setTourOn(on) } },
                             onFinish = {
-                                appScope.launch { container.appPreferences.setWelcomeDone() }
+                                appScope.launch {
+                                    // issue #937 — an added profile isn't asked about the tour, so it has none.
+                                    if (addedProfile && !welcomeAgain) container.appPreferences.setTourOn(false)
+                                    container.appPreferences.setWelcomeDone()
+                                }
                                 opening = FirstOpen.NONE
                                 welcomeAgain = false
                                 nav.switchTopLevel(TopLevelDestination.HOME)
                             },
                             onClose = if (welcomeAgain) ({ welcomeAgain = false }) else null,
+                            serverOnly = addedProfile && !welcomeAgain,
                         )
                         openingNow == FirstOpen.TOUR_OFFER -> TourOfferScreen { on ->
                             appScope.launch {
@@ -1526,6 +1591,10 @@ fun App(
                                 }
                             }
                         }
+                    }
+                    // issue #937 — "Who's reading?", from the profile button.
+                    container.profiles?.takeIf { switchingProfile }?.let { profiles ->
+                        ProfileSwitcher(profiles, onClose = { switchingProfile = false })
                     }
                 }
             }
