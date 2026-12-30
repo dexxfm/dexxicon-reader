@@ -9,6 +9,7 @@ import kotlinx.io.IOException
 import kotlinx.serialization.SerializationException
 import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.database.dao.HighlightDao
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.HighlightColor
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.serverapi.annotation.AnnotationApi
@@ -32,7 +33,7 @@ internal class BookOrbitAnnotationPush(
                 }
                 continue
             }
-            val url = server.resolve("/api/v1/books/${snapshot.bookId}/annotations/$remoteId")
+            val url = server.resolve("/api/v1/books/${FormatCopy.wholeId(snapshot.bookId)}/annotations/$remoteId")
             // An edit from before BookOrbit uploads (only notes and colours existed then) isn't
             // known field by field, so both go up once. The pull already keeps both locally.
             val legacy = snapshot.pendingUnclassified
@@ -83,7 +84,7 @@ internal class BookOrbitAnnotationPush(
 
     private suspend fun create(server: Server, id: String) {
         val initial = mutationMutex.withLock { dao.find(id) } ?: return
-        val url = server.resolve("/api/v1/books/${initial.bookId}/annotations")
+        val url = server.resolve("/api/v1/books/${FormatCopy.wholeId(initial.bookId)}/annotations")
         try {
             // An offline failure here cannot have created an annotation.
             api.listBookOrbit(url)

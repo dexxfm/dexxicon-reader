@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import net.dexxicon.reader.core.common.Logger
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.NarrationClip
 import net.dexxicon.reader.core.model.NarrationPlaylist
 import net.dexxicon.reader.core.model.NarrationPosition
@@ -40,7 +41,7 @@ class ReadAlongRepository(
         withContext(io) {
             val server = bookOrbit(serverId) ?: return@withContext null
             try {
-                read(server.resolve("/api/v1/epub/$bookId/media-overlay?fileId=$fileId"))
+                read(server.resolve("/api/v1/epub/${FormatCopy.wholeId(bookId)}/media-overlay?fileId=$fileId"))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -111,7 +112,7 @@ private fun List<BookOrbitMediaOverlayResource>.audioBytes(): Long? =
 /** BookOrbit's route for one audio file of a read-along EPUB; each path segment is escaped. */
 internal fun bookOrbitAudioUrl(server: Server, bookId: String, fileId: Long, href: String): String {
     val path = NarrationPlaylist.normalizeHref(href).split('/').joinToString("/") { encodePathSegment(it) }
-    return server.resolve("/api/v1/epub/$bookId/media-overlay/file/$path?fileId=$fileId")
+    return server.resolve("/api/v1/epub/${FormatCopy.wholeId(bookId)}/media-overlay/file/$path?fileId=$fileId")
 }
 
 private fun encodePathSegment(segment: String): String = buildString {

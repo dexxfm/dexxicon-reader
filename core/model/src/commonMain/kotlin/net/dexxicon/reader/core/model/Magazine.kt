@@ -284,7 +284,7 @@ object IssueEnd {
      * nothing to offer.
      */
     fun plan(all: List<IssueEntry>, finishedBookId: String): IssueEndPlan {
-        val finished = all.firstOrNull { it.bookId == finishedBookId }
+        val finished = all.firstOrNull { it.bookId == FormatCopy.wholeId(finishedBookId) }
             ?: return IssueEndPlan(null, emptyList(), 0, upToDate = false, newest = null, olderUnread = emptyList())
         // After a dated issue only dated ones follow: an undated one (a supplement) isn't "next",
         // and finishing the newest dated issue is up to date. It stays under "All issues".

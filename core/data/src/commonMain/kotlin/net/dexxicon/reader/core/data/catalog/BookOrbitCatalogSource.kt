@@ -289,6 +289,7 @@ class BookOrbitCatalogSource(
                     else -> null
                 },
             ),
+            formats = if (summary.format == ContentFormat.AUDIOBOOK) emptyList() else book.textFormats(server, file),
             readAlong = book.takeIf { half == null }?.readAlongFile()?.let { f ->
                 ReadAlongInfo(
                     fileId = f.id,

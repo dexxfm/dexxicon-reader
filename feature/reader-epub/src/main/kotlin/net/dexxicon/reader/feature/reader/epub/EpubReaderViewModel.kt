@@ -367,7 +367,7 @@ class EpubReaderViewModel @Inject constructor(
             runCatching { highlightRepository.syncFromServer(route.serverId, route.bookId) }
         }
         viewModelScope.launch {
-            runCatching { bookmarkRepository.syncFromServer(route.serverId, route.bookId) }
+            runCatching { bookmarkRepository.syncFromServer(route.serverId, route.bookId, ContentFormat.EPUB) }
         }
         viewModelScope.launch {
             // locatorStore.save persists the position and pushes it to KOReader sync.

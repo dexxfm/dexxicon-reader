@@ -45,6 +45,8 @@ class BookActions(
     private val hardcover: HardcoverSync? = null,
     /** issues #585, #587 — MyAnimeList and Metron hear the same changes. */
     private val sites: List<SiteListener> = emptyList(),
+    /** issue #932 — the format a book opens in. */
+    private val formats: BookFormatChoices? = null,
 ) {
     /** issue #551 — see [ReviewEdit]; keyed by "serverId::bookId". */
     private val reviewEdits = MutableStateFlow<Map<String, ReviewEdit>>(emptyMap())
@@ -247,11 +249,18 @@ class BookActions(
             detailOf = { serverId, bookId -> detailOf(serverId, bookId) },
         ) { row, place, lastPage, send -> progressRepository.correctComicPlace(row.serverId, row.bookId, place, lastPage, send) }
 
-    /** Queue an offline copy, or remove one — [currentStatus] `null` means not downloaded. */
-    fun downloadOrRemove(serverId: String, bookId: String, currentStatus: DownloadStatus?) {
+    /**
+     * Queue an offline copy, or remove one — [currentStatus] `null` means not downloaded.
+     *
+     * issue #932 — a book in several formats is kept in the one it opens in. A list that shows a
+     * book once whatever its format ([everyFormat]) removes all that are kept.
+     */
+    fun downloadOrRemove(serverId: String, bookId: String, currentStatus: DownloadStatus?, everyFormat: Boolean = false) {
         scope.launch {
             if (currentStatus == null) {
-                detailOf(serverId, bookId)?.let { downloadRepository.enqueue(it) }
+                detailOf(serverId, bookId)?.let { downloadRepository.enqueue(formats?.open(it) ?: it) }
+            } else if (everyFormat && formats != null) {
+                formats.downloadIds(serverId, bookId).forEach { downloadRepository.remove(serverId, it) }
             } else {
                 downloadRepository.remove(serverId, bookId)
             }

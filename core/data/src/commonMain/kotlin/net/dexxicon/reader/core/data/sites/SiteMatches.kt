@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import net.dexxicon.reader.core.common.alphabetically
 import net.dexxicon.reader.core.datastore.SiteStore
+import net.dexxicon.reader.core.model.FormatCopy
 
 /**
  * Which entry on a reading site a server book (or, for MyAnimeList, a server series) is. [id]
@@ -85,6 +86,7 @@ class SiteMatches(
         const val KIND = "match"
         const val PUSHED = "pushed"
 
-        fun key(serverId: String, id: String) = "$serverId::$id"
+        /** issue #932 — a book's formats are one book to the reading sites. */
+        fun key(serverId: String, id: String) = "$serverId::${FormatCopy.wholeId(id)}"
     }
 }

@@ -168,5 +168,5 @@ class CollectionsRepository(
 
     /** issue #617 — a book's narration, or its audiobook half, is the book itself to its server. */
     private fun wholeBookId(bookId: String): String =
-        NarrationAudio.bookIdOf(bookId) ?: AudiobookHalf.bookIdOf(bookId) ?: bookId
+        AudiobookHalf.serverBookId(NarrationAudio.bookIdOf(bookId) ?: bookId)
 }

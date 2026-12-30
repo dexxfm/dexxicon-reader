@@ -10,6 +10,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.serverapi.bookmark.BookOrbitBookFiles
@@ -52,7 +53,7 @@ internal class BookOrbitPageBookmarks(private val api: BookmarkApi) {
         val key = "${server.id}::$bookId"
         lock.withLock { if (key in files) return files[key] }
         val book = try {
-            api.bookOrbitBookFiles(server.resolve("/api/v1/books/$bookId"))
+            api.bookOrbitBookFiles(server.resolve("/api/v1/books/${FormatCopy.wholeId(bookId)}"))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -77,6 +78,11 @@ internal fun pdfFileOf(book: BookOrbitBookFiles): PdfFile? {
     val file = pdfs.firstOrNull { it.role.equals("primary", ignoreCase = true) } ?: pdfs.firstOrNull() ?: return null
     return PdfFile(file.id, book.pageCount?.takeIf { it > 0 })
 }
+
+/** issue #932 — whether a bookmark was made in a PDF. */
+internal fun isPdfLocator(locatorJson: String?): Boolean = locatorJson != null && runCatching {
+    Json.parseToJsonElement(locatorJson).jsonObject["type"]?.jsonPrimitive?.contentOrNull == PDF_TYPE
+}.getOrDefault(false)
 
 /** The 1-based page a PDF bookmark's Readium locator points to; null for anything but a PDF page. */
 internal fun pdfPageOf(locatorJson: String): Int? = runCatching {

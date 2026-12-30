@@ -5,6 +5,7 @@ import kotlin.math.floor
 import net.dexxicon.reader.core.datastore.SeriesStreamSettings
 import net.dexxicon.reader.core.datastore.StreamAsk
 import net.dexxicon.reader.core.datastore.StreamScope
+import net.dexxicon.reader.core.model.FormatCopy
 
 /** issue #612 — one server's copy of an issue. */
 data class IssueCopy(
@@ -21,7 +22,7 @@ data class SeriesIssue(
     val coverUrl: String? = null,
     val copies: List<IssueCopy>,
 ) {
-    fun isCopy(serverId: String, bookId: String): Boolean = copies.any { it.serverId == serverId && it.bookId == bookId }
+    fun isCopy(serverId: String, bookId: String): Boolean = FormatCopy.wholeId(bookId).let { own -> copies.any { it.serverId == serverId && it.bookId == own } }
 }
 
 /** issue #612 — whole issue numbers none of your servers has, from [first] to [last]. */

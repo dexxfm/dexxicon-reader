@@ -21,6 +21,7 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import net.dexxicon.reader.core.data.pairing.AudiobookHalf
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.model.stats.BookReading
@@ -271,7 +272,7 @@ class GrimmorySessionHistory(
     }
 
     private fun page(server: Server, bookId: String, page: Int) =
-        URLBuilder(server.resolve("/api/v1/reading-sessions/book/$bookId")).apply {
+        URLBuilder(server.resolve("/api/v1/reading-sessions/book/${FormatCopy.wholeId(bookId)}")).apply {
             parameters.append("page", page.toString())
             parameters.append("size", PAGE_SIZE.toString())
         }.buildString()
