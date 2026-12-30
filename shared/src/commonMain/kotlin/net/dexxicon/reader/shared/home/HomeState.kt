@@ -8,6 +8,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.Flow
@@ -131,6 +133,11 @@ class HomeState(
     val catalogServerIds: StateFlow<Set<String>> = container.serverRepository.servers
         .map { servers -> servers.filterNot { it.type.supportsNativeApi }.map { it.id }.toSet() }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /** issue #930 — whether there's a Library to go to from an empty Home. */
+    val hasServers: StateFlow<Boolean> = container.serverRepository.servers
+        .map { it.isNotEmpty() }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
     private val onDeck = MutableStateFlow<List<OnDeckItem>>(emptyList())
     private val lastReport = MutableStateFlow<SyncReport?>(null)
 
@@ -221,6 +228,10 @@ class HomeState(
     init {
         // Reconcile progress with KOReader / other devices (both directions).
         refresh()
+        // issue #930 — Home is first loaded behind the welcome, before there's a server to ask.
+        scope.launch {
+            refreshOnServerChange(container.catalogRepository.serverIds, refreshing) { refresh() }
+        }
         // A group pinned or unpinned in the Library shows up here without a manual refresh.
         // (drop(1): refresh() above already loads the current pins.)
         scope.launch {
@@ -421,6 +432,26 @@ class HomeState(
 }
 
 private const val PINNED_SHELF_SIZE = 20
+
+/** Long enough for a new server's password or sign-in, saved just after it, to be there. */
+internal const val SERVER_SETTLE_MS = 1_000L
+
+/**
+ * issue #930 — calls [refresh] when a server is added, removed, or turned on or off; not for the
+ * servers there at the start. A pass already running started without the change, and
+ * [HomeState.refresh] won't start a second one beside it, so it's waited for.
+ */
+internal suspend fun refreshOnServerChange(
+    serverIds: Flow<Set<String>>,
+    refreshing: Flow<Boolean>,
+    refresh: () -> Unit,
+) {
+    serverIds.distinctUntilChanged().drop(1).collectLatest {
+        delay(SERVER_SETTLE_MS)
+        refreshing.first { running -> !running }
+        refresh()
+    }
+}
 
 /**
  * The saved [HomeLayout] minus pins from servers that have since been removed (issue #254) —
