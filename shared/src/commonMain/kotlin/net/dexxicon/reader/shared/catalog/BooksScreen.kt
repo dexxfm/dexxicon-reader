@@ -71,6 +71,7 @@ import net.dexxicon.reader.core.designsystem.component.FolderViewToggle
 import net.dexxicon.reader.core.designsystem.component.LocalCoverBadges
 import net.dexxicon.reader.core.model.seriesPositionText
 import net.dexxicon.reader.core.designsystem.component.ViewModeToggle
+import net.dexxicon.reader.core.designsystem.component.clearSearchIcon
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
@@ -185,6 +186,11 @@ private fun BooksBody(
                         else -> "Search"
                     },
                 )
+            },
+            // Clearing also ends the search it had run.
+            trailingIcon = clearSearchIcon(state.queryDraft) {
+                state.queryDraft = ""
+                state.search()
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
