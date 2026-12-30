@@ -103,7 +103,7 @@ internal fun PairingSettingsSection(container: AppContainer, onOpenPairs: () -> 
         Column {
             SettingTitle("Download both together")
             SettingDescription(
-                "Whether making a paired book available offline also saves its audiobook",
+                "Whether making a paired book or audiobook available offline also saves the other",
                 Modifier.padding(top = 2.dp, bottom = 8.dp),
             )
             ChoiceRow(
@@ -113,7 +113,7 @@ internal fun PairingSettingsSection(container: AppContainer, onOpenPairs: () -> 
                     when (it) {
                         PairDownload.ASK -> "Ask"
                         PairDownload.BOTH -> "Both"
-                        PairDownload.BOOK_ONLY -> "Book only"
+                        PairDownload.ONE_ONLY -> "Only that one"
                     }
                 },
                 onSelect = { value -> scope.launch { store.setDownload(value) } },
