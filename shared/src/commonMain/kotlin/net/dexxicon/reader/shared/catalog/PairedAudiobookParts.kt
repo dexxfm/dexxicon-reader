@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import net.dexxicon.reader.core.data.pairing.PairMatch
 import net.dexxicon.reader.core.data.pairing.PairedTitle
 import net.dexxicon.reader.core.designsystem.component.CoverImage
+import net.dexxicon.reader.core.designsystem.component.clearSearchIcon
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.ContentFormat
@@ -264,6 +265,11 @@ internal fun PairSheet(pairing: BookPairing, detail: BookDetail, onDismiss: () -
                 onValueChange = { query = it },
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                // Back to what was found for this title, too.
+                trailingIcon = clearSearchIcon(query) {
+                    query = ""
+                    pairing.search("")
+                },
                 placeholder = { Text("Search all servers") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { pairing.search(query) }),

@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.border
+import net.dexxicon.reader.core.designsystem.component.clearSearchIcon
 import net.dexxicon.reader.core.designsystem.theme.LocalEink
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.designsystem.theme.controlContainer
@@ -40,6 +41,7 @@ internal fun LibrarySearchField(
         onValueChange = onQueryChange,
         placeholder = { Text(placeholder) },
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = clearSearchIcon(query) { onQueryChange("") },
         singleLine = true,
         shape = Pill,
         colors = TextFieldDefaults.colors(

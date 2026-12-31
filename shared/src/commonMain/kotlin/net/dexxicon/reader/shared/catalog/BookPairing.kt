@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import net.dexxicon.reader.core.data.PendingAudiobookStart
 import net.dexxicon.reader.core.data.PendingReaderJump
@@ -92,6 +93,7 @@ class BookPairing(
 
     private var own by mutableStateOf<BookDetail?>(null)
     private var job: Job? = null
+    private var searchJob: Job? = null
 
     /** Listen opens the narration's audiobook while it loads; a second tap waits for it. */
     private var opening = false
@@ -375,13 +377,18 @@ class BookPairing(
     fun search(query: String) {
         val detail = own ?: return
         val wanted = if (detail.summary.format == ContentFormat.EPUB) ContentFormat.AUDIOBOOK else ContentFormat.EPUB
+        // One still running would put its results back over a cleared or newer search.
+        searchJob?.cancel()
         if (query.isBlank()) {
             searchResults = null
+            searching = false
             return
         }
         searching = true
-        scope.launch {
-            searchResults = runCatching { container.audiobookPairs.search(query, wanted, detail) }.getOrDefault(emptyList())
+        searchJob = scope.launch {
+            val found = runCatching { container.audiobookPairs.search(query, wanted, detail) }.getOrDefault(emptyList())
+            ensureActive()
+            searchResults = found
             searching = false
         }
     }
