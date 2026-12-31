@@ -11,7 +11,11 @@ import androidx.compose.runtime.Composable
 internal class SteadyInsets(
     /** What the page keeps clear of with everything hidden: notches and cutouts. */
     val hidden: WindowInsets,
-    /** What "Always show header/footer" keeps clear of: the system bars too, shown or not. */
+    /**
+     * What "Always show header/footer" keeps clear of, and so what the page gives up. On iOS the
+     * status bar too, shown or not. On Android (issue #940) only cutouts: the bars rest at the
+     * screen's edge and move over the page while the system bars show.
+     */
     val shown: WindowInsets,
     /** Space an EPUB's page leaves empty under its text by itself, besides its margin, in px. */
     val underText: Int = 0,

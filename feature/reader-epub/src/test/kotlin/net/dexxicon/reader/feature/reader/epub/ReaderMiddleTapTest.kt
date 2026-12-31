@@ -405,6 +405,66 @@ class ReaderMiddleTapTest {
     }
 
     @Test
+    fun `always-shown book bars rest at the screen's edge and move clear of the system bars`() {
+        // issue #940 — the footer stood a navigation bar's height above the edge, hidden or not.
+        var chromeVisible by mutableStateOf(false)
+        var location by mutableStateOf(ReaderBarLocation.BOTTOM_RIGHT)
+        lateinit var composeView: View
+        compose.setContent {
+            composeView = LocalView.current
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().testTag("root")) {
+                    Reader(0, bars(location).copy(alwaysShowBars = true), chromeVisible) {
+                        Box(Modifier.fillMaxSize().testTag("viewport"))
+                    }
+                }
+            }
+        }
+        val status = WindowInsetsCompat.Type.statusBars()
+        val navigation = WindowInsetsCompat.Type.navigationBars()
+        fun systemBars(shown: Boolean) {
+            compose.runOnIdle {
+                chromeVisible = shown
+                ViewCompat.dispatchApplyWindowInsets(
+                    composeView,
+                    WindowInsetsCompat.Builder()
+                        .setInsets(status, if (shown) Insets.of(0, 60, 0, 0) else Insets.NONE)
+                        .setInsetsIgnoringVisibility(status, Insets.of(0, 60, 0, 0))
+                        .setVisible(status, shown)
+                        .setInsets(navigation, if (shown) Insets.of(0, 0, 0, 80) else Insets.NONE)
+                        .setInsetsIgnoringVisibility(navigation, Insets.of(0, 0, 0, 80))
+                        .setVisible(navigation, shown)
+                        .build(),
+                )
+            }
+        }
+        fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        fun bar() = compose.onNodeWithText("Page: 3 / 12").fetchSemanticsNode().boundsInRoot
+
+        systemBars(shown = false)
+        val root = bounds("root")
+        val footer = bar()
+        val page = bounds("viewport")
+        // Its own 4dp padding, nothing more.
+        assertThat(footer.bottom).isAtLeast(root.bottom - 6)
+        assertThat(page.bottom).isAtMost(footer.top)
+
+        systemBars(shown = true)
+        assertThat(bar().bottom).isWithin(0.5f).of(footer.bottom - 80)
+        assertThat(bounds("viewport")).isEqualTo(page)
+
+        compose.runOnIdle { location = ReaderBarLocation.TOP_LEFT }
+        systemBars(shown = false)
+        val header = bar()
+        assertThat(header.top).isAtMost(root.top + 6)
+        systemBars(shown = true)
+        assertThat(bar().top).isWithin(0.5f).of(header.top + 60)
+        // The toolbar starts under the moved header.
+        val toolbar = compose.onNodeWithContentDescription(settings(0)).fetchSemanticsNode().boundsInRoot
+        assertThat(toolbar.top).isAtLeast(bar().bottom)
+    }
+
+    @Test
     fun `taps between the controls reach the page and taps on them do not`() {
         var taps = 0
         compose.setContent {

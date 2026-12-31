@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -60,15 +61,18 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import net.dexxicon.reader.core.datastore.ReaderBarItem
 import net.dexxicon.reader.core.datastore.ReaderBarLocation
 import net.dexxicon.reader.core.datastore.ReaderDisplayPreferences
+import net.dexxicon.reader.core.designsystem.theme.LocalEink
 import kotlin.time.Clock
 
 /**
@@ -212,6 +216,13 @@ internal fun ReaderBars(
     /** What the bars keep clear of at the top and bottom. */
     safeArea: WindowInsets = WindowInsets.safeDrawing,
     /**
+     * issue #940 — system bars that come and go over the bars and aren't in [safeArea]. While they
+     * show, the header and footer move clear of them, over the page. The page keeps its size, and
+     * its insets still hold them, so what stands on it (the toolbar, the slider) ends where the
+     * moved bars begin.
+     */
+    systemBars: WindowInsets = safeArea,
+    /**
      * issue #699 — the bars lie over a page drawn underneath instead of taking space from it:
      * only the bars themselves are painted, and taps between them reach the page.
      */
@@ -236,7 +247,7 @@ internal fun ReaderBars(
             delay(10_000)
         }
     }
-    val color = foreground.copy(alpha = foreground.alpha * 0.7f)
+    val color = readerBarColor(foreground, LocalEink.current)
     // issue #686 — shown bars always sit clear of the status bar, notch and home indicator, and
     // use that space up, so the toolbar under the header doesn't leave a status bar's height of
     // gap when the status bar is hidden.
@@ -259,7 +270,16 @@ internal fun ReaderBars(
         },
     ) {
         if (top) {
-            Column(if (overPage) Modifier.coversPage(background).windowInsetsPadding(topInsets) else Modifier) {
+            Column(
+                if (overPage) {
+                    Modifier.coversPage(background).windowInsetsPadding(topInsets)
+                } else {
+                    // Above the page, which is drawn after it.
+                    Modifier.zIndex(1f)
+                        .offset { IntOffset(0, clearOf(systemBars.getTop(this), safeArea.getTop(this))) }
+                        .background(background)
+                },
+            ) {
                 ReaderBarLine(
                     TOP_LOCATIONS.map { readerBarText(selections, it, values, now) },
                     color, fontFamily, fontSize,
@@ -274,7 +294,15 @@ internal fun ReaderBars(
                 .then(if (overPage) Modifier.consumeWindowInsets(topInsets).consumeWindowInsets(bottomInsets) else Modifier),
         ) { content() }
         if (bottom) {
-            Column(if (overPage) Modifier.coversPage(background).windowInsetsPadding(bottomInsets) else Modifier) {
+            Column(
+                if (overPage) {
+                    Modifier.coversPage(background).windowInsetsPadding(bottomInsets)
+                } else {
+                    Modifier.zIndex(1f)
+                        .offset { IntOffset(0, -clearOf(systemBars.getBottom(this), safeArea.getBottom(this))) }
+                        .background(background)
+                },
+            ) {
                 HorizontalDivider(thickness = androidx.compose.ui.unit.Dp.Hairline, color = color)
                 ReaderBarLine(
                     BOTTOM_LOCATIONS.map { readerBarText(selections, it, values, now) },
@@ -287,6 +315,13 @@ internal fun ReaderBars(
         }
     }
 }
+
+/** issue #940 — how far a bar that sits [safe] px from the screen's edge moves to be clear of a [system] px bar. */
+internal fun clearOf(system: Int, safe: Int): Int = (system - safe).coerceAtLeast(0)
+
+/** The header and footer's text: a little lighter than the book's, but (issue #940) not on e-ink, where that is grey. */
+internal fun readerBarColor(foreground: Color, eink: Boolean): Color =
+    if (eink) foreground else foreground.copy(alpha = foreground.alpha * 0.7f)
 
 /** issue #699 — a control lying over the page: painted, and taps on it don't reach the page. */
 internal fun Modifier.coversPage(color: Color): Modifier = background(color).pointerInput(Unit) {}

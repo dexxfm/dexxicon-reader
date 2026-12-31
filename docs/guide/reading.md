@@ -16,7 +16,8 @@ is used when you have one.
 - Tap the middle of the page to hide the toolbar, the status bar and the header and footer bars.
   While they show, an EPUB's page is drawn smaller, so nothing covers the text.
   Tap it again to bring them back. Turn on **Always show header/footer** (in the header and footer
-  bar settings) to keep the bars on screen while everything else hides.
+  bar settings) to keep the bars on screen while everything else hides. They sit at the edge of the
+  screen, and move clear of the status bar and Android's navigation buttons while those show.
 - Turn pages by swiping. **Page-turn swipe** sets how far you have to drag.
 - **Keep screen on** in display settings or **Settings › Book Defaults › Books › General**
   prevents the screen from sleeping while reading. After 10 minutes without activity, the

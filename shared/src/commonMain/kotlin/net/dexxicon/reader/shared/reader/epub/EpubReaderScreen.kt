@@ -584,6 +584,7 @@ private fun ReaderContent(
         fontFamily = barFont,
         fontSize = barFontSize,
         safeArea = steady.shown,
+        systemBars = WindowInsets.safeDrawing,
         // issue #822 — on Peek the footer always shows, under the page, so the page keeps one size.
         peeking = peek != null,
     ) {
