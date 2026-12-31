@@ -738,6 +738,7 @@ fun App(
                         composable<HomeRoute> {
                             HomeScreen(
                                 state = homeState.value,
+                                onOpenLibrary = { nav.switchTopLevel(TopLevelDestination.LIBRARY) },
                                 onOpenBook = { serverId, bookId -> nav.navigate(BookDetailRoute(serverId, bookId)) },
                                 onOpenReader = onOpenReader,
                                 onOpenSection = { nav.navigate(HomeSectionRoute(it.name)) },

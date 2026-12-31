@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,6 +59,7 @@ import net.dexxicon.reader.core.designsystem.component.CoverAspects
 import net.dexxicon.reader.core.designsystem.component.CoverImage
 import net.dexxicon.reader.core.designsystem.nav.FloatingNavClearance
 import net.dexxicon.reader.core.designsystem.nav.LocalFloatingBarsHeight
+import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.Download
@@ -107,10 +109,12 @@ fun HomeContent(
     modifier: Modifier = Modifier,
     siteShelf: (@Composable () -> Unit)? = null,
     onOpenMagazine: (MagazineRef) -> Unit = {},
+    onOpenLibrary: () -> Unit = {},
 ) {
     val uiState by state.uiState.collectAsState()
     val layout by state.layout.collectAsState()
     val pinned by state.pinnedShelves.collectAsState()
+    val hasServers by state.hasServers.collectAsState()
     val catalogServers by state.catalogServerIds.collectAsState()
 
     val collections = LocalCollections.current
@@ -260,15 +264,22 @@ fun HomeContent(
                             .padding(32.dp),
                         Alignment.Center,
                     ) {
-                        Text(
-                            if (layout.visible.isEmpty()) {
-                                "Every Home shelf is hidden. Turn them back on in Settings › Arrange Home."
-                            } else {
-                                "Books you read or make available offline show up here."
-                            },
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Text(
+                                if (layout.visible.isEmpty()) {
+                                    "Every Home shelf is hidden. Turn them back on in Settings › Arrange Home."
+                                } else {
+                                    "Books you read or make available offline show up here."
+                                },
+                                textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            // issue #930 — a new account has nothing in progress: its books are in Library.
+                            if (hasServers) Button(onClick = onOpenLibrary, shape = Pill) { Text("Open Library") }
+                        }
                     }
                     else -> LazyVerticalGrid(
                         columns = GridCells.Adaptive(112.dp),
