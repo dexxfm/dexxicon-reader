@@ -28,6 +28,7 @@ import net.dexxicon.reader.core.datastore.PairSwitch
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.Chapter
 import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.DownloadStatus
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.detailForOpening
@@ -325,40 +326,49 @@ class BookPairing(
     }
 
     /**
-     * Download, for a book with a paired audiobook: both, or the book only, as the setting says;
-     * asked the first time ([askingDownload]), and the answer kept.
+     * Download, for a book with a paired audiobook, or (issue #931) an audiobook with a paired
+     * book: both, or only this one, as the setting says; asked the first time ([askingDownload]),
+     * and the answer kept.
      */
-    fun download(downloadBook: () -> Unit) {
-        val audio = pairedAudiobook
-        if (audio == null) {
-            downloadBook()
-            return
-        }
-        when (container.pairingSettings.value.download) {
-            PairDownload.BOTH -> {
-                downloadBook()
-                downloadAudiobook(audio)
+    fun download(downloadThis: () -> Unit) {
+        when (pairDownloadStep(otherToDownload != null, container.pairingSettings.value.download)) {
+            PairDownloadStep.THIS_ONE -> downloadThis()
+            PairDownloadStep.BOTH -> {
+                downloadThis()
+                downloadOther()
             }
-            PairDownload.BOOK_ONLY -> downloadBook()
-            PairDownload.ASK -> askingDownload = true
+            PairDownloadStep.ASK -> askingDownload = true
         }
     }
 
-    fun answerDownload(both: Boolean, downloadBook: () -> Unit) {
+    fun answerDownload(both: Boolean, downloadThis: () -> Unit) {
         askingDownload = false
-        scope.launch { container.pairingStore.setDownload(if (both) PairDownload.BOTH else PairDownload.BOOK_ONLY) }
-        downloadBook()
-        if (both) pairedAudiobook?.let(::downloadAudiobook)
+        scope.launch { container.pairingStore.setDownload(if (both) PairDownload.BOTH else PairDownload.ONE_ONLY) }
+        downloadThis()
+        if (both) downloadOther()
     }
 
     fun dismissDownload() {
         askingDownload = false
     }
 
-    private fun downloadAudiobook(audio: BookDetail) {
+    /**
+     * The other half, when it's a download of its own. A book's narration isn't one: it's kept
+     * with its book.
+     */
+    private val otherToDownload: BookDetail?
+        get() = pairedAudiobook ?: pairedBook?.takeUnless { own?.summary?.id?.let(NarrationAudio::isNarration) == true }
+
+    private fun downloadOther() {
+        // The audiobook is kept beside it, so a book with narration is kept without its audio.
+        val other = otherToDownload?.withoutNarration() ?: return
         // issue #674 — one of several files is kept file by file, like one of a single file.
-        if (audio.primaryAcquisition == null && audio.audio?.tracks.isNullOrEmpty()) return
-        scope.launch { container.downloadRepository.enqueue(audio) }
+        if (other.primaryAcquisition == null && other.audio?.tracks.isNullOrEmpty()) return
+        scope.launch {
+            // Already kept, or on its way: downloading it again would start it over.
+            val held = container.downloadRepository.get(other.summary.serverId, other.summary.id)
+            if (held == null || held.status == DownloadStatus.FAILED) container.downloadRepository.enqueue(other)
+        }
     }
 
     /** Searches the servers for another audiobook (or book) to pair by hand. */
@@ -419,6 +429,17 @@ class BookPairing(
 
     private fun audioChapterName(positionMs: Long?, chapters: List<Chapter>): String =
         positionMs?.let { ms -> chapterAt(chapters, ms)?.let { chapters[it].title } ?: durationLabel(ms) } ?: "The start"
+}
+
+/** What a tap on "Make available offline" does for a book or an audiobook. */
+internal enum class PairDownloadStep { THIS_ONE, BOTH, ASK }
+
+/** issue #931 — the same from either half's page; [paired] is whether there's another half to keep. */
+internal fun pairDownloadStep(paired: Boolean, setting: PairDownload): PairDownloadStep = when {
+    !paired -> PairDownloadStep.THIS_ONE
+    setting == PairDownload.BOTH -> PairDownloadStep.BOTH
+    setting == PairDownload.ONE_ONLY -> PairDownloadStep.THIS_ONE
+    else -> PairDownloadStep.ASK
 }
 
 /** "2 h 10 m", "54 m". */
