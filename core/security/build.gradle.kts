@@ -25,6 +25,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            // ProfileSpace (issue #937): each profile's sign-ins are kept apart.
+            implementation(project(":core:common"))
         }
         androidMain.dependencies {
             implementation(libs.androidx.datastore.preferences)

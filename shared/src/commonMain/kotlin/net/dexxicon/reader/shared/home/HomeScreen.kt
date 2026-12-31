@@ -23,10 +23,12 @@ fun HomeScreen(
     siteShelf: (@Composable () -> Unit)? = null,
     /** issue #784 — a stack of new issues opens their magazine. */
     onOpenMagazine: (net.dexxicon.reader.shared.library.MagazineRef) -> Unit = {},
+    /** issue #937 — the way to another profile, where the menu has no room for it. */
+    profileButton: (@Composable () -> Unit)? = null,
     /** issue #930 — "Open Library", on a Home with nothing to show. */
     onOpenLibrary: () -> Unit = {},
 ) {
     HomeContent(state = state, onOpenBook = onOpenBook, onOpenReader = onOpenReader,
         onOpenSection = onOpenSection, onOpenGroup = onOpenGroup, siteShelf = siteShelf, onOpenMagazine = onOpenMagazine,
-        onOpenLibrary = onOpenLibrary)
+        profileButton = profileButton, onOpenLibrary = onOpenLibrary)
 }

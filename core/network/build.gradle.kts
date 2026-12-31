@@ -42,6 +42,8 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(project(":core:security"))
+            // ProfileSpace (issue #937): each profile has its own cookies.
+            implementation(project(":core:common"))
             api(libs.okhttp)
             api(libs.readium.shared)
             implementation(libs.kotlinx.coroutines.android)

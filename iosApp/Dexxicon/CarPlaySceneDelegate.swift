@@ -18,7 +18,9 @@ import SharedKit
 @objc(CarPlaySceneDelegate)
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     private var interfaceController: CPInterfaceController?
-    private lazy var libraryBridge = MainViewControllerKt.carPlayLibraryBridge()
+    private var followsProfile = false
+    /// The open profile's, so asked for each time (issue #937).
+    private var libraryBridge: CarPlayLibraryBridge { MainViewControllerKt.carPlayLibraryBridge() }
     /// Keeps each row's `UIImage` cache alive for the lifetime of the list — `CPListItem`
     /// itself has no image cache of its own, and covers are re-fetched on every reload
     /// otherwise (e.g. reconnecting the CarPlay scene).
@@ -33,6 +35,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         self.interfaceController = interfaceController
         configureNowPlayingButtons()
         loadLibrary()
+        // issue #937 — the car lists the books of whichever profile is open.
+        if !followsProfile {
+            followsProfile = true
+            MainViewControllerKt.onProfileOpened { [weak self] in
+                guard let self, self.interfaceController != nil else { return }
+                self.loadLibrary()
+            }
+        }
     }
 
     func templateApplicationScene(

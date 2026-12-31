@@ -11,6 +11,8 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import net.dexxicon.reader.core.common.profile.ProfileSpace
+import net.dexxicon.reader.core.common.profile.profileFilesDir
 import net.dexxicon.reader.core.database.dao.DownloadDao
 import net.dexxicon.reader.core.database.entity.DownloadEntity
 import net.dexxicon.reader.core.model.ContentFormat
@@ -41,16 +43,18 @@ class DownloadWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val key = inputData.getString(KEY_DOWNLOAD_KEY) ?: return@withContext Result.failure()
+        // issue #937 — another profile's download waits in its own list until that profile is opened.
+        if (inputData.getString(KEY_PROFILE).orEmpty() != ProfileSpace.active) return@withContext Result.failure()
         val entity = downloadDao.find(key) ?: return@withContext Result.failure()
 
         val format = runCatching { ContentFormat.valueOf(entity.format) }
             .getOrDefault(ContentFormat.UNKNOWN)
         val parts = DownloadPartsCodec.decode(entity.audioParts).first
         if (parts.isNotEmpty()) {
-            val folder = File(applicationContext.filesDir, "library/${entity.serverId}/${downloadPartsFolderName(entity.bookId)}")
+            val folder = File(applicationContext.profileFilesDir(), "library/${entity.serverId}/${downloadPartsFolderName(entity.bookId)}")
             return@withContext downloadParts(key, parts, folder)
         }
-        val dir = File(applicationContext.filesDir, "library/${entity.serverId}").apply { mkdirs() }
+        val dir = File(applicationContext.profileFilesDir(), "library/${entity.serverId}").apply { mkdirs() }
         val target = File(dir, "${downloadFileStem(entity.bookId)}.${format.fileExtension}")
         val partial = File(dir, "${target.name}.part")
 
@@ -267,6 +271,9 @@ class DownloadWorker(
 
     companion object {
         const val KEY_DOWNLOAD_KEY = "download_key"
+
+        /** issue #937 — whose download it is; missing on one queued before there were profiles. */
+        const val KEY_PROFILE = "profile"
         fun workName(key: String) = "download:$key"
 
         private const val CHANNEL_ID = "dexxicon.downloads"

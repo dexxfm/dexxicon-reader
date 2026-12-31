@@ -1,5 +1,6 @@
 package net.dexxicon.reader.shared
 
+import net.dexxicon.reader.shared.profile.OpenProfile
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -13,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.LoadedFont
 import androidx.compose.ui.viewinterop.UIKitViewController
 import androidx.compose.ui.window.ComposeUIViewController
-import coil3.SingletonImageLoader
 import io.ktor.http.Url
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -61,8 +62,6 @@ import net.dexxicon.reader.core.serverapi.annotation.epubVisibleTextRangeScript
 import net.dexxicon.reader.shared.carplay.CarPlayLibraryBridge
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.settings.reportProblem
-import net.dexxicon.reader.shared.di.PlatformContext
-import net.dexxicon.reader.shared.di.createAppContainer
 import net.dexxicon.reader.shared.player.AirPlayButton
 import net.dexxicon.reader.shared.player.AudiobookOptionsBridge
 import net.dexxicon.reader.shared.player.SideColumnAirPlayButton
@@ -156,23 +155,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * to that composition and a plain process-lifetime singleton are already equivalent in
  * practice — this just makes that equivalence available outside Compose as well.
  */
-internal val appContainer: AppContainer by lazy {
-    createAppContainer(PlatformContext()).also { container ->
-        // issue #173 — Coil3's Android integration auto-discovers a `SingletonImageLoader
-        // .Factory` by checking whether `Application` implements it (see
-        // `DexxiconApplication.newImageLoader`); there's no such auto-detection on iOS (or any
-        // other non-Android target), so without registering one explicitly here, the first
-        // `AsyncImage` call lazily builds a bare default `ImageLoader` with no network fetcher
-        // at all — every cover request fails silently. `container.imageLoader` already wires
-        // Coil to this same `AppContainer`'s authenticated Ktor client (see that property's
-        // own doc comment on why cover images reuse it rather than a second, unauthenticated
-        // one) — `setSafe` only takes effect if nothing has built the singleton loader yet,
-        // which holds here since this runs before any Composable has had a chance to.
-        SingletonImageLoader.setSafe { container.imageLoader }
-        // issue #534 — reading time stops while the app is in the background.
-        watchAppLifecycle(container.readingSessions)
-    }
-}
+internal val appContainer: AppContainer get() = OpenProfile.current()
+
+/**
+ * issue #937 — Swift's objects that outlive a profile (the audiobook player, CarPlay) hear here
+ * that another one is open: [onOpened] runs each time, on the main thread.
+ */
+fun onProfileOpened(onOpened: () -> Unit) = OpenProfile.onOpened(onOpened)
 
 /**
  * issue #686 — the status bar (and home indicator) hide with the reader's controls: Swift's
@@ -238,9 +227,17 @@ private fun ReaderDisplayPreferences.needsBarBook(): Boolean = barItems.any {
  * only interops with Objective-C/C, not arbitrary Swift). Swift's implementation pushes a
  * fully native reader screen on its own `UINavigationController`, outside Compose entirely.
  */
-fun MainViewController(onOpenReader: OnOpenReader) = ComposeUIViewController {
-    // issue #874 — Settings › Feedback › Report a problem, as on Android (IosProblemReport.kt).
-    App(appContainer, onOpenReader = onOpenReader, onRateApp = ::openAppStorePage, onReportProblem = ::reportProblem)
+fun MainViewController(onOpenReader: OnOpenReader): UIViewController {
+    appContainer.profiles?.appOpened(fresh = true)
+    return ComposeUIViewController {
+        val opened by OpenProfile.container.collectAsState()
+        val container = opened ?: appContainer
+        // issue #937 — another profile: nothing on the screen, or remembered by it, is kept.
+        key(container) {
+            // issue #874 — Settings › Feedback › Report a problem, as on Android (IosProblemReport.kt).
+            App(container, onOpenReader = onOpenReader, onRateApp = ::openAppStorePage, onReportProblem = ::reportProblem)
+        }
+    }
 }
 
 fun readerScreenOnBridge(): ReaderScreenOnBridge = ReaderScreenOnBridge(appContainer.readerPreferences)

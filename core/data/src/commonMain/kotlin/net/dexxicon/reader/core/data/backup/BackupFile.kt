@@ -261,15 +261,17 @@ object BackupPrefs {
 
 /**
  * Backup file names carry what the restore list shows without opening each one: when it was
- * made and on which device. `dexxicon-backup-1765271520000-Pixel_9.json`.
+ * made and on which device. `dexxicon-backup-1765271520000-Pixel_9.json`. A profile other than
+ * the first adds its name and its id (issue #937): `…-Pixel_9_Emma.p1a2b3c4d.json`.
  */
 object BackupNames {
     private const val PREFIX = "dexxicon-backup-"
-    private val pattern = Regex("""^dexxicon-backup-(\d{10,})-(.*)\.json$""")
+    private val pattern = Regex("""^dexxicon-backup-(\d{10,})-(.*?)(?:\.p([0-9a-f]{8}))?\.json$""")
 
-    fun fileName(createdAt: Long, device: String): String {
+    fun fileName(createdAt: Long, device: String, profile: String = ""): String {
         val safe = device.trim().replace(Regex("[^A-Za-z0-9]+"), "_").trim('_').take(40).ifEmpty { "device" }
-        return "$PREFIX$createdAt-$safe.json"
+        val mark = if (profile.isEmpty()) "" else ".p$profile"
+        return "$PREFIX$createdAt-$safe$mark.json"
     }
 
     /** (createdAt, device) for one of the app's backups; null for any other file. */
@@ -278,4 +280,7 @@ object BackupNames {
         val at = m.groupValues[1].toLongOrNull() ?: return null
         return at to m.groupValues[2].replace('_', ' ')
     }
+
+    /** issue #937 — the id of the profile a backup is of; empty for the first, and before profiles. */
+    fun profileOf(name: String): String = pattern.matchEntire(name)?.groupValues?.get(3).orEmpty()
 }

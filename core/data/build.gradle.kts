@@ -62,6 +62,8 @@ kotlin {
 
             implementation(libs.androidx.work.runtime.ktx)
             implementation(libs.androidx.core.ktx)
+            // issue #937 — renewing the sign-ins of profiles that aren't open (ClosedProfileSessions).
+            implementation(libs.ktor.client.okhttp)
             implementation(libs.hilt.android)
             implementation(libs.kotlinx.coroutines.android)
         }

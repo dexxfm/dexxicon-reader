@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.outlined.Info
@@ -62,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.dexxicon.reader.shared.AddServerScreen
 import net.dexxicon.reader.shared.di.AppContainer
+import net.dexxicon.reader.shared.profile.ProfileAvatar
+import net.dexxicon.reader.shared.profile.ProfileFields
 import net.dexxicon.reader.shared.servers.ServerKind
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
@@ -78,6 +81,9 @@ import net.dexxicon.reader.shared.backup.backupWebDavForm
  * [onTourAnswer] records the answer to "Turn on the tour?" as soon as it's given; [onFinish] is
  * Start. [onClose], when the welcome was opened again from Settings, lets Back leave it from the
  * first page; on a real first open there's nowhere to go back to.
+ *
+ * issue #937 — [serverOnly] is a profile added later: whoever is setting it up has seen the
+ * welcome, so it's only asked for its first server.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -86,11 +92,16 @@ fun OnboardingScreen(
     onTourAnswer: (Boolean) -> Unit,
     onFinish: () -> Unit,
     onClose: (() -> Unit)? = null,
+    serverOnly: Boolean = false,
 ) {
-    var stepName by rememberSaveable { mutableStateOf(OnboardingStep.WELCOME.name) }
+    var stepName by rememberSaveable { mutableStateOf((if (serverOnly) OnboardingStep.ADD else OnboardingStep.WELCOME).name) }
     var kindName by rememberSaveable { mutableStateOf(ServerKind.NATIVE.name) }
     val step = OnboardingStep.valueOf(stepName)
-    fun go(to: OnboardingStep) { stepName = to.name }
+    // Past the server there's nothing to show an added profile: into the app.
+    fun go(to: OnboardingStep) { if (serverOnly && to == OnboardingStep.HOME) onFinish() else stepName = to.name }
+    val profiles = container.profiles
+    var profileName by rememberSaveable { mutableStateOf(profiles?.active?.name.orEmpty()) }
+    var profileColor by rememberSaveable { mutableStateOf(profiles?.active?.color ?: 0) }
     // issue #628 — a new install restoring from a backup instead of adding a server.
     var restoring by rememberSaveable { mutableStateOf(false) }
     if (restoring) {
@@ -108,7 +119,7 @@ fun OnboardingScreen(
         return
     }
 
-    val back = step.back
+    val back = step.back.takeUnless { serverOnly && step == OnboardingStep.ADD }
     if (back != null) {
         BackHandler { go(back) }
     } else if (step == OnboardingStep.WELCOME && onClose != null) {
@@ -132,15 +143,17 @@ fun OnboardingScreen(
     OnboardingFrame(
         label = step.label,
         onSkip = if (step.canSkip) ({ go(OnboardingStep.HOME) }) else null,
-        dots = if (step == OnboardingStep.DONE) null else step.ordinal,
+        dots = if (step == OnboardingStep.DONE || serverOnly) null else step.ordinal,
         onBack = back?.let { { go(it) } },
         nextLabel = step.nextLabel,
         onNext = {
+            if (step == OnboardingStep.PROFILE) profiles?.let { it.edit(it.active, profileName, profileColor) }
             if (step == OnboardingStep.DONE) onFinish() else go(step.next)
         },
     ) {
         when (step) {
             OnboardingStep.WELCOME -> WelcomePage()
+            OnboardingStep.PROFILE -> ProfilePage(profileName, { profileName = it }, profileColor, { profileColor = it })
             OnboardingStep.ADD -> AddPage(
                 onPick = { row ->
                     kindName = row.kind.name
@@ -310,6 +323,32 @@ private fun WelcomePage() {
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
+        }
+    }
+}
+
+/** issue #937 — the first profile: a name and a colour, both already filled in. */
+@Composable
+private fun ProfilePage(name: String, onName: (String) -> Unit, color: Int, onColor: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        ProfileAvatar(name, color, 96.dp)
+        Heading("Create your profile", 28)
+        Text(
+            "Your servers, downloads, reading and settings are kept in it. It stays on this device.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = scheme.onSurfaceVariant,
+        )
+        ProfileFields(name, onName, color, onColor)
+        Row(
+            Modifier.fillMaxWidth().background(scheme.surfaceContainerHigh, RoundedCornerShape(16.dp)).padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Text(
+                "Sharing this device? Add more profiles later in Settings, under Profiles.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }

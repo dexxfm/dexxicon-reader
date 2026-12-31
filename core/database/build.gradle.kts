@@ -35,6 +35,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":core:model"))
+            // ProfileSpace (issue #937): each profile has its own database.
+            implementation(project(":core:common"))
             // api: DexxiconDatabase extends RoomDatabase, and :app's DatabaseModule
             // references it (and the builder type) directly.
             api(libs.androidx.room.runtime)

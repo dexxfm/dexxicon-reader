@@ -13,6 +13,7 @@ import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import net.dexxicon.reader.core.data.profile.Profile
 import net.dexxicon.reader.core.datastore.BackupSettings
 import net.dexxicon.reader.core.datastore.BackupStore
 import net.dexxicon.reader.core.network.NetworkStatus
@@ -102,7 +103,7 @@ class BackupManagerTest {
     )
     private val local = FakeLocal(secretUrlLocal)
 
-    private fun manager(platform: BackupPlatform = this.platform): BackupManager {
+    private fun manager(platform: BackupPlatform = this.platform, profile: Profile? = null): BackupManager {
         val oauth = CloudOAuthApi(http)
         return BackupManager(
             store = store,
@@ -114,6 +115,7 @@ class BackupManagerTest {
             driveApi = GoogleDriveApi(http),
             oneDriveApi = OneDriveApi(http),
             now = { clock },
+            profile = { profile },
         )
     }
 
@@ -167,6 +169,21 @@ class BackupManagerTest {
             m.backUpNow()
         }
         assertThat(destination.files).hasSize(5)
+    }
+
+    @Test
+    fun `issue 937 - a profile only thins out its own backups`() = runTest {
+        val first = manager(profile = Profile("", "My profile"))
+        first.useICloud()
+        first.backUpNow()
+        val theirs = destination.files.keys.toSet()
+        val kids = manager(profile = Profile("1a2b3c4d", "Kids"))
+        repeat(5) {
+            clock += 24L * 60 * 60 * 1000
+            kids.backUpNow()
+        }
+        assertThat(destination.files.keys).containsAtLeastElementsIn(theirs)
+        assertThat(destination.files).hasSize(1 + 3)
     }
 
     @Test

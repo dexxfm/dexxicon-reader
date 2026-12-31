@@ -125,6 +125,8 @@ private fun formatGigabytes(bytes: Long): String {
 fun SettingsScreen(
     container: AppContainer,
     onManageServers: () -> Unit,
+    /** issue #937 — Settings › Profiles. */
+    onOpenProfiles: () -> Unit,
     onOpenAudiobookDefaults: () -> Unit,
     onOpenBookDefaults: () -> Unit,
     /** PR #374 — BookOrbit font families for EPUB books. */
@@ -179,6 +181,23 @@ fun SettingsScreen(
                     subtitle = "Add, edit, remove, or reorder your servers.",
                     onClick = onManageServers,
                 )
+            }
+        }
+        // issue #937 — who shares this device.
+        val profiles: @Composable (Boolean) -> Unit = { first ->
+            container.profiles?.let { controller ->
+                val list by controller.list.collectAsState()
+                SettingsSection("Profiles", first, isNew = true) {
+                    NavRow(
+                        title = "Profiles",
+                        subtitle = if (list.several) {
+                            "Using ${controller.active.name}. ${list.profiles.size} on this device."
+                        } else {
+                            "Share this device: each profile has its own servers, downloads and settings."
+                        },
+                        onClick = onOpenProfiles,
+                    )
+                }
             }
         }
         val homeScreen: @Composable (Boolean) -> Unit = { first ->
@@ -520,6 +539,7 @@ fun SettingsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SECTION_GAP)) {
                             servers(true)
+                            profiles(false)
                             homeScreen(false)
                             appearance(false)
                             readingSync(false)
@@ -540,6 +560,7 @@ fun SettingsScreen(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(SECTION_GAP)) {
                         servers(true)
+                        profiles(false)
                         homeScreen(false)
                         appearance(false)
                         bookDefaults(false)

@@ -9,6 +9,7 @@
 | [Reading](guide/reading.md) | EPUB, PDF and comic readers |
 | [Audiobooks and the car](guide/audiobooks.md) | The player, Android Auto and CarPlay |
 | [Sync and offline](guide/sync-and-offline.md) | What syncs where, downloads and KOReader |
+| [Profiles](guide/profiles.md) | Sharing a device, switching and PINs |
 
 ## Servers
 

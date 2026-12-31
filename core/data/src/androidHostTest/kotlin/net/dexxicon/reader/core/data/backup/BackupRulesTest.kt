@@ -269,4 +269,16 @@ class BackupRulesTest {
     fun `a backup without the parts field has everything`() {
         assertThat(BackupPart.of(BackupFile().parts)).containsExactlyElementsIn(BackupPart.entries)
     }
+
+    // --- Profiles (issue #937) ---------------------------------------------------------------
+
+    @Test
+    fun `a profile's backup says whose it is, and the first profile's is named as it always was`() {
+        val first = BackupNames.fileName(1_765_271_520_000, "Pixel 9")
+        val kids = BackupNames.fileName(1_765_271_520_000, "Pixel 9 Kids", "1a2b3c4d")
+        assertThat(first).isEqualTo("dexxicon-backup-1765271520000-Pixel_9.json")
+        assertThat(BackupNames.profileOf(first)).isEmpty()
+        assertThat(BackupNames.profileOf(kids)).isEqualTo("1a2b3c4d")
+        assertThat(BackupNames.parse(kids)).isEqualTo(1_765_271_520_000 to "Pixel 9 Kids")
+    }
 }

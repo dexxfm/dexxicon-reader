@@ -4,6 +4,7 @@ import com.russhwolf.settings.ExperimentalSettingsApi
 import com.russhwolf.settings.ExperimentalSettingsImplementation
 import com.russhwolf.settings.KeychainSettings
 import kotlinx.cinterop.ExperimentalForeignApi
+import net.dexxicon.reader.core.common.profile.ProfileSpace
 import platform.Foundation.CFBridgingRetain
 import platform.Security.kSecAttrAccessible
 import platform.Security.kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -28,9 +29,11 @@ import platform.Security.kSecAttrService
  * `KeychainSettings` is marked `@ExperimentalSettingsImplementation` by the library itself
  * (its own API surface, not the underlying Keychain access, is what's still settling) — opted
  * into at this single call site rather than suppressed project-wide.
+ *
+ * Issue #937 — [profile]'s items only: another profile's are under keys of its own.
  */
 @OptIn(ExperimentalSettingsImplementation::class, ExperimentalSettingsApi::class, ExperimentalForeignApi::class)
-actual class CredentialStore {
+actual class CredentialStore(private val profile: String = ProfileSpace.active) {
 
     private val current = KeychainSettings(
         kSecAttrService to CFBridgingRetain(SERVICE), // lives as long as the app; never released
@@ -66,7 +69,7 @@ actual class CredentialStore {
         get(syncKey(serverId, providerKey))
 
     actual suspend fun clear(serverId: String) {
-        val prefix = "$serverId$DELIMITER"
+        val prefix = id(serverId) + DELIMITER
         any.keys.filter { it.startsWith(prefix) }.forEach { any.remove(it) }
     }
 
@@ -89,11 +92,19 @@ actual class CredentialStore {
         runCatching { put(key, value) }
     }
 
-    private fun passwordKey(serverId: String) = "$serverId${DELIMITER}password"
-    private fun refreshKey(serverId: String) = "$serverId${DELIMITER}refresh"
-    private fun sessionKey(serverId: String) = "$serverId${DELIMITER}session"
+    /** issue #937 — everything [profile] keeps here, once it's deleted. Never the first profile's. */
+    fun clearProfile() {
+        if (profile == ProfileSpace.FIRST) return
+        any.keys.filter { ProfileSpace.owns(it, profile) }.forEach { any.remove(it) }
+    }
+
+    private fun id(serverId: String) = ProfileSpace.key(serverId, profile)
+
+    private fun passwordKey(serverId: String) = "${id(serverId)}${DELIMITER}password"
+    private fun refreshKey(serverId: String) = "${id(serverId)}${DELIMITER}refresh"
+    private fun sessionKey(serverId: String) = "${id(serverId)}${DELIMITER}session"
     private fun syncKey(serverId: String, providerKey: String) =
-        "$serverId${DELIMITER}sync${DELIMITER}$providerKey"
+        "${id(serverId)}${DELIMITER}sync${DELIMITER}$providerKey"
 
     private companion object {
         const val SERVICE = "net.dexxicon.reader.credentials"

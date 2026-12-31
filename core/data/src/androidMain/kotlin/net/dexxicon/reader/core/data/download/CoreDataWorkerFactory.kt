@@ -7,6 +7,8 @@ import androidx.work.WorkerParameters
 import net.dexxicon.reader.core.data.ServerRepository
 import net.dexxicon.reader.core.data.auth.SessionRefreshWorker
 import net.dexxicon.reader.core.data.auth.TokenManager
+import net.dexxicon.reader.core.data.profile.ClosedProfileSessions
+import net.dexxicon.reader.core.data.profile.DeviceProfiles
 import net.dexxicon.reader.core.database.dao.DownloadDao
 import net.dexxicon.reader.core.network.DexxiconHttpClient
 import okhttp3.OkHttpClient
@@ -42,7 +44,10 @@ class CoreDataWorkerFactory @Inject constructor(
         DownloadWorker::class.java.name ->
             DownloadWorker(appContext, workerParameters, client, downloadDao)
         SessionRefreshWorker::class.java.name ->
-            SessionRefreshWorker(appContext, workerParameters, serverRepository, tokenManager)
+            SessionRefreshWorker(
+                appContext, workerParameters, serverRepository, tokenManager,
+                ClosedProfileSessions(appContext) { DeviceProfiles.registry(appContext).current },
+            )
         else -> null
     }
 }

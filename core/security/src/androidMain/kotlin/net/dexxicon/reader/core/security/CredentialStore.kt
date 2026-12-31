@@ -1,27 +1,55 @@
 package net.dexxicon.reader.core.security
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import net.dexxicon.reader.core.common.profile.ProfileSpace
+import net.dexxicon.reader.core.common.profile.profileNoBackupDir
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private val Context.credentialDataStore by preferencesDataStore(name = "dexxicon_credentials")
 
+/** One per file, however many [CredentialStore]s use it: DataStore allows no more (issue #937). */
+private val profileStores = mutableMapOf<String, DataStore<Preferences>>()
+
+private fun credentialStoreOf(context: Context, profile: String): DataStore<Preferences> {
+    if (profile == ProfileSpace.FIRST) return context.credentialDataStore
+    return synchronized(profileStores) {
+        profileStores.getOrPut(profile) {
+            val app = context.applicationContext
+            PreferenceDataStoreFactory.create {
+                app.profileNoBackupDir(profile).resolve("credentials.preferences_pb")
+            }
+        }
+    }
+}
+
 /**
  * Android [actual]: values are AES-GCM encrypted by [CryptoStore] before hitting disk; the
  * DataStore only ever holds ciphertext (unlike the iOS actual, which needs no separate
  * cipher — see the [expect] declaration).
+ *
+ * Issue #937 — each profile has a file of its own; Hilt's is the running profile's.
  */
 @Singleton
-actual class CredentialStore @Inject constructor(
-    @ApplicationContext private val context: Context,
+actual class CredentialStore(
+    context: Context,
     private val cryptoStore: CryptoStore,
+    profile: String,
 ) {
+    @Inject
+    constructor(@ApplicationContext context: Context, cryptoStore: CryptoStore) :
+        this(context, cryptoStore, ProfileSpace.active)
+
+    private val dataStore: DataStore<Preferences> = credentialStoreOf(context, profile)
 
     actual suspend fun putPassword(serverId: String, password: String) =
         put(passwordKey(serverId), password)
@@ -42,7 +70,7 @@ actual class CredentialStore @Inject constructor(
         get(sessionKey(serverId))
 
     actual suspend fun removeSession(serverId: String) {
-        context.credentialDataStore.edit { it.remove(stringPreferencesKey(sessionKey(serverId))) }
+        dataStore.edit { it.remove(stringPreferencesKey(sessionKey(serverId))) }
     }
 
     actual suspend fun putSyncSecret(serverId: String, providerKey: String, secret: String) =
@@ -52,7 +80,7 @@ actual class CredentialStore @Inject constructor(
         get(syncKey(serverId, providerKey))
 
     actual suspend fun clear(serverId: String) {
-        context.credentialDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs.asMap().keys
                 .filter { it.name.startsWith("$serverId$DELIMITER") }
                 .forEach { prefs.remove(it) }
@@ -61,11 +89,11 @@ actual class CredentialStore @Inject constructor(
 
     private suspend fun put(key: String, value: String) {
         val encrypted = cryptoStore.encrypt(value)
-        context.credentialDataStore.edit { it[stringPreferencesKey(key)] = encrypted }
+        dataStore.edit { it[stringPreferencesKey(key)] = encrypted }
     }
 
     private suspend fun get(key: String): String? {
-        val encrypted = context.credentialDataStore.data
+        val encrypted = dataStore.data
             .map { it[stringPreferencesKey(key)] }
             .first() ?: return null
         return runCatching { cryptoStore.decrypt(encrypted) }.getOrNull()

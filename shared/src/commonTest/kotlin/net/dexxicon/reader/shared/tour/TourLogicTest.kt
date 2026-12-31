@@ -19,6 +19,15 @@ class TourLogicTest {
         assertEquals(OnboardingStep.DONE, OnboardingStep.DONE.next)
     }
 
+    /** issue #937 */
+    @Test
+    fun theProfileIsMadeRightAfterTheIntroductionAndCantBeSkipped() {
+        assertEquals(OnboardingStep.PROFILE, OnboardingStep.WELCOME.next)
+        assertEquals(OnboardingStep.ADD, OnboardingStep.PROFILE.next)
+        assertFalse(OnboardingStep.PROFILE.canSkip)
+        assertEquals(OnboardingStep.WELCOME, OnboardingStep.PROFILE.back)
+    }
+
     @Test
     fun skippingTheAddStillShowsHomeLibraryAndStats() {
         assertTrue(OnboardingStep.ADD.canSkip)
@@ -36,6 +45,7 @@ class TourLogicTest {
         assertNull(OnboardingStep.TOUR.back)
         assertNull(OnboardingStep.DONE.back)
         assertEquals(OnboardingStep.ADD, OnboardingStep.FORM.back)
+        assertEquals(OnboardingStep.PROFILE, OnboardingStep.ADD.back)
         assertEquals(OnboardingStep.ADD, OnboardingStep.HOME.back)
         assertEquals(OnboardingStep.HOME, OnboardingStep.LIBRARY.back)
     }

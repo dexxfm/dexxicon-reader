@@ -1,16 +1,8 @@
 package net.dexxicon.reader.core.datastore
 
-import platform.Foundation.NSDocumentDirectory
-import platform.Foundation.NSFileManager
-import platform.Foundation.NSUserDomainMask
+import net.dexxicon.reader.core.common.profile.profileDocumentsDirectory
 
 actual class PlatformStorageContext
 
-actual fun syncStateFilePath(context: PlatformStorageContext): String {
-    val documentsDir = NSFileManager.defaultManager.URLsForDirectory(
-        NSDocumentDirectory,
-        NSUserDomainMask,
-    ).firstOrNull() as? platform.Foundation.NSURL
-    val basePath = documentsDir?.path ?: NSFileManager.defaultManager.currentDirectoryPath
-    return "$basePath/sync_state.preferences_pb"
-}
+actual fun syncStateFilePath(context: PlatformStorageContext): String =
+    "${profileDocumentsDirectory()}/sync_state.preferences_pb"

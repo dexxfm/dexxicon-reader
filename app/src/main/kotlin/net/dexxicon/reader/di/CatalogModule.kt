@@ -2,6 +2,7 @@ package net.dexxicon.reader.di
 
 import net.dexxicon.reader.core.data.ReadAlongRepository
 import net.dexxicon.reader.core.common.di.ApplicationScope
+import net.dexxicon.reader.core.common.profile.profileFilesDir
 import net.dexxicon.reader.core.data.catalog.WebDavCatalogSource
 import net.dexxicon.reader.core.data.webdav.WebDavDetailsStore
 import net.dexxicon.reader.core.datastore.AppPreferencesStore
@@ -126,7 +127,7 @@ object CatalogModule {
         @ApplicationContext context: Context,
     ): WebDavCatalogSource = WebDavCatalogSource(
         client = client,
-        detailsStore = WebDavDetailsStore(context.filesDir.resolve("webdav").absolutePath),
+        detailsStore = WebDavDetailsStore(context.profileFilesDir().resolve("webdav").absolutePath),
         networkStatus = connectivity::currentStatus,
         readOnMobileData = { preferences.preferences.first().bookDetailsOnMobileData },
         background = scope,

@@ -45,6 +45,9 @@ class MainActivity : FragmentActivity() {
         bookWasOpened = savedInstanceState?.getBoolean(STATE_BOOK_OPENED) ?: false
         handleReauthIntent(intent)
         useLocalReadwise(intent)
+        // issue #937 — "Who's reading?", when that's turned on.
+        AndroidAppContainer.get(applicationContext, database, okHttpClient).profiles
+            ?.appOpened(fresh = savedInstanceState == null)
 
         setContent {
             val container = remember { AndroidAppContainer.get(applicationContext, database, okHttpClient) }

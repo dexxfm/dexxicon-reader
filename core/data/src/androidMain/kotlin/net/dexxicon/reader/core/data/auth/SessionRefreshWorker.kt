@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.flow.first
 import net.dexxicon.reader.core.data.ServerRepository
+import net.dexxicon.reader.core.data.profile.ClosedProfileSessions
 import java.util.concurrent.TimeUnit
 
 /**
@@ -28,6 +29,8 @@ class SessionRefreshWorker(
     params: WorkerParameters,
     private val serverRepository: ServerRepository,
     private val tokenManager: TokenManager,
+    /** issue #937 — the same for the profiles that aren't open. */
+    private val closedProfiles: ClosedProfileSessions,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -36,6 +39,7 @@ class SessionRefreshWorker(
                 runCatching { tokenManager.refreshIfStale(server) }
             }
         }
+        closedProfiles.refresh()
         return Result.success()
     }
 

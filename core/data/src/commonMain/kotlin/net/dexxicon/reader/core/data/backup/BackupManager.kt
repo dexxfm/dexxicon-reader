@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import net.dexxicon.reader.core.data.profile.Profile
 import net.dexxicon.reader.core.datastore.BackupSettings
 import net.dexxicon.reader.core.datastore.BackupStore
 import net.dexxicon.reader.core.network.NetworkStatus
@@ -84,6 +85,8 @@ class BackupManager(
     private val webDav: (suspend (BackupSettings) -> BackupDestination)? = null,
     /** Forgets the WebDAV password when backups stop. */
     private val webDavForget: suspend () -> Unit = {},
+    /** issue #937 — the profile these backups are of; null for the first. */
+    private val profile: () -> Profile? = { null },
 ) {
     private val lock = Mutex()
     private val _busy = MutableStateFlow(false)
@@ -234,7 +237,7 @@ class BackupManager(
             all.copy(
                 app = appVersion,
                 platform = platform.platformName,
-                device = platform.deviceName,
+                device = listOfNotNull(platform.deviceName, profile()?.name).joinToString(" "),
                 createdAt = now(),
                 parts = parts.map { it.name },
                 settings = if (BackupPart.SETTINGS in parts) all.settings else emptyMap(),
@@ -255,12 +258,14 @@ class BackupManager(
         val settings = store.current()
         val destination = destination(settings)
         val file = makeBackup()
+        val profileId = profile()?.id.orEmpty()
         val bytes = BackupCodec.encode(file)
-        destination.upload(BackupNames.fileName(file.createdAt, file.device), bytes)
-        val all = destination.list()
-        val old = BackupRetention.toDelete(all, settings.keep)
+        destination.upload(BackupNames.fileName(file.createdAt, file.device, profileId), bytes)
+        // issue #937 — another profile's backups are its own to count and thin out.
+        val mine = destination.list().filter { BackupNames.profileOf(it.name) == profileId }
+        val old = BackupRetention.toDelete(mine, settings.keep)
         old.forEach { runCatching { destination.delete(it) } }
-        store.noteBackup(file.createdAt, bytes.size.toLong(), all.size - old.size)
+        store.noteBackup(file.createdAt, bytes.size.toLong(), mine.size - old.size)
     }.onFailure { store.noteFailure(now(), BackupErrors.describe(it), BackupProblem.of(it)?.name) }
 
     suspend fun list(): Result<List<RemoteBackup>> = runCatching {

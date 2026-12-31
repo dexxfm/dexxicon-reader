@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -109,6 +110,7 @@ fun HomeContent(
     modifier: Modifier = Modifier,
     siteShelf: (@Composable () -> Unit)? = null,
     onOpenMagazine: (MagazineRef) -> Unit = {},
+    profileButton: (@Composable () -> Unit)? = null,
     onOpenLibrary: () -> Unit = {},
 ) {
     val uiState by state.uiState.collectAsState()
@@ -194,29 +196,35 @@ fun HomeContent(
         topBar = {
             // issue #450 — no "Home" title: the menu pill already names the screen. The sync
             // line (issue #132) stays, on its own and only while it has something to say.
-            if (syncVisible) {
-                val color = if (syncHasFailure) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+            // issue #937 — the profile button shares its line, once there's more than one profile.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (syncVisible) {
+                    val color = if (syncHasFailure) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Text(
+                        text = when {
+                            uiState.refreshing -> "Updating…"
+                            syncHasFailure -> syncFailureText(uiState.syncFailures) + " · Retry"
+                            uiState.lastSyncedAt != null -> "Updated ${relativeTime(uiState.lastSyncedAt!!)}"
+                            else -> "Not synced yet"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = color,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(if (syncHasFailure) Modifier.clickable { state.refresh() } else Modifier)
+                            // issue #476 — close under the status bar, like the other tabs' first line.
+                            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
+                    )
+                } else if (profileButton != null) {
+                    Spacer(Modifier.weight(1f))
                 }
-                Text(
-                    text = when {
-                        uiState.refreshing -> "Updating…"
-                        syncHasFailure -> syncFailureText(uiState.syncFailures) + " · Retry"
-                        uiState.lastSyncedAt != null -> "Updated ${relativeTime(uiState.lastSyncedAt!!)}"
-                        else -> "Not synced yet"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = color,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (syncHasFailure) Modifier.clickable { state.refresh() } else Modifier)
-                        // issue #476 — close under the status bar, like the other tabs' first line.
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
-                )
+                if (profileButton != null) Box(Modifier.padding(end = 10.dp)) { profileButton() }
             }
         },
         // The app shell already accounts for the top status-bar inset; without this the

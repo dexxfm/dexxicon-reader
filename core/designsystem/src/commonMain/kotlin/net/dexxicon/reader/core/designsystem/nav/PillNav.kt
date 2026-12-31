@@ -216,6 +216,8 @@ fun <T> PillNavigationRail(
     label: @Composable (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    /** issue #937 — what stands at the foot of the column, under the pill: the profile button. */
+    foot: (@Composable () -> Unit)? = null,
 ) {
     val colors = menuColors()
     Box(modifier.width(PillRailWidth).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -248,6 +250,10 @@ fun <T> PillNavigationRail(
                     }
                 }
             }
+        }
+        if (foot != null) {
+            // Clear of the mini player, which runs along the bottom of the whole screen.
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp + LocalFloatingBarsHeight.current)) { foot() }
         }
     }
 }
