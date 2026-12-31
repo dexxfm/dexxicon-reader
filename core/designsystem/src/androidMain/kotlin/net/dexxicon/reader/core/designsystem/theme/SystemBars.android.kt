@@ -27,11 +27,20 @@ internal actual fun SystemBarsAppearance(darkTheme: Boolean) {
     SideEffect {
         val window = view.context.findActivity()?.window ?: return@SideEffect
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !darkTheme
+            isAppearanceLightStatusBars = darkStatusBarIcons(darkTheme, Build.VERSION.SDK_INT)
             isAppearanceLightNavigationBars = !darkTheme
         }
     }
 }
+
+/**
+ * issue #922 — whether the status bar's clock and icons are drawn dark. From Android 15 the bar
+ * shows the app behind it, so they follow the theme. Before that the bar is always the theme's
+ * `colorPrimaryDark` (themes.xml), a dark blue, so they stay light. If the app ever draws behind
+ * the bar there too, this must follow the theme on every version.
+ */
+internal fun darkStatusBarIcons(darkTheme: Boolean, sdk: Int): Boolean =
+    sdk >= Build.VERSION_CODES.VANILLA_ICE_CREAM && !darkTheme
 
 /**
  * issue #686 — the reader's status and navigation bars, hidden while [hidden] (a tap in the
