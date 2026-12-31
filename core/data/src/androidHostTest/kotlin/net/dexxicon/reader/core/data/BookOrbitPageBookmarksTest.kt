@@ -34,6 +34,8 @@ import net.dexxicon.reader.core.database.dao.ServerDao
 import net.dexxicon.reader.core.database.entity.BookmarkEntity
 import net.dexxicon.reader.core.database.entity.ServerEntity
 import net.dexxicon.reader.core.model.AuthMode
+import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.security.CredentialStore
@@ -174,6 +176,27 @@ class BookOrbitPageBookmarksTest {
         assertThat(rows[12]!!.id).isEqualTo("mine")
         assertThat(rows[12]!!.remoteId).isEqualTo("71")
         assertThat(rows[12]!!.dirty).isFalse()
+    }
+
+    @Test
+    fun `each format of a book takes only its own bookmarks, from the book's own address`() = runBlocking<Unit> {
+        // issue #932
+        val mock = MockBookOrbit(
+            cfiMarks = mutableListOf(cfiMark(11, EPUB, "Chapter 2")),
+            pageMarks = mutableListOf(page(70, 4, "Map")),
+        )
+        val repo = repository(mock)
+        val epub = FormatCopy.idOf("42", ContentFormat.EPUB)
+
+        repo.syncFromServer("s", epub, ContentFormat.EPUB)
+        repo.syncFromServer("s", "42", ContentFormat.PDF)
+
+        assertThat(dao.forBook("s", epub).map { it.remoteId }).containsExactly("11")
+        assertThat(dao.forBook("s", "42").map { it.remoteId }).containsExactly("70")
+
+        repo.add("s", epub, EPUB, 0.3, "Chapter 2")
+        assertThat(mock.requests).contains("POST /api/v1/books/42/bookmarks")
+        assertThat(mock.requests.filter { "~" in it }).isEmpty()
     }
 
     @Test

@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import net.dexxicon.reader.core.data.pairing.PairMatch
 import net.dexxicon.reader.core.data.pairing.PairedTitle
 import net.dexxicon.reader.core.designsystem.component.CoverImage
+import net.dexxicon.reader.core.designsystem.component.clearSearchIcon
 import net.dexxicon.reader.core.designsystem.theme.Pill
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.ContentFormat
@@ -185,7 +186,7 @@ internal fun PairSwitchSheet(question: PairSwitchQuestion, onAnswer: (current: B
 /** issue #617 — "Download both together?", the first time; the answer is kept as the setting. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DownloadBothSheet(title: String, onAnswer: (both: Boolean) -> Unit, onDismiss: () -> Unit) {
+internal fun DownloadBothSheet(title: String, isAudiobook: Boolean, onAnswer: (both: Boolean) -> Unit, onDismiss: () -> Unit) {
     var both by remember { mutableStateOf(true) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -199,17 +200,23 @@ internal fun DownloadBothSheet(title: String, onAnswer: (both: Boolean) -> Unit,
             Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Download $title", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                 Text(
-                    "This book is also an audiobook.",
+                    if (isAudiobook) "This audiobook is also a book." else "This book is also an audiobook.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DownloadChoice("Book and audiobook", "Read and listen with no connection.", null, selected = both, onSelect = { both = true })
-                DownloadChoice("Book only", "The audiobook plays from its server.", null, selected = !both, onSelect = { both = false })
+                DownloadChoice(
+                    if (isAudiobook) "Audiobook only" else "Book only",
+                    if (isAudiobook) "The book opens from its server." else "The audiobook plays from its server.",
+                    null,
+                    selected = !both,
+                    onSelect = { both = false },
+                )
             }
             Text(
-                "Your answer is kept for every paired book. Change it in Settings › Audiobooks.",
+                "Your answer is kept for every paired book and audiobook. Change it in Settings › Audiobooks.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -258,6 +265,11 @@ internal fun PairSheet(pairing: BookPairing, detail: BookDetail, onDismiss: () -
                 onValueChange = { query = it },
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                // Back to what was found for this title, too.
+                trailingIcon = clearSearchIcon(query) {
+                    query = ""
+                    pairing.search("")
+                },
                 placeholder = { Text("Search all servers") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { pairing.search(query) }),
@@ -369,7 +381,12 @@ internal fun rememberPairingSlot(
         PairSwitchSheet(q, onAnswer = pairing::answer, onDismiss = pairing::dismissQuestion)
     }
     if (pairing.askingDownload) {
-        DownloadBothSheet(detail.summary.title, onAnswer = { both -> pairing.answerDownload(both, state::onDownload) }, onDismiss = pairing::dismissDownload)
+        DownloadBothSheet(
+            detail.summary.title,
+            isAudiobook = detail.summary.format == ContentFormat.AUDIOBOOK,
+            onAnswer = { both -> pairing.answerDownload(both, state::onDownload) },
+            onDismiss = pairing::dismissDownload,
+        )
     }
     if (showSheet) PairSheet(pairing, detail, onDismiss = { showSheet = false })
     val card: (@Composable () -> Unit)? = if (other != null && paired != null) {

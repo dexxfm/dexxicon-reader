@@ -165,9 +165,9 @@ class ReadwiseSyncTest {
         assertTrue(colour.first.url.encodedPath.endsWith("/highlights/$pinkId/"))
         assertTrue("\"pink\"" in colour.second)
         assertTrue("data:image/jpeg;base64,AQID" in readwise.calls(HttpMethod.Patch, "/books/111/").single().second)
-        val status = sync.status.first { it.books == 1 }
+        // The status follows the records one by one: the book is there before it stops waiting.
+        val status = sync.status.first { it.books == 1 && it.waiting == 0 }
         assertEquals(2, status.highlights)
-        assertEquals(0, status.waiting)
         assertEquals("The Salt Road: 2 highlights sent to Readwise.", ReadwiseSync.bookLine(sent, 0))
 
         // Sending again changes nothing in Readwise.
@@ -194,7 +194,7 @@ class ReadwiseSyncTest {
         val patch = readwise.calls(HttpMethod.Patch, "/highlights/$idA/").single()
         assertTrue("\"note\":\"Opening image. .themes\"" in patch.second)
         assertEquals(1, readwise.calls(HttpMethod.Delete, "/highlights/$idB/").size)
-        assertEquals(0, sync.status.first { it.highlights == 1 }.waiting)
+        assertEquals(1, sync.status.first { it.highlights == 1 && it.waiting == 0 }.books)
     }
 
     @Test

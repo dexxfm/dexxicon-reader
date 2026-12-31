@@ -21,6 +21,8 @@ data class UnreadFilter(val finishedHere: Set<String> = emptySet()) {
 
         /** The books [progress] has read to the end on this device. */
         fun finishedKeys(progress: Map<String, ReadingProgress>): Set<String> =
-            progress.filterValues { (it.percent ?: 0.0) >= FINISHED_PROGRESS }.keys
+            progress.filterValues { (it.percent ?: 0.0) >= FINISHED_PROGRESS }
+                // issue #932 — a book read in any of its formats is finished; lists know its own id.
+                .keys.flatMapTo(HashSet()) { listOf(it, FormatCopy.wholeId(it)) }
     }
 }

@@ -7,6 +7,7 @@ import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
 import net.dexxicon.reader.core.model.AudiobookInfo
 import net.dexxicon.reader.core.model.BookDetail
+import net.dexxicon.reader.core.model.BookFormatFile
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
 import net.dexxicon.reader.core.model.BookGroupPage
@@ -16,9 +17,11 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Server
+import net.dexxicon.reader.core.model.pickableFormats
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryBook
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.GrimmoryFacetLink
+import net.dexxicon.reader.core.serverapi.browse.GrimmoryFile
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -292,8 +295,30 @@ class GrimmoryCatalogSource(
                     sizeBytes = file?.fileSizeKb?.let { it * 1024 },
                 ),
             ),
+            formats = if (isAudio) emptyList() else textFormats(server, book, file, acquisitionHref),
         )
     }
+
+    /** issue #932 — the book's text files, [main] (at [mainHref]) being the one its own id opens. */
+    private fun textFormats(server: Server, book: GrimmoryBook, main: GrimmoryFile?, mainHref: String): List<BookFormatFile> =
+        pickableFormats(
+            book.files.mapNotNull { file ->
+                val format = formatOf(file.bookType, file.extension)
+                val bookType = BOOK_TYPES[format] ?: return@mapNotNull null
+                val isMain = file === main
+                BookFormatFile(
+                    acquisition = Acquisition(
+                        href = if (isMain) mainHref else server.resolve("/api/v1/books/${book.id}/content?bookType=$bookType"),
+                        mediaType = format.name,
+                        format = format,
+                        relation = AcquisitionRelation.ACQUIRE,
+                        sizeBytes = file.fileSizeKb?.let { it * 1024 },
+                    ),
+                    fileExtension = (file.extension ?: file.bookType)?.trim()?.lowercase()?.takeIf { it.isNotBlank() },
+                    main = isMain,
+                )
+            },
+        )
 
     private fun GrimmoryBook.toSummary(server: Server): BookSummary {
         val format = formatOf(primaryFile?.bookType, primaryFile?.extension)
@@ -350,6 +375,16 @@ class GrimmoryCatalogSource(
 
         /** Concurrent per-facet requests (series covers, library counts). */
         const val PARALLEL = 6
+
+        /** issue #932 — `/content?bookType=`'s name for each text format. */
+        val BOOK_TYPES = mapOf(
+            ContentFormat.EPUB to "EPUB",
+            ContentFormat.PDF to "PDF",
+            ContentFormat.COMIC to "CBX",
+            ContentFormat.MOBI to "MOBI",
+            ContentFormat.AZW3 to "AZW3",
+            ContentFormat.FB2 to "FB2",
+        )
     }
 
     private suspend inline fun <T> call(block: () -> T): Outcome<T> = try {

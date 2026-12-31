@@ -65,6 +65,7 @@ import net.dexxicon.reader.core.data.PendingReaderJump
 import net.dexxicon.reader.core.data.ReaderJumpTarget
 import net.dexxicon.reader.core.designsystem.component.BackPill
 import net.dexxicon.reader.core.designsystem.component.ChoiceRow
+import net.dexxicon.reader.core.designsystem.component.clearSearchIcon
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightPages
@@ -227,6 +228,7 @@ fun HighlightsScreen(
                 onValueChange = { state.query = it },
                 placeholder = { Text(if (wordsShown) "Search words…" else "Search highlights and notes…") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = clearSearchIcon(state.query) { state.query = "" },
                 singleLine = true,
                 colors = TextFieldDefaults.colors(
                     focusedIndicatorColor = Color.Transparent,

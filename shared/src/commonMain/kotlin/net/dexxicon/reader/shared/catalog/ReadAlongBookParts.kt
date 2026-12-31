@@ -37,6 +37,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import net.dexxicon.reader.core.designsystem.theme.Pill
+import net.dexxicon.reader.core.model.Acquisition
+import net.dexxicon.reader.core.model.AcquisitionRelation
+import net.dexxicon.reader.core.model.BookDetail
+import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.ReadAlongInfo
 import net.dexxicon.reader.shared.reader.readalong.readAlongDuration
 
@@ -72,6 +76,20 @@ internal fun bookOnlyBytes(info: ReadAlongInfo, audioBytes: Long?): Long? {
     val whole = info.sizeBytes ?: return null
     val audio = audioBytes ?: return null
     return (whole - audio).takeIf { it > 0 }
+}
+
+/** issue #931 — the book as its narration-free file, when it has one of its own; else as it is. */
+internal fun BookDetail.withoutNarration(): BookDetail {
+    val info = readAlong?.takeIf { it.hasTextOnly } ?: return this
+    val size = bookOnlyBytes(info, null)
+    val text = Acquisition(
+        href = info.textOnlyHref,
+        mediaType = ContentFormat.EPUB.name,
+        format = ContentFormat.EPUB,
+        relation = AcquisitionRelation.ACQUIRE,
+        sizeBytes = size,
+    )
+    return copy(acquisitions = listOf(text), fileSizeBytes = size)
 }
 
 /**

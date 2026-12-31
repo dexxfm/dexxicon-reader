@@ -1,7 +1,6 @@
 package net.dexxicon.reader.shared.catalog
 
 import net.dexxicon.reader.core.common.trace.OpenBookTrace
-import net.dexxicon.reader.shared.detailForReading
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,7 +25,8 @@ import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.library.BookOverlays
-import net.dexxicon.reader.shared.openReader
+import net.dexxicon.reader.shared.library.bookOverlays
+import net.dexxicon.reader.shared.openToRead
 import net.dexxicon.reader.shared.toBookDetail
 
 /**
@@ -127,15 +127,7 @@ class BooksState(
             container.progressRepository.observeAll(),
             container.downloadRepository.downloads,
         ) { progress, downloads ->
-            BookOverlays(
-                progress = progress
-                    .mapValues { (_, p) -> (p.percent ?: 0.0).toFloat().coerceIn(0f, 1f) }
-                    .filterValues { it > 0f },
-                downloaded = downloads
-                    .filter { it.status == DownloadStatus.DONE }
-                    .map { "${it.serverId}::${it.bookId}" }
-                    .toSet(),
-            )
+            bookOverlays(progress, downloads)
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), BookOverlays())
 
     private var page = 0
@@ -276,7 +268,7 @@ class BooksState(
     fun setReadingStatus(bookId: String, status: ReadingStatus) =
         container.bookActions.setReadingStatus(serverId, bookId, status)
     fun downloadOrRemove(bookId: String, status: DownloadStatus?) =
-        container.bookActions.downloadOrRemove(serverId, bookId, status)
+        container.bookActions.downloadOrRemove(serverId, bookId, status, everyFormat = true)
 
     /** A cover tap when [coverTapAction] is `OPEN_BOOK` — fetches the full detail, then hands
      * off through the same [net.dexxicon.reader.shared.openReader] helper every other
@@ -293,8 +285,7 @@ class BooksState(
     fun openBook(book: BookSummary, onOpenReader: OnOpenReader) {
         OpenBookTrace.tapped()
         scope.launch {
-            val detail = container.detailForReading(serverId, book.id).detail ?: return@launch
-            container.openReader(detail, serverId, book.id, onOpenReader)
+            container.openToRead(serverId, book.id, onOpenReader)
         }
     }
 

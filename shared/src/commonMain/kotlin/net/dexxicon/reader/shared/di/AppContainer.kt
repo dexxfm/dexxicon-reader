@@ -3,6 +3,7 @@ package net.dexxicon.reader.shared.di
 import net.dexxicon.reader.core.common.currentTimeMillis
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import net.dexxicon.reader.core.data.BookFormatChoices
 import net.dexxicon.reader.core.serverapi.browse.AudiobookshelfBrowseApi
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitMagazineApi
 import net.dexxicon.reader.core.data.catalog.BookOrbitMagazines
@@ -600,6 +601,15 @@ class AppContainer(
         io = io,
         peekBooks = peekBooks,
     )
+
+    /** issue #932 — the format each book opens in, where its server has it in several. */
+    val bookFormats: BookFormatChoices = BookFormatChoices(
+        chosen = appPreferences.bookFormats,
+        store = appPreferences::setBookFormat,
+        progress = progressRepository.observeAll(),
+        downloads = downloadRepository.downloads,
+    )
+
     /** Phase 2 of the shared-reader-chrome redesign (issue #183) — moved to commonMain
      * alongside [progressRepository] (same [BookmarkRepository]/[HighlightRepository] doc
      * comment reasoning); built by hand here for the same reason as everything else in
@@ -1083,6 +1093,7 @@ class AppContainer(
         scope = scope,
         hardcover = hardcoverSync,
         sites = listOf(malSync, aniListSync, metronSync),
+        formats = bookFormats,
     )
 
     /** issue #553 — your review of a series, on Kavita. */

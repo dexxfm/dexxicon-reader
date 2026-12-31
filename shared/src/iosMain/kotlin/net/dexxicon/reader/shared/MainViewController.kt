@@ -51,6 +51,7 @@ import net.dexxicon.reader.core.datastore.ReaderTheme
 import net.dexxicon.reader.core.datastore.ReaderBarItem
 import net.dexxicon.reader.core.datastore.ReaderFontFamily
 import net.dexxicon.reader.core.model.Bookmark
+import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
 import net.dexxicon.reader.core.serverapi.annotation.EPUB_SOURCE_NEEDED
@@ -769,7 +770,7 @@ fun EpubReaderViewController(
     // on that same device, never ones synced from elsewhere (confirmed live: bookmarks made on
     // Android never showed up here without it).
     LaunchedEffect(serverId, bookId) {
-        runCatching { appContainer.bookmarkRepository.syncFromServer(serverId, bookId) }
+        runCatching { appContainer.bookmarkRepository.syncFromServer(serverId, bookId, ContentFormat.EPUB) }
         runCatching { appContainer.highlightRepository.syncFromServer(serverId, bookId) }
     }
 
@@ -1001,7 +1002,7 @@ fun PdfReaderViewController(
     // issue #183: same reasoning as EpubReaderViewController's own sync call — pulls
     // server-side bookmarks into the local DB (and pushes any locally-pending ones) on open.
     LaunchedEffect(serverId, bookId) {
-        runCatching { appContainer.bookmarkRepository.syncFromServer(serverId, bookId) }
+        runCatching { appContainer.bookmarkRepository.syncFromServer(serverId, bookId, ContentFormat.PDF) }
     }
 
     val screenState = native?.screenState ?: PdfReaderUiState.Loading

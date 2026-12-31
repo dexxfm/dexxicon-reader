@@ -23,7 +23,6 @@ import net.dexxicon.reader.core.data.HighlightChange
 import net.dexxicon.reader.core.data.sites.SiteBackground
 import net.dexxicon.reader.core.data.sites.SiteCaller
 import net.dexxicon.reader.core.data.sites.SiteErrors
-import net.dexxicon.reader.core.data.sites.SiteMatches
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.serverapi.readwise.Readwise
 import net.dexxicon.reader.core.serverapi.readwise.ReadwiseApi
@@ -179,6 +178,9 @@ class ReadwiseSync(
         tokenHint.value = store.token()?.takeLast(4)
     }
 
+    /** A book by the id its highlights are kept under: each format of a book has its own (issue #932). */
+    private fun bookKey(serverId: String, bookId: String) = "$serverId::$bookId"
+
     // ---- what starts a send -----------------------------------------------------------------
 
     /**
@@ -187,7 +189,7 @@ class ReadwiseSync(
      */
     suspend fun onChange(change: HighlightChange) {
         if (store.token() == null) return
-        val key = SiteMatches.key(change.serverId, change.bookId)
+        val key = bookKey(change.serverId, change.bookId)
         val known = record(key) != null
         val level = if (change.kind == HighlightChange.Kind.ADDED || !known) Pending.ALL else Pending.EDITS
         val edits = store.switch(ReadwiseSwitch.EDITS).first()
@@ -224,7 +226,7 @@ class ReadwiseSync(
 
     /** Sends one book now, whatever the switches say. */
     internal suspend fun sendNow(serverId: String, bookId: String): Result<ReadwiseBookSent> {
-        val key = SiteMatches.key(serverId, bookId)
+        val key = bookKey(serverId, bookId)
         mark(key, Pending.NOW)
         return runLock.withLock { sendOne(key, Pending.NOW) }
     }
@@ -232,8 +234,8 @@ class ReadwiseSync(
     /** Connecting: [first] goes now, and with [others], every other book with highlights too. */
     suspend fun startSending(first: Pair<String, String>?, others: Boolean): Int {
         val books = if (others) library.highlightedBooks() else emptyList()
-        val firstKey = first?.let { SiteMatches.key(it.first, it.second) }
-        val rest = books.map { SiteMatches.key(it.serverId, it.bookId) }.filter { it != firstKey }
+        val firstKey = first?.let { bookKey(it.first, it.second) }
+        val rest = books.map { bookKey(it.serverId, it.bookId) }.filter { it != firstKey }
         rest.forEach { mark(it, Pending.NOW) }
         if (first != null) sendBook(first.first, first.second, rest.size) else requestRun(includeNew = true)
         return rest.size
@@ -241,7 +243,7 @@ class ReadwiseSync(
 
     /** Settings › Send all books now: every book with highlights. */
     suspend fun sendAll() {
-        library.highlightedBooks().forEach { mark(SiteMatches.key(it.serverId, it.bookId), Pending.NOW) }
+        library.highlightedBooks().forEach { mark(bookKey(it.serverId, it.bookId), Pending.NOW) }
         scope.launch(SiteBackground) {
             run(includeNew = true)
             val rejected = store.record(STATE, REJECTED_AT) != null

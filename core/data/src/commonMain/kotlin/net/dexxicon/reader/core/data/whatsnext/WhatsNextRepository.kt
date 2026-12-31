@@ -26,6 +26,7 @@ import net.dexxicon.reader.core.model.AggregatedBook
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverApi
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverBook
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverNextAbout
@@ -344,7 +345,7 @@ class WhatsNextRepository(
                 if (b.hardcoverId != null && b.hardcoverId == selfHardcover) return@mapNotNull null
                 val link = b.library ?: b.hardcoverId?.let { index[it] }?.takeIf { it.first in names }
                     ?.let { (serverId, bookId) -> SocialLibraryLink(serverId, names[serverId], bookId = bookId) }
-                if (link != null && link.serverId == self.serverId && link.bookId == self.id) return@mapNotNull null
+                if (link != null && link.serverId == self.serverId && link.bookId == FormatCopy.wholeId(self.id)) return@mapNotNull null
                 val status = b.hardcoverId?.let { statuses[it] }
                 val readHere = link?.bookId?.let { WhatsNextRules.readFromPercent(percents["${link.serverId}::$it"]?.percent) } ?: false
                 b.copy(
@@ -387,7 +388,7 @@ class WhatsNextRepository(
     }
 
     private fun AggregatedBook.isCopyOf(serverId: String, bookId: String) =
-        copies.any { it.serverId == serverId && it.bookId == bookId }
+        FormatCopy.wholeId(bookId).let { own -> copies.any { it.serverId == serverId && it.bookId == own } }
 
     private fun AggregatedBook.toNext(shelf: String, position: Double? = null): NextBook {
         val copy = primary

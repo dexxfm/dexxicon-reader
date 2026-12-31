@@ -45,13 +45,15 @@ enum class PairMatchBy(val key: String) {
 }
 
 /**
- * issue #617 — whether making a paired book available offline also keeps its audiobook. [ASK]
- * is only the starting point: the first answer is kept (owner, 2026-12-08).
+ * issue #617 — whether making a paired book available offline also keeps its audiobook, or
+ * (issue #931) a paired audiobook its book. [ASK] is only the starting point: the first answer
+ * is kept (owner, 2026-12-08).
  */
 enum class PairDownload(val key: String) {
     ASK("ask"),
     BOTH("both"),
-    BOOK_ONLY("book"),
+    /** Only the one picked. Stored as "book" from when only books asked. */
+    ONE_ONLY("book"),
     ;
 
     companion object {

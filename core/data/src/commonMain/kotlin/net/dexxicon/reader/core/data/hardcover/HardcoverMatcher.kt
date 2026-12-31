@@ -10,6 +10,7 @@ import net.dexxicon.reader.core.datastore.HardcoverStore
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverApi
 import net.dexxicon.reader.core.serverapi.hardcover.HardcoverSearchHit
 
@@ -160,7 +161,8 @@ class HardcoverMatcher(
     private fun encode(match: HardcoverMatch): String = json.encodeToString(HardcoverMatch.serializer(), match)
 
     companion object {
-        fun key(serverId: String, bookId: String) = "$serverId::$bookId"
+        /** issue #932 — a book's formats are one book to Hardcover. */
+        fun key(serverId: String, bookId: String) = "$serverId::${FormatCopy.wholeId(bookId)}"
 
         fun splitKey(key: String): Pair<String, String>? {
             val at = key.indexOf("::").takeIf { it > 0 } ?: return null

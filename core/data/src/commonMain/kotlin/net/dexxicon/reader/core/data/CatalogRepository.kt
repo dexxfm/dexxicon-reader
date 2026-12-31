@@ -29,7 +29,9 @@ import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.CatalogFolder
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.SeriesPage
+import net.dexxicon.reader.core.model.inFormat
 import net.dexxicon.reader.core.model.seriesKey
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
@@ -140,9 +142,18 @@ class CatalogRepository(
     suspend fun detail(serverId: String, bookId: String): Outcome<BookDetail> = withContext(io) {
         val (server, source) = resolve(serverId) ?: return@withContext notFound()
         // issue #617 — the narration's id: the book, played as its narration.
-        val narrated = NarrationAudio.bookIdOf(bookId) ?: return@withContext source.detail(server, bookId)
-        when (val book = source.detail(server, narrated)) {
+        val narrated = NarrationAudio.bookIdOf(bookId) ?: return@withContext sourceDetail(server, source, bookId)
+        when (val book = sourceDetail(server, source, narrated)) {
             is Outcome.Success -> narration?.detail(book.value)?.let { Outcome.Success(it) } ?: notFound()
+            else -> book
+        }
+    }
+
+    /** issue #932 — [bookId], which may name one of the book's other formats, as the server has it. */
+    private suspend fun sourceDetail(server: Server, source: CatalogSource, bookId: String): Outcome<BookDetail> {
+        val format = FormatCopy.formatOf(bookId) ?: return source.detail(server, bookId)
+        return when (val book = source.detail(server, FormatCopy.wholeId(bookId))) {
+            is Outcome.Success -> book.value.inFormat(format)?.let { Outcome.Success(it) } ?: notFound()
             else -> book
         }
     }

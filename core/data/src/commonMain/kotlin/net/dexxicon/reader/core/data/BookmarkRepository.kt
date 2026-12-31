@@ -17,6 +17,8 @@ import net.dexxicon.reader.core.common.currentTimeMillis
 import net.dexxicon.reader.core.database.dao.BookmarkDao
 import net.dexxicon.reader.core.database.entity.BookmarkEntity
 import net.dexxicon.reader.core.model.Bookmark
+import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.serverapi.bookmark.BookOrbitBookmarkBody
@@ -110,8 +112,13 @@ class BookmarkRepository(
         }
     }
 
-    /** Push local changes, then pull the server's bookmarks for [bookId] and merge them in. */
-    suspend fun syncFromServer(serverId: String, bookId: String) = withContext(io) {
+    /**
+     * Push local changes, then pull the server's bookmarks for [bookId] and merge them in.
+     *
+     * issue #932 — a server keeps the bookmarks of a book's EPUB and PDF in one list: with the
+     * [format] being read, only the ones made in that kind of file are taken. Null takes all.
+     */
+    suspend fun syncFromServer(serverId: String, bookId: String, format: ContentFormat? = null) = withContext(io) {
         val server = serverRepository.get(serverId) ?: return@withContext
         if (webDav?.applies(server) == true) {
             runCatching { webDav.sync(server, bookId) }
@@ -137,6 +144,7 @@ class BookmarkRepository(
             }
 
             val (loc, prog) = unpackCfi(dto.cfi)
+            if (format != null && isPdfLocator(loc) != (format == ContentFormat.PDF)) return@forEach
             // issue #785 — an old-form PDF bookmark whose page already has a bookmark here (one
             // moved, whose old copy was left behind): removed from the server, not added twice.
             val page = loc?.let(::syncedPage)
@@ -162,7 +170,7 @@ class BookmarkRepository(
                 ),
             )
         }
-        if (pages.supported(server)) syncPageBookmarks(server, bookId, remote)
+        if ((format == null || format == ContentFormat.PDF) && pages.supported(server)) syncPageBookmarks(server, bookId, remote)
     }
 
     /**
@@ -225,7 +233,7 @@ class BookmarkRepository(
         if (!pages.supported(server)) return null
         val file = pages.pdfFile(server, bookId) ?: return null
         return api.createBookOrbitPage(
-            server.resolve("/api/v1/books/$bookId/bookmarks"),
+            server.resolve("/api/v1/books/${FormatCopy.wholeId(bookId)}/bookmarks"),
             BookOrbitPageBookmarkBody(page = page - 1, bookFileId = file.id, title = e.title),
         ).id?.toString()
     }
@@ -251,7 +259,7 @@ class BookmarkRepository(
                     }
                     e.deleted -> dao.hardDelete(e.id)
                     remoteId == null -> {
-                        val bookIdNum = e.bookId.toLongOrNull() ?: return@forEach
+                        val bookIdNum = FormatCopy.wholeId(e.bookId).toLongOrNull() ?: return@forEach
                         // issue #785 — a PDF page bookmark where the server has them.
                         // A refusal (say the book's PDF was replaced by another format) falls back to the old form.
                         val page = if (server.type != ServerType.BOOKORBIT) null else try {
@@ -299,12 +307,12 @@ class BookmarkRepository(
     }
 
     private fun Server.listUrl(bookId: String): String = when (type) {
-        ServerType.BOOKORBIT -> resolve("/api/v1/books/$bookId/bookmarks")
-        else -> resolve("/api/v1/bookmarks/book/$bookId")
+        ServerType.BOOKORBIT -> resolve("/api/v1/books/${FormatCopy.wholeId(bookId)}/bookmarks")
+        else -> resolve("/api/v1/bookmarks/book/${FormatCopy.wholeId(bookId)}")
     }
 
     private fun Server.deleteUrl(bookId: String, remoteId: String): String = when (type) {
-        ServerType.BOOKORBIT -> resolve("/api/v1/books/$bookId/bookmarks/$remoteId")
+        ServerType.BOOKORBIT -> resolve("/api/v1/books/${FormatCopy.wholeId(bookId)}/bookmarks/$remoteId")
         else -> resolve("/api/v1/bookmarks/$remoteId")
     }
 

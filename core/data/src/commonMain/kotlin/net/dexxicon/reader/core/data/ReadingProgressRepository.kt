@@ -40,6 +40,7 @@ import net.dexxicon.reader.core.database.dao.ReadingProgressDao
 import net.dexxicon.reader.core.database.entity.ReadingProgressEntity
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.DownloadStatus
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
@@ -626,7 +627,9 @@ class ReadingProgressRepository(
         }
         val now = currentTimeMillis()
         backfillSeries(rows)
-        val eligible = rows.filter { it.percent != null && dao.find(it.key) == null }
+        // issue #932 — nor is a book already being read here in another of its formats.
+        val inOtherFormats = dao.all().filter { FormatCopy.isCopy(it.bookId) }.mapTo(HashSet()) { FormatCopy.wholeId(it.key) }
+        val eligible = rows.filter { it.percent != null && it.key !in inOtherFormats && dao.find(it.key) == null }
         if (eligible.isEmpty()) return
 
         // issue #352 — Audiobookshelf's list already says when each was last used.

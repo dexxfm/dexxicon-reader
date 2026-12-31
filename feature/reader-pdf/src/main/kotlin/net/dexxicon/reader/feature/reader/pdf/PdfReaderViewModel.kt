@@ -140,7 +140,7 @@ class PdfReaderViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            runCatching { bookmarkRepository.syncFromServer(route.serverId, route.bookId) }
+            runCatching { bookmarkRepository.syncFromServer(route.serverId, route.bookId, ContentFormat.PDF) }
         }
     }
 

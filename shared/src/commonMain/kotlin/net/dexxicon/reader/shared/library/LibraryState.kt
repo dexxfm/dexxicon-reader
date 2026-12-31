@@ -1,6 +1,5 @@
 package net.dexxicon.reader.shared.library
 
-import net.dexxicon.reader.shared.detailForReading
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -28,6 +27,8 @@ import net.dexxicon.reader.core.model.AggregatedBook
 import net.dexxicon.reader.core.model.AggregatedBookPage
 import net.dexxicon.reader.core.model.BookGroup
 import net.dexxicon.reader.core.model.BookGroupKind
+import net.dexxicon.reader.core.model.Download
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.HomeSection
 import net.dexxicon.reader.core.model.BookSort
 import net.dexxicon.reader.core.model.BookPage
@@ -36,13 +37,14 @@ import net.dexxicon.reader.core.model.Facet
 import net.dexxicon.reader.core.model.BookViewMode
 import net.dexxicon.reader.core.model.ContentFilter
 import net.dexxicon.reader.core.model.DownloadStatus
+import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.core.model.UnreadFilter
 import net.dexxicon.reader.core.network.HostHealth
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
 import net.dexxicon.reader.shared.home.HomeState
-import net.dexxicon.reader.shared.openReader
+import net.dexxicon.reader.shared.openToRead
 import net.dexxicon.reader.shared.toBookDetail
 
 /**
@@ -110,6 +112,22 @@ data class BookOverlays(
     val downloaded: Set<String> = emptySet(),
 )
 
+/** The overlays by the book's own id: the format last read, and any that is kept (issue #932). */
+internal fun bookOverlays(progress: Map<String, ReadingProgress>, downloads: List<Download>) = BookOverlays(
+    progress = progress.values.latestFormats()
+        .associate { FormatCopy.wholeId(it.key) to (it.percent ?: 0.0).toFloat().coerceIn(0f, 1f) }
+        .filterValues { it > 0f },
+    downloaded = downloads
+        .filter { it.status == DownloadStatus.DONE }
+        .map { FormatCopy.wholeId(it.key) }
+        .toSet(),
+)
+
+/** issue #932 — one row for each book: a book read in several formats, as the last one read. */
+internal fun Collection<ReadingProgress>.latestFormats(): List<ReadingProgress> =
+    sortedWith(compareByDescending<ReadingProgress> { it.percent != null }.thenByDescending { it.updatedAt })
+        .distinctBy { FormatCopy.wholeId(it.key) }
+
 /**
  * Phase 4 Stage D (issue #133) — the one Library state class, replacing native's Hilt
  * `BrowseViewModel` (`feature/catalog/BrowseViewModel.kt`). Ports its logic verbatim: the
@@ -167,15 +185,7 @@ class LibraryState(
             container.progressRepository.observeAll(),
             container.downloadRepository.downloads,
         ) { progress, downloads ->
-            BookOverlays(
-                progress = progress
-                    .mapValues { (_, p) -> (p.percent ?: 0.0).toFloat().coerceIn(0f, 1f) }
-                    .filterValues { it > 0f },
-                downloaded = downloads
-                    .filter { it.status == DownloadStatus.DONE }
-                    .map { "${it.serverId}::${it.bookId}" }
-                    .toSet(),
-            )
+            bookOverlays(progress, downloads)
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), BookOverlays())
 
     private var nextPage = 0
@@ -343,7 +353,7 @@ class LibraryState(
         _uiState.update { s -> s.copy(books = s.books.filterNot { b -> b.copies.any { (it.serverId to it.bookId) in copies } }) }
     }
     fun downloadOrRemove(serverId: String, bookId: String, status: DownloadStatus?) =
-        container.bookActions.downloadOrRemove(serverId, bookId, status)
+        container.bookActions.downloadOrRemove(serverId, bookId, status, everyFormat = true)
 
     /** A cover tap when [LibraryUiState.coverTapAction] is `OPEN_BOOK` — unlike Book
      * Detail's "Read" button, a grid card only has [AggregatedBook]'s lightweight metadata,
@@ -362,8 +372,7 @@ class LibraryState(
         val serverId = book.primary.serverId
         val bookId = book.primary.bookId
         scope.launch {
-            val detail = container.detailForReading(serverId, bookId).detail ?: return@launch
-            container.openReader(detail, serverId, bookId, onOpenReader)
+            container.openToRead(serverId, bookId, onOpenReader)
         }
     }
 
