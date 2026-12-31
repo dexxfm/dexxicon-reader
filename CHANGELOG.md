@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.7.3 — 2026-12-31
+
+**Profiles**
+
+- **Share one device** (#937): each profile has its own servers, sign-ins, downloads, reading and settings, so a tablet can be handed over without your books showing. Add one in Settings › Profiles. With two or more, switch with the round button at the top of Home, or at the foot of the side menu on a tablet.
+  - What's on your device now becomes the first profile, "My profile". Nothing moves and nothing has to be set up again.
+  - A profile can have a 4-digit PIN, and the app can ask who's reading each time it starts. The PIN keeps people out inside the app; it doesn't encrypt anything.
+
+**Books**
+
+- **Pick a book's format** (#932), suggested by RobinD42: a book your BookOrbit or Grimmory server has in several formats, such as EPUB and PDF, shows a Format list above Read. Each format keeps its own download, reading position and bookmarks.
+- **Audiobooks ask about their book too** (#931), reported by RobinD42: "Make available offline" on an audiobook with a paired book now offers both, or the audiobook only.
+
+**Fixes**
+
+- **Home fills in after the first setup** (#930), reported by RobinD42: it stayed empty until pulled down to refresh. When there's nothing to show yet, it has a button that opens the Library.
+- **An X clears a search field** (#933), suggested by RobinD42.
+- **Android: the EPUB reader's header and footer sit at the screen's edge** (#940), reported by sdewer: with "Always show header/footer" on, they no longer leave room for hidden system buttons. Books are split into pages again once, because the page is a little taller. With the E-ink theme their text is now black, in every reader.
+- **Android 10 to 14: the clock and icons are light on the dark status bar** (#922) in the light theme too.
+
 ## 2.7.2 — 2026-12-28
 
 - **CBR comics open much sooner** (#923): a CBR is now read page by page, and one on your server opens while it's still downloading. Before, the app downloaded the whole file and converted it before showing page 1. The converted copies it kept are deleted, which frees space.

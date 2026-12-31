@@ -17,11 +17,11 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.7.2</string>
+	<string>2.7.3</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID can open a profile when its PIN is forgotten.</string>
 	<key>CFBundleVersion</key>
-	<string>77</string>
+	<string>78</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<!-- issue #267: self-hosted servers are often plain HTTP on the local network. ATS already
