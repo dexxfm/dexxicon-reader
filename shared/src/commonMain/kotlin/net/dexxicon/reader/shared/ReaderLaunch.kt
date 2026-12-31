@@ -17,6 +17,7 @@ import net.dexxicon.reader.core.model.BookSummary
 import net.dexxicon.reader.core.model.Chapter
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Download
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.fileExtension
 import net.dexxicon.reader.core.data.PendingReadAlong
 import net.dexxicon.reader.core.data.canonicalBookFileUrl
@@ -234,6 +235,48 @@ suspend fun AppContainer.detailForReading(serverId: String, bookId: String): Det
     val detail = local.toBookDetail()
     return DetailForOpening(Outcome.Success(detail), detail)
 }
+
+/**
+ * issue #932 — [bookId]'s detail in the format it opens in (see
+ * [net.dexxicon.reader.core.data.BookFormatChoices]), fetched with [open]. [askedId], when given, is
+ * the format asked for. The detail's own id names the format: its download and place are kept
+ * under it (see [openedId]).
+ */
+private suspend fun AppContainer.inItsFormat(
+    serverId: String,
+    bookId: String,
+    askedId: String?,
+    open: suspend (id: String) -> DetailForOpening,
+): DetailForOpening {
+    val known = askedId ?: bookFormats.knownId(serverId, bookId)
+    var opened = open(known ?: bookId)
+    if (known != null && known != bookId && (opened.result as? Outcome.Failure)?.error is DexxiconError.NotFound && opened.detail == null) {
+        // The server doesn't have that format any more: the book as it has it.
+        opened = open(bookId)
+    }
+    opened.detail?.let { detail ->
+        if (known != null || opened.result !is Outcome.Success) return opened
+        val chosen = bookFormats.open(detail)
+        return DetailForOpening(Outcome.Success(chosen), chosen)
+    }
+    // Offline, and that format isn't kept here: another one may be.
+    val kept = bookFormats.downloaded(serverId, bookId) ?: return opened
+    return DetailForOpening(opened.result, kept.toBookDetail())
+}
+
+/** [detailForOpening], in the format the book opens in, or the one [askedId] names (issue #932). */
+suspend fun AppContainer.detailInItsFormat(serverId: String, bookId: String, askedId: String? = null): DetailForOpening =
+    inItsFormat(serverId, bookId, askedId) { detailForOpening(serverId, it) }
+
+/** Opens [bookId] to read from a list, in the format it opens in (issue #932). */
+suspend fun AppContainer.openToRead(serverId: String, bookId: String, onOpenReader: OnOpenReader) {
+    val detail = inItsFormat(serverId, bookId, bookId.takeIf(FormatCopy::isCopy)) { detailForReading(serverId, it) }.detail ?: return
+    openReader(detail, serverId, openedId(detail, bookId), onOpenReader)
+}
+
+/** issue #932 — the id [detail] is read and kept under: its format's, else [bookId]. */
+internal fun openedId(detail: BookDetail, bookId: String): String =
+    detail.summary.id.takeIf(FormatCopy::isCopy) ?: FormatCopy.wholeId(bookId)
 
 internal fun Download.opensWithoutServer(): Boolean = isComplete && when (format) {
     ContentFormat.EPUB, ContentFormat.PDF -> true

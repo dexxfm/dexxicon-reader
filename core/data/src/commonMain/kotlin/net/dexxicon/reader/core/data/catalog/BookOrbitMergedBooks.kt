@@ -1,7 +1,11 @@
 package net.dexxicon.reader.core.data.catalog
 
+import net.dexxicon.reader.core.model.Acquisition
+import net.dexxicon.reader.core.model.AcquisitionRelation
+import net.dexxicon.reader.core.model.BookFormatFile
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Server
+import net.dexxicon.reader.core.model.pickableFormats
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitBook
 import net.dexxicon.reader.core.serverapi.browse.BookOrbitFile
 
@@ -44,6 +48,24 @@ internal fun BookOrbitBook.textFile(): BookOrbitFile? {
         ?: epub
         ?: content.firstOrNull { it.isText() }
 }
+
+/** issue #932 — the book's text files, [main] being the one its own id opens. */
+internal fun BookOrbitBook.textFormats(server: Server, main: BookOrbitFile?): List<BookFormatFile> = pickableFormats(
+    files.filter { it.isContent() && it.isText() }.map { file ->
+        val format = bookOrbitFormatOf(file.format)
+        BookFormatFile(
+            acquisition = Acquisition(
+                href = server.resolve("/api/v1/books/files/${file.id}/serve"),
+                mediaType = format.name,
+                format = format,
+                relation = AcquisitionRelation.ACQUIRE,
+                sizeBytes = file.sizeBytes,
+            ),
+            fileExtension = file.format?.trim()?.lowercase(),
+            main = file.id == main?.id,
+        )
+    },
+)
 
 /** The book's audiobook: the primary file when it's audio, else its first audio file. */
 internal fun BookOrbitBook.audioFile(): BookOrbitFile? {

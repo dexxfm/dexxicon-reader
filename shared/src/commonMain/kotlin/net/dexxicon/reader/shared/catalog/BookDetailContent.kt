@@ -200,6 +200,7 @@ fun BookDetailContent(
     val download by state.download.collectAsState()
     val progress by state.progress.collectAsState()
     val peeking by state.peek.collectAsState()
+    val formatProgress by state.formatProgress.collectAsState()
 
     // issue #259 — the "save a copy" button's result.
     val snackbarHostState = remember { SnackbarHostState() }
@@ -309,6 +310,7 @@ fun BookDetailContent(
                             moreIssues = state.moreIssues,
                             onOpenMagazine = { magazineRefOf(detail.summary.serverId, detail.summary.issue)?.let(onOpenMagazine) },
                             peek = PeekSlot(peeking, state::setPeek),
+                            formats = FormatSlot(formatOptions(detail, formatProgress), state::chooseFormat),
                             modifier = Modifier.padding(padding),
                         )
                     }
@@ -413,6 +415,7 @@ private fun DetailContent(
     moreIssues: MoreIssues?,
     onOpenMagazine: () -> Unit,
     peek: PeekSlot? = null,
+    formats: FormatSlot? = null,
     modifier: Modifier = Modifier,
 ) {
     // issue #567 — Back on the left, Share on the right.
@@ -481,7 +484,7 @@ private fun DetailContent(
                     Spacer(Modifier.height(16.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
-                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong, pairing, peek,
+                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong, pairing, peek, formats,
                     )
                 }
                 Column(
@@ -513,7 +516,7 @@ private fun DetailContent(
                     Spacer(Modifier.height(20.dp))
                     ActionButtons(
                         detail, copies, download, progress, supportsDownloads,
-                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong, pairing, peek,
+                        onOpen, onDownload, onRemoveDownload, onOpenHighlights, saveCopy, readAlong, pairing, peek, formats,
                     )
                     Spacer(Modifier.height(20.dp))
                     yourReading()
@@ -527,6 +530,9 @@ private fun DetailContent(
         }
     }
 }
+
+/** issue #932 — the Format list's lines, and picking one. */
+internal class FormatSlot(val options: List<FormatOption>, val onChoose: (ContentFormat) -> Unit)
 
 /** issue #551 — what book details needs for "Your review". */
 internal class ReviewSlot(
@@ -931,7 +937,13 @@ private fun ActionButtons(
     readAlong: ReadAlongActions,
     pairing: PairingSlot? = null,
     peek: PeekSlot? = null,
+    formats: FormatSlot? = null,
 ) {
+    // issue #932 — first, as every button below acts on the format picked here.
+    if (formats != null && formats.options.isNotEmpty()) {
+        FormatPicker(formats.options, formats.onChoose)
+        Spacer(Modifier.height(12.dp))
+    }
     val format = detail.summary.format
     // issue #298 — an OPDS book's actions are the catalog's own: Read (an open-access file)
     // now, Borrow later (#294). Its file can be kept or saved (#545).
@@ -1271,9 +1283,14 @@ private fun DetailsSection(detail: BookDetail) {
     }
 }
 
-/** The file's extension (`epub`, `cbz`, `m4b`…), falling back to the content-type name. */
+/**
+ * The file's extension (`epub`, `cbz`, `m4b`…), falling back to the content-type name; for a book
+ * in several formats, each of them (issue #932).
+ */
 private fun formatLabel(detail: BookDetail): String =
-    detail.fileExtension?.takeIf { it.isNotBlank() } ?: detail.summary.format.name.lowercase()
+    detail.formats.takeIf { it.isNotEmpty() }?.joinToString(", ") { it.fileExtension ?: it.format.name.lowercase() }
+        ?: detail.fileExtension?.takeIf { it.isNotBlank() }
+        ?: detail.summary.format.name.lowercase()
 
 internal fun formatFileSize(bytes: Long): String = when {
     bytes >= 1_000_000_000 -> "${oneDecimal(bytes / 1_000_000_000.0)} GB"

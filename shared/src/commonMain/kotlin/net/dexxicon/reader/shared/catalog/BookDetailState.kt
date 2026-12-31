@@ -1,6 +1,7 @@
 package net.dexxicon.reader.shared.catalog
 
-import net.dexxicon.reader.shared.detailForOpening
+import net.dexxicon.reader.shared.detailInItsFormat
+import net.dexxicon.reader.shared.openedId
 import net.dexxicon.reader.core.model.IssueEntry
 import net.dexxicon.reader.shared.library.ALL_ISSUES
 import androidx.compose.runtime.getValue
@@ -8,9 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -32,8 +37,10 @@ import net.dexxicon.reader.core.model.Acquisition
 import net.dexxicon.reader.core.model.AcquisitionRelation
 import net.dexxicon.reader.core.model.ContentFormat
 import net.dexxicon.reader.core.model.Download
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.ReadingProgress
 import net.dexxicon.reader.core.model.ReadingStatus
+import net.dexxicon.reader.core.model.inFormat
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.model.stats.BookReading
 import net.dexxicon.reader.shared.OnOpenReader
@@ -54,13 +61,25 @@ import net.dexxicon.reader.shared.openReader
  * graph has no merged-copies concept yet, so it always passes an empty list, which falls back
  * to just `serverId`/`bookId` below, identical to native's own empty-copies fallback.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class BookDetailState(
     private val container: AppContainer,
     val serverId: String,
-    val bookId: String,
+    /** The book, or one of its formats (a [FormatCopy] id), which it then opens in. */
+    askedId: String,
     copyIds: List<Pair<String, String>>,
     private val scope: CoroutineScope,
 ) {
+    /** The book's own id, whatever format is shown. */
+    val bookId: String = FormatCopy.wholeId(askedId)
+
+    /** issue #932 — the format asked for, or picked here; null while the book's own rule decides. */
+    private var pickedId: String? = askedId.takeIf(FormatCopy::isCopy)
+    private val shown = MutableStateFlow(askedId)
+
+    /** issue #932 — the id of the format on the page: its download, place and highlights are kept under it. */
+    val shownId: String get() = shown.value
+
     var loading by mutableStateOf(true)
         private set
     var detail by mutableStateOf<BookDetail?>(null)
@@ -89,7 +108,7 @@ class BookDetailState(
         private set
 
     val download: StateFlow<Download?> =
-        container.downloadRepository.download(serverId, bookId)
+        shown.flatMapLatest { container.downloadRepository.download(serverId, it) }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Reading position for the Phase 4 (issue #115) progress row on the detail screen — the
@@ -98,20 +117,48 @@ class BookDetailState(
      * this data source didn't exist there before this class replaced the platform-specific
      * fetch logic. */
     val progress: StateFlow<ReadingProgress?> =
-        container.progressRepository.observe(serverId, bookId)
+        shown.flatMapLatest { container.progressRepository.observe(serverId, it) }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** issue #932 — how far each format of the book was read, by its id. */
+    val formatProgress: StateFlow<Map<String, Double>> =
+        container.progressRepository.observeAll()
+            .map { rows ->
+                rows.values.filter { it.serverId == serverId && FormatCopy.wholeId(it.bookId) == bookId }
+                    .associate { it.bookId to (it.percent ?: 0.0) }
+            }
+            .distinctUntilChanged()
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** issue #932 — the Format list: the page, its buttons and later openings follow [format]. */
+    fun chooseFormat(format: ContentFormat) {
+        val next = detail?.inFormat(format) ?: return
+        if (next.summary.id == shownId) return
+        pickedId = next.summary.id
+        shown.value = next.summary.id
+        detail = next
+        narrationBytes = null
+        narrationBytesAsked = false
+        pairing.load(next)
+        scope.launch { container.bookFormats.choose(serverId, next.summary.id) }
+    }
+
+    /** Every copy of the book shown here, this server's as the format on the page. */
+    private fun shownCopies(): List<Pair<String, String>> =
+        copies.map { it.serverId to (if (it.serverId == serverId && it.bookId == bookId) shownId else it.bookId) }
+            .ifEmpty { listOf(serverId to shownId) }
 
     /**
      * issue #822 — this book is on Peek: it opens without saving its place or sending progress.
      * New books start on Track.
      */
     val peek: StateFlow<Boolean> =
-        container.peekBooks.observe(serverId, bookId)
+        shown.flatMapLatest { container.peekBooks.observe(serverId, it) }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
     /** issue #822 — the Track / Peek switch beside Read: every copy of the book shown here. */
     fun setPeek(on: Boolean) {
-        val pairs = copies.map { it.serverId to it.bookId }.ifEmpty { listOf(serverId to bookId) }
+        val pairs = shownCopies()
         scope.launch { container.peekBooks.choose(pairs, on) }
     }
 
@@ -170,7 +217,7 @@ class BookDetailState(
 
     init {
         scope.launch {
-            copies = resolveCopies(copyIds.ifEmpty { listOf(serverId to bookId) })
+            copies = resolveCopies(copyIds.map { (s, b) -> s to FormatCopy.wholeId(b) }.ifEmpty { listOf(serverId to bookId) })
             load()
         }
         scope.launch { loadReading() }
@@ -214,7 +261,8 @@ class BookDetailState(
 
     private suspend fun load() {
         // issue #337 — a downloaded book opens from its local copy if the server is slow to answer.
-        val (result, local) = container.detailForOpening(serverId, bookId)
+        val (result, local) = container.detailInItsFormat(serverId, bookId, pickedId)
+        (local ?: (result as? Outcome.Success)?.value)?.let { shown.value = openedId(it, bookId) }
         when (result) {
             is Outcome.Success -> {
                 detail = lastReviewEdit?.let { result.value.withReviewEdit(it) } ?: result.value
@@ -291,8 +339,11 @@ class BookDetailState(
         val s = detail.summary
         if (s.series == null && s.seriesIndex == null) return
         scope.launch {
-            runCatching { container.progressRepository.updateSeries(serverId, bookId, s.series, s.seriesIndex) }
-            runCatching { container.downloadRepository.updateSeries(serverId, bookId, s.series, s.seriesIndex) }
+            val ids = listOf(bookId, shownId) + detail.formats.map { FormatCopy.idOf(bookId, it.format) }
+            ids.distinct().forEach { id ->
+                runCatching { container.progressRepository.updateSeries(serverId, id, s.series, s.seriesIndex) }
+                runCatching { container.downloadRepository.updateSeries(serverId, id, s.series, s.seriesIndex) }
+            }
         }
     }
 
@@ -384,7 +435,7 @@ class BookDetailState(
     }
 
     fun onRemoveDownload() {
-        scope.launch { container.downloadRepository.remove(serverId, bookId) }
+        scope.launch { container.downloadRepository.remove(serverId, shownId) }
     }
 
     /** issue #259 — whether this device can save a copy of a book file for use outside the
@@ -414,7 +465,7 @@ class BookDetailState(
         if (savingCopy) return
         savingCopy = true
         scope.launch {
-            message = when (val result = container.saveBookToDevice(d, serverId, bookId)) {
+            message = when (val result = container.saveBookToDevice(d, serverId, shownId)) {
                 is Outcome.Success -> "Saved “${result.value.fileName}” to ${result.value.location}"
                 is Outcome.Failure -> result.error.message ?: "Couldn't save a copy"
             }
@@ -423,7 +474,7 @@ class BookDetailState(
     }
 
     fun setReadingStatus(status: ReadingStatus) {
-        val pairs = copies.map { it.serverId to it.bookId }.ifEmpty { listOf(serverId to bookId) }
+        val pairs = shownCopies()
         container.bookActions.setReadingStatus(pairs, status)
         detail = detail?.copy(readingStatus = status)
     }
@@ -431,7 +482,7 @@ class BookDetailState(
     /** Sets the current user's own 1–5 star rating (issue #264) — same optimistic-update
      *  shape as [setReadingStatus]. */
     fun setRating(rating: Int) {
-        val pairs = copies.map { it.serverId to it.bookId }.ifEmpty { listOf(serverId to bookId) }
+        val pairs = shownCopies()
         container.bookActions.setRating(pairs, rating)
         detail = detail?.copy(rating = rating)
     }
@@ -453,7 +504,8 @@ class BookDetailState(
     ) {
         // issue #250: openReader() became a suspend fun (it now checks
         // DownloadRepository.localFile()) -- this UI click callback isn't itself a coroutine.
-        scope.launch { container.openReader(detail, serverId, bookId, onOpenReader) }
+        val id = if (serverId == this.serverId && bookId == this.bookId) shownId else bookId
+        scope.launch { container.openReader(detail, serverId, id, onOpenReader) }
     }
 }
 

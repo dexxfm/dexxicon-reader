@@ -113,8 +113,14 @@ class BookPairing(
     fun load(detail: BookDetail) {
         own = detail
         val format = detail.summary.format
-        if (format != ContentFormat.EPUB && format != ContentFormat.AUDIOBOOK) return
         job?.cancel()
+        if (format != ContentFormat.EPUB && format != ContentFormat.AUDIOBOOK) {
+            // issue #932 — the page may have changed from the book's EPUB, whose pair doesn't fit this format.
+            lookup = null
+            other = null
+            otherProgress = null
+            return
+        }
         val narrated = NarrationAudio.bookIdOf(detail.summary.id)
         if (narrated != null) {
             // A book's narration, playing on its own: its book is the one to read.

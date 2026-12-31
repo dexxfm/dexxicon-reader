@@ -216,6 +216,8 @@ data class BookDetail(
     val extraDetails: List<Pair<String, String>> = emptyList(),
     /** issue #707 — put together from a download on this device rather than the server's answer. */
     val savedCopy: Boolean = false,
+    /** issue #932 — the formats to pick from, when the server has the book in more than one. */
+    val formats: List<BookFormatFile> = emptyList(),
 ) {
     val narratorLine: String get() = narrators.joinToString(", ")
 

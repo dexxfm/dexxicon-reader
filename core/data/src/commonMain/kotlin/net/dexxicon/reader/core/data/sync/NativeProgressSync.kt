@@ -149,7 +149,7 @@ class NativeProgressSync(
                 )
                 ServerType.GRIMMORY -> api.grimmorySetStatus(
                     server.resolve("/api/v1/books/status"),
-                    GrimmoryStatusUpdate(listOf(bookId.toLongOrNull() ?: return@runCatching), status.toGrimmory()),
+                    GrimmoryStatusUpdate(listOf(AudiobookHalf.serverBookId(bookId).toLongOrNull() ?: return@runCatching), status.toGrimmory()),
                 )
                 // issue #327 — Komga only knows read, in progress and unread.
                 ServerType.KOMGA -> when (status) {
@@ -243,7 +243,7 @@ class NativeProgressSync(
                 )
                 ServerType.GRIMMORY -> api.grimmorySetRating(
                     server.resolve("/api/v1/books/personal-rating"),
-                    GrimmoryRatingUpdate(ids = listOf(bookId.toLong()), rating = rating),
+                    GrimmoryRatingUpdate(ids = listOf(AudiobookHalf.serverBookId(bookId).toLong()), rating = rating),
                 )
                 else -> return@runCatching
             }
@@ -288,7 +288,7 @@ class NativeProgressSync(
             when (server.type) {
                 // issue #755 — a merged book's audiobook half is the book, on BookOrbit.
                 ServerType.BOOKORBIT -> pullBookOrbit(server, AudiobookHalf.serverBookId(bookId), format, digestUrl)
-                ServerType.GRIMMORY -> pullGrimmory(server, bookId, format)
+                ServerType.GRIMMORY -> pullGrimmory(server, AudiobookHalf.serverBookId(bookId), format)
                 ServerType.KOMGA -> pullKomga(server, bookId, format)
                 ServerType.KAVITA -> pullKavita(server, bookId, format)
                 // issue #873 — an item's audiobook half is the item, on Audiobookshelf.
@@ -320,7 +320,7 @@ class NativeProgressSync(
         runCatching {
             when (server.type) {
                 ServerType.BOOKORBIT -> pushBookOrbit(server, AudiobookHalf.serverBookId(bookId), format, digestUrl, percent, positionMs, position)
-                ServerType.GRIMMORY -> pushGrimmory(server, bookId, format, percent, positionMs, position)
+                ServerType.GRIMMORY -> pushGrimmory(server, AudiobookHalf.serverBookId(bookId), format, percent, positionMs, position)
                 ServerType.KOMGA -> pushKomga(server, bookId, format, percent, position)
                 ServerType.KAVITA -> pushKavita(server, bookId, format, percent, position)
                 ServerType.AUDIOBOOKSHELF -> pushAudiobookshelf(server, AudiobookHalf.serverBookId(bookId), format, percent, positionMs, position)

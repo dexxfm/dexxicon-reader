@@ -12,6 +12,7 @@ import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.database.dao.ReadingSessionDao
 import net.dexxicon.reader.core.database.entity.ReadingSessionEntity
 import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.Server
 import net.dexxicon.reader.core.model.ServerType
 import net.dexxicon.reader.core.serverapi.sessions.BookOrbitSessionReport
@@ -217,7 +218,7 @@ fun bookOrbitReport(row: ReadingSessionEntity, source: SessionSource): BookOrbit
 
 /** [row] for Grimmory's `POST /reading-sessions`; null when its book id isn't Grimmory's. */
 fun grimmoryReport(row: ReadingSessionEntity): GrimmorySessionReport? {
-    val bookId = row.bookId.toLongOrNull() ?: return null
+    val bookId = FormatCopy.wholeId(row.bookId).toLongOrNull() ?: return null
     return GrimmorySessionReport(
         bookId = bookId,
         bookType = grimmoryBookType(row.format, row.kind),

@@ -10,6 +10,7 @@ import net.dexxicon.reader.core.model.AudiobookInfo
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.Chapter
 import net.dexxicon.reader.core.model.ContentFormat
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.NarrationPlaylist
 import net.dexxicon.reader.core.model.ServerType
 
@@ -55,8 +56,8 @@ object AudiobookHalf {
 
     fun isHalf(id: String): Boolean = id.endsWith(SUFFIX) && id.length > SUFFIX.length
 
-    /** The server's own id for [id]: an audiobook half's book, else [id] itself. */
-    fun serverBookId(id: String): String = bookIdOf(id) ?: id
+    /** The server's own id for [id]: an audiobook half's or another format's book, else [id] itself. */
+    fun serverBookId(id: String): String = bookIdOf(id) ?: FormatCopy.wholeId(id)
 
     /**
      * issue #755 — whether [serverType] keeps an audiobook half's place apart from its book's
@@ -68,8 +69,10 @@ object AudiobookHalf {
 
     /** Whether [a] and [b] (`serverId::bookId` keys) are one server book's book and audiobook. */
     fun sameBook(a: String, b: String): Boolean {
-        val (serverA, idA) = a.split("::", limit = 2).takeIf { it.size == 2 } ?: return false
-        val (serverB, idB) = b.split("::", limit = 2).takeIf { it.size == 2 } ?: return false
+        val (serverA, copyA) = a.split("::", limit = 2).takeIf { it.size == 2 } ?: return false
+        val (serverB, copyB) = b.split("::", limit = 2).takeIf { it.size == 2 } ?: return false
+        val idA = FormatCopy.wholeId(copyA)
+        val idB = FormatCopy.wholeId(copyB)
         return serverA == serverB && (bookIdOf(idA) == idB || bookIdOf(idB) == idA)
     }
 }

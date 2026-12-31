@@ -2,6 +2,7 @@ package net.dexxicon.reader.shared.home
 
 import net.dexxicon.reader.core.common.trace.OpenBookTrace
 import androidx.compose.material3.SnackbarDuration
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.shared.detailForReading
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -36,6 +37,7 @@ import net.dexxicon.reader.core.model.ReadingStatus
 import net.dexxicon.reader.core.network.HostHealth
 import net.dexxicon.reader.shared.OnOpenReader
 import net.dexxicon.reader.shared.di.AppContainer
+import net.dexxicon.reader.shared.library.latestFormats
 import net.dexxicon.reader.shared.openReader
 import net.dexxicon.reader.shared.toBookDetail
 
@@ -145,7 +147,8 @@ class HomeState(
                 report?.forServers(servers.mapTo(HashSet()) { it.id })
             },
         ) { downloads, progressByKey, onDeckItems, isRefreshing, report ->
-            val inProgress = progressByKey.values
+            // issue #932 — a book shows once on Continue, in the format last read.
+            val inProgress = progressByKey.values.latestFormats()
                 // issue #251 — "Remove from Continue" hides a book until it's read further.
                 .filter { it.isInProgress && !it.isHiddenFromContinue }
                 .sortedByDescending { it.updatedAt }
@@ -154,7 +157,7 @@ class HomeState(
             // it again instead of removing it.
             val downloadStatusByKey = downloads.associate { it.key to it.status }
             val items = inProgress.mapNotNull { it.toContinueItem(downloadStatusByKey[it.key]) }
-            val inProgressKeys = inProgress.map { "${it.serverId}::${it.bookId}" }.toSet()
+            val inProgressKeys = inProgress.map { FormatCopy.wholeId(it.key) }.toSet()
             HomeUiState(
                 // A book that's been started isn't "on deck" any more, whatever the server says.
                 onDeck = onDeckItems

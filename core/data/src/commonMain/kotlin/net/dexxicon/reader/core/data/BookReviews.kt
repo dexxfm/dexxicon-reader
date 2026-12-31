@@ -3,8 +3,9 @@ package net.dexxicon.reader.core.data
 import net.dexxicon.reader.core.data.stats.parseInstantMillis
 import net.dexxicon.reader.core.model.BookDetail
 import net.dexxicon.reader.core.model.BookReview
+import net.dexxicon.reader.core.model.FormatCopy
 
-internal fun reviewKey(serverId: String, bookId: String) = "$serverId::$bookId"
+internal fun reviewKey(serverId: String, bookId: String) = "$serverId::${FormatCopy.wholeId(bookId)}"
 
 @OptIn(kotlin.time.ExperimentalTime::class)
 internal fun nowMillis(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()

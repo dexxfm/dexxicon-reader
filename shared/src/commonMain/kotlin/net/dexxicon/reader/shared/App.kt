@@ -1047,8 +1047,7 @@ fun App(
                                     val id = link.bookId
                                     if (id != null) {
                                         appScope.launch {
-                                            val detail = container.detailForReading(link.serverId, id).detail ?: return@launch
-                                            container.openReader(detail, link.serverId, id, onOpenReader)
+                                            container.openToRead(link.serverId, id, onOpenReader)
                                         }
                                     }
                                 },
@@ -1296,7 +1295,7 @@ fun App(
                                 onOpenReader = onOpenReader,
                                 onOpenSeries = openSeriesNamed,
                                 onOpenBook = openBookDetail,
-                                onOpenHighlights = { title -> nav.navigate(HighlightsRoute(route.serverId, route.bookId, title)) },
+                                onOpenHighlights = { bookId, title -> nav.navigate(HighlightsRoute(route.serverId, bookId, title)) },
                                 onOpenSessions = { title -> nav.navigate(BookSessionsRoute(route.serverId, route.bookId, title)) },
                                 onOpenReview = { nav.navigate(ReviewRoute(route.serverId, route.bookId)) },
                                 onWriteReview = { nav.navigate(ReviewEditRoute(route.serverId, route.bookId)) },

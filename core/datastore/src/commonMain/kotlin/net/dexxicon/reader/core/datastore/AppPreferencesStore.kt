@@ -190,6 +190,7 @@ class AppPreferencesStore internal constructor(private val dataStore: DataStore<
         val EINK_DEVICE_CHECKED = booleanPreferencesKey("eink_device_checked")
         val COMIC_ENDS_CORRECTED = booleanPreferencesKey("comic_ends_corrected")
         val PEEK_BOOKS = stringSetPreferencesKey("peek_books")
+        val BOOK_FORMATS = stringSetPreferencesKey("book_formats")
     }
 
     /**
@@ -205,6 +206,17 @@ class AppPreferencesStore internal constructor(private val dataStore: DataStore<
             val next = if (peek) now + books else now - books.toSet()
             if (next.isEmpty()) it.remove(Keys.PEEK_BOOKS) else it[Keys.PEEK_BOOKS] = next
         }
+    }
+
+    /**
+     * issue #932 — the format picked for each book that has several, as that format's
+     * "serverId::bookId". A book without a pick isn't in the set.
+     */
+    val bookFormats: Flow<Set<String>> = dataStore.data.map { it[Keys.BOOK_FORMATS].orEmpty() }.distinctUntilChanged()
+
+    /** issue #932 — keeps [key] as its book's pick, in place of any other [sameBook] one. */
+    suspend fun setBookFormat(key: String, sameBook: (String) -> Boolean) {
+        dataStore.edit { it[Keys.BOOK_FORMATS] = it[Keys.BOOK_FORMATS].orEmpty().filterNot(sameBook).toSet() + key }
     }
 
     /**

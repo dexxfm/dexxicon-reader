@@ -23,6 +23,7 @@ import net.dexxicon.reader.core.common.Logger
 import net.dexxicon.reader.core.database.dao.HighlightBookCount
 import net.dexxicon.reader.core.database.dao.HighlightDao
 import net.dexxicon.reader.core.database.entity.HighlightEntity
+import net.dexxicon.reader.core.model.FormatCopy
 import net.dexxicon.reader.core.model.Highlight
 import net.dexxicon.reader.core.model.HighlightColor
 import net.dexxicon.reader.core.model.HighlightStyle
@@ -242,7 +243,7 @@ class HighlightRepository(
 
     private suspend fun pushGrimmory(server: Server) {
         val serverId = server.id
-        val bookIdNum = { s: String -> s.toLongOrNull() }
+        val bookIdNum = { s: String -> FormatCopy.wholeId(s).toLongOrNull() }
         dao.pending().filter { it.serverId == serverId }.forEach { e ->
             runCatching {
                 when {
@@ -323,7 +324,7 @@ internal suspend fun syncGrimmoryAnnotations(
     server: Server,
     bookId: String,
 ) {
-    val dtos = api.listForBook(server.resolve("/api/v1/annotations/book/$bookId"))
+    val dtos = api.listForBook(server.resolve("/api/v1/annotations/book/${FormatCopy.wholeId(bookId)}"))
     // An entry without an ID can't be matched to anything, so such a list can't vouch for
     // what's missing from it: merge what it has, but remove nothing.
     val complete = dtos.all { it.id != null }
@@ -432,7 +433,7 @@ internal suspend fun syncBookOrbitAnnotations(
     bookId: String,
 ) {
     // The unpaginated endpoint reads one complete snapshot; offset pages can shift during sync.
-    val remote = api.listBookOrbit(server.resolve("/api/v1/books/$bookId/annotations"))
+    val remote = api.listBookOrbit(server.resolve("/api/v1/books/${FormatCopy.wholeId(bookId)}/annotations"))
     val ids = remote.map {
         val id = requireNotNull(it.id) { "BookOrbit annotation is missing its ID" }
         require(id > 0) { "BookOrbit annotation has an invalid ID" }

@@ -37,7 +37,7 @@ fun BookDetailScreen(
     /** issue #256 — another book from the series shelf. */
     onOpenBook: (serverId: String, bookId: String) -> Unit = { _, _ -> },
     /** issue #266 — this book's Highlights list. */
-    onOpenHighlights: (title: String) -> Unit = {},
+    onOpenHighlights: (bookId: String, title: String) -> Unit = { _, _ -> },
     /** issue #535 — this book's Sessions list. */
     onOpenSessions: (title: String) -> Unit = {},
     /** issue #551 — your review of this book, and the editor for a first one. */
@@ -62,7 +62,7 @@ fun BookDetailScreen(
     val offered = serverId in LocalCollections.current?.serverIds?.collectAsState()?.value.orEmpty()
     val title = state.detail?.summary?.title
     val collections = remember(state, title, offered) {
-        title?.takeIf { offered }?.let { BookCollectionsState(container.collections, it, listOf(serverId to bookId), scope) }
+        title?.takeIf { offered }?.let { BookCollectionsState(container.collections, it, listOf(serverId to state.bookId), scope) }
     }
     LaunchedEffect(collections) { collections?.load() }
     var addingToCollection by remember { mutableStateOf(false) }
@@ -72,7 +72,7 @@ fun BookDetailScreen(
         onOpenReader = onOpenReader,
         onOpenSeries = onOpenSeries,
         onOpenBook = onOpenBook,
-        onOpenHighlights = onOpenHighlights,
+        onOpenHighlights = { title -> onOpenHighlights(state.shownId, title) },
         onOpenSessions = onOpenSessions,
         onOpenReview = onOpenReview,
         onWriteReview = onWriteReview,
